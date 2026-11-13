@@ -11,8 +11,8 @@ date: 2025-11-06
 
 ### 安全架构
 
-UBS Engine整体的安全目标是，实现权限最小化，同时保证各个暴露面的安全
-基于上述目标，UBS Engine的安全架构(如下图)：
+UBS Engine整体的安全目标是，实现权限最小化，同时保证各个暴露面的安全。
+基于上述目标，UBS Engine的安全架构（如下图）：
 
 ```mermaid
 flowchart TB
@@ -63,8 +63,8 @@ flowchart TB
     class CONF,CERT,PLUGIN local
 ```
 
-- 最小化特权使用：UBSE服务以ubse用户作为运行用户，通过持有必要的Capabilities，并且使用时按需开启，实现最小化的特权使用
-- 暴露面安全设计：暴露面包括北向UDS、东西向节点间通信、UBM对接、配置文件、lib库，这些暴露面通过不同的安全策略，实现暴露面安全，具体策略参考后续章节
+- 最小化特权使用：UBSE服务以ubse用户作为运行用户，通过持有必要的Capabilities，并且使用时按需开启，实现最小化的特权使用。
+- 暴露面安全设计：暴露面包括北向UDS、东西向节点间通信、UBM对接、配置文件、lib库，这些暴露面通过不同的安全策略，实现暴露面安全，具体策略参考后续章节。
 
 ### 最小化特权
 
@@ -75,11 +75,11 @@ UBSE 服务以 ubse 用户作为运行用户，特权的使用遵从最小化使
 
 特权收敛由`UbseSecurityModule`在进程初始化时完成（`src/framework/security/`）：
 
-- systemd通过`AmbientCapabilities`授予9个能力：CAP_SYS_NICE、CAP_DAC_OVERRIDE、CAP_FOWNER、CAP_CHOWN、CAP_AUDIT_WRITE、CAP_NET_ADMIN、CAP_SYS_PTRACE、CAP_DAC_READ_SEARCH、CAP_SYS_ADMIN；`CapabilityBoundingSet`额外保留CAP_SETUID、CAP_SETGID（仅供SEI降级sudo切换uid/gid，见下表第8项）
-- 进程启动后，`SetInitialCapabilities`将permitted集收敛为上述9个能力，effective集仅保留4个常驻能力：CAP_SYS_NICE、CAP_DAC_READ_SEARCH、CAP_AUDIT_WRITE、CAP_NET_ADMIN
-- CAP_DAC_OVERRIDE、CAP_SYS_PTRACE等非常驻能力保留在permitted集中，业务使用前通过`ChangeOverrideCapability(true)`/`ChangePtraceCapability(true)`临时加入effective集，使用完毕后立即移除（CAP_DAC_OVERRIDE用于内存借用、rmrs页面文件/smap/libvirt操作等路径；CAP_SYS_PTRACE用于读取其他进程/proc/pid/numa_maps等需通过内核ptrace权限检查的场景，如virt_agent热迁移、process_mem NUMA内存采集、rmrs观测等路径，均遵循该模式）
+- systemd通过`AmbientCapabilities`授予9个能力：CAP_SYS_NICE、CAP_DAC_OVERRIDE、CAP_FOWNER、CAP_CHOWN、CAP_AUDIT_WRITE、CAP_NET_ADMIN、CAP_SYS_PTRACE、CAP_DAC_READ_SEARCH、CAP_SYS_ADMIN；`CapabilityBoundingSet`额外保留CAP_SETUID、CAP_SETGID（仅供SEI降级sudo切换uid/gid，见下表第8项）。
+- 进程启动后，`SetInitialCapabilities`将permitted集收敛为上述9个能力，effective集仅保留4个常驻能力：CAP_SYS_NICE、CAP_DAC_READ_SEARCH、CAP_AUDIT_WRITE、CAP_NET_ADMIN。
+- CAP_DAC_OVERRIDE、CAP_SYS_PTRACE等非常驻能力保留在permitted集中，业务使用前通过`ChangeOverrideCapability(true)`/`ChangePtraceCapability(true)`临时加入effective集，使用完毕后立即移除（CAP_DAC_OVERRIDE用于内存借用、rmrs页面文件/smap/libvirt操作等路径；CAP_SYS_PTRACE用于读取其他进程/proc/pid/numa_maps等需通过内核ptrace权限检查的场景，如virt_agent热迁移、process_mem NUMA内存采集、rmrs观测等路径，均遵循该模式）。
 
-- CAP_SYS_ADMIN保留在permitted集中，不作为常驻effective能力；MMI通过`CapabilityGuard`在调用`obmm_switch_begin_import`、`obmm_switch_begin_export`、`obmm_switch_end`前为当前线程临时开启，调用返回后立即关闭，作用域退出时兜底释放。该能力用于共享内存故障迁移的在线后端切换（包括提交和回退）；开启失败时记录错误并返回权限不足，不执行对应的switch调用
+- CAP_SYS_ADMIN保留在permitted集中，不作为常驻effective能力；MMI通过`CapabilityGuard`在调用`obmm_switch_begin_import`、`obmm_switch_begin_export`、`obmm_switch_end`前为当前线程临时开启，调用返回后立即关闭，作用域退出时兜底释放。该能力用于共享内存故障迁移的在线后端切换（包括提交和回退）；开启失败时记录错误并返回权限不足，不执行对应的switch调用。
 
 此外，systemd单元还配置了`MemoryMax`、`CPUQuota`、`CPUAffinity`、`Restart=on-failure`等资源约束；对sysSentry、xalarm等周边组件socket的访问通过`setfacl`按需授权（ExecStartPre），不引入额外特权。
 
@@ -165,53 +165,55 @@ UBS Engine 的暴露面安全设计，主要分为：
 
 **安全策略**
 
-UBS Engine 对外接口的访问入口，是 sock 文件/run/ubse/ubse.sock，sock 文件的安全访问，基于文件权限控制，其属主为 ubse，mode 为 660，如下：
+UBS Engine 对外接口的访问入口，是 sock 文件/run/ubse/ubse.sock，sock 文件的安全访问，基于文件权限控制，其属主为 ubse，mode 为 660，如下所示：
 
-``` shell
+```output
 srw-rw---- ubse ubse /var/run/ubse/ubse.sock
 ```
 
 - 加入ubse group的用户，才能访问UDS的对外接口。
-- 客户端身份由内核保证：服务端通过SO_PEERCRED获取连接方的uid/gid/pid，不可伪造，不信任报文中的自报身份。
+- 客户端身份由内核保证：服务端通过SO_PEERCRED获取连接方的uid/gid/pid，该信息不可伪造，不信任报文中的自报身份。
 - 基于用户-角色-对象的RBAC鉴权（`UbseApiServerAuthManager`）：
   - 每个IPC接口注册时绑定一个权限对象（如mem.shm、mem.fd、topo等），请求到达时按"用户→角色→对象"三级映射校验，无权限则拒绝。
-  - 内置用户ubse、root映射为admin角色，拥有全部对象权限；自定义用户不允许配置admin角色，自定义角色不允许引用all对象。
+  - 内置用户ubse和root映射为admin角色，拥有全部对象权限；自定义用户不允许配置admin角色，自定义角色不允许引用all对象。
   - 鉴权配置位于/etc/ubse/ubse_auth_default.conf（[auth.user.default]/[auth.role.default]段），可扩展[auth.user]/[auth.role]段。
-- 同一个资源的管理操作只属于唯一用户：UBSE提供了资源的管理接口，包括创建、修改、删除资源等操作，同一个资源的管理操作，只属于创建该资源的用户（按uid/用户名比对，root/ubse用户在资源的导入导出相关节点具有管理豁免权）。
-- 按用户维度的连接数限制：每用户长连接上限128、短连接上限8，防止资源耗尽。
+- 同一个资源的管理操作只属于唯一用户：UBSE提供了资源的管理接口，包括创建、修改、删除资源等操作，同一个资源的管理操作权只属于创建该资源的用户（按uid/用户名比对，root/ubse用户在资源的导入导出相关节点具有管理豁免权）。
+- 按用户维度的连接数限制：每用户长连接上限128、短连接上限8，以防资源耗尽。
 - 响应按uid匹配会话下发，防止跨用户消息串扰。
 
 **用户侧的安全配置**
 
-- 用户需要将app的运行用户加入ubse group。
-- 如需限制app可调用的接口范围，在鉴权配置中为该用户分配角色，并为角色分配最小对象集合。
+- 用户需将app的运行用户加入ubse group。
+- 如需限制app可调用的接口范围，在鉴权配置中为该用户分配角色，并为该角色分配最小对象集合。
 
 **注意事项**
 
-在灵衢通算数据库解决方案中，UBSE组件提供UB远端内存管理代理功能，通过SDK的fd/shm类内存接口（如ubs_mem_fd_create、ubs_mem_fd_permission、ubs_mem_shm_attach）支持调用方通过owner参数（uid/gid/pid）指定资源属主，用于代理场景：由代理进程（如UCache等由中间组件代管最终应用内存的场景）代替最终应用创建/挂载共享内存，并在owner中传入最终应用的uid/gid/pid。UBSE通过SO_PEERCRED校验连接方身份并进行RBAC鉴权，但资源属主以请求中的owner为准，因此需要保证加入ubse用户组的调用方（含各类代理进程）是可信的，保证其传入的owner等外部参数合法、有效。
+在灵衢通算数据库解决方案中，UBSE组件提供UB远端内存管理代理功能，通过SDK的fd/shm类内存接口（如ubs_mem_fd_create、ubs_mem_fd_permission、ubs_mem_shm_attach）支持调用方通过owner参数（uid/gid/pid）指定资源属主。这一机制用于代理场景：由代理进程（如UCache等由中间组件代管最终应用内存的场景）代替最终应用创建或挂载共享内存，并在owner中传入最终应用的uid/gid/pid。
+
+尽管UBSE通过SO_PEERCRED校验连接方身份并进行RBAC鉴权，但资源属主以请求中的owner为准。因此，需要保证加入ubse用户组的调用方（含各类代理进程）是可信的，从而保证其传入的owner等外部参数合法、有效。
 
 #### 节点间通信安全设计
 
 **安全策略**
 
-- 通信协议由配置决定：配置[ubse.rpc] cluster.ipList时使用TCP通信，未配置且环境支持URMA时使用UB(URMA)通信；
-- UBSE默认开启TLS（[ubse.rpc] cert.use，缺省值为true），提供UB(URMA)+TLS、TCP+TLS的安全建链方式，消减仿冒攻击、信息泄漏等安全风险；同时支持通过cert.use=false关闭TLS（不带证书的TCP/UB通信）；
+- 通信协议由配置决定：配置[ubse.rpc] cluster.ipList时使用TCP通信，未配置且环境支持URMA时使用UB(URMA)通信。
+- UBSE默认开启TLS（[ubse.rpc] cert.use，缺省值为true），提供UB(URMA)+TLS、TCP+TLS的安全建链方式，消减仿冒攻击、信息泄漏等安全风险；同时支持通过cert.use=false关闭TLS（不带证书的TCP/UB通信）。
 - TLS握手阶段的自定义校验（`CertVerifyCallback`，证书链+CRL校验由mTLS基线保障）：
-  - 本端身份自校验：解析本端身份证书（/var/lib/ubse/cert/server.pem）SAN扩展字段的otherName（OID 1.3.6.1.4.1.2011.999.1），与本节点nodeId比对，不一致则拒绝握手；
-  - 对端证书链与CRL校验：证书链验证失败或证书已吊销则拒绝握手，实现双向身份确认防仿冒；
-- 证书相关文件位于/var/lib/ubse/cert/：server.pem（身份证书）、server_key.pem（私钥，0600）、trust.pem（信任CA）、ca.crl（CRL，可选）、key_pwd.txt（私钥口令，0600）
+  - 本端身份自校验：解析本端身份证书（/var/lib/ubse/cert/server.pem）SAN扩展字段的otherName（OID 1.3.6.1.4.1.2011.999.1），与本节点nodeId比对，不一致则拒绝握手。
+  - 对端证书链与CRL校验：证书链验证失败或证书已吊销则拒绝握手，实现双向身份确认防仿冒。
+- 证书相关文件位于/var/lib/ubse/cert/：server.pem（身份证书）、server_key.pem（私钥，0600）、trust.pem（信任CA）、ca.crl（CRL，可选）、key_pwd.txt（私钥口令，0600）。
 
 **用户侧的安全配置**
 
-- 用户在UBSE的配置文件中，通过cluster.ipList切换UB和TCP通信，通过cert.use开关TLS
-- 在使用安全证书的情况下，用户需要额外导入身份证书，作为TLS协议的证书凭据
-- UBSE提供证书导入工具（ubsectl import cert），方便系统管理员将证书导入UBSE可访问的目录，导入后文件属主ubse、权限0600
-- UBSE只是证书的使用者，并不提供证书的管理能力(过期检查、更新等)，需要由系统的Owner自行构建证书管理系统
-- 证书的SAN扩展字段otherName（OID 1.3.6.1.4.1.2011.999.1）需要与导入证书所属节点的nodeId保持一致，否则TLS握手会被拒绝
+- 用户在UBSE的配置文件中，通过cluster.ipList切换UB和TCP通信，通过cert.use开关TLS。
+- 在使用安全证书的情况下，用户需要额外导入身份证书，作为TLS协议的证书凭据。
+- UBSE提供证书导入工具（ubsectl import cert），方便系统管理员将证书导入UBSE可访问的目录，导入后文件属主ubse、权限0600。
+- UBSE只是证书的使用者，并不提供证书的管理能力（过期检查、更新等），需要由系统的Owner自行构建证书管理系统。
+- 证书的SAN扩展字段otherName（OID 1.3.6.1.4.1.2011.999.1）需要与导入证书所属节点的nodeId保持一致，否则TLS握手会被拒绝。
 
 ##### 证书 otherName OID 传 nodeId 示例
 
-> 适用于第三方/自建 CA 自行生成节点证书的场景。OID 固定 `1.3.6.1.4.1.2011.999.1`（UTF8String），值必须=本节点 nodeId；引擎握手时用 `VerifyLocalCertOtherName` 比对，不一致拒绝建链。
+> 适用于第三方或自建 CA 自行生成节点证书的场景。需包含OID 为 `1.3.6.1.4.1.2011.999.1`（UTF8String），其值必须等于本节点 nodeId；在引擎握手时通过 `VerifyLocalCertOtherName` 进行校验，不一致则拒绝建链。
 
 ```bash
 NODE_ID=node1                    # ← 必须等于该节点在集群中的 nodeId
@@ -256,11 +258,11 @@ openssl x509 -in certs_node1/server.pem -noout -text | grep -A6 "Subject Alterna
 - **单行法**（openssl ≥ 1.1.1）：`openssl req -new -key key.pem ... -addext "subjectAltName=otherName:1.3.6.1.4.1.2011.999.1;UTF8:${NODE_ID}"`。
 - **老版本 openssl** 需注册 OID：配置顶部加 `[ new_oids ]` 段 `UBSE_NodeId = 1.3.6.1.4.1.2011.999.1`，再写 `otherName.1 = UBSE_NodeId;UTF8:${NODE_ID}`。
 - 导入：`ubsectl import cert -s certs_node1/server.pem -c shared_ca/CA/cacert.pem -k certs_node1/server_key.pem -l shared_ca/CA/ca.crl`。
-- 约束：每节点各写各的 nodeId，不得复制同一张证书；otherName ≠ 本节点 nodeId 时握手被拒。
+- 约束：每节点分别写入各自的 nodeId，不得复制同一张证书；当otherName ≠ 本节点 nodeId 时，握手将被拒绝。
 
 **安全风险提示**
 
-通过cert.use=false关闭TLS后，UB(URMA)通信以及TCP通信没有认证和加密，存在仿冒、消息泄漏等安全风险，请确保UBSE运行的软硬件环境是可信的；
+通过cert.use=false关闭TLS后，UB(URMA)通信以及TCP通信没有认证和加密，存在仿冒、信息泄漏等安全风险，请确保UBSE运行的软硬件环境是可信的。
 
 #### UBM 对接安全设计
 
@@ -271,43 +273,43 @@ openssl x509 -in certs_node1/server.pem -noout -text | grep -A6 "Subject Alterna
 
 **用户侧的安全配置**
 
-- 默认UDS模式无需额外安全配置
-- TCP模式需导入证书并配置ubm.server.cid、ubm.server.port、ubse.server.port等参数
+- 默认UDS模式无需额外安全配置。
+- TCP模式需导入证书并配置ubm.server.cid、ubm.server.port、ubse.server.port等参数。
 
 #### 配置文件读取安全设计
 
 **安全策略**
 
-配置文件的安全，通过文件权限访问控制达成，配置文件的属主为 ubse，mode 为 660。
+配置文件的安全，通过文件权限访问控制实现，配置文件的属主为 ubse，mode 为 660。
 
-- 配置文件位于/etc/ubse/，属主root:root、权限644，目录755，仅root可修改，UBSE以ubse用户只读访问，防篡改由root属主与系统包管理共同保障。
-- 敏感文件（TLS证书、私钥、私钥口令）位于/var/lib/ubse/cert/，目录700、文件600，属主ubse:ubse，仅UBSE运行用户可访问。
+- 配置文件位于/etc/ubse/，属主root:root，目录755，文件644，仅root可修改，UBSE以ubse用户只读访问，防篡改由root属主与系统包管理共同保障。
+- 敏感文件（TLS证书、私钥、私钥口令）位于/var/lib/ubse/cert/，属主ubse:ubse，目录700、文件600，仅UBSE运行用户可访问。
 
 #### Lib 库加载安全设计
 
 **安全策略**
 
-- 插件so的加载路径来自插件配置（/etc/ubse/plugins/plugin_*.conf）中声明的pkg路径，配置文件root:root 644，仅root可修改；
-- 插件采用准入白名单机制：仅[ubse_plugin_admission]段中登记的插件（插件名=moduleCode，取值范围201~65535）允许加载并初始化，未登记的插件拒绝加载；
+- 插件so的加载路径来自插件配置（/etc/ubse/plugins/plugin_*.conf）中声明的pkg路径，配置文件root:root 644，仅root可修改。
+- 插件采用准入白名单机制：仅[ubse_plugin_admission]段中登记的插件（插件名=moduleCode，取值范围201 ~ 65535）允许加载并初始化，未登记的插件拒绝加载。
 - 插件so由各插件子RPM安装至/usr/lib64，属主root:root、权限755，仅root可写入，保证不会被非预期篡改。
 
 #### 重要安全声明
 
-- UB(URMA)/TCP通信默认开启TLS，但通过cert.use=false关闭TLS后，通信没有认证和加密，存在仿冒、消息泄漏等安全风险，需要客户保证UBSE运行的软硬件环境是可信的
-- UBM对接默认使用UDS通信，安全依赖socket文件权限（ubm_nuds组）控制；TCP模式依赖证书体系
-- /dev/obmm等设备文件的访问特权由UBSE进程按需开启CAP_DAC_OVERRIDE完成，UBSE安装脚本不修改系统设备文件属主
+- UB(URMA)/TCP通信默认开启TLS，但通过cert.use=false关闭TLS后，通信没有认证和加密，存在仿冒、消息泄漏等安全风险，需要客户保证UBSE运行的软硬件环境是可信的。
+- UBM对接默认使用UDS通信，安全依赖socket文件权限（ubm_nuds组）控制；TCP模式依赖证书体系。
+- /dev/obmm等设备文件的访问特权由UBSE进程按需开启CAP_DAC_OVERRIDE完成，UBSE安装脚本不修改系统设备文件属主。
 
 ## 通信矩阵
 
 |源设备 | 源 IP|源端口 | 目的设备 | 目的 IP|目的端口（侦听）| 协议 | 端口说明 | 侦听端口是否可更改 | 认证方式 | 加密方式 | 所属平面 | 版本 | 特殊场景 | 备注|
 |:----|:----|:----|:----|:----|:----|:----|:----|:----|:----|:----|:----|:----|:----|:----|
-|计算节点的控制面 IP|1024-65535|计算节点 | 计算节点的控制面 IP|1901|TCP|UBS Engine 与 UBS Engine 之间通信，用于 TCP 建链之后的心跳和数据传输。 | 是 | 证书/无|TLS/无 | 控制平面|:----|:----|:----|双向|
-|client 端的 EID（自动生成分配）| 系统随机分配的一个 jettyid（1024~10240）| 计算节点|Server 端的 EID（自动生成分配）| 公知 jettyid：999|UB|UBS Engine 与 UBS Engine 之间通信，用于 UB 自举建链（UB 控制面）。| 否|NA|NA|控制平面|:----|:----|:----|双向|
-|client 端的 EID（自动生成分配）| 系统随机分配的一个 jettyid（1024~10240）| 计算节点|Server 端的 EID（自动生成分配）| 系统随机分配的一个 jettyid（1024~10240）|UB|UBS Engine 与 UBS Engine 之间通信，用于传输数据（UB 数据面）。| 否|NA|NA|控制平面|:----|:----|:----|双向|
+|计算节点的控制面 IP|1024 ~ 65535|计算节点 | 计算节点的控制面 IP|1901|TCP|UBS Engine 与 UBS Engine 之间通信，用于 TCP 建链之后的心跳和数据传输。 | 是 | 证书/无|TLS/无 | 控制平面|-|-|-|双向|
+|client 端的 EID（自动生成分配）| 系统随机分配的一个 jettyid（1024~10240）| 计算节点|Server 端的 EID（自动生成分配）| 公知 jettyid：999|UB|UBS Engine 与 UBS Engine 之间通信，用于 UB 自举建链（UB 控制面）。| 否|NA|NA|控制平面|-|-|-|双向|
+|client 端的 EID（自动生成分配）| 系统随机分配的一个 jettyid（1024 ~ 10240）| 计算节点|Server 端的 EID（自动生成分配）| 系统随机分配的一个 jettyid（1024 ~ 10240）|UB|UBS Engine 与 UBS Engine 之间通信，用于传输数据（UB 数据面）。| 否|NA|NA|控制平面|-|-|-|双向|
 
 ## 系统账号说明
 
-ubs engine的运行账号是ubse，所属的用户组是ubse，用户无密码不可登录（/sbin/nologin），用户和用户组在rpm包安装时创建（支持通过UBSE_USER_UID/UBSE_USER_GID环境变量指定UID/GID）。
+UBS Engine的运行账号是ubse，所属的用户组是ubse，用户无密码不可登录（/sbin/nologin），用户和用户组在RPM包安装时创建（支持通过UBSE_USER_UID/UBSE_USER_GID环境变量指定UID/GID）。
 
 | 用户          | 描述                                     | 初始密码                                  | 密码修改方法  |
 | ------------| ----------------------------- | --------------------------------| ----------------|
