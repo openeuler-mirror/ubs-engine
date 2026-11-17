@@ -11,7 +11,6 @@
  */
 #include <algorithm>
 
-#include "ubse_init_ledger_state.h"
 #include "ubse_math_util.h"
 #include "ubse_mem_scheduler_impl.h"
 #include "ubse_node_controller.h"
@@ -177,7 +176,7 @@ UbseResult SchedulerImpl::ScheduleBorrow(const SchedulerRequest& request,
         for (const auto& node : allNodes) {
             auto nodePtr = nodeInfo_->GetNodeInfo(node.nodeId);
             if (nodePtr && nodePtr->GetClusterState() == UbseNodeClusterState::UBSE_NODE_SMOOTHING &&
-                !controller::UbseInitLedgerState::GetInstance().IsInitLedgerDone(node.nodeId)) {
+                !nodePtr->IsReadyForScheduling()) {
                 UBSE_LOG_INFO << "Node " << node.nodeId
                               << " is in SMOOTHING state and initial ledger is not complete, will retry";
                 return UBSE_SCHEDULER_ERROR_NODE_RECONCILE;

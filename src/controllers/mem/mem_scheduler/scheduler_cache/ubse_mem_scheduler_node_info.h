@@ -62,6 +62,9 @@ public:
     {
         return clusterState_;
     }
+    // 节点是否可参与调度决策：WORKING 可直接参与；SMOOTHING 需已完成初始化对账（外部对账状态查询封装在此）。
+    // SMOOTHING 且不可调度即表示尚在等待初始化对账。
+    [[nodiscard]] bool IsReadyForScheduling() const;
     [[nodiscard]] UbseAllocator GetAllocator() const
     {
         return allocator_;
