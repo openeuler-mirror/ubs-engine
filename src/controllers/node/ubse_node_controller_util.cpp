@@ -172,6 +172,12 @@ void GetCurNodeInfo(UbseNodeInfo& info)
         return;
     }
 
+    // 填充本机集群通信IP，用于中心侧对账时按IP匹配节点
+    ret = adapter_plugins::mti::UbseMtiInterface::GetInstance().GetLocalIp(info.comIp);
+    if (ret != UBSE_OK || info.comIp.empty()) {
+        UBSE_LOG_ERROR << "get local cluster comIp failed, " << FormatRetCode(ret);
+    }
+
     // 只在初始化时获取并存储guid
     if (info.guid.empty()) {
         auto lcneModule = ubse::context::UbseContext::GetInstance().GetModule<ubse::mti::UbseLcneModule>();
