@@ -40,6 +40,7 @@ target_link_libraries(ubse_node_controller PRIVATE
         ubse_security
         ubse_smbios
         syssentry
+        ubse_sched_ext
         ubse_controller_includes)
 
 

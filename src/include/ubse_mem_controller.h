@@ -224,6 +224,11 @@ struct UbseMemNumaCreateOpt {
     UbseMemDistance distance{MEM_DISTANCE_L0}; // 当前只支持MEM_DISTANCE_L0
     size_t highWatermark{88}; // 内存使用量百分比，vm自己决策场景，算法决策后尽量保证节点借出后内存使用量不超过此值
     uint8_t usrInfo[UBSE_MAX_USR_INFO_LEN]{0XFF}; // 调用方私有数据，UBSE只负责保存，get时原样返回
+    // 算法扩展(插件自定义): 追加到调度过滤器/评分器/NUMA 评分器链末尾, 名称需已通过
+    // UbseSchedExtRegisterFilter/UbseSchedExtRegisterScore/UbseSchedExtRegisterNumaScore 注册
+    std::vector<std::string> extraFilterNames;
+    std::vector<std::string> extraScoreNames;
+    std::vector<std::string> extraNumaScoreNames; // NUMA 评分器: opt-in 后影响已选 socket 内 NUMA 选择顺序
 };
 
 /**

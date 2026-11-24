@@ -16,6 +16,11 @@ namespace ubse::mem::scheduler {
 
 UBSE_DEFINE_THIS_MODULE("ubse_mem_scheduler");
 
+void SchedulerNumaInfo::UpdateExtMetrics(const std::map<uint16_t, std::string>& extMetrics)
+{
+    extMetrics_ = extMetrics;
+}
+
 void SchedulerNumaInfo::UpdateNumaMemorySize(uint64_t total, uint64_t used, uint64_t free)
 {
     memTotal_ = total;

@@ -15,6 +15,8 @@
 
 #include <stdint.h>
 #include <algorithm>
+#include <map>
+#include <string>
 
 #include "ubse_logger.h"
 #include "ubse_math_util.h"
@@ -60,6 +62,14 @@ public:
     {
         return memShared_;
     }
+
+    [[nodiscard]] const std::map<uint16_t, std::string>& GetExtMetrics() const
+    {
+        return extMetrics_;
+    }
+
+    // 插件指标整体刷新(不透明载荷, 核心不解释)
+    void UpdateExtMetrics(const std::map<uint16_t, std::string>& extMetrics);
 
     [[nodiscard]] NumaId GetNumaId() const
     {
@@ -122,6 +132,8 @@ private:
     uint64_t memBorrow_{0};
     uint64_t memLent_{0};
     uint64_t memShared_{0};
+    // 插件扩展指标快照(moduleCode → 不透明字节载荷), 由借出节点采集上报, 原样透传给扩展回调
+    std::map<uint16_t, std::string> extMetrics_;
 };
 
 } // namespace ubse::mem::scheduler

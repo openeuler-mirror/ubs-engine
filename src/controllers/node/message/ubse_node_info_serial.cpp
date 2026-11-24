@@ -63,7 +63,7 @@ void UbseNumaInfoSer(serial::UbseSerialization& out, const UbseNumaInfo& info)
     out << info.socketId << info.bindCore << info.size << info.freeSize << info.nr_hugepages_2M
         << info.free_hugepages_2M << info.nr_hugepages_512M << info.free_hugepages_512M << info.nr_hugepages_1G
         << info.free_hugepages_1G << info.hugepage_pool_bytes << info.mempool_total << info.mempool_used
-        << info.mempool_available_cleared << info.mempool_available_uncleared << info.timestamp;
+        << info.mempool_available_cleared << info.mempool_available_uncleared << info.timestamp << info.extMetrics;
 }
 
 bool UbseNumaInfoDe(serial::UbseDeSerialization& in, UbseNumaInfo& info)
@@ -74,7 +74,7 @@ bool UbseNumaInfoDe(serial::UbseDeSerialization& in, UbseNumaInfo& info)
     in >> info.socketId >> info.bindCore >> info.size >> info.freeSize >> info.nr_hugepages_2M >>
         info.free_hugepages_2M >> info.nr_hugepages_512M >> info.free_hugepages_512M >> info.nr_hugepages_1G >>
         info.free_hugepages_1G >> info.hugepage_pool_bytes >> info.mempool_total >> info.mempool_used >>
-        info.mempool_available_cleared >> info.mempool_available_uncleared >> info.timestamp;
+        info.mempool_available_cleared >> info.mempool_available_uncleared >> info.timestamp >> info.extMetrics;
     return in.Check();
 }
 

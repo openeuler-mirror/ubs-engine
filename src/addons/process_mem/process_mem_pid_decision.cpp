@@ -1777,6 +1777,8 @@ bool ProcessMemPidDecision::CreateNumaDebt(pid_t pid, uint64_t need, int srcNuma
     ubse::mem::controller::UbseMemNumaCreateOpt opt;
     opt.highWatermark = kBorrowHighWatermark;
     opt.size = need;
+    opt.extraScoreNames = {kProcessMemPressureScoreName};
+    opt.extraNumaScoreNames = {kProcessMemNumaScoreName};
     if (memcpy_s(opt.usrInfo, ubse::mem::controller::UBSE_MAX_USR_INFO_LEN, &usrInfo, sizeof(usrInfo)) != EOK) {
         UBSE_LOG_ERROR << "[process_mem] borrow round=" << roundNum << " pid=" << pid
                        << " slot_failed amount_gb=" << BytesToGbDouble(need) << " reason=memcpy_usrinfo";
@@ -3713,6 +3715,8 @@ uint32_t ProcessMemPidDecision::CreateReplacementDebt(const def::ReturnRequestIt
     ubse::mem::controller::UbseMemNumaCandidateOpt opt;
     opt.highWatermark = kBorrowHighWatermark;
     opt.size = item.size;
+    opt.extraScoreNames = {kProcessMemPressureScoreName};
+    opt.extraNumaScoreNames = {kProcessMemNumaScoreName};
     // 替换债不能落到旧借出节点：被动归还要的就是把内存从旧借出方腾走，排除其候选
     opt.slotIds = BuildReplacementCandidates(ctx.oldLenderNodeId);
     if (opt.slotIds.empty()) {

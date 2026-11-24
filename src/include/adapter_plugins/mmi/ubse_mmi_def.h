@@ -295,6 +295,13 @@ struct UbseMemNumaBorrowReq : public UbseMemFdBorrowReq {
     bool samePlanePrefer{false}; // true=同平面优先, false=同平面必须(当 srcSocket!=-1 时)
     UbseMemLenderLinkInfo linkInfo{};
     uint8_t usrInfo[UBSE_MAX_USR_INFO_LEN]; // 调用方私有数据，UBSE只负责保存，get时原样返回
+    // 算法扩展(插件自定义): 追加在默认过滤器/评分器链末尾, 名称需已通过
+    // UbseSchedExtRegisterFilter/UbseSchedExtRegisterScore 注册, 未注册的名称被忽略
+    std::vector<std::string> extraFilterNames;
+    std::vector<std::string> extraScoreNames;
+    // NUMA 评分器: opt-in 后影响已选 socket 内 NUMA 选择顺序, 名称需已通过
+    // UbseSchedExtRegisterNumaScore 注册, 未注册的名称被忽略
+    std::vector<std::string> extraNumaScoreNames;
     friend std::ostream& operator<<(std::ostream& os, const UbseMemNumaBorrowReq& obj);
 };
 

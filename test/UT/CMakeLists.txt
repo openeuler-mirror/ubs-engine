@@ -83,6 +83,7 @@ include_directories(
         ${SRC_DIR}/framework/com
         ${SRC_DIR}/framework/serde
         ${SRC_DIR}/framework/security
+        ${SRC_DIR}/framework/sched_ext
         ${SRC_DIR}/api_server
         ${SRC_DIR}/controllers/include
         ${SRC_DIR}/controllers/npu/vm_state_monitor

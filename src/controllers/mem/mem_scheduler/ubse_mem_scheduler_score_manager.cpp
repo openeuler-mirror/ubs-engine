@@ -14,6 +14,7 @@
 #include <algorithm>
 
 #include "ubse_logger.h"
+#include "ubse_mem_scheduler_ext_adapter.h"
 
 #include "scheduler_score/ubse_mem_scheduler_balance_score.h"
 #include "scheduler_score/ubse_mem_scheduler_borrow_bandwidth_score.h"
@@ -63,7 +64,11 @@ void SchedulerScoreManager::RegisterScore(std::unique_ptr<SchedulerScore> score)
 SchedulerScore* SchedulerScoreManager::FindScoreByName(const std::string& name) const
 {
     auto it = scoreMap_.find(name);
-    return (it != scoreMap_.end()) ? it->second : nullptr;
+    if (it != scoreMap_.end()) {
+        return it->second;
+    }
+    // 内置评分器未命中时回退到插件扩展注册表
+    return FindExtScore(name);
 }
 
 double SchedulerScoreManager::GetWeightFor(const std::string& name, const ScoreWeights& weights) const
@@ -95,7 +100,8 @@ double SchedulerScoreManager::GetWeightFor(const std::string& name, const ScoreW
     if (name == "SocketAffinityScore") {
         return weights.wAffinity;
     }
-    return 0.0;
+    // 插件扩展评分器使用注册时声明的默认权重
+    return GetExtScoreWeight(name);
 }
 
 UbseResult SchedulerScoreManager::ComputeWeightedScores(const std::vector<NodeInfo>& nodes,

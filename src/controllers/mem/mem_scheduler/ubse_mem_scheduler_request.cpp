@@ -162,6 +162,21 @@ SchedulerRequest SchedulerRequest::BuildFromNumaBorrow(const adapter_plugins::mm
             schedulerReq.filterNames_.emplace_back("SocketAffinityFilter");
         }
     }
+    // 插件自定义过滤器追加在默认链末尾; 与已有过滤器重名的(含内置名)跳过, 避免重复执行
+    for (const auto& filterName : req.extraFilterNames) {
+        if (std::find(schedulerReq.filterNames_.begin(), schedulerReq.filterNames_.end(), filterName) !=
+            schedulerReq.filterNames_.end()) {
+            UBSE_LOG_WARN << "extra filter name '" << filterName << "' duplicates default chain, skipped";
+            continue;
+        }
+        schedulerReq.filterNames_.emplace_back(filterName);
+    }
+    if (!req.extraScoreNames.empty()) {
+        schedulerReq.params_["extraScoreNames"] = req.extraScoreNames;
+    }
+    if (!req.extraNumaScoreNames.empty()) {
+        schedulerReq.params_["extraNumaScoreNames"] = req.extraNumaScoreNames;
+    }
 
     schedulerReq.requestMode_ = RequestMode::BORROW;
 
@@ -276,6 +291,18 @@ SchedulerRequest SchedulerRequest::SetupFromNodeConf(SchedulerRequest&& req, Sch
         req.scoreNames_.emplace_back("SocketAffinityScore");
         req.weights_.wAffinity = AFFINITY_SCORE_WEIGHT;
         req.weights_.wBalance -= AFFINITY_SCORE_WEIGHT;
+    }
+    // 插件自定义评分器追加在模式默认评分之后, 权重取注册时声明的默认值;
+    // 与已有评分器重名的(含内置名)跳过, 避免双重加权
+    auto extraScoreNames = req.GetParamOpt<std::vector<std::string>>("extraScoreNames");
+    if (extraScoreNames.has_value()) {
+        for (const auto& scoreName : *extraScoreNames) {
+            if (std::find(req.scoreNames_.begin(), req.scoreNames_.end(), scoreName) != req.scoreNames_.end()) {
+                UBSE_LOG_WARN << "extra score name '" << scoreName << "' duplicates default scores, skipped";
+                continue;
+            }
+            req.scoreNames_.emplace_back(scoreName);
+        }
     }
     return std::move(req);
 }

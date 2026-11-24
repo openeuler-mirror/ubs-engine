@@ -15,6 +15,7 @@
 
 #include "ubse_error.h"
 #include "ubse_logger.h"
+#include "ubse_mem_scheduler_ext_adapter.h"
 
 #include "scheduler_filter/ubse_mem_scheduler_config_consistency_filter.h"
 #include "scheduler_filter/ubse_mem_scheduler_free_memory_filter.h"
@@ -79,7 +80,11 @@ void SchedulerFilterManager::RegisterFilter(std::unique_ptr<SchedulerFilter> fil
 SchedulerFilter* SchedulerFilterManager::FindFilterByName(const std::string& name) const
 {
     auto it = filterMap_.find(name);
-    return (it != filterMap_.end()) ? it->second : nullptr;
+    if (it != filterMap_.end()) {
+        return it->second;
+    }
+    // 内置链未命中时回退到插件扩展注册表
+    return FindExtFilter(name);
 }
 
 UbseResult SchedulerFilterManager::FilterNodes(std::vector<NodeInfo>& nodes, const SchedulerRequest& request)

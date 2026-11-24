@@ -12,6 +12,7 @@
 #include <algorithm>
 
 #include "ubse_math_util.h"
+#include "ubse_mem_scheduler_ext_adapter.h"
 #include "ubse_mem_scheduler_impl.h"
 #include "ubse_node_controller.h"
 
@@ -284,6 +285,12 @@ UbseResult SchedulerImpl::SelectNumaByFreeMemory(const SchedulerRequest& request
     if (numaList.empty()) {
         return UBSE_ERROR;
     }
+    // 插件 NUMA 评分 opt-in 后重排 socket 内 NUMA 选择顺序; 失败视为请求失败, 与 socket score 一致
+    auto extRet = SortNumasByExtScore(*nodeInfo_, node.nodeId, node.socketId, request, numaList);
+    if (extRet == ExtNumaSortResult::kError) {
+        UBSE_LOG_ERROR << "Sort numas by ext score failed, nodeId=" << node.nodeId << ", socketId=" << node.socketId;
+        return UBSE_ERROR;
+    }
 
     uint64_t remaining = request.requestSize_;
     FillFromNumaList(numaList, node, request, algoResult, remaining);
@@ -326,6 +333,16 @@ UbseResult SchedulerImpl::SelectNumaByReliable(const SchedulerRequest& request, 
     }
     std::sort(providedNumas.begin(), providedNumas.end(), sortByBorrowerCount);
     std::sort(notProvidedNumas.begin(), notProvidedNumas.end(), sortByBorrowerCount);
+
+    // 插件 NUMA 评分 opt-in 后重排两组内 NUMA 选择顺序; 失败视为请求失败, 与 SelectNumaByFreeMemory 一致
+    auto reorderByExtScore = [&](std::vector<SchedulerNumaInfo*>& numaList) {
+        auto extRet = SortNumasByExtScore(*nodeInfo_, node.nodeId, node.socketId, request, numaList);
+        return extRet != ExtNumaSortResult::kError;
+    };
+    if (!reorderByExtScore(providedNumas) || !reorderByExtScore(notProvidedNumas)) {
+        UBSE_LOG_ERROR << "Sort numas by ext score failed, nodeId=" << node.nodeId << ", socketId=" << node.socketId;
+        return UBSE_ERROR;
+    }
 
     uint64_t remaining = request.requestSize_;
     FillFromNumaList(providedNumas, node, request, algoResult, remaining);

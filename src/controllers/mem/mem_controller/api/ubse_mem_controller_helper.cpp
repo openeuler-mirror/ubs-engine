@@ -130,6 +130,9 @@ UbseResult ConvertUbseMemNumaCreateReq(const std::string& name, const UbseMemBor
     numaBorrowReq.udsInfo.pid = 0;
     numaBorrowReq.udsInfo.username = borrower.username;
     numaBorrowReq.requestId = GenRequestId();
+    numaBorrowReq.extraFilterNames = opt.extraFilterNames;
+    numaBorrowReq.extraScoreNames = opt.extraScoreNames;
+    numaBorrowReq.extraNumaScoreNames = opt.extraNumaScoreNames;
     if (memcpy_s(numaBorrowReq.usrInfo, UBSE_MAX_USR_INFO_LEN, opt.usrInfo, UBSE_MAX_USR_INFO_LEN) != UBSE_OK) {
         UBSE_LOG_ERROR << "MemCopy fail when copy usrInfo, name is " << name;
         return UBSE_ERR_INVALID_ARG;
@@ -175,6 +178,9 @@ UbseResult ConvertUbseMemNumaCreateWithCandidateReq(const std::string& name, con
     numaBorrowReq.udsInfo.pid = 0;
     numaBorrowReq.udsInfo.username = borrower.username;
     numaBorrowReq.requestId = GenRequestId();
+    numaBorrowReq.extraFilterNames = opt.extraFilterNames;
+    numaBorrowReq.extraScoreNames = opt.extraScoreNames;
+    numaBorrowReq.extraNumaScoreNames = opt.extraNumaScoreNames;
     if (memcpy_s(numaBorrowReq.usrInfo, UBSE_MAX_USR_INFO_LEN, opt.usrInfo, UBSE_MAX_USR_INFO_LEN) != UBSE_OK) {
         UBSE_LOG_ERROR << "MemCopy fail when copy usrInfo, name is " << name;
         return UBSE_ERR_INVALID_ARG;

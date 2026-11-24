@@ -146,6 +146,8 @@ struct UbseNumaInfo {
     uint64_t mempool_available_cleared;   // OBMM当前可用的已清零内存量, 单位byte
     uint64_t mempool_available_uncleared; // OBMM当前可用的未清零内存量, 单位byte
     uint64_t timestamp;                   // 采集时间戳
+    // 插件扩展指标: moduleCode → 不透明字节载荷, 由插件提供者随节点信息上报, 核心仅透传不解释
+    std::map<uint16_t, std::string> extMetrics;
 };
 
 enum class UbseNodeClusterState

@@ -12,10 +12,14 @@
 
 #include "test_scheduler_fixture.h"
 
+#include "ubse_mem_scheduler_ext_util.h"
+#include "ubse_sched_ext_registry.h"
+
 namespace ubse::mem::scheduler::ut {
 namespace {
 
 using namespace ubse::common::def;
+using ubse::sched_ext::SchedExtRegistry;
 
 UbseMemNumaBorrowImportObj MakeNumaObj(const std::string& name, uint64_t size, int srcSocket = 36,
                                        uint32_t highWatermark = 100)
@@ -968,6 +972,483 @@ TEST_F(TestSchedulerEndToEnd, NumaBorrowPerformancePriority_ModePrecedence)
 
     ASSERT_FALSE(obj.algoResult.exportNumaInfos.empty());
     EXPECT_EQ(obj.algoResult.exportNumaInfos[0].nodeId, "2");
+}
+
+// ==================== NUMA + Ext Numa Score ====================
+
+namespace {
+
+constexpr uint16_t kExtNumaScoreModuleCode = 0x7001;
+constexpr char kExtNumaScoreName[] = "TestNumaScorePenalizeNuma0";
+
+// 使 numaId==0 代价最高、其余为 0，用于验证 SortNumasByExtScore 将受罚 NUMA 排后
+int TestNumaScorePenalizeNuma0(void* ctx, const UbseSchedExtRequestView* request, const UbseSchedExtSocketView* socket,
+                               const UbseSchedExtNumaView* numa, double* cost, char* reason, size_t reasonLen)
+{
+    (void)ctx;
+    (void)request;
+    (void)socket;
+    (void)reason;
+    (void)reasonLen;
+    *cost = (numa->numaId == 0) ? 1.0 : 0.0;
+    return UBSE_SCHED_EXT_OK;
+}
+
+} // namespace
+
+/**
+ * @brief 用例: NumaBorrowWithoutNumaScorePicksFreestNuma
+ *
+ * 基线：未 opt-in NUMA 评分时，socket36 内按空闲降序选 NUMA（numa0 free=2GB > numa1 free=1GB）。
+ *
+ * 前置状态: 两节点已注册, 全互联链路, srcSocket=36
+ *
+ * 测试输入: UbseMemNumaBorrowImportObj{srcSocket:36, size:128MB, state:SCHEDULING}
+ *
+ * 操作步骤:
+ *   1. SetupTwoNodeEnv(nodeMap)
+ *   2. 构造 NUMA import obj(srcSocket=36), 调用 MemoryObjChangeHandler
+ *
+ * 预期输出:
+ *   1. 返回值 == UBSE_OK
+ *   2. exportNumaInfos[0].nodeId == "2"
+ *   3. exportNumaInfos[0].numaId == 0（空闲最大者优先）
+ */
+TEST_F(TestSchedulerEndToEnd, NumaBorrowWithoutNumaScorePicksFreestNuma)
+{
+    std::unordered_map<std::string, UbseNodeInfo> nodeMap;
+    SetupTwoNodeEnv(nodeMap);
+    auto& impl = SchedulerImpl::GetInstance();
+
+    auto obj = MakeNumaObj("numa-freest-baseline", BYTE_128MB, 36);
+    ASSERT_EQ(impl.MemoryObjChangeHandler(obj), UBSE_OK);
+
+    ASSERT_FALSE(obj.algoResult.exportNumaInfos.empty());
+    EXPECT_EQ(obj.algoResult.exportNumaInfos[0].nodeId, "2");
+    EXPECT_EQ(obj.algoResult.exportNumaInfos[0].numaId, 0);
+}
+
+/**
+ * @brief 用例: NumaBorrowWithNumaScorePenalizesNuma0
+ *
+ * opt-in NUMA 评分：注册使 numaId==0 代价最高的 NUMA score，请求携带 extraNumaScoreNames。
+ * SortNumasByExtScore 按代价升序重排，受罚的 numa0 排后，选中的借出 NUMA 应为 numa1。
+ *
+ * 前置状态: 两节点已注册, 全互联链路, srcSocket=36, NUMA score 已注册(moduleCode=0x7001)
+ *
+ * 测试输入: UbseMemNumaBorrowImportObj{srcSocket:36, extraNumaScoreNames:["TestNumaScorePenalizeNuma0"], state:SCHEDULING}
+ *
+ * 操作步骤:
+ *   1. 注册 NUMA score
+ *   2. SetupTwoNodeEnv(nodeMap)
+ *   3. 构造 NUMA import obj(srcSocket=36, extraNumaScoreNames), 调用 MemoryObjChangeHandler
+ *   4. 注销 NUMA score
+ *
+ * 预期输出:
+ *   1. 返回值 == UBSE_OK
+ *   2. exportNumaInfos[0].nodeId == "2"
+ *   3. exportNumaInfos[0].numaId == 1（受罚的 numa0 被排后）
+ */
+TEST_F(TestSchedulerEndToEnd, NumaBorrowWithNumaScorePenalizesNuma0)
+{
+    auto& registry = SchedExtRegistry::GetInstance();
+    ASSERT_EQ(registry.RegisterNumaScore(kExtNumaScoreModuleCode, kExtNumaScoreName, 1.0, TestNumaScorePenalizeNuma0,
+                                         nullptr),
+              UBSE_SCHED_EXT_OK);
+
+    std::unordered_map<std::string, UbseNodeInfo> nodeMap;
+    SetupTwoNodeEnv(nodeMap);
+    auto& impl = SchedulerImpl::GetInstance();
+
+    auto obj = MakeNumaObj("numa-ext-score", BYTE_128MB, 36);
+    obj.req.extraNumaScoreNames = {kExtNumaScoreName};
+    ASSERT_EQ(impl.MemoryObjChangeHandler(obj), UBSE_OK);
+
+    ASSERT_FALSE(obj.algoResult.exportNumaInfos.empty());
+    EXPECT_EQ(obj.algoResult.exportNumaInfos[0].nodeId, "2");
+    EXPECT_EQ(obj.algoResult.exportNumaInfos[0].numaId, 1);
+
+    registry.UnregisterAll(kExtNumaScoreModuleCode);
+}
+
+// ==================== Ext Score 读取请求参数 ====================
+
+namespace {
+
+constexpr uint16_t kExtParamModuleCode = 0x7002;
+constexpr char kExtParamScoreName[] = "TestScoreReadsRequestParams";
+
+struct CapturedRequestParams {
+    int paramCount = 0;
+    bool affinitySocketIdVisible = false;
+    int affinitySocketId = -1;
+    bool linkInfoVisible = false;
+    std::string linkInfoValue;
+    bool lenderInfosVisible = false;
+    bool candidateNodeListVisible = false;
+};
+
+// 校验请求视图 params 数组投影 + 解析 helper: 捕获决策参数供测试断言
+int TestScoreReadsRequestParams(void* ctx, const UbseSchedExtRequestView* request, const UbseSchedExtSocketView* socket,
+                                double* cost, char* reason, size_t reasonLen)
+{
+    (void)socket;
+    (void)reason;
+    (void)reasonLen;
+    auto* captured = static_cast<CapturedRequestParams*>(ctx);
+    captured->paramCount = static_cast<int>(request->paramCount);
+
+    const auto* p = UbseSchedExtFindParam(request, "affinitySocketId");
+    captured->affinitySocketIdVisible = (p != nullptr && p->type == UBSE_SCHED_EXT_PARAM_INT);
+    captured->affinitySocketId = UbseSchedExtParamToInt(p);
+
+    p = UbseSchedExtFindParam(request, "linkInfo");
+    if (p != nullptr && p->type == UBSE_SCHED_EXT_PARAM_LINK_INFO) {
+        UbseSchedExtToken fields[3]; // lenderNode lenderSocketId lenderPort
+        size_t n = UbseSchedExtSplit(p->value, p->valueLen, '\t', fields, 3);
+        captured->linkInfoVisible = (n == 3);
+        if (n == 3) {
+            captured->linkInfoValue = std::string(fields[0].ptr, fields[0].len) + "\t" +
+                                      std::string(fields[1].ptr, fields[1].len) + "\t" +
+                                      std::string(fields[2].ptr, fields[2].len);
+        }
+    }
+
+    p = UbseSchedExtFindParam(request, "lenderInfos");
+    if (p != nullptr && p->type == UBSE_SCHED_EXT_PARAM_LENDER_INFO_LIST) {
+        UbseSchedExtToken records[4];
+        size_t n = UbseSchedExtSplit(p->value, p->valueLen, '\n', records, 4);
+        if (n > 0) {
+            UbseSchedExtToken fields[5]; // nodeId socketId numaId portId size
+            size_t nf = UbseSchedExtSplit(records[0].ptr, records[0].len, '\t', fields, 5);
+            captured->lenderInfosVisible = (nf == 5 && std::string(fields[0].ptr, fields[0].len) == "2");
+        }
+    }
+
+    p = UbseSchedExtFindParam(request, "candidateNodeList");
+    if (p != nullptr && p->type == UBSE_SCHED_EXT_PARAM_STR_LIST) {
+        UbseSchedExtToken records[8];
+        captured->candidateNodeListVisible = (UbseSchedExtSplit(p->value, p->valueLen, '\n', records, 8) > 0);
+    }
+
+    *cost = 0.0;
+    return UBSE_SCHED_EXT_OK;
+}
+
+} // namespace
+
+/**
+ * @brief 用例: ExtScoreReadsRequestParams
+ *
+ * 验证 sched_ext 请求视图的 params 数组把决策参数投影给插件回调:
+ * srcSocket→affinitySocketId(INT), linkInfo→linkInfo(LINK_INFO 扁平编码),
+ * lenderLocs/sizes→lenderInfos(LENDER_INFO_LIST), candidateNodeList→合成键 candidateNodeList。
+ *
+ * 前置状态: 两节点已注册, 全互联链路, socket score 已注册(moduleCode=0x7002)
+ *
+ * 测试输入: UbseMemNumaBorrowImportObj{srcSocket:36, linkInfo:{lenderNode:"2",lenderSocketId:36},
+ *           lenderLocs:[{nodeId:"2",numaId:0}], lenderSizes:[128MB], candidateNodeList:["2"],
+ *           extraScoreNames:["TestScoreReadsRequestParams"], state:SCHEDULING}
+ *
+ * 操作步骤:
+ *   1. 注册 socket score(ctx=&captured)
+ *   2. SetupTwoNodeEnv(nodeMap)
+ *   3. 构造带全参数的 NUMA import obj, 调用 MemoryObjChangeHandler
+ *   4. 注销 score
+ *
+ * 预期输出:
+ *   1. 返回值 == UBSE_OK
+ *   2. captured.paramCount > 0
+ *   3. affinitySocketId 可见且 == 36
+ *   4. linkInfo 可见, 值为 "2\t36\t"(无效 lenderPort 编码为空字段)
+ *   5. lenderInfos 可见
+ *   6. candidateNodeList(合成键)可见
+ */
+TEST_F(TestSchedulerEndToEnd, ExtScoreReadsRequestParams)
+{
+    CapturedRequestParams captured;
+    auto& registry = SchedExtRegistry::GetInstance();
+    ASSERT_EQ(
+        registry.RegisterScore(kExtParamModuleCode, kExtParamScoreName, 1.0, TestScoreReadsRequestParams, &captured),
+        UBSE_SCHED_EXT_OK);
+
+    std::unordered_map<std::string, UbseNodeInfo> nodeMap;
+    SetupTwoNodeEnv(nodeMap);
+    auto& impl = SchedulerImpl::GetInstance();
+
+    auto obj = MakeNumaObj("ext-score-params", BYTE_128MB, 36);
+    obj.req.linkInfo.lenderNode = "2";
+    obj.req.linkInfo.lenderSocketId = 36;
+    obj.req.lenderLocs = {{"2", 0}};
+    obj.req.lenderSizes = {BYTE_128MB};
+    obj.req.candidateNodeList = {"2"};
+    obj.req.extraScoreNames = {kExtParamScoreName};
+    ASSERT_EQ(impl.MemoryObjChangeHandler(obj), UBSE_OK);
+
+    EXPECT_GT(captured.paramCount, 0);
+    EXPECT_TRUE(captured.affinitySocketIdVisible);
+    EXPECT_EQ(captured.affinitySocketId, 36);
+    EXPECT_TRUE(captured.linkInfoVisible);
+    EXPECT_EQ(captured.linkInfoValue, "2\t36\t");
+    EXPECT_TRUE(captured.lenderInfosVisible);
+    EXPECT_TRUE(captured.candidateNodeListVisible);
+
+    registry.UnregisterAll(kExtParamModuleCode);
+}
+
+// ==================== ProcessMem 风格 NUMA 压力评分 ====================
+
+namespace {
+
+constexpr uint16_t kPressureModuleCode = 0x7003;
+// 与 process_mem::decision::kProcessMemNumaScoreName / kProcessMemPressureScoreName 同名同语义。
+// 使用字面量而非包含 process_mem 决策头: 该插件为 dlopen SHARED 插件, 其头文件依赖
+// IPC/RPC/mempooling 运行时而无法在 mem_scheduler UT 内实例化, 这里注册同公式的忠实副本。
+constexpr char kProcessMemNumaScoreName[] = "ProcessMemNumaScore";
+constexpr char kProcessMemPressureScoreName[] = "ProcessMemPressureScore";
+constexpr uint64_t kPressuredNumaGap = 512ULL * 1024 * 1024; // 512MB 压力缺口
+constexpr uint64_t kLighterNumaGap = 256ULL * 1024 * 1024;   // 256MB 压力缺口
+
+// 与 process_mem_plugin.cpp GetNumaReserveGap 同语义: 按 moduleCode 从 NUMA 视图
+// 插件指标中读回压力缺口, 无该指标返回 0
+uint64_t TestReadNumaGap(const UbseSchedExtNumaView& numa)
+{
+    for (size_t i = 0; i < numa.metricCount; ++i) {
+        const auto& metric = numa.metrics[i];
+        if (metric.moduleCode != kPressureModuleCode || metric.payload == nullptr ||
+            metric.payloadLen != sizeof(uint64_t)) {
+            continue;
+        }
+        uint64_t gap = 0;
+        memcpy(&gap, metric.payload, sizeof(gap));
+        return gap;
+    }
+    return 0;
+}
+
+// 与 process_mem_plugin.cpp ProcessMemPressureScore 同公式: socket 内各 NUMA 缺口求和,
+// cost = reserve/(reserve+free), 越接近压力线的 socket 代价越高
+int TestProcessMemStyleSocketPressureScore(void* ctx, const UbseSchedExtRequestView* request,
+                                           const UbseSchedExtSocketView* socket, double* cost, char* reason,
+                                           size_t reasonLen)
+{
+    (void)ctx;
+    (void)request;
+    (void)reason;
+    (void)reasonLen;
+    if (socket == nullptr || cost == nullptr || socket->numas == nullptr || socket->numaCount == 0) {
+        return UBSE_SCHED_EXT_OK;
+    }
+    uint64_t reserve = 0;
+    uint64_t free = 0;
+    for (size_t i = 0; i < socket->numaCount; ++i) {
+        reserve += TestReadNumaGap(socket->numas[i]);
+        free += socket->numas[i].memFree;
+    }
+    *cost = reserve == 0 ? 0.0 : static_cast<double>(reserve) / static_cast<double>(reserve + free);
+    return UBSE_SCHED_EXT_OK;
+}
+
+// 与 process_mem_plugin.cpp ProcessMemNumaScore 同公式: 单 NUMA cost = gap/(gap+free),
+// 越高越先被排后, 影响 socket 内 NUMA 选择顺序
+int TestProcessMemStyleNumaScore(void* ctx, const UbseSchedExtRequestView* request,
+                                 const UbseSchedExtSocketView* socket, const UbseSchedExtNumaView* numa, double* cost,
+                                 char* reason, size_t reasonLen)
+{
+    (void)ctx;
+    (void)request;
+    (void)socket;
+    (void)reason;
+    (void)reasonLen;
+    if (numa == nullptr || cost == nullptr) {
+        return UBSE_SCHED_EXT_OK;
+    }
+    uint64_t gap = TestReadNumaGap(*numa);
+    *cost = gap == 0 ? 0.0 : static_cast<double>(gap) / static_cast<double>(gap + numa->memFree);
+    return UBSE_SCHED_EXT_OK;
+}
+
+// 按 process_mem 采集侧编码向指定 NUMA 注入压力缺口 ext metric(8 字节原始载荷)
+void TestInjectNumaGap(std::unordered_map<std::string, UbseNodeInfo>& nodeMap, const std::string& nodeId,
+                       uint32_t numaId, uint64_t gap)
+{
+    const std::string gapBytes(reinterpret_cast<const char*>(&gap), sizeof(gap));
+    nodeMap[nodeId].numaInfos[ubse::nodeController::UbseNumaLocation{nodeId, numaId}].extMetrics[kPressureModuleCode] =
+        gapBytes;
+}
+
+// 注册 process_mem 同名的 socket 压力评分 + NUMA 压力评分(同公式副本)
+void RegisterProcessMemStyleScores(SchedExtRegistry& registry)
+{
+    ASSERT_EQ(registry.RegisterScore(kPressureModuleCode, kProcessMemPressureScoreName, 1.0,
+                                     TestProcessMemStyleSocketPressureScore, nullptr),
+              UBSE_SCHED_EXT_OK);
+    ASSERT_EQ(registry.RegisterNumaScore(kPressureModuleCode, kProcessMemNumaScoreName, 1.0,
+                                         TestProcessMemStyleNumaScore, nullptr),
+              UBSE_SCHED_EXT_OK);
+}
+
+} // namespace
+
+/**
+ * @brief 用例: ProcessMemStyleNumaScoreAvoidsPressuredNuma
+ *
+ * 验证 process_mem NUMA 压力评分的决策效果: 节点2 numa0 注入 512MB 压力缺口 ext metric
+ * (经 mock GetAllNodes → UpdateAllNumaMemInfo → UpdateExtMetrics 进调度缓存),
+ * 注册同名 "ProcessMemNumaScore" 评分器, 请求 opt-in extraNumaScoreNames。
+ * 基线 numa0 free=2GB > numa1 free=1GB 会选 numa0; 压力评分下 numa0 cost≈0.2 > numa1 cost=0,
+ * SortNumasByExtScore 将 numa0 排后, 选中的借出 NUMA 应为 numa1。
+ *
+ * 前置状态: 两节点已注册, 全互联链路, srcSocket=36, NUMA score "ProcessMemNumaScore"
+ *           已注册(moduleCode=0x7003), 节点2 numa0 带 512MB 压力缺口 ext metric
+ *
+ * 测试输入: UbseMemNumaBorrowImportObj{srcSocket:36, extraNumaScoreNames:["ProcessMemNumaScore"], state:SCHEDULING}
+ *
+ * 操作步骤:
+ *   1. 注册 NUMA score(同名)
+ *   2. 构造两节点 nodeMap, 全互联; 注入节点2 numa0 压力 ext metric
+ *   3. NodeObjChangeHandler 注册两节点, SetupMockNodeMap 挂 mock GetAllNodes
+ *   4. 构造 NUMA import obj(srcSocket=36, extraNumaScoreNames), 调用 MemoryObjChangeHandler
+ *   5. 注销 NUMA score
+ *
+ * 预期输出:
+ *   1. 返回值 == UBSE_OK
+ *   2. exportNumaInfos[0].nodeId == "2"
+ *   3. exportNumaInfos[0].numaId == 1(带压力缺口的 numa0 被排后, 选空闲 numa1)
+ */
+TEST_F(TestSchedulerEndToEnd, ProcessMemStyleNumaScoreAvoidsPressuredNuma)
+{
+    auto& registry = SchedExtRegistry::GetInstance();
+    ASSERT_EQ(registry.RegisterNumaScore(kPressureModuleCode, kProcessMemNumaScoreName, 1.0,
+                                         TestProcessMemStyleNumaScore, nullptr),
+              UBSE_SCHED_EXT_OK);
+
+    std::unordered_map<std::string, UbseNodeInfo> nodeMap;
+    nodeMap = CreateNodeMap(2);
+    AddFullMeshPeers(nodeMap);
+    TestInjectNumaGap(nodeMap, "2", 0, kPressuredNumaGap);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["2"]);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["1"]);
+    SetupMockNodeMap(nodeMap);
+
+    auto& impl = SchedulerImpl::GetInstance();
+    auto obj = MakeNumaObj("pm-pressure-sort", BYTE_128MB, 36);
+    obj.req.extraNumaScoreNames = {kProcessMemNumaScoreName};
+    ASSERT_EQ(impl.MemoryObjChangeHandler(obj), UBSE_OK);
+
+    ASSERT_FALSE(obj.algoResult.exportNumaInfos.empty());
+    EXPECT_EQ(obj.algoResult.exportNumaInfos[0].nodeId, "2");
+    EXPECT_EQ(obj.algoResult.exportNumaInfos[0].numaId, 1);
+
+    registry.UnregisterAll(kPressureModuleCode);
+}
+
+/**
+ * @brief 用例: ProcessMemPressureCleanNodeSocketWins
+ *
+ * 跨节点验证: 借出节点2的所有 socket 的 NUMA 都带压力缺口, 借出节点3 无任何压力。
+ * socket 压力评分("ProcessMemPressureScore")使节点2 socket36 代价高、节点3 socket36 代价为 0,
+ * 决策应选择无压力节点3 的 socket; NUMA 评分在节点3 内无缺口, 退化为按空闲降序选 numa0。
+ *
+ * 前置状态: 三节点已注册(节点1借入, 节点2/3借出), 全互联链路, srcSocket=36, socket+NUMA
+ *           压力评分均已注册(moduleCode=0x7003), 节点2 四个 NUMA 均带 512MB 压力缺口
+ *
+ * 测试输入: UbseMemNumaBorrowImportObj{srcSocket:36, extraScoreNames:["ProcessMemPressureScore"],
+ *           extraNumaScoreNames:["ProcessMemNumaScore"], state:SCHEDULING}
+ *
+ * 操作步骤:
+ *   1. 注册 socket+NUMA 压力评分(同名副本)
+ *   2. 构造三节点 nodeMap, 全互联; 注入节点2 全部四个 NUMA 压力缺口
+ *   3. NodeObjChangeHandler 注册三节点, SetupMockNodeMap 挂 mock GetAllNodes
+ *   4. 构造 NUMA import obj(srcSocket=36, opt-in 两个评分), 调用 MemoryObjChangeHandler
+ *   5. 注销评分
+ *
+ * 预期输出:
+ *   1. 返回值 == UBSE_OK
+ *   2. exportNumaInfos[0].nodeId == "3"(无压力节点的 socket 被选中)
+ *   3. exportNumaInfos[0].numaId == 0(节点3 内无压力, 按空闲降序选 numa0)
+ */
+TEST_F(TestSchedulerEndToEnd, ProcessMemPressureCleanNodeSocketWins)
+{
+    auto& registry = SchedExtRegistry::GetInstance();
+    RegisterProcessMemStyleScores(registry);
+
+    std::unordered_map<std::string, UbseNodeInfo> nodeMap;
+    nodeMap = CreateNodeMap(3);
+    AddFullMeshPeers(nodeMap);
+    TestInjectNumaGap(nodeMap, "2", 0, kPressuredNumaGap);
+    TestInjectNumaGap(nodeMap, "2", 1, kPressuredNumaGap);
+    TestInjectNumaGap(nodeMap, "2", 2, kPressuredNumaGap);
+    TestInjectNumaGap(nodeMap, "2", 3, kPressuredNumaGap);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["2"]);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["3"]);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["1"]);
+    SetupMockNodeMap(nodeMap);
+
+    auto& impl = SchedulerImpl::GetInstance();
+    auto obj = MakeNumaObj("pm-clean-node", BYTE_128MB, 36);
+    obj.req.extraScoreNames = {kProcessMemPressureScoreName};
+    obj.req.extraNumaScoreNames = {kProcessMemNumaScoreName};
+    ASSERT_EQ(impl.MemoryObjChangeHandler(obj), UBSE_OK);
+
+    ASSERT_FALSE(obj.algoResult.exportNumaInfos.empty());
+    EXPECT_EQ(obj.algoResult.exportNumaInfos[0].nodeId, "3");
+    EXPECT_EQ(obj.algoResult.exportNumaInfos[0].numaId, 0);
+
+    registry.UnregisterAll(kPressureModuleCode);
+}
+
+/**
+ * @brief 用例: ProcessMemPressureStillPicksFreeNuma
+ *
+ * 两个借出节点(节点2/3)的 socket 上都有压力 NUMA(节点2 numa0 缺口 256MB, 节点3 numa0
+ * 缺口 512MB), 但各 socket 内均有无压力的 numa1。socket 压力评分下节点2 socket36 代价更低
+ * 被选中; NUMA 评分把带缺口的 numa0 排后, 决策结果应由无压力的 numa1 提供内存。
+ *
+ * 前置状态: 三节点已注册(节点1借入, 节点2/3借出), 全互联链路, srcSocket=36, socket+NUMA
+ *           压力评分均已注册(moduleCode=0x7003), 节点2/3 的 socket36 numa0 带压力缺口
+ *
+ * 测试输入: UbseMemNumaBorrowImportObj{srcSocket:36, extraScoreNames:["ProcessMemPressureScore"],
+ *           extraNumaScoreNames:["ProcessMemNumaScore"], state:SCHEDULING}
+ *
+ * 操作步骤:
+ *   1. 注册 socket+NUMA 压力评分(同名副本)
+ *   2. 构造三节点 nodeMap, 全互联; 注入节点2 numa0(256MB)、节点3 numa0(512MB)压力缺口
+ *   3. NodeObjChangeHandler 注册三节点, SetupMockNodeMap 挂 mock GetAllNodes
+ *   4. 构造 NUMA import obj(srcSocket=36, opt-in 两个评分), 调用 MemoryObjChangeHandler
+ *   5. 注销评分
+ *
+ * 预期输出:
+ *   1. 返回值 == UBSE_OK
+ *   2. exportNumaInfos[0].nodeId == "2"(socket 压力更低者)
+ *   3. exportNumaInfos[0].numaId == 1(带压力缺口的 numa0 被排后, 由无压力的 numa1 提供内存)
+ */
+TEST_F(TestSchedulerEndToEnd, ProcessMemPressureStillPicksFreeNuma)
+{
+    auto& registry = SchedExtRegistry::GetInstance();
+    RegisterProcessMemStyleScores(registry);
+
+    std::unordered_map<std::string, UbseNodeInfo> nodeMap;
+    nodeMap = CreateNodeMap(3);
+    AddFullMeshPeers(nodeMap);
+    TestInjectNumaGap(nodeMap, "2", 0, kLighterNumaGap);
+    TestInjectNumaGap(nodeMap, "3", 0, kPressuredNumaGap);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["2"]);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["3"]);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["1"]);
+    SetupMockNodeMap(nodeMap);
+
+    auto& impl = SchedulerImpl::GetInstance();
+    auto obj = MakeNumaObj("pm-free-numa", BYTE_128MB, 36);
+    obj.req.extraScoreNames = {kProcessMemPressureScoreName};
+    obj.req.extraNumaScoreNames = {kProcessMemNumaScoreName};
+    ASSERT_EQ(impl.MemoryObjChangeHandler(obj), UBSE_OK);
+
+    ASSERT_FALSE(obj.algoResult.exportNumaInfos.empty());
+    EXPECT_EQ(obj.algoResult.exportNumaInfos[0].nodeId, "2");
+    EXPECT_EQ(obj.algoResult.exportNumaInfos[0].numaId, 1);
+
+    registry.UnregisterAll(kPressureModuleCode);
 }
 
 } // namespace ubse::mem::scheduler::ut

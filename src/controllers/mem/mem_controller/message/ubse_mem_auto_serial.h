@@ -225,7 +225,10 @@ UBSE_SERIALIZE(::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq, ::ubse::adapt
                &::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq::highWatermark,
                &::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq::lowWatermark,
                &::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq::linkInfo,
-               &::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq::usrInfo)
+               &::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq::usrInfo,
+               &::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq::extraFilterNames,
+               &::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq::extraScoreNames,
+               &::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq::extraNumaScoreNames)
 
 UBSE_SERIALIZE(::ubse::adapter_plugins::mmi::UbseMemShareBorrowReq, ::ubse::adapter_plugins::mmi::UbseMemBaseBorrowReq,
                &::ubse::adapter_plugins::mmi::UbseMemShareBorrowReq::baseNodeId,
