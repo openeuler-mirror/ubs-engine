@@ -5276,15 +5276,15 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 枚举值 | 描述 |
 |--------|------|
-| UBSE_NOT_EXIST | 借用关系不存在 |
-| UBSE_CREATING | 正在创建中 |
-| UBSE_DELETING | 正在删除中 |
-| UBSE_EXIST | 创建成功 |
-| UBSE_ERR_ONLY_IMPORT | 只存在借入 |
-| UBSE_ERR_WAIT_UNEXPORT | 等待 unexport 执行 |
-| UBSE_ERR_ABNORMAL | 删除导入失败，账本与实际状态不一致；原阶段为创建中或已存在时，若迁移已终态且同名资源需归还重建，也返回该值，此时按 ubs_mem_shm_migrate 的 1044 处理（detach/delete 后重建） |
-| UBSE_MIGRATING | 共享内存迁移中，详细进度通过 `migrate_get` 查询 |
-| UBSE_END | 类型转换边界值，不表示任何内存状态 |
+| `UBSE_NOT_EXIST` | 借用关系不存在 |
+| `UBSE_CREATING` | 正在创建中 |
+| `UBSE_DELETING` | 正在删除中 |
+| `UBSE_EXIST` | 创建成功 |
+| `UBSE_ERR_ONLY_IMPORT` | 只存在借入 |
+| `UBSE_ERR_WAIT_UNEXPORT` | 等待 unexport 执行 |
+| `UBSE_ERR_ABNORMAL` | 删除导入失败，账本与实际状态不一致；原阶段为创建中或已存在时，若迁移已终态且同名资源需归还重建，也返回该值，此时按 ubs_mem_shm_migrate 的 1044 处理（detach/delete 后重建） |
+| `UBSE_MIGRATING` | 共享内存迁移中，详细进度通过 `migrate_get` 查询 |
+| `UBSE_END` | 类型转换边界值，不表示任何内存状态 |
 
 ---
 
@@ -5294,11 +5294,11 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 枚举值 | 描述 |
 |--------|------|
-| FD_BORROW | 文件描述符借用 |
-| NUMA_BORROW | NUMA 借用 |
-| ADDR_BORROW | 地址借用 |
-| SHM_BORROW | 共享内存借用 |
-| SHM_ATTACH | 共享内存附加 |
+| `FD_BORROW` | 文件描述符借用 |
+| `NUMA_BORROW` | NUMA 借用 |
+| `ADDR_BORROW` | 地址借用 |
+| `SHM_BORROW` | 共享内存借用 |
+| `SHM_ATTACH` | 共享内存附加 |
 
 ---
 
@@ -5308,9 +5308,9 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 枚举值 | 描述 |
 |--------|------|
-| MEM_DISTANCE_L0 | L0 对应直接 CPU 连线节点 |
-| MEM_DISTANCE_L1 | L1 对应通过 1 跳节点（暂不支持） |
-| MEM_DISTANCE_L2 | L2 对应超过 1 跳节点（暂不支持） |
+| `MEM_DISTANCE_L0` | L0 对应直接 CPU 连线节点 |
+| `MEM_DISTANCE_L1` | L1 对应通过 1 跳节点（暂不支持） |
+| `MEM_DISTANCE_L2` | L2 对应超过 1 跳节点（暂不支持） |
 
 ---
 
@@ -5322,10 +5322,10 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 描述 |
 |------|------|------|
-| name | `std::string` | 借用标识 |
-| importNodeId | `std::string` | 借入节点 ID |
-| realSize | `uint64_t` | 实际大小 |
-| stage | `UbseMemStage` | 借用阶段 |
+| `name` | `std::string` | 借用标识 |
+| `importNodeId` | `std::string` | 借入节点 ID |
+| `realSize` | `uint64_t` | 实际大小 |
+| `stage` | `UbseMemStage` | 借用阶段 |
 
 ---
 
@@ -5335,20 +5335,20 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 描述 |
 |------|------|------|
-| name | `std::string` | 资源名称标识 |
-| borrowNodeId | `std::string` | 借入节点 ID |
-| borrowSocketIdList | `std::vector<int>` | 借入 socket ID 列表 |
-| usrInfo | `uint8_t[UBSE_MAX_USR_INFO_LEN]` | 调用方私有数据 |
-| borrowMemId | `std::vector<uint64_t>` | 借入内存 ID 列表 |
-| lentNodeId | `std::string` | 借出节点 ID |
-| lentSocketIdList | `std::vector<int>` | 借出 socket ID 列表 |
-| lentNumaIdList | `std::vector<int16_t>` | 借出 NUMA ID 列表 |
-| lentNumaSizeList | `std::vector<uint64_t>` | 借出 NUMA 大小列表 |
-| lentMemId | `std::vector<uint64_t>` | 借出内存 ID 列表 |
-| size | `uint64_t` | 总借用内存大小 |
-| remoteNumaId | `int64_t` | 远端 NUMA ID |
-| uid | `uid_t` | 发起借用方运行用户的 UID |
-| username | `std::string` | 发起借用方运行用户的名称 |
+| `name` | `std::string` | 资源名称标识 |
+| `borrowNodeId` | `std::string` | 借入节点 ID |
+| `borrowSocketIdList` | `std::vector<int>` | 借入 socket ID 列表 |
+| `usrInfo` | `uint8_t[UBSE_MAX_USR_INFO_LEN]` | 调用方私有数据 |
+| `borrowMemId` | `std::vector<uint64_t>` | 借入内存 ID 列表 |
+| `lentNodeId` | `std::string` | 借出节点 ID |
+| `lentSocketIdList` | `std::vector<int>` | 借出 socket ID 列表 |
+| `lentNumaIdList` | `std::vector<int16_t>` | 借出 NUMA ID 列表 |
+| `lentNumaSizeList` | `std::vector<uint64_t>` | 借出 NUMA 大小列表 |
+| `lentMemId` | `std::vector<uint64_t>` | 借出内存 ID 列表 |
+| `size` | `uint64_t` | 总借用内存大小 |
+| `remoteNumaId` | `int64_t` | 远端 NUMA ID |
+| `uid` | `uid_t` | 发起借用方运行用户的 UID |
+| `username` | `std::string` | 发起借用方运行用户的名称 |
 
 ---
 
@@ -5358,12 +5358,12 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 默认值 | 描述 |
 |------|------|--------|------|
-| name | `std::string` | - | 资源名称标识 |
-| borrowNodeId | `std::string` | - | 借入节点 ID |
-| borrowSocketIdList | `std::vector<int>` | - | 借入 socket ID 列表 |
-| size | `uint64_t` | - | 总借用内存大小（字节） |
-| usrInfo | `uint8_t[UBSE_MAX_USR_INFO_LEN]` | - | 调用方私有数据 |
-| remoteNumaId | `int64_t` | `-1` | 远端 NUMA ID |
+| `name` | `std::string` | - | 资源名称标识 |
+| `borrowNodeId` | `std::string` | - | 借入节点 ID |
+| `borrowSocketIdList` | `std::vector<int>` | - | 借入 socket ID 列表 |
+| `size` | `uint64_t` | - | 总借用内存大小（字节） |
+| `usrInfo` | `uint8_t[UBSE_MAX_USR_INFO_LEN]` | - | 调用方私有数据 |
+| `remoteNumaId` | `int64_t` | `-1` | 远端 NUMA ID |
 
 ---
 
@@ -5373,10 +5373,10 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 描述 |
 |------|------|------|
-| nodeId | `std::string` | 节点 ID |
-| affinitySocketId | `int` | 可选，亲和 socket ID，-1 表示无效 |
-| uid | `uid_t` | 发起借用方运行用户的 UID |
-| username | `std::string` | 发起借用方运行用户的名称 |
+| `nodeId` | `std::string` | 节点 ID |
+| `affinitySocketId` | `int` | 可选，亲和 socket ID，-1 表示无效 |
+| `uid` | `uid_t` | 发起借用方运行用户的 UID |
+| `username` | `std::string` | 发起借用方运行用户的名称 |
 
 ---
 
@@ -5386,10 +5386,10 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 描述                                      |
 |------|------|-----------------------------------------|
-| slotId | `uint32_t` | 节点唯一标识                                  |
-| socketId | `uint32_t` | socket ID                               |
-| numaId | `uint64_t` | NUMA ID                                 |
-| size | `uint64_t` | 借出内存大小<br/>单位：Byte<br>取值范围：大于或等于 `4*1024*1024` |
+| `slotId` | `uint32_t` | 节点唯一标识                                  |
+| `socketId` | `uint32_t` | socket ID                               |
+| `numaId` | `uint64_t` | NUMA ID                                 |
+| `size` | `uint64_t` | 借出内存大小<br/>单位：Byte<br>取值范围：大于或等于 `4*1024*1024` |
 
 ---
 
@@ -5399,9 +5399,9 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 描述 |
 |------|------|------|
-| af | `int32_t` | 地址族 |
-| ipv4 | `struct in_addr` | IPv4 地址 |
-| ipv6 | `struct in6_addr` | IPv6 地址 |
+| `af` | `int32_t` | 地址族 |
+| `ipv4` | `struct in_addr` | IPv4 地址 |
+| `ipv6` | `struct in6_addr` | IPv6 地址 |
 
 ---
 
@@ -5411,11 +5411,11 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 描述 |
 |------|------|------|
-| slotId | `uint32_t` | 节点唯一标识 |
-| socketIdList | `std::vector<int16_t>` | socket ID 列表 |
-| numaIdList | `std::vector<int32_t>` | NUMA ID 列表 |
-| ips | `std::vector<UbseTopoIpAddress>` | IP 地址列表 |
-| hostName | `std::string` | 主机名 |
+| `slotId` | `uint32_t` | 节点唯一标识 |
+| `socketIdList` | `std::vector<int16_t>` | socket ID 列表 |
+| `numaIdList` | `std::vector<int32_t>` | NUMA ID 列表 |
+| `ips` | `std::vector<UbseTopoIpAddress>` | IP 地址列表 |
+| `hostName` | `std::string` | 主机名 |
 
 ---
 
@@ -5425,12 +5425,12 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 描述 |
 |------|------|------|
-| name | `std::string` | 借用标识 |
-| numaId | `int64_t` | 远端 NUMA ID |
-| exportNode | `UbseTopoNode` | 借出节点 |
-| importNode | `UbseTopoNode` | 借入节点 |
-| size | `uint64_t` | 借用大小 |
-| usrInfo | `uint8_t[UBSE_MAX_USR_INFO_LEN]` | 调用方私有数据 |
+| `name` | `std::string` | 借用标识 |
+| `numaId` | `int64_t` | 远端 NUMA ID |
+| `exportNode` | `UbseTopoNode` | 借出节点 |
+| `importNode` | `UbseTopoNode` | 借入节点 |
+| `size` | `uint64_t` | 借用大小 |
+| `usrInfo` | `uint8_t[UBSE_MAX_USR_INFO_LEN]` | 调用方私有数据 |
 
 ---
 
@@ -5440,19 +5440,19 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 描述 |
 |------|------|------|
-| nodeId | `std::string` | 节点 ID |
-| hostName | `std::string` | 主机名 |
-| numaId | `uint32_t` | NUMA ID |
-| socketId | `uint32_t` | socket ID |
-| mReservedMemRatio | `uint64_t` | 预留内存比例 |
-| memTotal | `uint64_t` | 总内存量 |
-| memFree | `uint64_t` | 空闲内存量 |
-| nrHugepages | `uint64_t` | 2M 大页数量 |
-| freeHugepages | `uint64_t` | 2M 大页空闲数量 |
-| usedHugepages | `uint64_t` | 2M 大页已用数量 |
-| timestamp | `uint64_t` | 数据采集的时间戳 |
-| memLent | `uint64_t` | 借出内存量 |
-| memShared | `uint64_t` | 共享内存量 |
+| `nodeId` | `std::string` | 节点 ID |
+| `hostName` | `std::string` | 主机名 |
+| `numaId` | `uint32_t` | NUMA ID |
+| `socketId` | `uint32_t` | socket ID |
+| `mReservedMemRatio` | `uint64_t` | 预留内存比例 |
+| `memTotal` | `uint64_t` | 总内存量 |
+| `memFree` | `uint64_t` | 空闲内存量 |
+| `nrHugepages` | `uint64_t` | 2M 大页数量 |
+| `freeHugepages` | `uint64_t` | 2M 大页空闲数量 |
+| `usedHugepages` | `uint64_t` | 2M 大页已用数量 |
+| `timestamp` | `uint64_t` | 数据采集的时间戳 |
+| `memLent` | `uint64_t` | 借出内存量 |
+| `memShared` | `uint64_t` | 共享内存量 |
 
 ---
 
@@ -5462,10 +5462,10 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 描述                                      |
 |------|------|-----------------------------------------|
-| size | `uint64_t` | 借出内存大小<br>单位:Byte<br>取值范围：大于或等于 `4*1024*1024` |
-| distance | `UbseMemDistance` | 内存距离                                    |
-| highWatermark | `size_t` | 内存使用量百分比                                |
-| usrInfo | `uint8_t[UBSE_MAX_USR_INFO_LEN]` | 调用方私有数据                                 |
+| `size` | `uint64_t` | 借出内存大小<br>单位:Byte<br>取值范围：大于或等于 `4*1024*1024` |
+| `distance` | `UbseMemDistance` | 内存距离                                    |
+| `highWatermark` | `size_t` | 内存使用量百分比                                |
+| `usrInfo` | `uint8_t[UBSE_MAX_USR_INFO_LEN]` | 调用方私有数据                                 |
 
 ---
 
@@ -5477,7 +5477,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 描述 |
 |------|------|------|
-| slotIds | `std::vector<std::string>` | 候选借出节点范围 |
+| `slotIds` | `std::vector<std::string>` | 候选借出节点范围 |
 
 ---
 
@@ -5487,8 +5487,8 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 默认值 | 描述                                    |
 |------|------|--------|---------------------------------------|
-| addr | `uint64_t` | `0` | 借用的进程虚拟地址                             |
-| size | `uint64_t` | `0` | 该段地址借入大小，单位 Byte |
+| `addr` | `uint64_t` | `0` | 借用的进程虚拟地址                             |
+| `size` | `uint64_t` | `0` | 该段地址借入大小，单位 Byte |
 
 ---
 
@@ -5498,10 +5498,10 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 描述 |
 |------|------|------|
-| slotId | `uint32_t` | 节点唯一标识 |
-| socketId | `int` | 内存申请借出方节点 socket 信息，-1 表示无效 |
-| pid | `uint64_t` | 借出进程 PID |
-| vaLists | `std::vector<UbseMemAddrBorrowLocAndSizeByPid>` | 借用地址段 |
+| `slotId` | `uint32_t` | 节点唯一标识 |
+| `socketId` | `int` | 内存申请借出方节点 socket 信息，-1 表示无效 |
+| `pid` | `uint64_t` | 借出进程 PID |
+| `vaLists` | `std::vector<UbseMemAddrBorrowLocAndSizeByPid>` | 借用地址段 |
 
 ---
 
@@ -5511,11 +5511,11 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 | 字段 | 类型 | 描述 |
 |------|------|------|
-| name | `std::string` | 借用标识 |
-| numaId | `int64_t` | 远端 NUMA ID |
-| lender | `UbseMemProcessLender` | 借出节点 |
-| importNode | `UbseTopoNode` | 借入节点 |
-| size | `uint64_t` | 借用大小 |
+| `name` | `std::string` | 借用标识 |
+| `numaId` | `int64_t` | 远端 NUMA ID |
+| `lender` | `UbseMemProcessLender` | 借出节点 |
+| `importNode` | `UbseTopoNode` | 借入节点 |
+| `size` | `uint64_t` | 借用大小 |
 
 ---
 
