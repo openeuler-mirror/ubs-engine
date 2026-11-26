@@ -187,6 +187,9 @@ VmResult MemFragmentationMsg::Deserialize()
 
         size_t pageInfoSize = 0;
         in >> pageInfoSize;
+        if (!in.Check() || pageInfoSize > MAX_NUMA_NUM) {
+            return VM_ERROR_INVAL;
+        }
         for (size_t j = 0; j < pageInfoSize; j++) {
             uint64_t pageType = 0;
             NumaPageData pageData{};
@@ -194,6 +197,9 @@ VmResult MemFragmentationMsg::Deserialize()
             in >> pageData.pageSize;
             in >> pageData.hugePageTotal;
             in >> pageData.hugePageFree;
+            if (!in.Check()) {
+                return VM_ERROR;
+            }
             info.metaData.numaPageInfo[pageType] = pageData;
         }
 
@@ -875,21 +881,27 @@ VmResult MemFragmentationMemBorrowExecuteOutputMsg::Deserialize()
     VmDeSerialization in(mInputRawData, mInputRawDataSize);
     size_t size;
     in >> size;
-    if (!in.Check()) {
-        return VM_ERROR;
+    if (!in.Check() || size > MAX_BORROW_ID_COUNT) {
+        return VM_ERROR_INVAL;
     }
     for (size_t i = 0; i < size; i++) {
         std::string tmp;
         in >> tmp;
+        if (!in.Check()) {
+            return VM_ERROR;
+        }
         outputMsg_.borrowIds.push_back(tmp);
     }
     in >> size;
-    if (!in.Check()) {
-        return VM_ERROR;
+    if (!in.Check() || size > MAX_BORROW_ID_COUNT) {
+        return VM_ERROR_INVAL;
     }
     for (size_t i = 0; i < size; i++) {
         uint16_t tmp = 0;
         in >> tmp;
+        if (!in.Check()) {
+            return VM_ERROR;
+        }
         outputMsg_.presentNumaIds.push_back(tmp);
     }
     if (!in.Check()) {
@@ -1194,6 +1206,9 @@ VmResult mem_fragmentation::MemFragmentationNodeInfoListMsg::Serialize()
 {
     VmSerialization out;
     auto nodeInfoListCount = nodeInfoList.size();
+    if (nodeInfoListCount > MAX_NODE_NUM) {
+        return VM_ERROR_INVAL;
+    }
     out << nodeInfoListCount;
     for (auto& [nodeId, numaInfos, isCurrent, isMaster, podId] : nodeInfoList) {
         out << nodeId;
@@ -1266,11 +1281,17 @@ VmResult mem_fragmentation::MemFragmentationNodeInfoListMsg::Deserialize()
             in >> numaInfo.metaData.memFree;
             size_t numaPageInfoSize{};
             in >> numaPageInfoSize;
+            if (!in.Check() || numaPageInfoSize > MAX_NUMA_NUM) {
+                return VM_ERROR_INVAL;
+            }
             for (size_t k = 0; k < numaPageInfoSize; k++) {
                 NumaPageData numaPageData{};
                 in >> numaPageData.pageSize;
                 in >> numaPageData.hugePageTotal;
                 in >> numaPageData.hugePageFree;
+                if (!in.Check()) {
+                    return VM_ERROR;
+                }
                 numaInfo.metaData.numaPageInfo[numaPageData.pageSize] = numaPageData;
             }
             nodeInfo.numaInfos.emplace_back(std::move(numaInfo));

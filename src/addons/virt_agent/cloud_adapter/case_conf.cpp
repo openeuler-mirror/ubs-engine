@@ -135,7 +135,7 @@ VmResult CaseConf::CaseAndOvercommitmentRatioDeserial(const std::string& data,
         std::vector<std::string> curConf;
         VmStringUtil::StrSplit(it, ":", curConf);
         if (curConf.size() != NO_2) {
-            UBSE_LOG_ERROR << "data parse failed, data: " << data;
+            UBSE_LOG_ERROR << "data parse failed, data: " << VmStringUtil::SanitizeLogStr(data);
             return VM_ERROR;
         }
         if (curConf[0] == "caseType") {
@@ -150,7 +150,7 @@ VmResult CaseConf::CaseAndOvercommitmentRatioDeserial(const std::string& data,
         return VM_OK;
     }
 
-    UBSE_LOG_ERROR << "data parse failed, data: " << data;
+    UBSE_LOG_ERROR << "data parse failed, data: " << VmStringUtil::SanitizeLogStr(data);
     return VM_ERROR;
 }
 
@@ -208,7 +208,7 @@ void CaseConf::RunQueryCaseConf()
                           << ", curOverCommitmentRatio=" << std::to_string(caseConf.overCommitmentRatio);
             break;
         }
-        UBSE_LOG_WARN << "Failed to set case, caseConf=" << caseConf.curCase
+        UBSE_LOG_WARN << "Failed to set case, caseConf=" << VmStringUtil::SanitizeLogStr(caseConf.curCase)
                       << ", overCommitmentRatio=" << std::to_string(caseConf.overCommitmentRatio);
         std::this_thread::sleep_for(std::chrono::seconds(WAIT_TIME));
     }
@@ -376,7 +376,7 @@ bool CaseConfParam::FromJson(const std::string& jsonString)
     caseConfParamMap.emplace("overCommitment", "");
 
     if (!VMJsonUtil::VMConvertJsonStr2Map(jsonString, caseConfParamMap)) {
-        UBSE_LOG_ERROR << "VMConvertJsonStr2Map error. Json:" << jsonString;
+        UBSE_LOG_ERROR << "VMConvertJsonStr2Map error. Json:" << VmStringUtil::SanitizeLogStr(jsonString);
         return false;
     }
 

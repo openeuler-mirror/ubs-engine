@@ -20,6 +20,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "vm_string_util.h"
 #include "vm_vector_util.h"
 
 namespace vm::mempooling {
@@ -36,7 +37,7 @@ struct SrcMemoryBorrowParam {
     {
         std::ostringstream oss;
         oss << "{";
-        oss << "srcNid:" << srcNid << ",";
+        oss << "srcNid:" << VmStringUtil::SanitizeLogStr(srcNid) << ",";
         oss << "srcSocketId:" << srcSocketId << ",";
         oss << "srcNumaId:" << srcNumaId << ",";
         oss << "uid:" << uid << ",";
@@ -59,7 +60,7 @@ struct DestMemoryBorrowParam {
     {
         std::ostringstream oss;
         oss << "{";
-        oss << "destNid:" << destNid << ",";
+        oss << "destNid:" << VmStringUtil::SanitizeLogStr(destNid) << ",";
         oss << "destSocketId:" << destSocketId << ",";
         oss << "destNumaId:[";
         oss << VectorUtil::VectorToString(destNumaId, ",");

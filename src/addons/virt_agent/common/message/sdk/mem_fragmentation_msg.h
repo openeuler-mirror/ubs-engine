@@ -621,7 +621,7 @@ struct BorrowParam {
     [[nodiscard]] std::string ToString() const
     {
         std::ostringstream oss;
-        oss << "nodeId=" << nodeId << ", numaMetaInfos=";
+        oss << "nodeId=" << VmStringUtil::SanitizeLogStr(nodeId) << ", numaMetaInfos=";
         for (const auto numaMetaInfo : numaMetaInfos) {
             oss << numaMetaInfo.ToString() << ",";
         }

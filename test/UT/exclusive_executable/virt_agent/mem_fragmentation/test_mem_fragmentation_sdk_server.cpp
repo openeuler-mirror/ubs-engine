@@ -1122,8 +1122,32 @@ TEST_F(TestMemFragmentationSdkServer, NodeAntiAffinity_ShouldReturnOk_WhenAllOpe
     context.requestId = 1;
     MOCKER(VirtMemFragSdk::DeserializeNodeAntiDictionary).stubs().will(returnValue(VM_OK));
     MOCKER(VirtMemFragSdk::UpdateAntiAffinityConfig).stubs().will(returnValue(VM_OK));
+    MOCKER(SendResponse).stubs().will(returnValue(VM_OK));
     EXPECT_EQ(VirtMemFragSdk::NodeAntiAffinity(req, context), VM_OK);
     delete[] req.buffer;
+    MOCKER(SendResponse).reset();
+    MOCKER(VirtMemFragSdk::DeserializeNodeAntiDictionary).reset();
+    MOCKER(VirtMemFragSdk::UpdateAntiAffinityConfig).reset();
+}
+
+/**
+ * @tc.name  : NodeAntiAffinity_ShouldReturnError_WhenSendResponseFailed
+ * @tc.number: NodeAntiAffinity_005
+ * @tc.desc  : 当SendResponse失败时，函数返回失败
+ */
+TEST_F(TestMemFragmentationSdkServer, NodeAntiAffinity_ShouldReturnError_WhenSendResponseFailed)
+{
+    UbseIpcMessage req;
+    req.buffer = new uint8_t[1];
+    req.length = 1;
+    UbseRequestContext context;
+    context.requestId = 1;
+    MOCKER(VirtMemFragSdk::DeserializeNodeAntiDictionary).stubs().will(returnValue(VM_OK));
+    MOCKER(VirtMemFragSdk::UpdateAntiAffinityConfig).stubs().will(returnValue(VM_OK));
+    MOCKER(SendResponse).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::NodeAntiAffinity(req, context), VM_ERROR);
+    delete[] req.buffer;
+    MOCKER(SendResponse).reset();
     MOCKER(VirtMemFragSdk::DeserializeNodeAntiDictionary).reset();
     MOCKER(VirtMemFragSdk::UpdateAntiAffinityConfig).reset();
 }
