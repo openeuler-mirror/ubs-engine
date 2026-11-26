@@ -14,6 +14,7 @@ target_link_libraries(ubsectl PRIVATE
         cert_api_static
         ubse_ipc_client
         ubse_serial
+        ubse_node_message
         boundscheck
         ubse_utils
         trace_context

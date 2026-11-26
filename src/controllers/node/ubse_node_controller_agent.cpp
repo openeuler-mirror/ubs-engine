@@ -23,6 +23,7 @@
 #include "ubse_logger.h"
 #include "ubse_node_com_urma_collector.h"
 #include "ubse_node_controller_collector.h"
+#include "ubse_node_payload_serial.h"
 #include "ubse_serial_util.h"
 #include "ubse_smbios.h"
 #include "ubse_timer.h"
@@ -469,12 +470,9 @@ UbseResult nodeChangeHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
                 SafeDeleteArray(p, size);
             }};
 
-    UbseDeSerialization inStream(req.data, req.len);
     std::string node;
     std::string action;
-    inStream >> node >> action;
-
-    if (!inStream.Check()) {
+    if (NodeChangeNotifyPayloadDe(req.data, req.len, node, action) != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to deserialize node join response";
         return CreateErrorResponse(UBSE_ERROR, resp);
     }
@@ -648,20 +646,12 @@ UbseResult UbseNodeControllerAgent::HandleNodeInfoSync(const UbseByteBuffer& req
         return UBSE_ERROR;
     }
 
-    UbseDeSerialization inStream(req.data, req.len);
     uint64_t syncSeq = 0;
     uint64_t faultUpdateTimeMs = 0;
     UbseNodeInfo nodeInfo{};
-    inStream >> syncSeq >> faultUpdateTimeMs;
-    UbseDeSerialization item;
-    inStream >> item;
-    if (!inStream.Check()) {
-        UBSE_LOG_ERROR << "deserialize node info sync head failed";
-        return UBSE_ERROR;
-    }
-    auto ret = ParseNodeInfo(nodeInfo, item);
+    auto ret = NodeInfoSyncPayloadDe(req.data, req.len, syncSeq, faultUpdateTimeMs, nodeInfo);
     if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "parse node info sync node failed, " << FormatRetCode(ret);
+        UBSE_LOG_ERROR << "parse node info sync failed, " << FormatRetCode(ret);
         return ret;
     }
 
@@ -713,40 +703,17 @@ UbseResult UbseNodeControllerAgent::ProcessNodeInfoSyncFull(const uint8_t* data,
         return UBSE_OK;
     }
 
-    UbseDeSerialization inStream(data, len);
     uint64_t syncSeq = 0;
-    size_t num = 0;
-    inStream >> syncSeq >> num;
-    if (!inStream.Check()) {
-        UBSE_LOG_ERROR << "deserialize node info sync full head failed";
-        return UBSE_ERROR;
-    }
-    if (num > MAX_MIRROR_NODE_NUM) {
-        UBSE_LOG_ERROR << "node info sync full node num too large, num=" << num;
-        return UBSE_ERROR;
-    }
-
     std::vector<UbseNodeInfo> nodeList;
-    nodeList.reserve(num);
-    for (size_t i = 0; i < num; i++) {
-        UbseDeSerialization item;
-        inStream >> item;
-        if (!inStream.Check()) {
-            UBSE_LOG_ERROR << "deserialize node info sync full item failed, index=" << i;
-            return UBSE_ERROR;
-        }
-        UbseNodeInfo info{};
-        auto ret = ParseNodeInfo(info, item);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "parse node info sync full item failed, index=" << i << ", " << FormatRetCode(ret);
-            return ret;
-        }
-        nodeList.push_back(info);
-    }
     std::map<std::string, uint64_t> faultProtectMap;
-    inStream >> faultProtectMap;
-    if (!inStream.Check()) {
-        UBSE_LOG_ERROR << "deserialize node info sync full fault map failed";
+    // MAX_MIRROR_NODE_NUM 前置到 De 内部校验，限制畸形报文在反序列化阶段的内存分配
+    auto ret = NodeInfoSyncFullPayloadDe(data, len, syncSeq, nodeList, faultProtectMap, MAX_MIRROR_NODE_NUM);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "parse node info sync full failed, " << FormatRetCode(ret);
+        return ret;
+    }
+    if (nodeList.size() > MAX_MIRROR_NODE_NUM) {
+        UBSE_LOG_ERROR << "node info sync full node num too large, num=" << nodeList.size();
         return UBSE_ERROR;
     }
 
@@ -814,14 +781,12 @@ void UbseNodeControllerAgent::PullNodeInfoFromMaster()
         .address = masterNode.id,
     };
 
-    UbseSerialization outStream;
-    outStream << UbseNodeController::GetInstance().GetCurrentNodeId();
-    if (!outStream.Check()) {
+    size_t size = 0;
+    uint8_t* buffer = nullptr;
+    if (NodeInfoSyncReqPayloadSer(UbseNodeController::GetInstance().GetCurrentNodeId(), buffer, size) != UBSE_OK) {
         UBSE_LOG_ERROR << "serialize node info sync req failed";
         return;
     }
-    size_t size = outStream.GetLength();
-    uint8_t* buffer = outStream.GetBuffer(true);
     UbseByteBuffer reqBuffer{buffer, size, [size](uint8_t* p) noexcept {
                                  SafeDeleteArray(p, size);
                              }};

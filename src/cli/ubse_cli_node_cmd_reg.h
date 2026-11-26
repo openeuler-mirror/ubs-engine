@@ -15,6 +15,7 @@
 
 #include "ubse_cli_reg.h"
 #include "ubse_cli_reg_builder.h"
+#include "ubse_node_payload_serial.h"
 #include "ubse_serial_util.h"
 
 namespace ubse::cli::reg {
@@ -22,19 +23,8 @@ using ubse::cli::framework::UbseCliCommandInfo;
 using ubse::cli::framework::UbseCliResultEcho;
 using ubse::serial::UbseDeSerialization;
 
-struct CliPhysicalLink {
-    std::string node;          // hostname+节点id
-    std::string socketId;      // socket id
-    std::string portId;        // 端口id
-    std::string interfaceName; // 端口name
-
-    std::string peerNode;          // 对端节点id
-    std::string peerSocketId;      // 对端socket id
-    std::string peerPortId;        // 对端端口id
-    std::string peerInterfaceName; // 对端端口name
-
-    std::string linkId; // link id
-};
+// 统一复用节点控制器侧 CliPhysicalLink 定义（wire 序列化由 message 新层提供）
+using CliPhysicalLink = ubse::nodeController::CliPhysicalLink;
 
 class UbseCliRegNodeModule : public UbseCliRegModule {
 public:
@@ -46,8 +36,8 @@ private:
     static UbseCliCommandInfo UbseCliQueryNodeInfo(); // 新增
 
     // 表格处理函数
-    static std::shared_ptr<UbseCliResultEcho> UbseCliProcessClusterDataTable(UbseDeSerialization& ubse_de_serial,
-                                                                             size_t size);
+    static std::shared_ptr<UbseCliResultEcho> UbseCliProcessClusterDataTable(
+        const std::vector<ubse::nodeController::ClusterInfoEntry>& entries);
 
     static std::shared_ptr<UbseCliResultEcho> BuildCpuTopoTable(const std::vector<CliPhysicalLink>& links);
 

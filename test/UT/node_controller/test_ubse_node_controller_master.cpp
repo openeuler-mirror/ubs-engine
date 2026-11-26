@@ -680,7 +680,7 @@ TEST_F(TestUbseNodeControllerMaster, SyncPushNodeToStandby_FaultCarriesTime)
     ctrl.faultUpdateTimeSysMs.clear();
     ctrl.faultUpdateTimeSysMs["1"] = 123456789;
 
-    MOCKER(GetUbseNodeInfoOffset).stubs().will(returnValue(UBSE_OK));
+    MOCKER(NodeInfoSyncPayloadSer).stubs().will(returnValue(UBSE_OK));
     MOCKER(UbseRpcAsyncSend).stubs().will(returnValue(UBSE_OK));
 
     UbseNodeControllerMaster master{};
@@ -703,7 +703,7 @@ TEST_F(TestUbseNodeControllerMaster, SyncPushNodeToStandby_NormalNoFaultTime)
     ctrl.nodeInfos["1"] = normalInfo;
     ctrl.faultUpdateTimeSysMs.clear();
 
-    MOCKER(GetUbseNodeInfoOffset).stubs().will(returnValue(UBSE_OK));
+    MOCKER(NodeInfoSyncPayloadSer).stubs().will(returnValue(UBSE_OK));
     MOCKER(UbseRpcAsyncSend).stubs().will(returnValue(UBSE_OK));
 
     UbseNodeControllerMaster master{};
