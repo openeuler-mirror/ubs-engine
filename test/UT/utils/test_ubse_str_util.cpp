@@ -100,6 +100,20 @@ TEST_F(TestUbseStrUtil, TestSplitSysSentryMsg)
     EXPECT_EQ(eid, "192.168.100.100");
 }
 
+TEST_F(TestUbseStrUtil, TestSplitSysSentryMsgCnaOnly)
+{
+    // uvb通道场景：消息体可能只携带cna，无eid，此时eid解析为空串
+    std::string TestStr = "1_{cna:291}";
+    uint64_t msg;
+    std::string cna;
+    std::string eid;
+    auto ret = SplitSysSentryMsg(TestStr, msg, cna, eid);
+    EXPECT_EQ(ret, UBSE_OK);
+    EXPECT_EQ(msg, 1);
+    EXPECT_EQ(cna, "291");
+    EXPECT_TRUE(eid.empty());
+}
+
 TEST_F(TestUbseStrUtil, EmptySeparator)
 {
     std::set<std::string> out;

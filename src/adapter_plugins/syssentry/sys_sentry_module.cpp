@@ -11,9 +11,14 @@
  */
 
 #include "sys_sentry_module.h"
+#include <chrono>
+#include <set>
+#include <thread>
+#include <unordered_map>
 #include "ubse_context.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
+#include "ubse_node_controller.h"
 #include "ubse_os_util.h"
 #include "ubse_str_util.h"
 #include "ubse_thread_pool_module.h"
@@ -69,7 +74,20 @@ UbseResult SysSentryModule::Start()
     }
     // 注册定时器，每隔一段时间调用sentryctl命令查询sentry_msg_monitor 运行状态
     UbseRasObserver::GetInstance().RegQueryMsgMonitorTimer();
-    UbseRasObserver::GetInstance().UbseConfigSysSentryWithRetry(); // 不校验返回值，sysSentry未就绪时不影响ubse其它功能
+    // 配置下发首试异步执行：多节点并行启动时等待集群同步最长20s（见GetAllNodeCnas等待循环），
+    // 同步执行会阻塞模块启动序列，拖垮多节点组网/选主超时；executor不可用时降级为同步
+    auto taskModule = UbseContext::GetInstance().GetModule<UbseTaskExecutorModule>();
+    UbseTaskExecutorPtr executor = taskModule != nullptr ? taskModule->Get(UBSE_RAS_TASK_NAME) : nullptr;
+    auto configTask = []() {
+        UbseRasObserver::GetInstance().UbseConfigSysSentryWithRetry();
+    };
+    if (executor != nullptr && executor->Execute(configTask)) {
+        UBSE_LOG_INFO << "Config sysSentry task submitted asynchronously";
+    } else {
+        UBSE_LOG_WARN << "Executor unavailable, config sysSentry synchronously";
+        // 不校验返回值，sysSentry未就绪时不影响ubse其它功能
+        configTask();
+    }
     auto ret = UbseRasObserver::GetInstance().Start();
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Start observer failed, " << FormatRetCode(ret);
@@ -211,18 +229,58 @@ UbseResult GetCurNodeCna(std::vector<std::string>& busNodeCnas)
     return UBSE_OK;
 }
 
+// 集群同步等待参数：数据由agent按2s周期上报至主节点
+// 检查间隔与其对齐，避免无效轮询；总等待约20s，覆盖慢节点采集重试+上报对齐的正常路径
+constexpr int CNA_SYNC_CHECK_INTERVAL_SECONDS = 2;
+constexpr int CNA_SYNC_MAX_RETRY_TIMES = 10;
+
+UbseResult GetAllNodeCnas(std::vector<std::string>& allNodeCnas)
+{
+    std::vector<std::string> clusterIps;
+    size_t expectNodeCount = 0;
+    if (UbseMtiInterface::GetInstance().GetClusterIpList(clusterIps) == UBSE_OK) {
+        expectNodeCount = clusterIps.size();
+    }
+    std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> nodes;
+    std::set<std::string> cnaSet;
+    for (int retryCnt = 0; retryCnt <= CNA_SYNC_MAX_RETRY_TIMES; retryCnt++) {
+        nodes = ubse::nodeController::UbseNodeController::GetInstance().GetAllNodes();
+        cnaSet.clear();
+        for (const auto& nodeInfoPair : nodes) {
+            for (const auto& cpuInfoPair : nodeInfoPair.second.cpuInfos) {
+                cnaSet.insert(std::to_string(cpuInfoPair.second.busNodeCna));
+            }
+        }
+        // ip为空时走urma通信,故障感知依赖eid故障事件订阅
+        if (expectNodeCount == 0 || nodes.size() >= expectNodeCount) {
+            break;
+        }
+        UBSE_LOG_WARN << "node info not fully synced, nodeCount=" << nodes.size()
+                      << ", expectNodeCount=" << expectNodeCount << ", retryCnt=" << retryCnt << "/"
+                      << CNA_SYNC_MAX_RETRY_TIMES;
+        if (retryCnt < CNA_SYNC_MAX_RETRY_TIMES) {
+            std::this_thread::sleep_for(std::chrono::seconds(CNA_SYNC_CHECK_INTERVAL_SECONDS));
+        }
+    }
+    if (cnaSet.empty()) {
+        UBSE_LOG_ERROR << "Failed to get any node cna";
+        return UBSE_ERROR_AGAIN;
+    }
+    if (nodes.size() < expectNodeCount) {
+        UBSE_LOG_WARN << "node info incomplete after retry, configure sentry with partial cnas, nodeCount="
+                      << nodes.size() << ", expectNodeCount=" << expectNodeCount;
+    }
+    allNodeCnas.assign(cnaSet.begin(), cnaSet.end());
+    std::string cnaList;
+    LinkStrings(cnaList, ";", allNodeCnas);
+    UBSE_LOG_INFO << "Get all node cnas success, nodeCount=" << nodes.size() << ", cnas=" << cnaList;
+    return UBSE_OK;
+}
+
 UbseResult SetSysSentryFaultReporter()
 {
     std::string clientEid;
     std::string serverEids;
-    std::string cna = "1";
-    std::vector<std::string> busNodeCnas;
-    if (auto ret = GetCurNodeCna(busNodeCnas); ret != UBSE_OK) {
-        UBSE_LOG_WARN << "Failed to get current node cna"; // 获取不到CNA不影响故障上报功能，因此不返回错误
-    }
-    if (!busNodeCnas.empty()) {
-        cna = busNodeCnas[0];
-    }
     auto ret = GetEids(clientEid, serverEids);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to get eids";
@@ -234,18 +292,38 @@ UbseResult SetSysSentryFaultReporter()
         UBSE_LOG_ERROR << "Input eid contains \", clientEid: " << clientEid << " serverEids" << serverEids;
         return UBSE_ERROR_INVAL;
     }
+
+    std::vector<std::string> busNodeCnas;
+    if (ret = GetCurNodeCna(busNodeCnas); ret != UBSE_OK || busNodeCnas.empty()) {
+        UBSE_LOG_ERROR << "Failed to get current node cna"; // CNA是寻址身份，获取失败时不允许兜底假值
+        return UBSE_RAS_ERROR_SET_SENTRY_REPORTER;
+    }
+    std::string cna = busNodeCnas[0];
+    std::vector<std::string> allNodeCnas;
+    if (ret = GetAllNodeCnas(allNodeCnas); ret != UBSE_OK || allNodeCnas.empty()) {
+        UBSE_LOG_ERROR << "Failed to get all node cnas";
+        return UBSE_RAS_ERROR_SET_SENTRY_REPORTER;
+    }
+    std::string serverCnas;
+    LinkStrings(serverCnas, ";", allNodeCnas);
+
     std::string commandResult;
     std::string commandMonitorSetUid =
         "sentryctl set sentry_remote_reporter --eid=" + ubse::utils::ShellEscape(clientEid) + "  2>&1";
     std::string commandMonitorSetCna =
         "sentryctl set sentry_remote_reporter --cna=" + ubse::utils::ShellEscape(cna) + " 2>&1";
+    std::string commandMonitorSetCommSwitch = "sentryctl set sentry_remote_reporter --uvb_comm=on --urma_comm=on 2>&1";
     std::string commandSetServerEid = "sentryctl set sentry_urma_comm --server_eid=" +
                                       ubse::utils::ShellEscape(serverEids) + " --client_jetty_id=1000 " + "  2>&1";
+    std::string commandSetServerCna =
+        "sentryctl set sentry_uvb_comm --server_cna " + ubse::utils::ShellEscape(serverCnas) + " 2>&1";
     using CommandDescList = std::vector<std::pair<std::string, std::string>>;
     CommandDescList tasks = {
         {commandMonitorSetUid, "commandMonitorSetUid"},
         {commandMonitorSetCna, "commandMonitorSetCna"},
+        {commandMonitorSetCommSwitch, "commandMonitorSetCommSwitch"},
         {commandSetServerEid, "commandSetServerEid"},
+        {commandSetServerCna, "commandSetServerCna"},
     };
     for (const auto& [command, desc] : tasks) {
         commandResult = "";

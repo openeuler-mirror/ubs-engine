@@ -251,15 +251,30 @@ TEST_F(TestUbseRasHandler, HandleCnaAndEidMsgWhenSplitFail)
     ASSERT_EQ(res, UBSE_RAS_PANIC_REBOOT_MSG_INVALID);
 }
 
-TEST_F(TestUbseRasHandler, HandleCnaAndEidMsgWhenNodeIdIsEmpty)
+TEST_F(TestUbseRasHandler, HandleCnaAndEidMsgWhenEidAndCnaBothFail)
 {
     std::string faultInfo = "1";
     std::string faultNodeId = "1";
     std::string emptyStr = "";
     MOCKER_CPP(ubse::utils::SplitSysSentryMsg).stubs().will(returnValue(UBSE_OK));
     MOCKER_CPP(QueryNodeIdByEid).stubs().will(returnValue(emptyStr));
+    MOCKER_CPP(QueryNodeIdByCna).stubs().will(returnValue(emptyStr));
     auto res = HandleCnaAndEidMsg(faultInfo, faultNodeId);
-    ASSERT_EQ(res, UBSE_RAS_ERROR_QUERY_NODE_BY_EID);
+    ASSERT_EQ(res, UBSE_RAS_ERROR_QUERY_NODE_BY_CNA);
+}
+
+TEST_F(TestUbseRasHandler, HandleCnaAndEidMsgFallbackToCna)
+{
+    std::string faultInfo = "1";
+    std::string faultNodeId = "2";
+    std::string emptyStr = "";
+    // eid解析失败（uvb通道场景），降级用cna解析成功
+    MOCKER_CPP(ubse::utils::SplitSysSentryMsg).stubs().will(returnValue(UBSE_OK));
+    MOCKER_CPP(QueryNodeIdByEid).stubs().will(returnValue(emptyStr));
+    MOCKER_CPP(QueryNodeIdByCna).stubs().will(returnValue(faultNodeId));
+    auto res = HandleCnaAndEidMsg(faultInfo, faultNodeId);
+    ASSERT_EQ(res, UBSE_OK);
+    ASSERT_EQ(faultNodeId, "2");
 }
 
 TEST_F(TestUbseRasHandler, HandleCnaAndEidMsgSuccess)
@@ -327,6 +342,82 @@ TEST_F(TestUbseRasHandler, QueryNodeIdByEidSuccess)
     MOCKER_CPP(&UbseContext::GetModule<ubse::mti::UbseLcneModule>).stubs().will(returnValue(lcneModule));
     auto res = QueryNodeIdByEid("192.168.1.1");
     ASSERT_EQ(res, "1");
+}
+
+TEST_F(TestUbseRasHandler, QueryNodeIdByCnaWhenCnaIsEmpty)
+{
+    std::string emptyStr = "";
+    auto res = QueryNodeIdByCna(emptyStr);
+    ASSERT_EQ(res, emptyStr);
+}
+
+namespace {
+std::unordered_map<std::string, UbseNodeInfo> BuildClusterNodes(
+    const std::unordered_map<std::string, std::vector<uint32_t>>& nodeCnas)
+{
+    std::unordered_map<std::string, UbseNodeInfo> nodes;
+    for (const auto& nodeCnaPair : nodeCnas) {
+        UbseNodeInfo node{};
+        node.nodeId = nodeCnaPair.first;
+        uint32_t chipId = 1;
+        for (uint32_t cna : nodeCnaPair.second) {
+            UbseCpuInfo cpuInfo{};
+            cpuInfo.busNodeCna = cna;
+            node.cpuInfos[UbseCpuLocation{nodeCnaPair.first, chipId}] = cpuInfo;
+            chipId++;
+        }
+        nodes[nodeCnaPair.first] = node;
+    }
+    return nodes;
+}
+} // namespace
+
+TEST_F(TestUbseRasHandler, QueryNodeIdByCnaWhenNodesEmpty)
+{
+    std::string emptyStr = "";
+    std::unordered_map<std::string, UbseNodeInfo> emptyNodes;
+    MOCKER_CPP(&UbseNodeController::GetAllNodes).stubs().will(returnValue(emptyNodes));
+    auto res = QueryNodeIdByCna("291");
+    ASSERT_EQ(res, emptyStr);
+}
+
+TEST_F(TestUbseRasHandler, QueryNodeIdByCnaWhenCnaIsNotExist)
+{
+    std::string emptyStr = "";
+    std::unordered_map<std::string, std::vector<uint32_t>> nodeCnas = {{"1", {0x123}}};
+    MOCKER_CPP(&UbseNodeController::GetAllNodes).stubs().will(returnValue(BuildClusterNodes(nodeCnas)));
+    auto res = QueryNodeIdByCna("1110"); // 0x456=1110，不在集群节点信息中
+    ASSERT_EQ(res, emptyStr);
+}
+
+TEST_F(TestUbseRasHandler, QueryNodeIdByCnaSuccess)
+{
+    // 同nodeId对多CNA：全部收录
+    std::unordered_map<std::string, std::vector<uint32_t>> nodeCnas = {{"1", {0x123, 0x234}}, {"2", {0x456}}};
+    MOCKER_CPP(&UbseNodeController::GetAllNodes).stubs().will(returnValue(BuildClusterNodes(nodeCnas)));
+    auto res = QueryNodeIdByCna("291"); // 0x123=291
+    ASSERT_EQ(res, "1");
+    res = QueryNodeIdByCna("564"); // 0x234=564
+    ASSERT_EQ(res, "1");
+    res = QueryNodeIdByCna("1110"); // 0x456=1110
+    ASSERT_EQ(res, "2");
+}
+
+TEST_F(TestUbseRasHandler, QueryNodeIdByCnaWhenCnaConflict)
+{
+    // 同CNA对多nodeId：告警并取首个（set有序，取最小nodeId）
+    std::unordered_map<std::string, std::vector<uint32_t>> nodeCnas = {{"1", {0x123}}, {"2", {0x123}}};
+    MOCKER_CPP(&UbseNodeController::GetAllNodes).stubs().will(returnValue(BuildClusterNodes(nodeCnas)));
+    auto res = QueryNodeIdByCna("291");
+    ASSERT_EQ(res, "1");
+}
+
+TEST_F(TestUbseRasHandler, HasInvalidCharsWithDottedCna)
+{
+    // 白名单补'.'后，点分格式CNA的故障消息应判定合法
+    EXPECT_FALSE(hasInvalidChars("1_{cna:0.0.0.1,eid:192.168.100.100}"));
+    // 含白名单外特殊字符仍判定非法
+    EXPECT_TRUE(hasInvalidChars("1_{cna:0.0.0.1,eid:192.168.100.100}$"));
 }
 /*
 TEST_F(TestUbseRasHandler, HandleBMCFaultWhenGetCurrentNodeInfoFail)
