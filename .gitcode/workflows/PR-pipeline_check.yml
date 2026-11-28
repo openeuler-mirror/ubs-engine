@@ -93,6 +93,9 @@ stages:
         runs-on: [self-hosted, openeuler, arm, cpu=2]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+        permissions:
+          repository: read
+          id-token: write
         steps:
           - name: check issue
             run: |
@@ -156,6 +159,9 @@ stages:
         runs-on: [self-hosted, openeuler, x86, cpu=2]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/jh-partner-collab/beiming-openeuler-24.03-lts-sp3-x86_64:v2
+        permissions:
+          repository: read
+          id-token: write
         steps:
           - name: checkout
             uses: checkout
