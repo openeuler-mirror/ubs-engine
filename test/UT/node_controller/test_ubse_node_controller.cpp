@@ -294,7 +294,7 @@ TEST_F(TestUbseNodeController, CleanAfterMasterSwitchRole)
     EXPECT_EQ(UbseNodeController::GetInstance().nodeInfos["1"].nodeId, "1");
 }
 
-TEST_F(TestUbseNodeController, GetUbseIpAddrVecOffset)
+TEST_F(TestUbseNodeController, UbseIpListSer)
 {
     std::vector<UbseIpAddr> ipList{};
     UbseIpAddr ipv4Addr{};
@@ -309,10 +309,11 @@ TEST_F(TestUbseNodeController, GetUbseIpAddrVecOffset)
     UbseSerialization outStream{};
     ipList.push_back(ipv4Addr);
     ipList.push_back(ipv6Addr);
-    EXPECT_EQ(GetUbseIpAddrVecOffset(ipList, outStream), UBSE_OK);
+    UbseIpListSer(outStream, ipList);
+    EXPECT_TRUE(outStream.Check());
 }
 
-TEST_F(TestUbseNodeController, GetUbseNumaInfoVecOffset)
+TEST_F(TestUbseNodeController, UbseNumaInfosSer)
 {
     std::unordered_map<UbseNumaLocation, UbseNumaInfo, UbseNumaLocation::Hash, UbseNumaLocation::Equal> numaInfos{};
     UbseNumaLocation numaLocation{"1", 1};
@@ -326,10 +327,11 @@ TEST_F(TestUbseNodeController, GetUbseNumaInfoVecOffset)
     numaInfo.free_hugepages_2M = 50;
     numaInfos = {{numaLocation, numaInfo}};
     UbseSerialization outStream{};
-    EXPECT_EQ(GetUbseNumaInfoVecOffset(numaInfos, outStream), UBSE_OK);
+    UbseNumaInfosSer(outStream, numaInfos);
+    EXPECT_TRUE(outStream.Check());
 }
 
-TEST_F(TestUbseNodeController, GetUbseCpuInfoOffset)
+TEST_F(TestUbseNodeController, UbseCpuInfosSer)
 {
     std::unordered_map<UbseCpuLocation, UbseCpuInfo, UbseCpuLocation::Hash, UbseCpuLocation::Equal> cpuInfos{};
     UbseCpuLocation location{"1", 1};
@@ -340,7 +342,8 @@ TEST_F(TestUbseNodeController, GetUbseCpuInfoOffset)
     info.eid = "1";
     cpuInfos = {{location, info}};
     UbseSerialization outStream{};
-    EXPECT_EQ(GetUbseCpuInfoOffset(cpuInfos, outStream), UBSE_OK);
+    UbseCpuInfosSer(outStream, cpuInfos);
+    EXPECT_TRUE(outStream.Check());
 }
 
 TEST_F(TestUbseNodeController, SerializeUbseNode)
@@ -505,7 +508,7 @@ TEST_F(TestUbseNodeController, SerializeDevDirConnectInfoWhenSuccess)
     ASSERT_EQ(ret, UBSE_OK);
 }
 
-TEST_F(TestUbseNodeController, SetUbseIpAddrV4)
+TEST_F(TestUbseNodeController, UbseIpAddrDeV4)
 {
     UbseIpAddr ipv4Addr{};
     ipv4Addr.type = nodeController::UbseIpType::UBSE_IP_V4;
@@ -513,39 +516,27 @@ TEST_F(TestUbseNodeController, SetUbseIpAddrV4)
     ipv4Addr.ipv4.addr[1] = 0;
     ipv4Addr.ipv4.addr[2] = 0;
     ipv4Addr.ipv4.addr[3] = 1;
-    std::vector<uint8_t> ipv4AddrVec;
     UbseSerialization seri;
-    seri << enum_v(nodeController::UbseIpType::UBSE_IP_V4);
-    for (auto&& addr : ipv4Addr.ipv4.addr) {
-        ipv4AddrVec.push_back(addr);
-    }
-    seri << ipv4AddrVec;
+    UbseIpAddrSer(seri, ipv4Addr);
     UbseDeSerialization inStream(seri.GetBuffer(), seri.GetLength());
     UbseIpAddr retAddr;
-    auto ret = SetUbseIpAddr(inStream, retAddr);
-    ASSERT_EQ(ret, UBSE_OK);
+    ASSERT_TRUE(UbseIpAddrDe(inStream, retAddr));
     ASSERT_EQ(retAddr.type, nodeController::UbseIpType::UBSE_IP_V4);
     for (int i = 0; i < NO_4; ++i) {
         ASSERT_EQ(ipv4Addr.ipv4.addr[i], retAddr.ipv4.addr[i]);
     }
 }
 
-TEST_F(TestUbseNodeController, SetUbseIpAddrV6)
+TEST_F(TestUbseNodeController, UbseIpAddrDeV6)
 {
     UbseIpAddr ipv6Addr{};
     ipv6Addr.type = nodeController::UbseIpType::UBSE_IP_V6;
     ipv6Addr.ipv6.addr[0] = 2001;
     UbseSerialization seri;
-    seri << enum_v(nodeController::UbseIpType::UBSE_IP_V6);
-    std::vector<uint8_t> ipv6AddrVec;
-    for (auto&& addr : ipv6Addr.ipv6.addr) {
-        ipv6AddrVec.push_back(addr);
-    }
-    seri << ipv6AddrVec;
+    UbseIpAddrSer(seri, ipv6Addr);
     UbseDeSerialization inStream(seri.GetBuffer(), seri.GetLength());
     UbseIpAddr retAddr;
-    auto ret = SetUbseIpAddr(inStream, retAddr);
-    ASSERT_EQ(ret, UBSE_OK);
+    ASSERT_TRUE(UbseIpAddrDe(inStream, retAddr));
     ASSERT_EQ(retAddr.type, nodeController::UbseIpType::UBSE_IP_V6);
     for (int i = 0; i < NO_4; ++i) {
         ASSERT_EQ(ipv6Addr.ipv6.addr[i], retAddr.ipv6.addr[i]);

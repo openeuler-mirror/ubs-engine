@@ -15,6 +15,7 @@
 #include "ubse_common_def.h"
 #include "ubse_error.h"
 #include "ubse_ipc_common.h"
+#include "ubse_physical_link_serial.h"
 #include "ubse_pointer_process.h"
 #include "ubse_serial_util.h"
 
@@ -57,7 +58,7 @@ static const std::string DISPLAY_NODE_NOT_SUPPORT =
 constexpr size_t NODE_LENGTH = 80; // hostname(slot_id), hostname最长为64
 
 std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::UbseCliProcessClusterDataTable(
-    UbseDeSerialization& ubse_de_serial, size_t size)
+    const std::vector<ubse::nodeController::ClusterInfoEntry>& entries)
 {
     UbseCliResBuilder variable_cell_builder(UBSE_CLI_NUM_4, NODE_LENGTH);
     size_t row = variable_cell_builder.UbseCliAddRow();
@@ -67,20 +68,12 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::UbseCliProcessClusterDa
     variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_3, "bonding-eid");
     variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_4, "guid");
     variable_cell_builder.UbseCliAddBottomlineSeparate();
-    for (size_t i = 0; i < size; i++) {
+    for (const auto& entry : entries) {
         row = variable_cell_builder.UbseCliAddRow();
-        std::string node{};
-        std::string role{};
-        std::string bondingEid{};
-        std::string guid;
-        ubse_de_serial >> node >> role >> bondingEid >> guid;
-        if (!ubse_de_serial.Check()) {
-            return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
-        }
-        variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_1, node);
-        variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_2, role);
-        variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_3, bondingEid);
-        variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_4, guid);
+        variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_1, entry.hostSlotId);
+        variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_2, entry.role);
+        variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_3, entry.bondingEid);
+        variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_4, entry.guid);
     }
     variable_cell_builder.UbseCliAddBottomlineSeparate();
     return UbseCliVariableCelReply(variable_cell_builder.UbseCliVariableCellBuild());
@@ -97,59 +90,21 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::UbseCliQueryClusterInfo
     if (ret != UBSE_OK) {
         return UbseCliStringPromptReply(NODE_INTERNAL_ERROR + std::to_string(ret));
     }
-    UbseDeSerialization ubse_de_serial(ubse_res_buffer.buffer, ubse_res_buffer.length);
-    size_t size = 0;
-    ubse_de_serial >> size;
-    if (!ubse_de_serial.Check()) {
+    std::vector<ubse::nodeController::ClusterInfoEntry> entries;
+    if (ubse::nodeController::ClusterInfoPayloadDe(ubse_res_buffer.buffer, ubse_res_buffer.length, entries) !=
+        UBSE_OK) {
         return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
     }
-    if (size == 0) {
+    if (entries.empty()) {
         return UbseCliStringPromptReply(CLUSTRR_EMPTY_ERROR);
     }
-    return UbseCliProcessClusterDataTable(ubse_de_serial, size);
-}
-
-uint32_t ParseCliPhysicalLink(CliPhysicalLink& link, UbseDeSerialization& inStream)
-{
-    inStream >> link.node >> link.socketId >> link.portId >> link.interfaceName >> link.peerNode >> link.peerSocketId >>
-        link.peerPortId >> link.peerInterfaceName >> link.linkId;
-
-    if (!inStream.Check()) {
-        return UBSE_ERROR;
-    }
-    return UBSE_OK;
+    return UbseCliProcessClusterDataTable(entries);
 }
 
 uint32_t DeSerializePhysicalLinks(std::vector<CliPhysicalLink>& links, uint8_t* buffer, size_t size)
 {
-    UbseResult ret = UBSE_OK;
-    UbseDeSerialization inStream(buffer, size);
-    size_t num = 0;
-    inStream >> num;
-    if (!inStream.Check()) {
-        return UBSE_ERROR;
-    }
-    // num取自对端数据，需与缓冲实际长度匹配：每个link的嵌套子流在线数据至少占一个
-    // serial_head头块字节，超出说明数据损坏，直接拒绝，
-    // 避免reserve超大num抛bad_alloc/length_error导致CLI进程terminate
-    if (num > size / sizeof(ubse::serial::serial_head)) {
-        return UBSE_ERROR;
-    }
-    links.reserve(num);
-    for (size_t i = 0; i < num; i++) {
-        UbseDeSerialization item;
-        inStream >> item;
-        CliPhysicalLink link{};
-        ret = ParseCliPhysicalLink(link, item);
-        if (ret != UBSE_OK) {
-            return ret;
-        }
-        links.push_back(link);
-        if (!inStream.Check()) {
-            return UBSE_ERROR;
-        }
-    }
-    return UBSE_OK;
+    // 委托 message 新层实现，与服务端 SerializePhysicalLinks 同 commit 两端一致
+    return ubse::nodeController::CliPhysicalLinkListFromBuffer(links, buffer, size);
 }
 
 std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::BuildCpuTopoTable(const std::vector<CliPhysicalLink>& links)

@@ -26,6 +26,7 @@
 #include "ubse_node_controller_agent.h"
 #include "ubse_node_controller_util.h"
 #include "ubse_node_info_serialize.h"
+#include "ubse_node_payload_serial.h"
 #include "ubse_ras_handler.h"
 #include "ubse_serial_util.h"
 #include "ubse_timer.h"
@@ -1031,35 +1032,12 @@ UbseResult UbseGetDirConnectInfoFromRemoteHandler(const UbseByteBuffer& req, Ubs
     return ret;
 }
 
-// 构造NODE_INFO_SYNC_FULL负载：seq + 节点列表(嵌套流) + FAULT保护登记时刻map
+// 构造NODE_INFO_SYNC_FULL负载：seq + 节点列表 + FAULT保护登记时刻map（委托message新层）
 static UbseResult BuildNodeInfoSyncFullPayload(uint64_t syncSeq, const std::vector<UbseNodeInfo>& nodeList,
                                                const std::map<std::string, uint64_t>& faultProtectMap, uint8_t*& buffer,
                                                size_t& size)
 {
-    UbseSerialization outStream;
-    outStream << syncSeq;
-    outStream << (right_v<size_t>(nodeList.size()));
-    for (const auto& node : nodeList) {
-        UbseSerialization item;
-        auto ret = GetUbseNodeInfoOffset(node, item);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "ubse serialize node info sync full item failed, " << FormatRetCode(ret);
-            return ret;
-        }
-        outStream << item;
-        if (!outStream.Check()) {
-            UBSE_LOG_ERROR << "ubse serialize node info sync full item failed";
-            return UBSE_ERROR;
-        }
-    }
-    outStream << faultProtectMap;
-    if (!outStream.Check()) {
-        UBSE_LOG_ERROR << "ubse serialize node info sync full failed";
-        return UBSE_ERROR;
-    }
-    size = outStream.GetLength();
-    buffer = outStream.GetBuffer(true);
-    return UBSE_OK;
+    return NodeInfoSyncFullPayloadSer(syncSeq, nodeList, faultProtectMap, buffer, size);
 }
 
 // 备节点主动拉取请求处理：回复全量快照（seq取主侧最新）
@@ -1080,13 +1058,9 @@ UbseResult NodeInfoSyncReqHandler(const UbseByteBuffer& req, UbseByteBuffer& res
     }
 
     std::string requestorNodeId;
-    {
-        UbseDeSerialization inStream(req.data, req.len);
-        inStream >> requestorNodeId;
-        if (!inStream.Check()) {
-            UBSE_LOG_ERROR << "deserialize node info sync req failed";
-            return CreateErrorResponse(UBSE_ERROR, resp);
-        }
+    if (NodeInfoSyncReqPayloadDe(req.data, req.len, requestorNodeId) != UBSE_OK) {
+        UBSE_LOG_ERROR << "deserialize node info sync req failed";
+        return CreateErrorResponse(UBSE_ERROR, resp);
     }
     UBSE_LOG_INFO << "node info sync req from nodeId=" << requestorNodeId;
 
@@ -1189,14 +1163,12 @@ void UbseNodeControllerMaster::UbseMasterNotifyAllAgentsAction(const std::string
             .address = node.first,
         };
 
-        UbseSerialization outStream;
-        outStream << nodeId << action;
-        if (!outStream.Check()) {
+        size_t size = 0;
+        uint8_t* buffer = nullptr;
+        if (NodeChangeNotifyPayloadSer(nodeId, action, buffer, size) != UBSE_OK) {
             UBSE_LOG_ERROR << "Failed to serialize node ID: " << nodeId << " and action: " << action;
             continue;
         }
-        size_t size = outStream.GetLength();
-        uint8_t* buffer = outStream.GetBuffer(true);
         UbseByteBuffer reqBuffer{buffer, size, [size](uint8_t* p) noexcept {
                                      SafeDeleteArray(p, size);
                                  }};
@@ -1252,21 +1224,13 @@ void UbseNodeControllerMaster::SyncPushNodeToStandby(const std::string& nodeId)
     }
 
     auto syncSeq = GetNextSyncSeq();
-    UbseSerialization outStream;
-    outStream << syncSeq << faultUpdateTimeMs;
-    UbseSerialization item;
-    auto ret = GetUbseNodeInfoOffset(nodeInfo, item);
+    size_t size = 0;
+    uint8_t* buffer = nullptr;
+    auto ret = NodeInfoSyncPayloadSer(syncSeq, faultUpdateTimeMs, nodeInfo, buffer, size);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "nodeId=" << nodeId << " serialize node info sync failed, " << FormatRetCode(ret);
         return;
     }
-    outStream << item;
-    if (!outStream.Check()) {
-        UBSE_LOG_ERROR << "nodeId=" << nodeId << " serialize node info sync failed";
-        return;
-    }
-    size_t size = outStream.GetLength();
-    uint8_t* buffer = outStream.GetBuffer(true);
     UbseByteBuffer reqBuffer{buffer, size, [size](uint8_t* p) noexcept {
                                  SafeDeleteArray(p, size);
                              }};

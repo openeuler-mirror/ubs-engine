@@ -14,6 +14,7 @@
 
 #include "ubse_error.h"
 #include "ubse_logger.h"
+#include "ubse_node_info_serial.h"
 #include "ubse_serial_util.h"
 
 namespace ubse::nodeController {
@@ -24,7 +25,7 @@ UbseResult UbseNodeInfoSerialize::Serialize()
 {
     uint8_t* responseBuffer = nullptr;
     size_t responseSize = 0;
-    auto ret = SerializeUbseNode(nodeInfo_, responseBuffer, responseSize);
+    auto ret = UbseNodeInfoToBuffer(nodeInfo_, responseBuffer, responseSize);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "ubse node info serialize failed, ret=" << ret;
         return ret;
@@ -41,7 +42,7 @@ UbseResult UbseNodeInfoSerialize::Deserialize()
         UBSE_LOG_ERROR << "input raw data is null";
         return UBSE_ERROR;
     }
-    auto ret = DeSerializeUbseNode(nodeInfo_, mInputRawData.get(), mInputRawDataSize);
+    auto ret = UbseNodeInfoFromBuffer(nodeInfo_, mInputRawData.get(), mInputRawDataSize);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "ubse node info deserialize failed, ret=" << ret;
         return ret;
