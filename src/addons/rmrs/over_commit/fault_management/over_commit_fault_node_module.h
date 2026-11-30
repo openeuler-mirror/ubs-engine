@@ -42,12 +42,16 @@ struct FaultRecordsInNode {
 };
 
 // 主节点分配结果：pid -> 目标借出节点/socket（含预算量纲与来源故障NUMA）
-// 注意：保持聚合类型（无自定义构造函数），便于 rmrs_serialize 成员反射序列化
+// 注意：保持聚合类型（无自定义构造函数），便于 rmrs_serialize 成员反射序列化。
+// 线格式警告：本结构经 rmrs_serialize 按成员顺序反射序列化，无版本号/长度前缀；
+// 自新增 srcNuma 字段起，线格式与旧版本不兼容（旧端字段数不一致会解析错位）。
+// 主节点与借入节点必须运行同一构建，禁止声称向后兼容。
 struct SimplifiedFaultPidAllocTarget {
     std::string lendNodeId;      // 目标借出节点
     uint16_t lendSocketId = 0;   // 目标借出socket
     uint16_t srcFaultNumaId = 0; // 所属chunk（旧远端NUMA id），借入侧按此分组执行
     uint64_t lendSizeKB = 0;     // 主节点预算的量（KB），0 表示未传量纲（兼容旧行为）
+    int16_t srcNuma = -1;        // 借入方本地源NUMA（来自chunk），未知为 -1；差异化目标需保留
 };
 
 struct SimplifiedFaultRecordsInNode {
@@ -216,6 +220,8 @@ struct PidChunkInfo {
     uint64_t sizeKB = 0;
     uint16_t preferredSocketId = 0;
     uint16_t faultNumaId = 0;
+    // 借入方本地 NUMA（源 NUMA），用于按 (srcNuma, faultNuma) 分组；未知为 -1
+    int16_t srcNuma = -1;
 };
 
 // 采集集群可借出内存视图：排除故障节点与借入节点，输出按 socketId 分组的节点列表
@@ -232,6 +238,10 @@ MpResult AllocatePidsToSockets(const std::unordered_map<pid_t, std::vector<PidCh
                                std::unordered_map<int, std::vector<SimplifiedSocketCapacity>>& socketQueueBySocketId,
                                std::unordered_map<pid_t, std::vector<SimplifiedFaultPidAllocTarget>>& pidAllocMap,
                                std::vector<pid_t>& unallocatedPids);
+
+// 按 (srcNuma, faultNuma) 聚合每个 pid 的占用大小（字节→KB），记录所属 socketId、故障 NUMA id 与源 NUMA
+void BuildPidChunks(const std::unordered_map<pid_t, std::vector<BorrowRecord>>& pidBorrowMap,
+                    std::unordered_map<pid_t, std::vector<PidChunkInfo>>& pidChunks);
 
 // Multi-remote-NUMA migration. The vector describes the per-old-NUMA destination
 // mapping produced by ExecuteBorrowForPid; each entry independently migrates its source

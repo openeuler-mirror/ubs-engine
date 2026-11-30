@@ -12,6 +12,7 @@
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <thread>
 #include "ubse_def.h"
 #include "mockcpp/mokc.h"
@@ -45,6 +46,9 @@
 namespace mempooling {
 // 由 over_commit_fault_node_module.cpp 提供，声明以便链接（非 static）
 bool CanDirectlyReturnRemoteNumas(const std::vector<uint16_t>& remoteNumaIds);
+// 由 over_commit_fault_node_module.cpp 提供（非 static，未在头文件声明），声明以便捕获下发载荷
+MpResult SendSimplifiedFaultToBorrower(const std::string& nodeId, const std::string& borrowNode,
+                                       const SimplifiedFaultRecordsInNode& data);
 } // namespace mempooling
 
 namespace mempooling::over_commit {
@@ -1651,6 +1655,48 @@ TEST_F(TestOverCommitFaultNodeModule, AllocatePidsToSockets_SocketAffinity_Multi
     EXPECT_TRUE(unallocatedPids.empty());
 }
 
+TEST_F(TestOverCommitFaultNodeModule, AllocatePidsToSockets_CarriesSrcNuma)
+{
+    // 同一 pid、同一故障NUMA(2)、同一 socket(0)，仅源 NUMA 不同(0/1)：
+    // 两个分块必须各自产生一个目标，且 srcNuma 分别透传到分配结果（顺序保持 chunk 顺序）。
+    std::unordered_map<pid_t, std::vector<PidChunkInfo>> pidChunks{{1, {{1024, 0, 2, 0}, {1024, 0, 2, 1}}}};
+    std::unordered_map<int, std::vector<SimplifiedSocketCapacity>> socketQueueBySocketId;
+    socketQueueBySocketId[0] = {{"nodeA", 8192, 1024}};
+    std::unordered_map<pid_t, std::vector<SimplifiedFaultPidAllocTarget>> pidAllocMap;
+    std::vector<pid_t> unallocatedPids;
+
+    MpResult ret = AllocatePidsToSockets(pidChunks, socketQueueBySocketId, pidAllocMap, unallocatedPids);
+
+    EXPECT_EQ(ret, MEM_POOLING_OK);
+    ASSERT_EQ(pidAllocMap[1].size(), 2U);
+    EXPECT_EQ(pidAllocMap[1][0].srcNuma, 0);
+    EXPECT_EQ(pidAllocMap[1][0].srcFaultNumaId, 2);
+    EXPECT_EQ(pidAllocMap[1][0].lendSizeKB, 1024u);
+    EXPECT_EQ(pidAllocMap[1][1].srcNuma, 1);
+    EXPECT_EQ(pidAllocMap[1][1].srcFaultNumaId, 2);
+    EXPECT_EQ(pidAllocMap[1][1].lendSizeKB, 1024u);
+    EXPECT_TRUE(unallocatedPids.empty());
+}
+
+TEST_F(TestOverCommitFaultNodeModule, AllocatePidsToSockets_UnknownSrcNumaPreserved)
+{
+    // srcNuma 未知(-1) 的分块仍应正常分配，且目标保留 srcNuma == -1（不被默认值覆盖）。
+    std::unordered_map<pid_t, std::vector<PidChunkInfo>> pidChunks{{1, {{1024, 0, 2, -1}}}};
+    std::unordered_map<int, std::vector<SimplifiedSocketCapacity>> socketQueueBySocketId;
+    socketQueueBySocketId[0] = {{"nodeA", 8192, 1024}};
+    std::unordered_map<pid_t, std::vector<SimplifiedFaultPidAllocTarget>> pidAllocMap;
+    std::vector<pid_t> unallocatedPids;
+
+    MpResult ret = AllocatePidsToSockets(pidChunks, socketQueueBySocketId, pidAllocMap, unallocatedPids);
+
+    EXPECT_EQ(ret, MEM_POOLING_OK);
+    ASSERT_EQ(pidAllocMap[1].size(), 1U);
+    EXPECT_EQ(pidAllocMap[1][0].srcNuma, -1);
+    EXPECT_EQ(pidAllocMap[1][0].srcFaultNumaId, 2);
+    EXPECT_EQ(pidAllocMap[1][0].lendSizeKB, 1024u);
+    EXPECT_TRUE(unallocatedPids.empty());
+}
+
 TEST_F(TestOverCommitFaultNodeModule, AllocatePidsToSockets_BlockSizeRounding_ZeroTakeUnallocated)
 {
     // 模拟不变量被破坏的异常输入：chunk 仅 8192KB，目标节点 blockSize=131072KB(128MB)，
@@ -1669,6 +1715,66 @@ TEST_F(TestOverCommitFaultNodeModule, AllocatePidsToSockets_BlockSizeRounding_Ze
     EXPECT_EQ(unallocatedPids[0], 1);
 }
 
+TEST_F(TestOverCommitFaultNodeModule, BuildPidChunks_SeparatesSrcNuma)
+{
+    // 同一 pid 借入同一 faultNuma(2)，但源 NUMA 分别为 0 和 1：应拆成两个独立分块
+    std::unordered_map<pid_t, std::vector<BorrowRecord>> pidBorrowMap;
+    BorrowRecord recA;
+    recA.borrowLocalNuma = 0;
+    recA.borrowRemoteNuma = 2;
+    recA.lentSocketId = 0;
+    recA.size = 4096; // 字节
+    BorrowRecord recB;
+    recB.borrowLocalNuma = 1;
+    recB.borrowRemoteNuma = 2;
+    recB.lentSocketId = 1;
+    recB.size = 8192; // 字节
+    pidBorrowMap[1] = {recA, recB};
+
+    std::unordered_map<pid_t, std::vector<PidChunkInfo>> pidChunks;
+    BuildPidChunks(pidBorrowMap, pidChunks);
+
+    ASSERT_EQ(pidChunks[1].size(), 2U);
+    EXPECT_EQ(pidChunks[1][0].srcNuma, 0);
+    EXPECT_EQ(pidChunks[1][0].faultNumaId, 2);
+    EXPECT_EQ(pidChunks[1][0].sizeKB, 4U);
+    EXPECT_EQ(pidChunks[1][0].preferredSocketId, 0);
+    EXPECT_EQ(pidChunks[1][1].srcNuma, 1);
+    EXPECT_EQ(pidChunks[1][1].faultNumaId, 2);
+    EXPECT_EQ(pidChunks[1][1].sizeKB, 8U);
+    EXPECT_EQ(pidChunks[1][1].preferredSocketId, 1);
+}
+
+TEST_F(TestOverCommitFaultNodeModule, BuildPidChunks_UnknownFaultNumaSkipped)
+{
+    // 故障 NUMA 未知(-1)：应跳过该分块，避免 -1 被强转为 65535 下发；不崩溃
+    std::unordered_map<pid_t, std::vector<BorrowRecord>> pidBorrowMap;
+    BorrowRecord rec;
+    rec.borrowLocalNuma = -1;
+    rec.borrowRemoteNuma = -1;
+    rec.size = 1024; // 字节
+    pidBorrowMap[1] = {rec};
+
+    std::unordered_map<pid_t, std::vector<PidChunkInfo>> pidChunks;
+    BuildPidChunks(pidBorrowMap, pidChunks);
+
+    EXPECT_EQ(pidChunks.count(1), 0U);
+}
+
+TEST_F(TestOverCommitFaultNodeModule, ProcessNewBorrowFlow_TooManyTargets_FailsBeforeBorrow)
+{
+    // 去重后目标数超过迁移上限时，应在发起借用前失败，避免先借后失败导致资源滞留
+    std::vector<SimplifiedFaultPidAllocTarget> targets;
+    targets.reserve(301);
+    for (int i = 0; i <= 300; ++i) {
+        targets.push_back({"node4", 0, static_cast<uint16_t>(i), 1024, static_cast<int16_t>(i)});
+    }
+
+    MpResult ret = ProcessNewBorrowFlow(1, 0, {}, targets);
+
+    EXPECT_EQ(ret, MEM_POOLING_FAULT_BORROW_MEM_ERROR);
+}
+
 TEST_F(TestOverCommitFaultNodeModule, ProcessBorrowOutNodeFaultSimplified_GetDebtFailed_ResourceCollectError)
 {
     MOCKER_CPP(&UbseGetNumaMemDebtInfoWithNode, uint32_t(*)(const std::string&, std::vector<UbseNumaMemoryDebtInfo>&))
@@ -1681,7 +1787,7 @@ TEST_F(TestOverCommitFaultNodeModule, ProcessBorrowOutNodeFaultSimplified_GetDeb
 TEST_F(TestOverCommitFaultNodeModule, ProcessBorrowOutNodeFaultSimplified_NoCandidate_LackRemoteMemError)
 {
     std::vector<UbseNumaMemoryDebtInfo> infos;
-    UbseNumaMemoryDebtInfo debt;
+    UbseNumaMemoryDebtInfo debt{};
     debt.borrowNodeId = "node2";
     debt.lentNodeId = "node1";
     debt.remoteNumaId = 1;
@@ -1703,7 +1809,7 @@ TEST_F(TestOverCommitFaultNodeModule, ProcessBorrowOutNodeFaultSimplified_NoCand
 TEST_F(TestOverCommitFaultNodeModule, ProcessBorrowOutNodeFaultSimplified_AllUnallocated_LackRemoteMemError)
 {
     std::vector<UbseNumaMemoryDebtInfo> infos;
-    UbseNumaMemoryDebtInfo debt;
+    UbseNumaMemoryDebtInfo debt{};
     debt.borrowNodeId = "node2";
     debt.lentNodeId = "node1";
     debt.remoteNumaId = 1;
@@ -1724,6 +1830,127 @@ TEST_F(TestOverCommitFaultNodeModule, ProcessBorrowOutNodeFaultSimplified_AllUna
         .will(returnValue(true));
     MpResult ret = OverCommitFaultNodeModule::Instance().ProcessBorrowOutNodeFaultSimplified("node1");
     EXPECT_EQ(ret, MEM_POOLING_FAULT_LACK_REMOTE_MEM_ERROR);
+}
+
+// ===== AggregatePidBorrowRecords srcNuma backfill =====
+static bool MockIsValidBorrowIdByName(const UbseNumaMemoryDebtInfo& debt)
+{
+    return debt.name != "invalid-borrow";
+}
+
+/*
+ * 用例描述：聚合故障账本时从债务 usrInfo 读取借用侧本地 NUMA(srcNuma) 回填 borrowLocalNuma
+ * 测试步骤：
+ * 1. 构造一笔 pluginId=PROCESS_MEM、pid=123、srcNuma=7 的债务并清零 usrInfo 其余字节
+ * 2. Mock IsValidBorrowIdFormat 返回 true
+ * 3. 调用 3 参数 AggregatePidBorrowRecords
+ * 预期结果：
+ * 1. pidBorrowMap[123][0].borrowLocalNuma == 7
+ */
+TEST_F(TestOverCommitFaultNodeModule, AggregatePidBorrowRecords_SrcNumaFromUsrInfo)
+{
+    std::vector<UbseNumaMemoryDebtInfo> debts(1);
+    std::fill(debts[0].usrInfo, debts[0].usrInfo + ubse::mem::controller::UBSE_MAX_USR_INFO_LEN, 0);
+    ProcessMemUsrInfo u;
+    u.pluginId = UsrInfoPluginType::PROCESS_MEM;
+    u.pid = 123;
+    u.startTime = 0;
+    u.srcNuma = 7;
+    ASSERT_EQ(memcpy_s(debts[0].usrInfo, ubse::mem::controller::UBSE_MAX_USR_INFO_LEN, &u, sizeof(u)), EOK);
+    debts[0].name = "1-borrow";
+
+    MOCKER_CPP(&MemBorrowExecutor::IsValidBorrowIdFormat, bool (*)(const UbseNumaMemoryDebtInfo&))
+        .stubs()
+        .will(returnValue(true));
+
+    std::unordered_map<pid_t, std::vector<BorrowRecord>> pidBorrowMap;
+    std::unordered_map<pid_t, int64_t> pidStartTimeMap;
+    MpResult ret = AggregatePidBorrowRecords(debts, pidBorrowMap, pidStartTimeMap);
+
+    EXPECT_EQ(ret, MEM_POOLING_OK);
+    ASSERT_TRUE(pidBorrowMap.count(123));
+    ASSERT_FALSE(pidBorrowMap[123].empty());
+    EXPECT_EQ(pidBorrowMap[123][0].borrowLocalNuma, 7);
+}
+
+/*
+ * 用例描述：聚合账本失败路径——未知 srcNuma(-1) 保持 -1；无效 borrowId 债务被跳过
+ * 测试步骤：
+ * 1. 两笔债务：srcNuma=-1 的有效债务(pid=124)，以及 borrowId 无效的债务(pid=125)
+ * 2. Mock IsValidBorrowIdFormat 按 name 判定有效性
+ * 3. 调用 3 参数 AggregatePidBorrowRecords
+ * 预期结果：
+ * 1. 有效债务 borrowLocalNuma == -1
+ * 2. 无效债务不进入 pidBorrowMap
+ */
+TEST_F(TestOverCommitFaultNodeModule, AggregatePidBorrowRecords_SrcNumaUnknownAndInvalidBorrowIdSkipped)
+{
+    std::vector<UbseNumaMemoryDebtInfo> debts(2);
+    std::fill(debts[0].usrInfo, debts[0].usrInfo + ubse::mem::controller::UBSE_MAX_USR_INFO_LEN, 0);
+    ProcessMemUsrInfo u;
+    u.pluginId = UsrInfoPluginType::PROCESS_MEM;
+    u.pid = 124;
+    u.startTime = 0;
+    u.srcNuma = -1;
+    ASSERT_EQ(memcpy_s(debts[0].usrInfo, ubse::mem::controller::UBSE_MAX_USR_INFO_LEN, &u, sizeof(u)), EOK);
+    debts[0].name = "1-borrow";
+
+    std::fill(debts[1].usrInfo, debts[1].usrInfo + ubse::mem::controller::UBSE_MAX_USR_INFO_LEN, 0);
+    ProcessMemUsrInfo invalid;
+    invalid.pluginId = UsrInfoPluginType::PROCESS_MEM;
+    invalid.pid = 125;
+    invalid.startTime = 0;
+    invalid.srcNuma = 3;
+    ASSERT_EQ(memcpy_s(debts[1].usrInfo, ubse::mem::controller::UBSE_MAX_USR_INFO_LEN, &invalid, sizeof(invalid)), EOK);
+    debts[1].name = "invalid-borrow";
+
+    MOCKER_CPP(&MemBorrowExecutor::IsValidBorrowIdFormat, bool (*)(const UbseNumaMemoryDebtInfo&))
+        .stubs()
+        .will(invoke(MockIsValidBorrowIdByName));
+
+    std::unordered_map<pid_t, std::vector<BorrowRecord>> pidBorrowMap;
+    std::unordered_map<pid_t, int64_t> pidStartTimeMap;
+    MpResult ret = AggregatePidBorrowRecords(debts, pidBorrowMap, pidStartTimeMap);
+
+    EXPECT_EQ(ret, MEM_POOLING_OK);
+    ASSERT_TRUE(pidBorrowMap.count(124));
+    ASSERT_FALSE(pidBorrowMap[124].empty());
+    EXPECT_EQ(pidBorrowMap[124][0].borrowLocalNuma, -1);
+    EXPECT_FALSE(pidBorrowMap.count(125));
+}
+
+/*
+ * 用例描述：usrInfo.srcNuma 超出 int16 有效范围时按未知(-1)处理，避免截断成看似合法的 NUMA
+ * 测试步骤：
+ * 1. 构造一笔 srcNuma=40000 的债务（int32 超 int16 上限）
+ * 2. Mock IsValidBorrowIdFormat 返回 true，调用 3 参数 AggregatePidBorrowRecords
+ * 预期结果：
+ * 1. pidBorrowMap[126][0].borrowLocalNuma == -1
+ */
+TEST_F(TestOverCommitFaultNodeModule, AggregatePidBorrowRecords_SrcNumaOutOfRangeClampedToUnknown)
+{
+    std::vector<UbseNumaMemoryDebtInfo> debts(1);
+    std::fill(debts[0].usrInfo, debts[0].usrInfo + ubse::mem::controller::UBSE_MAX_USR_INFO_LEN, 0);
+    ProcessMemUsrInfo u;
+    u.pluginId = UsrInfoPluginType::PROCESS_MEM;
+    u.pid = 126;
+    u.startTime = 0;
+    u.srcNuma = 40000;
+    ASSERT_EQ(memcpy_s(debts[0].usrInfo, ubse::mem::controller::UBSE_MAX_USR_INFO_LEN, &u, sizeof(u)), EOK);
+    debts[0].name = "1-borrow";
+
+    MOCKER_CPP(&MemBorrowExecutor::IsValidBorrowIdFormat, bool (*)(const UbseNumaMemoryDebtInfo&))
+        .stubs()
+        .will(returnValue(true));
+
+    std::unordered_map<pid_t, std::vector<BorrowRecord>> pidBorrowMap;
+    std::unordered_map<pid_t, int64_t> pidStartTimeMap;
+    MpResult ret = AggregatePidBorrowRecords(debts, pidBorrowMap, pidStartTimeMap);
+
+    EXPECT_EQ(ret, MEM_POOLING_OK);
+    ASSERT_TRUE(pidBorrowMap.count(126));
+    ASSERT_FALSE(pidBorrowMap[126].empty());
+    EXPECT_EQ(pidBorrowMap[126][0].borrowLocalNuma, -1);
 }
 
 // ===== ExecuteBorrowForPid / FinalizePidProcessing / BuildBorrowerData =====
@@ -1816,6 +2043,85 @@ TEST_F(TestOverCommitFaultNodeModule, ExecuteBorrowForPid_PerNumaPairing_Correct
     EXPECT_EQ(result.perNuma[1].newNumaId, 201);
     EXPECT_EQ(result.perNuma[1].borrowSizeKB, 2048ULL);
     EXPECT_EQ(result.perNuma[1].newBorrowId, "split_bid_1");
+}
+
+/*
+ * 用例描述：量纲决策（含lendSizeKB）走split路径时，每个target的srcNuma透传到FaultBorrowSplit.srcNuma
+ * 测试步骤：
+ * 1. allocLendTargets：2号NUMA一笔(srcNuma=1)、3号NUMA一笔(srcNuma=0)
+ * 2. Mock MemBorrowExecuteSplitsForFaultInOverCommit捕获splits并回填成功结果
+ * 预期结果：
+ * 1. 返回MEM_POOLING_OK，splits.size()==2
+ * 2. splits[0].srcNuma==1、splits[1].srcNuma==0，oldNuma/sizeBytes保持原有组装
+ */
+TEST_F(TestOverCommitFaultNodeModule, ExecuteBorrowForPid_CarriesSrcNuma)
+{
+    PidBorrowContext ctx;
+    ctx.pid = 1234;
+    ctx.borrowNodeId = "node2";
+    ctx.borrowSocketId = 0;
+    ctx.remoteNumaSizeMap[2] = 4096ULL * 1024;
+    ctx.remoteNumaSizeMap[3] = 2048ULL * 1024;
+    ctx.allocLendTargets = {{"node4", 0, 2, 4096, 1}, {"node4", 0, 3, 2048, 0}};
+
+    MOCKER_CPP(&OverCommitFaultMemIdModule::GetWaterMark, MpResult(*)(WaterMark&))
+        .stubs()
+        .will(returnValue(MEM_POOLING_OK));
+    MOCKER_CPP(&MempoolBorrowModule::MemBorrowExecuteSplitsForFaultInOverCommit,
+               MpResult(*)(const SrcMemoryBorrowParam&, const std::vector<FaultBorrowSplit>&, const WaterMark&,
+                           MemBorrowExecuteResult&, const ProcessMemUsrInfo&))
+        .stubs()
+        .will(invoke(MockMemBorrowExecuteSplitsOk));
+
+    gCapturedSplits.clear();
+    BorrowForPidResult result = ExecuteBorrowForPid(ctx);
+
+    EXPECT_EQ(result.status, MEM_POOLING_OK);
+    ASSERT_EQ(gCapturedSplits.size(), 2U);
+    EXPECT_EQ(gCapturedSplits[0].srcNuma, 1);
+    EXPECT_EQ(gCapturedSplits[0].oldNumaId, 2);
+    EXPECT_EQ(gCapturedSplits[0].sizeBytes, 4096ULL * 1024);
+    EXPECT_EQ(gCapturedSplits[1].srcNuma, 0);
+    EXPECT_EQ(gCapturedSplits[1].oldNumaId, 3);
+    EXPECT_EQ(gCapturedSplits[1].sizeBytes, 2048ULL * 1024);
+}
+
+/*
+ * 用例描述：target的srcNuma未知(-1)时仍生成有效split且借用继续执行
+ * 测试步骤：
+ * 1. allocLendTargets：单笔2号NUMA(srcNuma=-1)
+ * 2. Mock MemBorrowExecuteSplitsForFaultInOverCommit捕获splits并回填成功结果
+ * 预期结果：
+ * 1. 返回MEM_POOLING_OK，splits.size()==1，srcNuma==-1
+ * 2. 借用继续执行，perNuma非空
+ */
+TEST_F(TestOverCommitFaultNodeModule, ExecuteBorrowForPid_UnknownSrcNuma_StillProceeds)
+{
+    PidBorrowContext ctx;
+    ctx.pid = 1234;
+    ctx.borrowNodeId = "node2";
+    ctx.borrowSocketId = 0;
+    ctx.remoteNumaSizeMap[2] = 4096ULL * 1024;
+    ctx.allocLendTargets = {{"node4", 0, 2, 4096, -1}};
+
+    MOCKER_CPP(&OverCommitFaultMemIdModule::GetWaterMark, MpResult(*)(WaterMark&))
+        .stubs()
+        .will(returnValue(MEM_POOLING_OK));
+    MOCKER_CPP(&MempoolBorrowModule::MemBorrowExecuteSplitsForFaultInOverCommit,
+               MpResult(*)(const SrcMemoryBorrowParam&, const std::vector<FaultBorrowSplit>&, const WaterMark&,
+                           MemBorrowExecuteResult&, const ProcessMemUsrInfo&))
+        .stubs()
+        .will(invoke(MockMemBorrowExecuteSplitsOk));
+
+    gCapturedSplits.clear();
+    BorrowForPidResult result = ExecuteBorrowForPid(ctx);
+
+    EXPECT_EQ(result.status, MEM_POOLING_OK);
+    ASSERT_EQ(gCapturedSplits.size(), 1U);
+    EXPECT_EQ(gCapturedSplits[0].srcNuma, -1);
+    EXPECT_EQ(gCapturedSplits[0].oldNumaId, 2);
+    EXPECT_EQ(gCapturedSplits[0].sizeBytes, 4096ULL * 1024);
+    EXPECT_FALSE(result.perNuma.empty());
 }
 
 /*
@@ -2121,6 +2427,127 @@ TEST_F(TestOverCommitFaultNodeModule, FinalizePidProcessing_Redirection_LargestS
     ASSERT_EQ(gCapturedRedirections.size(), 1U);
     EXPECT_EQ(gCapturedRedirections[0].first, "old_bid_1");
     EXPECT_EQ(gCapturedRedirections[0].second, "large");
+}
+
+// ===== srcNuma 端到端锁定：序列化往返 + 简化路径下发目标 =====
+
+/*
+ * 用例描述：SimplifiedFaultRecordsInNode 同构建序列化/反序列化往返，pidAllocMap 的 srcNuma 及同结构字段保持
+ * 测试步骤：
+ * 1. 构造 pidAllocMap[42] = {node4, 0, 2, 1024, 5}
+ * 2. 序列化后取 Str()（不转移字节）喂入 RmrsInStream 反序列化
+ * 预期结果：
+ * 1. 反序列化返回 MEM_POOLING_OK
+ * 2. srcNuma=5、lendNodeId=node4、lendSocketId=0、srcFaultNumaId=2、lendSizeKB=1024 均保持
+ */
+TEST_F(TestOverCommitFaultNodeModule, SimplifiedFaultRecordsInNodeSerialization_SrcNumaRoundTrip)
+{
+    SimplifiedFaultRecordsInNode records;
+    records.faultNodeId = "node1";
+    records.pidAllocMap[42] = {{"node4", 0, 2, 1024, 5}};
+
+    rmrs::serialize::RmrsOutStream out;
+    SimplifiedFaultRecordsInNodeSerialization(out, records);
+    std::string buf = out.Str();
+
+    rmrs::serialize::RmrsInStream in(buf);
+    SimplifiedFaultRecordsInNode round;
+    EXPECT_EQ(SimplifiedFaultRecordsInNodeDeserialization(in, round), MEM_POOLING_OK);
+    EXPECT_EQ(round.faultNodeId, "node1");
+    ASSERT_TRUE(round.pidAllocMap.count(42));
+    ASSERT_EQ(round.pidAllocMap[42].size(), 1U);
+    EXPECT_EQ(round.pidAllocMap[42][0].srcNuma, 5);
+    EXPECT_EQ(round.pidAllocMap[42][0].lendNodeId, "node4");
+    EXPECT_EQ(round.pidAllocMap[42][0].lendSocketId, 0);
+    EXPECT_EQ(round.pidAllocMap[42][0].srcFaultNumaId, 2);
+    EXPECT_EQ(round.pidAllocMap[42][0].lendSizeKB, 1024u);
+}
+
+/*
+ * 用例描述：截断流反序列化时 Check() 失败，应返回 MEM_POOLING_ERROR 而非静默默认值
+ * 测试步骤：
+ * 1. 构造仅 1 字节的 RmrsInStream
+ * 2. 对其反序列化
+ * 预期结果：
+ * 1. 返回 MEM_POOLING_ERROR
+ */
+TEST_F(TestOverCommitFaultNodeModule, SimplifiedFaultRecordsInNodeSerialization_TruncatedStream_FailsCheck)
+{
+    rmrs::serialize::RmrsInStream bad(std::string("x"));
+    SimplifiedFaultRecordsInNode round;
+    EXPECT_EQ(SimplifiedFaultRecordsInNodeDeserialization(bad, round), MEM_POOLING_ERROR);
+}
+
+// 捕获下发借入节点的 SimplifiedFaultRecordsInNode 载荷（SendToBorrowersAndAggregate 在返回前 join future）
+static std::unordered_map<std::string, SimplifiedFaultRecordsInNode> gCapturedSimplifiedSend;
+
+static MpResult MockSendSimplifiedFaultCapture(const std::string& nodeId, const std::string& borrowNode,
+                                               const SimplifiedFaultRecordsInNode& data)
+{
+    (void)nodeId;
+    gCapturedSimplifiedSend[borrowNode] = data;
+    return MEM_POOLING_OK;
+}
+
+/*
+ * 用例描述：简化故障路径下，债务 usrInfo.srcNuma 经聚合/分块/分配后进入下发借入节点的分配目标
+ * 测试步骤：
+ * 1. 一笔 PROCESS_MEM 债务(pid=42, srcNuma=5, remoteNumaId=1, size=1MiB, borrowNode=node2, lentNode=node1)
+ * 2. Mock 债务查询、节点列表(node1..4)、节点NUMA信息、borrowId 校验，并捕获 SendSimplifiedFaultToBorrower
+ * 3. 调用 ProcessBorrowOutNodeFaultSimplified("node1")
+ * 预期结果：
+ * 1. 返回 MEM_POOLING_OK
+ * 2. 捕获到 node2 的载荷：pidAllocMap[42] 仅 1 个目标，srcNuma=5、srcFaultNumaId=1、lendSizeKB=1024、
+ *    lendNodeId=node4、lendSocketId=0
+ */
+TEST_F(TestOverCommitFaultNodeModule, ProcessBorrowOutNodeFaultSimplified_SrcNumaAllocated)
+{
+    std::vector<UbseNumaMemoryDebtInfo> infos;
+    UbseNumaMemoryDebtInfo debt{};
+    debt.borrowNodeId = "node2";
+    debt.lentNodeId = "node1";
+    debt.remoteNumaId = 1;
+    debt.name = "1-borrow";
+    debt.size = 1024 * 1024; // 1 MiB = 1024 KB
+    std::fill(debt.usrInfo, debt.usrInfo + ubse::mem::controller::UBSE_MAX_USR_INFO_LEN, 0);
+    ProcessMemUsrInfo u{};
+    u.pluginId = UsrInfoPluginType::PROCESS_MEM;
+    u.pid = 42;
+    u.startTime = 0;
+    u.srcNuma = 5;
+    ASSERT_EQ(memcpy_s(debt.usrInfo, ubse::mem::controller::UBSE_MAX_USR_INFO_LEN, &u, sizeof(u)), EOK);
+    infos.push_back(debt);
+
+    MOCKER_CPP(&UbseGetNumaMemDebtInfoWithNode, uint32_t(*)(const std::string&, std::vector<UbseNumaMemoryDebtInfo>&))
+        .stubs()
+        .with(any(), outBound(infos))
+        .will(returnValue(MEM_POOLING_OK));
+    MOCKER_CPP(&MpConfiguration::GetNodeIds, std::vector<std::string>(*)).stubs().will(invoke(MockGetNodeIdsFour));
+    MOCKER_CPP(&UbseGetNodeNumaInfoByNodeId, UbseResult(*)(const std::string&, std::vector<UbseNodeNumaInfo>&))
+        .stubs()
+        .will(invoke(MockUbseGetNodeNumaInfoByNodeIdSuccess));
+    MOCKER_CPP(&MemBorrowExecutor::IsValidBorrowIdFormat, bool (*)(const UbseNumaMemoryDebtInfo&))
+        .stubs()
+        .will(returnValue(true));
+    MOCKER_CPP(&SendSimplifiedFaultToBorrower,
+               MpResult(*)(const std::string&, const std::string&, const SimplifiedFaultRecordsInNode&))
+        .stubs()
+        .will(invoke(MockSendSimplifiedFaultCapture));
+
+    gCapturedSimplifiedSend.clear();
+    MpResult ret = OverCommitFaultNodeModule::Instance().ProcessBorrowOutNodeFaultSimplified("node1");
+
+    EXPECT_EQ(ret, MEM_POOLING_OK);
+    ASSERT_TRUE(gCapturedSimplifiedSend.count("node2"));
+    const auto& data = gCapturedSimplifiedSend["node2"];
+    ASSERT_TRUE(data.pidAllocMap.count(42));
+    ASSERT_EQ(data.pidAllocMap.at(42).size(), 1U);
+    const auto& target = data.pidAllocMap.at(42)[0];
+    EXPECT_EQ(target.srcNuma, 5);
+    EXPECT_EQ(target.srcFaultNumaId, 1);
+    EXPECT_EQ(target.lendSizeKB, 1024u);
+    EXPECT_EQ(target.lendNodeId, "node4");
+    EXPECT_EQ(target.lendSocketId, 0);
 }
 
 } // namespace mempooling::over_commit
