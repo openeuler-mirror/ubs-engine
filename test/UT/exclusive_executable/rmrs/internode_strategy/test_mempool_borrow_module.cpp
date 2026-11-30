@@ -3123,12 +3123,14 @@ static int gSplitBorrowCallCount = 0;
 static int gSplitBorrowFailFrom = -1;
 // 捕获每笔split构造的lender，验证(nodeId,socketId,sizeBytes)到UbseMemNumaLender的映射
 static std::vector<UbseMemNumaLender> gCapturedSplitLenders;
+static std::vector<ProcessMemUsrInfo> gCapturedSplitUsrInfos;
+static std::vector<int16_t> gCapturedSplitSrcNumaIds;
 static MpResult MockProcessSingleBorrowWithLenderSeq(const SrcMemoryBorrowParam& srcParam,
                                                      const std::vector<UbseMemNumaLender>& lenders,
                                                      const ProcessMemUsrInfo& processMemUsrInfo, UbseMemNumaDesc& desc)
 {
-    (void)srcParam;
-    (void)processMemUsrInfo;
+    gCapturedSplitUsrInfos.push_back(processMemUsrInfo);
+    gCapturedSplitSrcNumaIds.push_back(srcParam.srcNumaId);
     gCapturedSplitLenders.insert(gCapturedSplitLenders.end(), lenders.begin(), lenders.end());
     int i = gSplitBorrowCallCount++;
     if (gSplitBorrowFailFrom >= 0 && i >= gSplitBorrowFailFrom) {
@@ -3156,11 +3158,11 @@ static MpResult MockMemFreeWithOpsCapture(MemBorrowExecutor* This, const std::st
  * 用例描述：全split借用成功时结果按下标配对回填（borrowIds/presentNumaId与splits顺序一致），
  *           且每笔split构造的lender为slotId=SafeStoul(nodeId)、socketId=决策socket、numaId无效标记、size字节直传
  * 测试步骤：
- * 1. splits两笔：{2,"5",1,2097152}、{3,"7",2,1048576}
- * 2. Mock ProcessSingleBorrowWithLenderInOverCommit按序成功并捕获lender
+ * 1. splits两笔：{2,"5",1,2097152,1}、{3,"7",2,1048576,0}（末位为srcNuma）
+ * 2. Mock ProcessSingleBorrowWithLenderInOverCommit按序成功并捕获lender/usrInfo
  * 预期结果：
  * 1. 返回MEM_POOLING_OK，borrowIds=["mock-0","mock-1"]，presentNumaId=[30,31]
- * 2. 捕获的lender与split决策逐笔一致
+ * 2. 捕获的lender与split决策逐笔一致；usrInfo.srcNuma/srcParam.srcNumaId按split的srcNuma回填（1、0）
  */
 TEST_F(TestMemPoolBorrowModule, MemBorrowExecuteSplits_AllSuccess)
 {
@@ -3173,7 +3175,7 @@ TEST_F(TestMemPoolBorrowModule, MemBorrowExecuteSplits_AllSuccess)
     MemBorrowExecuteResult borrowExecuteResult;
     ProcessMemUsrInfo usrInfo{};
 
-    std::vector<FaultBorrowSplit> splits = {{2, "5", 1, 2097152}, {3, "7", 2, 1048576}};
+    std::vector<FaultBorrowSplit> splits = {{2, "5", 1, 2097152, 1}, {3, "7", 2, 1048576, 0}};
 
     MOCKER_CPP(&MempoolBorrowModule::ProcessSingleBorrowWithLenderInOverCommit,
                MpResult(*)(const SrcMemoryBorrowParam&, const std::vector<UbseMemNumaLender>&, const ProcessMemUsrInfo&,
@@ -3184,6 +3186,8 @@ TEST_F(TestMemPoolBorrowModule, MemBorrowExecuteSplits_AllSuccess)
     gSplitBorrowCallCount = 0;
     gSplitBorrowFailFrom = -1;
     gCapturedSplitLenders.clear();
+    gCapturedSplitUsrInfos.clear();
+    gCapturedSplitSrcNumaIds.clear();
     MpResult ret = MempoolBorrowModule::MemBorrowExecuteSplitsForFaultInOverCommit(srcParam, splits, waterMark,
                                                                                    borrowExecuteResult, usrInfo);
     GlobalMockObject::verify();
@@ -3194,6 +3198,12 @@ TEST_F(TestMemPoolBorrowModule, MemBorrowExecuteSplits_AllSuccess)
     ASSERT_EQ(borrowExecuteResult.presentNumaId.size(), 2U);
     EXPECT_EQ(borrowExecuteResult.presentNumaId[0], 30);
     EXPECT_EQ(borrowExecuteResult.presentNumaId[1], 31);
+
+    ASSERT_EQ(gCapturedSplitUsrInfos.size(), 2U);
+    EXPECT_EQ(gCapturedSplitUsrInfos[0].srcNuma, 1);
+    EXPECT_EQ(gCapturedSplitUsrInfos[1].srcNuma, 0);
+    EXPECT_EQ(gCapturedSplitSrcNumaIds[0], 1);
+    EXPECT_EQ(gCapturedSplitSrcNumaIds[1], 0);
 
     ASSERT_EQ(gCapturedSplitLenders.size(), 2U);
     EXPECT_EQ(gCapturedSplitLenders[0].slotId, 5);
@@ -3241,6 +3251,8 @@ TEST_F(TestMemPoolBorrowModule, MemBorrowExecuteSplits_RollbackOnFailure)
     gSplitBorrowCallCount = 0;
     gSplitBorrowFailFrom = 1; // 第二笔失败
     gCapturedSplitLenders.clear();
+    gCapturedSplitUsrInfos.clear();
+    gCapturedSplitSrcNumaIds.clear();
     gSplitRollbackFreedBids.clear();
     MpResult ret = MempoolBorrowModule::MemBorrowExecuteSplitsForFaultInOverCommit(srcParam, splits, waterMark,
                                                                                    borrowExecuteResult, usrInfo);
@@ -3250,6 +3262,48 @@ TEST_F(TestMemPoolBorrowModule, MemBorrowExecuteSplits_RollbackOnFailure)
     EXPECT_TRUE(borrowExecuteResult.presentNumaId.empty());
     ASSERT_EQ(gSplitRollbackFreedBids.size(), 1U);
     EXPECT_EQ(gSplitRollbackFreedBids[0], "mock-0");
+}
+
+/*
+ * 用例描述：split的srcNuma=-1（未知源NUMA）时，透传到ProcessSingleBorrowWithLenderInOverCommit的
+ *           usrInfo.srcNuma同样为-1，且借用流程仍成功返回
+ * 测试步骤：
+ * 1. 单笔split带srcNuma=-1：{2,"5",1,2097152,-1}
+ * 2. Mock ProcessSingleBorrowWithLenderInOverCommit成功并捕获usrInfo
+ * 预期结果：
+ * 1. 返回MEM_POOLING_OK
+ * 2. 捕获的usrInfo.srcNuma==-1
+ */
+TEST_F(TestMemPoolBorrowModule, MemBorrowExecuteSplits_UnknownSrcNumaPropagated)
+{
+    SrcMemoryBorrowParam srcParam;
+    srcParam.srcNid = "Node0";
+    srcParam.srcSocketId = 0;
+    srcParam.srcNumaId = 0;
+
+    WaterMark waterMark({.highWaterMark = 92, .lowWaterMark = 80});
+    MemBorrowExecuteResult borrowExecuteResult;
+    ProcessMemUsrInfo usrInfo{};
+
+    std::vector<FaultBorrowSplit> splits = {{2, "5", 1, 2097152, -1}};
+
+    MOCKER_CPP(&MempoolBorrowModule::ProcessSingleBorrowWithLenderInOverCommit,
+               MpResult(*)(const SrcMemoryBorrowParam&, const std::vector<UbseMemNumaLender>&, const ProcessMemUsrInfo&,
+                           UbseMemNumaDesc&))
+        .stubs()
+        .will(invoke(MockProcessSingleBorrowWithLenderSeq));
+
+    gSplitBorrowCallCount = 0;
+    gSplitBorrowFailFrom = -1;
+    gCapturedSplitLenders.clear();
+    gCapturedSplitUsrInfos.clear();
+    gCapturedSplitSrcNumaIds.clear();
+    MpResult ret = MempoolBorrowModule::MemBorrowExecuteSplitsForFaultInOverCommit(srcParam, splits, waterMark,
+                                                                                   borrowExecuteResult, usrInfo);
+    GlobalMockObject::verify();
+    EXPECT_EQ(ret, MEM_POOLING_OK);
+    ASSERT_EQ(gCapturedSplitUsrInfos.size(), 1U);
+    EXPECT_EQ(gCapturedSplitUsrInfos[0].srcNuma, -1);
 }
 
 /*

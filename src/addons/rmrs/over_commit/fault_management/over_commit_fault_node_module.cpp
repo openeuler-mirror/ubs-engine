@@ -13,6 +13,7 @@
 #include "over_commit_fault_node_module.h"
 #include <algorithm>
 #include <future>
+#include <limits>
 #include <mutex>
 #include <set>
 #include "ubse_error.h"
@@ -924,9 +925,11 @@ MpResult OverCommitFaultNodeModule::BorrowInNodeProcess(const FaultRecordsInNode
     return res;
 }
 
-BorrowRecord ConvertDebtInfoToBorrowRecord(const UbseNumaMemoryDebtInfo& debtInfo)
+BorrowRecord ConvertDebtInfoToBorrowRecord(const UbseNumaMemoryDebtInfo& debtInfo, ProcessMemUsrInfo& usrInfo)
 {
     BorrowRecord record;
+    // 结构体默认 borrowLocalNuma=0 会误判为本地 NUMA 0，未知来源必须用 -1 表示
+    record.borrowLocalNuma = -1;
     record.name = debtInfo.name;
     record.size = debtInfo.size;
     record.borrowNode = debtInfo.borrowNodeId;
@@ -954,6 +957,19 @@ BorrowRecord ConvertDebtInfoToBorrowRecord(const UbseNumaMemoryDebtInfo& debtInf
         }
     }
 
+    // 借用侧本地 NUMA（srcNuma）在账本创建时已写入 usrInfo，此处只解析一次并回填到聚合账本；
+    // 仅在 IsValidBorrowIdFormat(pluginId == PROCESS_MEM) 的债务上调用，读取安全。
+    // 解析失败或值越界时保持 -1（未知），避免截断成看似合法的 NUMA。
+    usrInfo = {};
+    if (memcpy_s(&usrInfo, sizeof(usrInfo), debtInfo.usrInfo, sizeof(ProcessMemUsrInfo)) == EOK) {
+        if (usrInfo.srcNuma >= -1 && usrInfo.srcNuma <= std::numeric_limits<int16_t>::max()) {
+            record.borrowLocalNuma = static_cast<int16_t>(usrInfo.srcNuma);
+        } else {
+            LOG_WARN << "[FaultManager][Simplified] invalid usrInfo.srcNuma=" << usrInfo.srcNuma
+                     << ", keep unknown(-1), debt=" << debtInfo.name << ".";
+        }
+    }
+
     return record;
 }
 
@@ -973,10 +989,8 @@ MpResult AggregatePidBorrowRecords(const std::vector<UbseNumaMemoryDebtInfo>& de
             continue;
         }
 
-        BorrowRecord record = ConvertDebtInfoToBorrowRecord(debtInfo);
-
         ProcessMemUsrInfo usrInfo{};
-        memcpy_s(&usrInfo, sizeof(ProcessMemUsrInfo), debtInfo.usrInfo, sizeof(ProcessMemUsrInfo));
+        BorrowRecord record = ConvertDebtInfoToBorrowRecord(debtInfo, usrInfo);
 
         pid_t pid = static_cast<pid_t>(usrInfo.pid);
         pidBorrowMap[pid].push_back(record);
@@ -1060,7 +1074,7 @@ BorrowForPidResult ExecuteBorrowForPid(const PidBorrowContext& ctx)
         std::unordered_map<uint16_t, uint64_t> splitSum;
         for (const auto& target : ctx.allocLendTargets) {
             splits.push_back({target.srcFaultNumaId, target.lendNodeId, target.lendSocketId,
-                              target.lendSizeKB * KB_TO_B}); // KB→字节
+                              target.lendSizeKB * KB_TO_B, target.srcNuma}); // KB→字节
             splitSum[target.srcFaultNumaId] += target.lendSizeKB;
         }
         bool sumMismatch = false;
@@ -1477,11 +1491,15 @@ MpResult ProcessNewBorrowFlow(pid_t pid, int64_t startTime, const std::vector<Bo
     ctx.startTime = startTime;
     // 主节点决策目标（节点+socket+chunk+量纲）：按 srcFaultNumaId 分组排序，保证目标选择确定性
     ctx.allocLendTargets = allocTargets; // 直接复制（含 lendNodeId/lendSocketId/srcFaultNumaId/lendSizeKB）
-    // 虽然 AllocatePidsToSockets 已保证无严格重复，但防御性去重（键为 nodeId+socketId+srcFaultNumaId）
+    // 虽然 AllocatePidsToSockets 已保证无严格重复，但防御性去重（键为 nodeId+socketId+srcFaultNumaId+srcNuma）
+    // 仅 srcNuma 不同的目标必须都保留，故排序与去重键均纳入 srcNuma。
     std::sort(ctx.allocLendTargets.begin(), ctx.allocLendTargets.end(),
               [](const SimplifiedFaultPidAllocTarget& a, const SimplifiedFaultPidAllocTarget& b) {
                   if (a.srcFaultNumaId != b.srcFaultNumaId) {
                       return a.srcFaultNumaId < b.srcFaultNumaId;
+                  }
+                  if (a.srcNuma != b.srcNuma) {
+                      return a.srcNuma < b.srcNuma;
                   }
                   if (a.lendSocketId != b.lendSocketId) {
                       return a.lendSocketId < b.lendSocketId;
@@ -1492,9 +1510,16 @@ MpResult ProcessNewBorrowFlow(pid_t pid, int64_t startTime, const std::vector<Bo
         std::unique(ctx.allocLendTargets.begin(), ctx.allocLendTargets.end(),
                     [](const SimplifiedFaultPidAllocTarget& a, const SimplifiedFaultPidAllocTarget& b) {
                         return a.lendNodeId == b.lendNodeId && a.lendSocketId == b.lendSocketId &&
-                               a.srcFaultNumaId == b.srcFaultNumaId;
+                               a.srcFaultNumaId == b.srcFaultNumaId && a.srcNuma == b.srcNuma;
                     }),
         ctx.allocLendTargets.end());
+    // 上限检查前移到发起借用之前，避免先借后失败导致已借资源滞留 pending 状态
+    if (ctx.allocLendTargets.size() > static_cast<size_t>(MAX_NR_MIGRATE_ESCAPE)) {
+        LOG_ERROR << "[FaultManager][Simplified] target count exceeds migrate limit, pid=" << ctx.pid
+                  << ", count=" << ctx.allocLendTargets.size() << ", max=" << MAX_NR_MIGRATE_ESCAPE
+                  << ", reason=srcNuma granularity too fine.";
+        return MEM_POOLING_FAULT_BORROW_MEM_ERROR;
+    }
     if (!CollectPidBorrowInfo(records, ctx)) {
         return MEM_POOLING_FAULT_RESOURCE_COLLECT_ERROR;
     }
@@ -1818,7 +1843,8 @@ MpResult AllocatePidsToSockets(const std::unordered_map<pid_t, std::vector<PidCh
                 LOG_DEBUG << "[FaultManager][Simplified] Allocate pid=" << pid << ", take=" << take
                           << "KB from node=" << bestNode << ", socketId=" << targetSocketId
                           << " (preferred=" << chunk.preferredSocketId << "), blockSizeKb=" << entry.blockSizeKb << ".";
-                allocTargets.push_back({bestNode, static_cast<uint16_t>(targetSocketId), chunk.faultNumaId, take});
+                allocTargets.push_back(
+                    {bestNode, static_cast<uint16_t>(targetSocketId), chunk.faultNumaId, take, chunk.srcNuma});
                 if (entry.remainingCap == 0) {
                     nodeRemaining.erase(nsk);
                 }
@@ -1844,24 +1870,33 @@ MpResult AllocatePidsToSockets(const std::unordered_map<pid_t, std::vector<PidCh
     return MEM_POOLING_OK;
 }
 
-// 按故障 NUMA 聚合每个 pid 的占用大小（字节→KB），并记录每个 NUMA 所属 socketId 与故障 NUMA id
-static void BuildPidChunks(const std::unordered_map<pid_t, std::vector<BorrowRecord>>& pidBorrowMap,
-                           std::unordered_map<pid_t, std::vector<PidChunkInfo>>& pidChunks)
+// 按 (源NUMA, 故障NUMA) 聚合每个 pid 的占用大小（字节→KB），并记录每个组合所属 socketId 与 NUMA id
+void BuildPidChunks(const std::unordered_map<pid_t, std::vector<BorrowRecord>>& pidBorrowMap,
+                    std::unordered_map<pid_t, std::vector<PidChunkInfo>>& pidChunks)
 {
     for (const auto& [pid, records] : pidBorrowMap) {
-        // 每个故障 NUMA 上的总大小及其所属 socket
-        std::map<int16_t, uint64_t> numaSizeMap;
-        std::map<int16_t, uint16_t> numaSocketMap;
+        // 每个 (srcNuma, faultNuma) 组合上的总大小及其所属 socket，std::map 保证确定性顺序
+        std::map<std::pair<int16_t, int16_t>, uint64_t> numaSizeMap;
+        std::map<std::pair<int16_t, int16_t>, uint16_t> numaSocketMap;
         for (const auto& rec : records) {
-            int16_t faultNuma = rec.borrowRemoteNuma;
-            numaSizeMap[faultNuma] += rec.size;
-            numaSocketMap[faultNuma] = rec.lentSocketId;
+            // NOTE: rec.size 在此路径为字节；不要改为 KB，否则下方除以 KB_TO_B 会错位
+            std::pair<int16_t, int16_t> key{rec.borrowLocalNuma, rec.borrowRemoteNuma};
+            numaSizeMap[key] += rec.size;
+            numaSocketMap[key] = rec.lentSocketId;
         }
         std::vector<PidChunkInfo> chunks;
-        for (const auto& [faultNuma, size] : numaSizeMap) {
-            chunks.push_back({size / KB_TO_B, numaSocketMap[faultNuma], static_cast<uint16_t>(faultNuma)});
+        for (const auto& [key, size] : numaSizeMap) {
+            const int16_t faultNuma = key.second;
+            if (faultNuma < 0) {
+                LOG_WARN << "[FaultManager][Simplified] skip unknown faultNuma=" << faultNuma
+                         << ", srcNuma=" << key.first << ", sizeBytes=" << size << ".";
+                continue;
+            }
+            chunks.push_back({size / KB_TO_B, numaSocketMap[key], static_cast<uint16_t>(faultNuma), key.first});
         }
-        pidChunks[pid] = std::move(chunks);
+        if (!chunks.empty()) {
+            pidChunks[pid] = std::move(chunks);
+        }
     }
 }
 
@@ -1983,7 +2018,7 @@ MpResult OverCommitFaultNodeModule::ProcessBorrowOutNodeFaultSimplified(const st
         return ret;
     }
 
-    // 2. 按故障 NUMA 聚合每个 pid 的占用，构建分块（大小, 首选socketId, 故障NUMA id）
+    // 2. 按 (源NUMA, 故障NUMA) 聚合每个 pid 的占用，构建分块（大小, 首选socketId, 故障NUMA id, 源NUMA）
     std::unordered_map<pid_t, std::vector<PidChunkInfo>> pidChunks;
     BuildPidChunks(pidBorrowMap, pidChunks);
 
@@ -2017,6 +2052,8 @@ MpResult OverCommitFaultNodeModule::ProcessBorrowOutNodeFaultSimplified(const st
     return finalResult;
 }
 
+// 注意：SimplifiedFaultPidAllocTarget 新增 srcNuma 后线格式与旧版本不兼容（无版本号），
+// 主节点与借入节点必须同版本构建。
 void SimplifiedFaultRecordsInNodeSerialization(rmrs::serialize::RmrsOutStream& out,
                                                const SimplifiedFaultRecordsInNode& records)
 {

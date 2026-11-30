@@ -238,6 +238,7 @@ struct FaultBorrowSplit {
     std::string lendNodeId;    // 目标借出节点（master 决策）
     uint16_t lendSocketId = 0; // 目标借出 socket（master 决策）
     uint64_t sizeBytes = 0;    // 借用量（字节，record.size 为字节口径）
+    int16_t srcNuma = -1;      // 借入方本地源NUMA（决策下发），未知为 -1
 };
 
 class MempoolBorrowModule {
