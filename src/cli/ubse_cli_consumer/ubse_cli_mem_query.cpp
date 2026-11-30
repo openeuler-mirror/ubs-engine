@@ -304,7 +304,8 @@ public:
         }
         UbseDeSerialization ubse_de_cluster_serial(ubse_res_buffer.buffer, ubse_res_buffer.length);
         size_t size = 0;
-        ubse_de_cluster_serial >> size;
+        // 与服务端 ClusterInfoPayloadSer 的 array_len_insert 配对读取数组头（ARRAY_CTRL_CODE）
+        ubse_de_cluster_serial >> array_len_capture(size);
         if (!ubse_de_cluster_serial.Check()) {
             errorMsg_ = std::string(node::error::NODE_ATTRIBUTE_EMPTY);
             return false;
