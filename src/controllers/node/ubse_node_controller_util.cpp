@@ -166,11 +166,6 @@ void GetCurNodeInfo(UbseNodeInfo& info)
         UBSE_LOG_ERROR << "cpy eid failed, ErrorCode=" << cpyRet;
         return;
     }
-    auto ipRet = adapter_plugins::mti::UbseMtiInterface::GetInstance().GetLocalIp(info.comIp);
-    if (ipRet != UBSE_OK || info.comIp.empty()) {
-        UBSE_LOG_ERROR << "get local communication ip failed, " << FormatRetCode(ipRet);
-        info.comIp.clear();
-    }
     ret = ConvertStrToUint32(ubseNodeInfo.nodeId, info.slotId);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Convert slotId failed, " << FormatRetCode(ret);

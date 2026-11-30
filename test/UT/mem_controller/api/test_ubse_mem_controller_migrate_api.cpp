@@ -374,6 +374,17 @@ void MigrateNodeMockSetForExecute()
                         DST_AVAIL_BYTES));
 }
 
+// 源节点可达mock: IsOldChainNodeReachable按GetNodeByIdSilent判可达, 源FAULT时旧链清理走直清分支,
+// 不再下发DeleteShareExport/DeleteShareImport; 需要覆盖删除RPC路径的用例必须叠加本mock。
+void MigrateSourceReachableMockSet()
+{
+    MOCKER(&ubse::nodeController::UbseNodeController::GetNodeByIdSilent)
+        .stubs()
+        .with(eq(MIGRATE_SRC_NODE_ID))
+        .will(returnValue(MakeClusterNode(MIGRATE_SRC_NODE_ID, SRC_SLOT_ID,
+                                          ubse::nodeController::UbseNodeClusterState::UBSE_NODE_WORKING, 0)));
+}
+
 // 在账本放一个活跃导入节点(importResults/exportObmmInfo 各1块), 逐块迁移 begin 广播目标
 // algoResult.exportNumaInfos 指向源节点(GetMaxRefCountExportObj 按 baseNodeId 关联导入 obj, 缺失则不入组)
 void PutMigrateImportObj(const std::string& importNodeId);
@@ -2044,6 +2055,7 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateOldExportDeleteDoesNotGateSucc
 {
     BuildMigrateExportObjWithBlocks(MIGRATE_SRC_NODE_ID, MIGRATE_SIZE_BYTES, MIGRATE_EXPECT_BLOCK_COUNT);
     MigrateNodeMockSetForExecute();
+    MigrateSourceReachableMockSet(); // 源可达走删除RPC路径, 覆盖删除回包丢失不阻断成功的韧性
     AcceptMigrateOnly();
     MigrateScheduleMockSet();
     MigrateComMockSet();
@@ -2090,6 +2102,7 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateOldAccountCleanupFailureKeepsT
     selfImport.realExe = false;
     PutShareImportObj(MIGRATE_SRC_NODE_ID, SHM_NAME, selfImport);
     MigrateNodeMockSetForExecute();
+    MigrateSourceReachableMockSet(); // 源可达走删除RPC路径, 旧链账本仅标记删除不直清
     AcceptMigrateOnly();
     MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemShareBorrowExportObj>)
         .stubs()
@@ -2125,15 +2138,16 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateOldAccountCleanupFailureKeepsT
 }
 
 namespace {
-// 旧链import无请求方删除打桩: 仅捕获删除载荷并返回发送失败, 不同步改写账本。
+// 旧链import内部清理删除打桩: 仅捕获删除载荷并返回发送成功, 不同步改写账本。
+// requestNodeId为内部清理哨兵值(MIGRATE_INNER_RETURN_NODE_ID), 回包不会误唤醒真实请求方。
 UbseMemShareBorrowImportObj g_capturedOldImportDelete{};
 std::atomic<uint32_t> g_oldImportDeleteSends{0};
 
-uint32_t CaptureOldImportDeleteFailStub(const UbseMemShareBorrowImportObj& obj)
+uint32_t CaptureOldImportDeleteOkStub(const UbseMemShareBorrowImportObj& obj)
 {
     g_capturedOldImportDelete = obj;
     ++g_oldImportDeleteSends;
-    return UBSE_ERROR;
+    return UBSE_OK;
 }
 
 // 旧源自导入: 源节点自持有导入引用, 收尾时对其下发无请求方删除。
@@ -2188,19 +2202,21 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateUnavailableSourceNotifiesSched
     EXPECT_EQ(UBS_MEM_MIGRATE_STATE_SUCCESS, snapshot.state);
 }
 
-// 旧链无请求方删除发送失败: 收尾仅告警继续, 会话照常进入SUCCESS终态,
+// 源节点可达场景下旧export删除发送失败: 收尾仅告警继续, 会话照常进入SUCCESS终态,
 // 旧import账本未被同步改写, 旧export停留在删除流程预置的销毁中态;
 // 主备倒换会话丢失后按残留账本重建上下文重新派发收尾, 旧导出经真实
 // unexport回包回收, 旧import仍待真实detach回包清理。
+// (源不可达或双删除均发送失败时走直清兜底, 由不可达源与双边失败用例单独守护。)
 TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateOldChainDeleteSendFailureStillFinishesSuccess)
 {
     BuildMigrateExportObjWithBlocks(MIGRATE_SRC_NODE_ID, MIGRATE_SIZE_BYTES, MIGRATE_EXPECT_BLOCK_COUNT);
     PutOldSourceSelfImport();
     MigrateNodeMockSetForExecute();
+    MigrateSourceReachableMockSet(); // 源可达走删除RPC路径; 恢复重派发同样依赖可达性
     AcceptMigrateOnly();
     MigrateScheduleMockSet();
     g_oldImportDeleteSends.store(0);
-    MOCKER(&DeleteShareImport).stubs().will(invoke(&CaptureOldImportDeleteFailStub));
+    MOCKER(&DeleteShareImport).stubs().will(invoke(&CaptureOldImportDeleteOkStub));
     MigrateRpcSuccessMockSet();
     MigratePhase2RpcMockSet(&MigrateSwitchBeginImportRpcOkStub, &MigrateDataCopyRpcOkStub,
                             &MigrateSwitchEndImportRpcOkStub);
@@ -2212,9 +2228,9 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateOldChainDeleteSendFailureStill
     ASSERT_TRUE(UbseMemShmMigrateSessionManager::GetInstance().ReadSessionSnapshot(SHM_NAME, snapshot));
     EXPECT_EQ(UBS_MEM_MIGRATE_STATE_SUCCESS, snapshot.state);
     EXPECT_FALSE(snapshot.rebuildRequired);
-    // 无请求方标记: import删除载荷requestNodeId已置空。
+    // 内部清理哨兵标记: import删除载荷requestNodeId为MIGRATE_INNER_RETURN_NODE_ID。
     EXPECT_EQ(1U, g_oldImportDeleteSends.load());
-    EXPECT_TRUE(g_capturedOldImportDelete.req.requestNodeId.empty());
+    EXPECT_EQ(std::string(migrate_detail::MIGRATE_INNER_RETURN_NODE_ID), g_capturedOldImportDelete.req.requestNodeId);
     // 删除发送失败不同步推进: 旧import保持原state, 旧export停留销毁中态等待对账兜底。
     const auto oldImport = GetShareImportObj(MIGRATE_SRC_NODE_ID, SHM_NAME);
     ASSERT_NE(nullptr, oldImport);
@@ -2559,6 +2575,7 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateExportAccountingFailureDoesNot
 {
     BuildMigrateExportObjWithBlocks(MIGRATE_SRC_NODE_ID, MIGRATE_SIZE_BYTES, MIGRATE_EXPECT_BLOCK_COUNT);
     MigrateNodeMockSetForExecute();
+    MigrateSourceReachableMockSet(); // 源可达走删除RPC路径, 旧导出停留销毁中态等待真实回包记账
     AcceptMigrateOnly();
     MigrateRpcSuccessMockSet();
     MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemShareBorrowExportObj>)
@@ -4194,6 +4211,7 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateMappedLastTargetEndGatesIdenti
     BuildMigrateExportObjWithBlocks(MIGRATE_SRC_NODE_ID, MIGRATE_SIZE_BYTES, MIGRATE_EXPECT_BLOCK_COUNT);
     PutMigrateImportObj(MIGRATE_DST_NODE_ID);
     MigrateNodeMockSetForExecute();
+    MigrateSourceReachableMockSet(); // 源可达走删除RPC路径, 收尾计数旧链清理
     MOCKER(&ShareBorrowSchedule).stubs().will(invoke(&MigratePreparedScheduleStub));
     MOCKER(&AsyncMemShmMigrateProcessor).stubs().will(returnValue(UBSE_OK));
     ASSERT_EQ(UBSE_OK, UbseMemShmMigrateService::GetInstance().Accept(BuildMigrateReq(DST_SLOT_ID)));
@@ -4242,6 +4260,7 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateMappedAccountFailureDoesNotGat
     BuildMigrateExportObjWithBlocks(MIGRATE_SRC_NODE_ID, MIGRATE_SIZE_BYTES, MIGRATE_EXPECT_BLOCK_COUNT);
     PutMigrateImportObj(MIGRATE_DST_NODE_ID);
     MigrateNodeMockSetForExecute();
+    MigrateSourceReachableMockSet(); // 源可达走删除RPC路径, 收尾计数旧链清理
     MOCKER(&ShareBorrowSchedule).stubs().will(invoke(&MigratePreparedScheduleStub));
     MOCKER(&AsyncMemShmMigrateProcessor).stubs().will(returnValue(UBSE_OK));
     ASSERT_EQ(UBSE_OK, UbseMemShmMigrateService::GetInstance().Accept(BuildMigrateReq(DST_SLOT_ID)));
@@ -4326,6 +4345,7 @@ void CheckMappedTargetCommittedBeforeOtherEnd(bool otherEndSuccess)
     PutMigrateImportObj(MIGRATE_DST_NODE_ID);
     PutMigrateImportObj("13");
     MigrateNodeMockSetForExecute();
+    MigrateSourceReachableMockSet(); // 源可达走删除RPC路径, 收尾计数旧链清理
     MOCKER(&ShareBorrowSchedule).stubs().will(invoke(&MigratePreparedScheduleStub));
     MOCKER(&AsyncMemShmMigrateProcessor).stubs().will(returnValue(UBSE_OK));
     auto& service = UbseMemShmMigrateService::GetInstance();
