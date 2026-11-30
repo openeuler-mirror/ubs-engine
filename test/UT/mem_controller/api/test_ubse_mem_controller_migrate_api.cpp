@@ -1642,6 +1642,43 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateNoActiveImportNode)
     EXPECT_EQ(UBSE_OK, UbseMemShmMigrateService::GetInstance().Accept(BuildMigrateReq(DST_SLOT_ID)));
 }
 
+/*
+ * 用例描述：导出节点故障且导出账本缺失，从导入侧账本重建迁移源后受理（ctx-only，不落导出map）
+ * 预期结果：UBSE_OK；源节点导出map无记录，目标新导出与会话正常登记
+ */
+TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateFaultSourceAcceptedFromImportLedger)
+{
+    PutMigrateImportObj("13");
+    ShmMigrateNodeMockSet(
+        MakeClusterNode(MIGRATE_SRC_NODE_ID, SRC_SLOT_ID, ubse::nodeController::UbseNodeClusterState::UBSE_NODE_FAULT,
+                        0),
+        MakeClusterNode(MIGRATE_DST_NODE_ID, DST_SLOT_ID, ubse::nodeController::UbseNodeClusterState::UBSE_NODE_WORKING,
+                        DST_AVAIL_BYTES));
+    MOCKER(&ShareBorrowSchedule).stubs().will(invoke(&MigratePreparedScheduleStub));
+    MigrateScheduleMockSet();
+    MOCKER(&AsyncMemShmMigrateProcessor).stubs().will(returnValue(UBSE_OK));
+    EXPECT_EQ(UBSE_OK, UbseMemShmMigrateService::GetInstance().Accept(BuildMigrateReq(DST_SLOT_ID)));
+
+    EXPECT_EQ(nullptr, GetShareExportObj(MIGRATE_SRC_NODE_ID, SHM_NAME));
+    EXPECT_NE(nullptr, GetShareExportObj(MIGRATE_DST_NODE_ID, SHM_NAME));
+    const auto session = UbseMemShmMigrateSessionManager::GetInstance().GetSession(SHM_NAME);
+    ASSERT_NE(session, nullptr);
+    EXPECT_EQ(MIGRATE_SRC_NODE_ID, session->srcNodeId);
+}
+
+TEST_F(TestUbseMemControllerMigrateApi, BuildFaultSourceExportObjRejectsMismatchedMarkers)
+{
+    PutMigrateImportObj("13");
+    auto broken = *GetShareImportObj("13", SHM_NAME);
+    broken.migrateInfos.pop_back();
+    PutShareImportObj("13", SHM_NAME, broken);
+    UbseMemShareBorrowExportObj out{};
+    EXPECT_EQ(UBSE_ERR_MIGRATE_NOT_ALLOWED,
+              migrate_detail::BuildFaultSourceExportObj(SHM_NAME, MIGRATE_SRC_NODE_ID, out));
+    EXPECT_TRUE(out.status.exportObmmInfo.empty());
+    EXPECT_TRUE(out.migrateInfos.empty());
+}
+
 void ExpectLegacyMigrateRejectedBeforeAllocation()
 {
     MigrateNodeMockSetForExecute();
@@ -2110,6 +2147,47 @@ void PutOldSourceSelfImport()
 }
 } // namespace
 
+TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateUnavailableSourceNotifiesSchedulerOfDestroyedObjects)
+{
+    BuildMigrateExportObjWithBlocks(MIGRATE_SRC_NODE_ID, MIGRATE_SIZE_BYTES, MIGRATE_EXPECT_BLOCK_COUNT);
+    PutOldSourceSelfImport();
+    MigrateNodeMockSetForExecute();
+    AcceptMigrateOnly();
+    MOCKER(&ubse::nodeController::UbseNodeController::GetNodeByIdSilent)
+        .stubs()
+        .with(eq(MIGRATE_SRC_NODE_ID))
+        .will(returnValue(ubse::nodeController::UbseNodeInfo{}));
+    MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemShareBorrowImportObj>)
+        .expects(once())
+        .will(invoke(+[](SchedulerImpl*, UbseMemShareBorrowImportObj& obj) -> UbseResult {
+            EXPECT_EQ(MIGRATE_SRC_NODE_ID, obj.importNodeId);
+            EXPECT_EQ(UBSE_MEM_IMPORT_DESTROYED, obj.status.state);
+            return UBSE_OK;
+        }));
+    g_oldCleanupCount.store(0);
+    MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemShareBorrowExportObj>)
+        .stubs()
+        .will(invoke(+[](SchedulerImpl* impl, UbseMemShareBorrowExportObj& obj) -> UbseResult {
+            if (obj.req.baseNodeId == MIGRATE_SRC_NODE_ID && obj.status.state == UBSE_MEM_EXPORT_DESTROYED) {
+                ++g_oldCleanupCount;
+            }
+            return MigrateScheduleStub(impl, obj);
+        }));
+    MigrateRpcSuccessMockSet();
+    MigratePhase2RpcMockSet(&MigrateSwitchBeginImportRpcOkStub, &MigrateDataCopyRpcOkStub,
+                            &MigrateSwitchEndImportRpcOkStub);
+    ASSERT_EQ(UBSE_OK, UbseMemShmMigrateService::GetInstance().Execute(SHM_NAME));
+    ASSERT_TRUE(WaitMigrateTerminal(SHM_NAME));
+    g_migrateExecutor->Wait();
+    EXPECT_EQ(1U, g_oldCleanupCount.load());
+    EXPECT_EQ(nullptr, GetShareImportObj(MIGRATE_SRC_NODE_ID, SHM_NAME));
+    EXPECT_EQ(nullptr, GetShareExportObj(MIGRATE_SRC_NODE_ID, SHM_NAME));
+    EXPECT_NE(nullptr, GetShareExportObj(MIGRATE_DST_NODE_ID, SHM_NAME));
+    UbseMemShmMigrateSession snapshot{};
+    ASSERT_TRUE(UbseMemShmMigrateSessionManager::GetInstance().ReadSessionSnapshot(SHM_NAME, snapshot));
+    EXPECT_EQ(UBS_MEM_MIGRATE_STATE_SUCCESS, snapshot.state);
+}
+
 // 旧链无请求方删除发送失败: 收尾仅告警继续, 会话照常进入SUCCESS终态,
 // 旧import账本未被同步改写, 旧export停留在删除流程预置的销毁中态;
 // 主备倒换会话丢失后按残留账本重建上下文重新派发收尾, 旧导出经真实
@@ -2413,8 +2491,10 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateExecuteOldObjLost)
     MigrateNodeMockSetForExecute();
     AcceptMigrateOnly();
 
+    // 老导出与导入镜像一并缺失时无从重建(源节点故障但借出关系已彻底丢失)，Execute按对象丢失失败。
     UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().RemoveResource(MIGRATE_SRC_NODE_ID,
                                                                                               SHM_NAME);
+    UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>().RemoveResource("13", SHM_NAME);
     EXPECT_EQ(UBSE_ERR_NOT_EXIST, UbseMemShmMigrateService::GetInstance().Execute(SHM_NAME));
 
     auto session = UbseMemShmMigrateSessionManager::GetInstance().GetSession(SHM_NAME);

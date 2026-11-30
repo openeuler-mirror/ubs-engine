@@ -31,6 +31,11 @@ bool PrepareBeginImportRequest(const MigrationRunContext& ctx, const std::string
                                UbseMemMigrateSwitchBeginImportReq& req);
 std::vector<std::string> CollectImportNodes(const std::string& name, const std::string& panicNodeId);
 uint32_t ConvergeImportObjsToMaster(const MigrationRunContext& ctx);
+
+std::string InferFaultSourceNodeId(const std::string& name);
+
+uint32_t BuildFaultSourceExportObj(const std::string& name, const std::string& srcNodeId,
+                                   UbseMemShareBorrowExportObj& oldObj);
 // 账本 UpdateResource 的返回值只表示存在，迁移写入必须确认回调实际应用。
 bool UpdateMigrateImport(const std::string& nodeId, const std::string& name,
                          const std::function<bool(UbseMemShareBorrowImportObj&)>& modify);

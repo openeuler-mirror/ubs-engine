@@ -18,6 +18,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <thread>
 
 #include "ubse_com_module.h"
 #include "ubse_context.h"
@@ -66,6 +67,8 @@ using namespace ubse::adapter_plugins::mmi;
 using namespace ubse::utils;
 
 const std::string ClusterHandlerKey = "NODE_CLUSTER_HDL";
+
+const auto SWITCH_GAP_END_SETTLE_TIME = std::chrono::milliseconds(1500);
 
 void FindShareBorrowObjByNameWhenBorrow(const std::string& name, std::vector<UbseMemShareBorrowExportObj>& exportObjs,
                                         std::vector<UbseMemShareBorrowImportObj>& importObjs)
@@ -320,6 +323,7 @@ uint32_t ShareBorrowSchedule(const UbseMemShareBorrowReq& req, UbseMemShareBorro
         return UBSE_ERR_SHM_AFFINITY_PARAMS_ABNORMAL;
     }
     exportObj.req = req;
+    exportObj.req.isMigrate = isMigrate;
     exportObj.status.state = UBSE_MEM_SCHEDULING;
     if (SetNodeIndex(exportObj.req) != UBSE_OK) {
         UBSE_LOG_ERROR << "[MMC] Failed to SetNodeIndex, name=" << exportObj.req.name
@@ -1378,6 +1382,7 @@ uint32_t ShareImportDestroyingHandler(UbseMemOperationResp& resp, UbseMemShareBo
     ShareImportUpdateState(importObj, UBSE_MEM_IMPORT_DESTROYING);
     auto ret = UbseMmiInterface::GetInstance().ShmUnImportExecutor(importObj);
     if (ret != UBSE_OK && CloseStuckSwitchGapBlocks(importObj)) {
+        std::this_thread::sleep_for(SWITCH_GAP_END_SETTLE_TIME); // 等待end(0)生效,兜底路径耗时长可接受
         // 残留gap已通过end(0)回退结束切换，重试一次unimport
         UBSE_LOG_WARN << "Retry share unimport after closing stuck switch gap, name=" << name
                       << ", requestId=" << importObj.req.requestId;

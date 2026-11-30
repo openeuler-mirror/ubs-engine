@@ -27,6 +27,7 @@ using namespace ubse::adapter_plugins::mmi;
 constexpr uint32_t MIGRATE_PHASE_TIMEOUT_S = 10;
 constexpr uint64_t MIGRATE_COPY_TIMEOUT_BASE_S = 30;
 constexpr uint64_t MIGRATE_COPY_TIMEOUT_BYTES_PER_S = 4ULL * 1024 * 1024 * 1024;
+constexpr char MIGRATE_INNER_RETURN_NODE_ID[] = "65536";
 using ConstExportObjPtr = std::shared_ptr<const UbseMemShareBorrowExportObj>;
 using ConstImportObjPtr = std::shared_ptr<const UbseMemShareBorrowImportObj>;
 
