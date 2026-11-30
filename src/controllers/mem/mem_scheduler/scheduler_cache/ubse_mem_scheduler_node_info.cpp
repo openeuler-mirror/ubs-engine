@@ -11,6 +11,7 @@
  */
 
 #include "ubse_mem_scheduler_node_info.h"
+#include "ubse_init_ledger_state.h"
 #include "ubse_mem_types.h"
 #include "ubse_str_util.h"
 
@@ -82,6 +83,16 @@ NodeInfo SchedulerNodeInfo::GetNodeInfo() const
         nodeInfo.socketInfos.emplace_back(socketInfo->GetSocketInfo());
     }
     return nodeInfo;
+}
+
+bool SchedulerNodeInfo::IsReadyForScheduling() const
+{
+    if (clusterState_ == UbseNodeClusterState::UBSE_NODE_WORKING) {
+        return true;
+    }
+    // 已完成初始化对账的节点在周期对账期间仍可参与决策。
+    return clusterState_ == UbseNodeClusterState::UBSE_NODE_SMOOTHING &&
+           controller::UbseInitLedgerState::GetInstance().IsInitLedgerDone(nodeId_);
 }
 
 } // namespace ubse::mem::scheduler
