@@ -1060,7 +1060,8 @@ void MpSmapHelper::GetMigrateOutMsgInOverCommit(const std::vector<over_commit::M
     }
     int indexOfMigrateOutPayloadInner = 0; // 当前版本仅支持单远端numa
     for (int i = 0; i < migrateOutMsg.count; i++) {
-        migrateOutMsg.payload[i].count = 1; // // 当前版本仅支持单远端numa
+        migrateOutMsg.payload[i].count = 1;   // 当前版本仅支持单远端numa
+        migrateOutMsg.payload[i].srcNid = -1; // 不指定迁出源节点，由smap自行选择
         migrateOutMsg.payload[i].pid = memMigrateResults[i].pid;
         migrateOutMsg.payload[i].inner[indexOfMigrateOutPayloadInner].destNid = memMigrateResults[i].remoteNumaId;
         migrateOutMsg.payload[i].inner[indexOfMigrateOutPayloadInner].ratio = memMigrateResults[i].maxRatio;
