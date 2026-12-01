@@ -51,16 +51,11 @@ static const std::string URMA_QOS_CREATE_OPT_DES_PRI =
     "Priority level. Required. Valid values: 0, 1. Supports comma-separated list (e.g., 0,1).";
 static const std::string URMA_QOS_CREATE_OPT_DES_CIR = "Committed Information Rate (bandwidth). Required. Unit: Gbps. "
                                                        "Non-negative integer. Supports comma-separated list.";
-static const std::string URMA_QOS_CREATE_OPT_DES_NODE = "Node ID. Not supported in CLOS networking mode.";
-static const std::string URMA_QOS_DELETE_OPT_DES_NODE = "Node ID. Not supported in CLOS networking mode.";
-static const std::string URMA_QOS_DISPLAY_OPT_DES_NODE =
-    "Node ID to query QoS configuration. Not supported in CLOS networking mode.";
 static const std::string URMA_CLI_URMA_STATUS_ERROR = "ERROR: Invalid URMA status.";
 static const std::string URMA_NAME_FORMAT_ERROR = "ERROR: Invalid device name list format.";
 constexpr uint32_t URMA_INFO_STATUS_NUM = 4;
 std::array<std::string, URMA_INFO_STATUS_NUM> urmaStatusArr = {"active", "inactive", "unknown", "down"};
 static const std::string SERIALIZATION_ERROR = "ERROR: Serialization failed in client.";
-static const std::string URMA_QOS_CLOS_NOT_SUPPORTED = "ERROR: CLOS networking does not support -n option.";
 static const std::string URMA_QOS_PRI_BAND_REQUIRED = "ERROR: Both --pri and --cir are required.";
 static const std::string URMA_QOS_INVALID_PRI_BAND = "ERROR: Invalid priority or bandwidth value.";
 static const std::string URMA_QOS_PRI_RANGE_ERROR = "ERROR: Priority must be 0 or 1.";
@@ -108,7 +103,6 @@ UbseCliCommandInfo UbseCliRegUrmaModule::UbseCliCreateUrmaQos()
         .UbseCliSetType("urma-qos")
         .UbseCliAddOption("p", URMA_QOS_PRI_OPT, URMA_QOS_CREATE_OPT_DES_PRI)
         .UbseCliAddOption("c", URMA_QOS_BAND_OPT, URMA_QOS_CREATE_OPT_DES_CIR)
-        .UbseCliAddOption("n", URMA_NODE_OPT, URMA_QOS_CREATE_OPT_DES_NODE)
         .UbseCliSetFunc(UbseCreateUrmaQosFunc);
     return builder.UbseCliBuild();
 }
@@ -116,20 +110,14 @@ UbseCliCommandInfo UbseCliRegUrmaModule::UbseCliCreateUrmaQos()
 UbseCliCommandInfo UbseCliRegUrmaModule::UbseCliDeleteUrmaQos()
 {
     UbseCliRegBuilder builder;
-    builder.UbseCliSetCommand("delete")
-        .UbseCliSetType("urma-qos")
-        .UbseCliAddOption("n", URMA_NODE_OPT, URMA_QOS_DELETE_OPT_DES_NODE)
-        .UbseCliSetFunc(UbseDeleteUrmaQosFunc);
+    builder.UbseCliSetCommand("delete").UbseCliSetType("urma-qos").UbseCliSetFunc(UbseDeleteUrmaQosFunc);
     return builder.UbseCliBuild();
 }
 
 UbseCliCommandInfo UbseCliRegUrmaModule::UbseCliDisplayUrmaQos()
 {
     UbseCliRegBuilder builder;
-    builder.UbseCliSetCommand("display")
-        .UbseCliSetType("urma-qos")
-        .UbseCliAddOption("n", URMA_NODE_OPT, URMA_QOS_DISPLAY_OPT_DES_NODE)
-        .UbseCliSetFunc(UbseDisplayUrmaQosFunc);
+    builder.UbseCliSetCommand("display").UbseCliSetType("urma-qos").UbseCliSetFunc(UbseDisplayUrmaQosFunc);
     return builder.UbseCliBuild();
 }
 
@@ -289,9 +277,6 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::MapQosErrorToMessage(ui
 std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::UbseCreateUrmaQosFunc(
     [[maybe_unused]] const std::map<std::string, std::string>& params)
 {
-    if (params.find(URMA_NODE_OPT) != params.end()) {
-        return UbseCliStringPromptReply(URMA_QOS_CLOS_NOT_SUPPORTED);
-    }
     auto priOpt = params.find(URMA_QOS_PRI_OPT);
     auto bandOpt = params.find(URMA_QOS_BAND_OPT);
     if (priOpt == params.end() || bandOpt == params.end()) {
@@ -329,9 +314,6 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::UbseCreateUrmaQosFunc(
 std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::UbseDeleteUrmaQosFunc(
     [[maybe_unused]] const std::map<std::string, std::string>& params)
 {
-    if (params.find(URMA_NODE_OPT) != params.end()) {
-        return UbseCliStringPromptReply(URMA_QOS_CLOS_NOT_SUPPORTED);
-    }
     ubse_api_buffer_t ubseReqBuffer{nullptr, 0};
     ubse_api_buffer_t ubseResBuffer{};
     uint32_t ret = ubse_invoke_call(UBSE_URMA, UBSE_URMA_QOS_DELETE, &ubseReqBuffer, &ubseResBuffer);
@@ -346,9 +328,6 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::UbseDeleteUrmaQosFunc(
 std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::UbseDisplayUrmaQosFunc(
     [[maybe_unused]] const std::map<std::string, std::string>& params)
 {
-    if (params.find(URMA_NODE_OPT) != params.end()) {
-        return UbseCliStringPromptReply(URMA_QOS_CLOS_NOT_SUPPORTED);
-    }
     ubse_api_buffer_t ubseReqBuffer{nullptr, 0};
     ubse_api_buffer_t ubseResBuffer{};
     uint32_t ret = ubse_invoke_call(UBSE_URMA, UBSE_URMA_CLI_QOS_GET, &ubseReqBuffer, &ubseResBuffer);

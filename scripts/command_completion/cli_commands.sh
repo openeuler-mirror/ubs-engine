@@ -123,10 +123,6 @@ commands='create display import delete check change remove detach attach'
                         COMPREPLY=( $(compgen -W '--node --dev' -- ${cur}) )
                         return 0
                     ;;
-                    'urma-qos')
-                        COMPREPLY=( $(compgen -W '--node' -- ${cur}) )
-                        return 0
-                    ;;
                     '*')
                         return 0
                     ;;
@@ -180,7 +176,7 @@ commands='create display import delete check change remove detach attach'
                         return 0
                     ;;
                     'urma-qos')
-                        COMPREPLY=( $(compgen -W '--pri --cir --node' -- ${cur}) )
+                        COMPREPLY=( $(compgen -W '--pri --cir' -- ${cur}) )
                         return 0
                     ;;
                     '*')
@@ -193,10 +189,6 @@ commands='create display import delete check change remove detach attach'
                 case ${COMP_WORDS[2]} in
                     'memory')
                         COMPREPLY=( $(compgen -W '--name --type' -- ${cur}) )
-                        return 0
-                    ;;
-                    'urma-qos')
-                        COMPREPLY=( $(compgen -W '--node' -- ${cur}) )
                         return 0
                     ;;
                     '*')
@@ -262,10 +254,6 @@ commands='create display import delete check change remove detach attach'
                         COMPREPLY=( $(compgen -W '-n -d' -- ${cur}) )
                         return 0
                     ;;
-                    'urma-qos')
-                        COMPREPLY=( $(compgen -W '-n' -- ${cur}) )
-                        return 0
-                    ;;
                     '*')
                         return 0
                     ;;
@@ -319,7 +307,7 @@ commands='create display import delete check change remove detach attach'
                         return 0
                     ;;
                     'urma-qos')
-                        COMPREPLY=( $(compgen -W '-p -c -n' -- ${cur}) )
+                        COMPREPLY=( $(compgen -W '-p -c' -- ${cur}) )
                         return 0
                     ;;
                     '*')
@@ -332,10 +320,6 @@ commands='create display import delete check change remove detach attach'
                 case ${COMP_WORDS[2]} in
                     'memory')
                         COMPREPLY=( $(compgen -W '-n -t' -- ${cur}) )
-                        return 0
-                    ;;
-                    'urma-qos')
-                        COMPREPLY=( $(compgen -W '-n' -- ${cur}) )
                         return 0
                     ;;
                     '*')
