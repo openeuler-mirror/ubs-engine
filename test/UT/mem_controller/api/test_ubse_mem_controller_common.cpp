@@ -139,6 +139,49 @@ TEST_F(TestUbseMemControllerCommonHelper, MigrationRecoveryRetriesOnlyWhenSubmis
     state.ResetMigrationRecovery(false);
 }
 
+TEST_F(TestUbseMemControllerCommonHelper, MigrationRecoveryExcludesFaultNodes)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    const std::vector<std::string> nodes{"1", "2"};
+    state.ResetMigrationRecovery(true);
+    state.SetInitLedgerDone("1", true);
+    state.SetInitLedgerDone("2", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    state.RetryMigrationRecovery();
+
+    // NODE_DOWN/RAS FAULT 登记后，故障节点不再阻塞判定；故障事实跨升主保留。
+    state.SetFaultNode("2", true);
+    state.SetInitLedgerDone("2", false);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    state.RetryMigrationRecovery();
+
+    // 全部节点被故障扣除时保持等待，避免过宽放行。
+    state.SetFaultNode("1", true);
+    EXPECT_EQ(MigrationRecoveryAction::WAIT_FOR_RECONCILIATION, state.TryStartMigrationRecovery(nodes.size()));
+    state.RetryMigrationRecovery();
+
+    // 故障节点重新上线即清除故障记录，恢复参与判定；恢复的节点需重新完成账本采集后才放行。
+    state.SetInitLedgerDone("1", false);
+    state.SetFaultNode("1", false);
+    EXPECT_EQ(MigrationRecoveryAction::WAIT_FOR_RECONCILIATION, state.TryStartMigrationRecovery(nodes.size()));
+    state.SetInitLedgerDone("1", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    state.RetryMigrationRecovery();
+    state.SetFaultNode("2", false);
+    state.SetInitLedgerDone("2", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    state.RetryMigrationRecovery();
+
+    // 降备清空故障集合，升主保留（在 MigrationRecoveryResetsOnTakeover 已覆盖done清空语义）。
+    state.ResetMigrationRecovery(false);
+    EXPECT_TRUE(state.GetFaultNodes().empty());
+    state.ResetMigrationRecovery(true);
+    state.SetFaultNode("2", true);
+    state.ResetMigrationRecovery(true);
+    EXPECT_EQ(std::vector<std::string>({"2"}), state.GetFaultNodes());
+    state.ResetMigrationRecovery(false);
+}
+
 TEST_F(TestUbseMemControllerCommonHelper, SendParamSwitcherTest)
 {
     UbseMemOperationResp resp;

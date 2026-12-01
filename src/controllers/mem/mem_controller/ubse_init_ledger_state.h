@@ -60,6 +60,10 @@ public:
     // 返回当前已完成初始对账的节点列表快照（锁内拷贝）。
     std::vector<std::string> GetInitLedgerDoneNodes();
 
+    void SetFaultNode(const std::string& nodeId, bool faulted);
+
+    std::vector<std::string> GetFaultNodes();
+
     /**
      * 等待节点完成初始对账
      * 若 predicate(initLedgerDoneSet_.count(nodeId) > 0) 入口为 true，立即返回 true
@@ -73,7 +77,6 @@ public:
 
     // 主上线时同时清空旧对账记录、重置恢复入口，必须在本轮对账任务启动前调用。
     void ResetMigrationRecovery(bool leader);
-    // 调用方确认主身份；完成对账的节点达到配置数量后，占用唯一重建入口。
     MigrationRecoveryAction TryStartMigrationRecovery(std::size_t expectedNodeCount);
     // 投递失败时释放入口，已经执行的重建不重置。
     void RetryMigrationRecovery();
@@ -91,6 +94,7 @@ private:
     std::mutex mutex_;
     std::condition_variable cv_;
     std::unordered_set<std::string> initLedgerDoneSet_;
+    std::unordered_set<std::string> faultExcludeSet_;
     bool migrationRecoveryAllowed_{false}; // 是否允许启动本轮迁移恢复，默认不允许
     bool migrationRecoveryCompleted_{false}; // 本轮恢复扫描是否已执行完毕，用于消除对账完成判定的竞态窗口
 };

@@ -406,15 +406,17 @@ TEST_F(TestUbseMemDebtInfoQueryShare, ShmMigrationQueryDistinguishesActiveFromRe
     EXPECT_EQ(UbseMemStage::UBSE_CREATING, GetShmExportStageByObj(exp).stage);
     ASSERT_TRUE(sessions.GetOrCreateSession(name, "2", "4", 2).second);
     EXPECT_EQ(UbseMemStage::UBSE_MIGRATING, GetShmImportStageByObj(imp).stage);
-    EXPECT_EQ(UbseMemStage::UBSE_DELETING,
+    // 会话非终态时迁移覆盖所有stage: 旧链销毁中也统一上报MIGRATING。
+    EXPECT_EQ(UbseMemStage::UBSE_MIGRATING,
               GetShmExportStageByObj(MakeConstShareExportObj(UBSE_MEM_EXPORT_DESTROYING, name)).stage);
     sessions.SetRebuildRequired(name, true);
     sessions.FinishSession(name, UBS_MEM_MIGRATE_STATE_FAILED, MIGRATE_FAIL_COPY);
     EXPECT_EQ(UbseMemStage::UBSE_ERR_ABNORMAL, GetShmExportStageByObj(exp).stage);
     EXPECT_EQ(UbseMemStage::UBSE_ERR_ABNORMAL, GetShmImportStageByObj(imp).stage);
     sessions.FinishSession(name, UBS_MEM_MIGRATE_STATE_CANCELED);
+    // 终态+需重建优先于对象自身stage: 销毁中同样上报ABNORMAL, 提示需要对账恢复。
     EXPECT_EQ(UbseMemStage::UBSE_ERR_ABNORMAL, GetShmImportStageByObj(imp).stage);
-    EXPECT_EQ(UbseMemStage::UBSE_DELETING,
+    EXPECT_EQ(UbseMemStage::UBSE_ERR_ABNORMAL,
               GetShmExportStageByObj(MakeConstShareExportObj(UBSE_MEM_EXPORT_DESTROYING, name)).stage);
     sessions.SetRebuildRequired(name, false);
     EXPECT_EQ(UbseMemStage::UBSE_EXIST, GetShmImportStageByObj(imp).stage);

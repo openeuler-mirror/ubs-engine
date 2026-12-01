@@ -967,6 +967,11 @@ UbseResult HandlePanicAndRebootFaultPreSet(ALARM_FAULT_TYPE faultType, const std
         UBSE_LOG_WARN << "Publish panic and reboot fault local event failed, eventId="
                       << panicAndRebootFaultLocalEventId << ", eventMsg=" << eventMsg << ", " << FormatRetCode(ret);
     }
+    std::string shmMigrateFaultLocalEventId = "UbseShmMigrateFaultLocalEvent";
+    if (ret = ubse::event::UbsePubEvent(shmMigrateFaultLocalEventId, eventMsg); ret != UBSE_OK) {
+        UBSE_LOG_WARN << "Publish shm migrate fault local event failed, eventId=" << shmMigrateFaultLocalEventId
+                      << ", eventMsg=" << eventMsg << ", " << FormatRetCode(ret);
+    }
     SwitchRoleWhenMasterFault(faultNodeId);
 
     UbseRoleInfo roleInfo;

@@ -42,7 +42,7 @@ using ubse::adapter_plugins::mmi::ShmMigrateIsExport;
 using ubse::adapter_plugins::mmi::ShmMigrateVersion;
 
 std::vector<__u32> overrideCap = {CAP_DAC_OVERRIDE};
-static std::vector<__u32> switchCap = {CAP_SYS_ADMIN};
+static std::vector<__u32> switchCap = {CAP_SYS_ADMIN, CAP_DAC_OVERRIDE};
 static const std::string OBMM_LOG_INFO = "#######UB[OBMM]########";
 static constexpr uint64_t OFFLINE_TIMEOUT_MIN_S = 10;
 static constexpr uint64_t OFFLINE_TIMEOUT_MAX_S = 1800;
@@ -63,8 +63,13 @@ UbseResult RmObmmExecutor::MemcpyNcMt(void* dst, const void* src, size_t size, b
     const unsigned int copyThreads = UbseCpuBurstUtil::GetInstance().IsActive() ? BURST_MEMCPY_COPY_THREADS :
                                                                                   DEFAULT_MEMCPY_COPY_THREADS;
     const unsigned int flags = NC_DST | (srcCacheable ? 0U : NC_SRC);
-    if (memcpyNcMtFunc(dst, src, size, copyThreads, flags) != dst) {
-        UBSE_LOG_ERROR << MMI_LOG_INFO << "memcpy_nc_mt returned unexpected destination, size=" << size;
+    errno = 0;
+    void* const copyDst = memcpyNcMtFunc(dst, src, size, copyThreads, flags);
+    const int copyErrno = errno;
+    if (copyDst != dst) {
+        char buf[STR_ERROR_BUF_SIZE] = {0};
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "memcpy_nc_mt failed, size=" << size << ", errno=" << copyErrno
+                       << ", errMsg=" << RmCommonUtils::GetInstance().GetStrError(copyErrno, buf, STR_ERROR_BUF_SIZE);
         return UBSE_ERROR;
     }
     return UBSE_OK;

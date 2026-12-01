@@ -37,6 +37,8 @@
 #include "ubse_mem_migrate_helper.h"
 #include "ubse_mem_scheduler_impl.h"
 #include "ubse_mem_util.h"
+#include "ubse_node_controller.h"
+#include "ubse_request_id_util.h"
 #include "ubse_str_util.h"
 #include "ubse_timer.h"
 #include "../logging_lock_guard.h"
@@ -935,6 +937,17 @@ static bool IsCurrentMigration(const MigrationRunContext& ctx)
            UbseMemShmMigrateSessionManager::GetInstance().GetSession(ctx.name) == ctx.sessionToken;
 }
 
+static UbseMemReturnReq MakeMasterInnerReturnReq()
+{
+    UbseMemReturnReq req{};
+    req.requestNodeId = MIGRATE_INNER_RETURN_NODE_ID;
+    uint32_t nodeId = 0;
+    (void)ConvertStrToUint32(req.requestNodeId, nodeId);
+    static UbseRequestIdUtil requestIdUtil(UbseRequestType::INNER_REQUEST);
+    req.requestId = requestIdUtil.GenerateRequestId(static_cast<uint8_t>(nodeId));
+    return req;
+}
+
 uint32_t StartNewExport(MigrationRunContext ctx)
 {
     // export 下发前即通知 copy 节点（首个有效导入节点）预开 CPU 资源，
@@ -961,7 +974,7 @@ static void StartExportCleanup(const MigrationRunContext& ctx, uint32_t reason)
         return;
     }
     auto exportObj = ctx.newExportObj;
-    exportObj.returnReq = {};
+    exportObj.returnReq = MakeMasterInnerReturnReq();
     const auto ret = DeleteShareExport(exportObj);
     if (ret != UBSE_OK) {
         UBSE_LOG_WARN << "Unused export delete send failed; continue migrate cleanup, name=" << exportObj.req.name
@@ -982,46 +995,121 @@ static void StartExportCleanup(const MigrationRunContext& ctx, uint32_t reason)
                       reason);
 }
 
+static bool IsOldChainNodeReachable(const std::string& nodeId)
+{
+    const auto node = ubse::nodeController::UbseNodeController::GetInstance().GetNodeByIdSilent(nodeId);
+    return !node.nodeId.empty() && node.clusterState != UbseNodeClusterState::UBSE_NODE_FAULT;
+}
+
+// 旧源删除时会把 name 级索引重指到旧源，重新指向有效目标，避免 name 级查询命中销毁中的旧导出。
+static void RestoreExportNameIndex(const MigrationRunContext& ctx)
+{
+    auto& exportMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>();
+    exportMap.PutResourceIfMatches(
+        ctx.dstNodeId, ctx.name,
+        [&ctx](const UbseMemShareBorrowExportObj& obj) { return IsSameExportResource(obj, ctx.newExportObj); },
+        [&ctx](UbseMemShareBorrowExportObj& obj) { obj.req.baseNodeId = ctx.dstNodeId; });
+}
+
+static void RemoveOldChainLedgerDirectly(const MigrationRunContext& ctx)
+{
+    auto& importMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>();
+    auto& exportMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>();
+    const auto oldImport = importMap.GetResource(ctx.srcNodeId, ctx.name);
+    const auto oldExport = exportMap.GetResource(ctx.srcNodeId, ctx.name);
+    if (oldImport != nullptr && oldImport->req.baseNodeId == ctx.srcNodeId) {
+        importMap.RemoveResource(ctx.srcNodeId, ctx.name);
+        auto removed = *oldImport;
+        removed.status.state = UBSE_MEM_IMPORT_DESTROYED;
+        if (const auto ret = SchedulerImpl::GetInstance().MemoryObjChangeHandler(removed); ret != UBSE_OK) {
+            UBSE_LOG_WARN << "Old import account cleanup failed, name=" << ctx.name << ", srcNodeId=" << ctx.srcNodeId
+                          << ", ret=" << FormatRetCode(ret);
+        }
+    }
+    if (oldExport != nullptr) {
+        auto removed = *oldExport;
+        removed.status.state = UBSE_MEM_EXPORT_DESTROYED;
+        if (const auto ret = SchedulerImpl::GetInstance().MemoryObjChangeHandler(removed); ret != UBSE_OK) {
+            UBSE_LOG_WARN << "Old export account cleanup failed, name=" << ctx.name << ", srcNodeId=" << ctx.srcNodeId
+                          << ", ret=" << FormatRetCode(ret);
+        }
+        exportMap.RemoveResource(ctx.srcNodeId, ctx.name);
+    }
+    RestoreExportNameIndex(ctx);
+}
+
+static void DoCleanupOldObjects(const MigrationRunContext& ctx)
+{
+    if (!IsOldChainNodeReachable(ctx.srcNodeId)) {
+        UBSE_LOG_WARN << "Old chain node unavailable, remove ledger directly, name=" << ctx.name
+                      << ", srcNodeId=" << ctx.srcNodeId;
+        RemoveOldChainLedgerDirectly(ctx);
+        return;
+    }
+    auto& importMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>();
+    auto& exportMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>();
+    const auto oldImport = importMap.GetResource(ctx.srcNodeId, ctx.name);
+    const auto oldExport = exportMap.GetResource(ctx.srcNodeId, ctx.name);
+    bool importDeleteSent = false;
+    bool importDeleteFailed = false;
+    if (oldImport != nullptr && oldImport->req.baseNodeId == ctx.srcNodeId) {
+        importDeleteSent = true;
+        auto removed = *oldImport;
+        removed.req.requestNodeId = MIGRATE_INNER_RETURN_NODE_ID;
+        importDeleteFailed = DeleteShareImport(removed) != UBSE_OK;
+        if (importDeleteFailed) {
+            UBSE_LOG_WARN << "Unused import delete send failed; continue migrate cleanup, name=" << removed.req.name
+                          << ", targetNodeId=" << ctx.srcNodeId;
+        }
+    }
+    bool exportDeleteFailed = false;
+    if (oldExport != nullptr) {
+        auto exportObj = *oldExport;
+        exportObj.returnReq = MakeMasterInnerReturnReq();
+        exportDeleteFailed = DeleteShareExport(exportObj) != UBSE_OK;
+        if (exportDeleteFailed) {
+            UBSE_LOG_WARN << "Unused export delete send failed; continue migrate cleanup, name=" << exportObj.req.name
+                          << ", targetNodeId=" << ctx.srcNodeId;
+        }
+    }
+    if (importDeleteSent && importDeleteFailed && exportDeleteFailed) {
+        UBSE_LOG_WARN << "Both old import and export delete send failed, remove ledger directly, name=" << ctx.name
+                      << ", srcNodeId=" << ctx.srcNodeId;
+        RemoveOldChainLedgerDirectly(ctx);
+        return;
+    }
+    if (oldExport != nullptr) {
+        RestoreExportNameIndex(ctx);
+    }
+}
+
+static void CleanupOldObjects(const MigrationRunContext& ctx)
+{
+    const auto executor = GetExecutor("ubseMemController");
+    const auto submitted = executor != nullptr && executor->Execute([ctx] { DoCleanupOldObjects(ctx); });
+    if (!submitted) {
+        UBSE_LOG_WARN << "Migrate cleanup submit failed, run old chain cleanup in place, name=" << ctx.name;
+        DoCleanupOldObjects(ctx);
+    }
+}
+
 static void StartOldChainCleanup(const MigrationRunContext& ctx)
 {
     auto& mgr = UbseMemShmMigrateSessionManager::GetInstance();
     auto& exportMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>();
-    auto& importMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>();
-    const auto oldImport = importMap.GetResource(ctx.srcNodeId, ctx.name);
-    if (oldImport != nullptr && oldImport->req.baseNodeId == ctx.srcNodeId) {
-        // 只下发删除请求，不同步删除账本；import账本由真实detach回包后的原流程统一清理。
-        auto removed = *oldImport;
-        // 无请求方删除：清空requestNodeId，销毁回包不构建响应（与导出侧returnReq置空对齐）。
-        removed.req.requestNodeId = "";
-        const auto ret = DeleteShareImport(removed);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_WARN << "Unused import delete send failed; continue migrate cleanup, name=" << removed.req.name
-                          << ", targetNodeId=" << ctx.srcNodeId << ", ret=" << FormatRetCode(ret);
-        }
-    }
-    const auto current = exportMap.GetResource(ctx.srcNodeId, ctx.name);
-    if (current != nullptr) {
-        // 只下发删除请求，不同步删除旧账本；旧导出账本和账户由真实unexport回包后的原流程统一清理。
-        auto exportObj = *current;
-        exportObj.returnReq = {};
-        const auto ret = DeleteShareExport(exportObj);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_WARN << "Unused export delete send failed; continue migrate cleanup, name=" << exportObj.req.name
-                          << ", targetNodeId=" << ctx.srcNodeId << ", ret=" << FormatRetCode(ret);
-        }
-    }
-    const auto target = exportMap.GetResource(ctx.dstNodeId, ctx.name);
-    if (target == nullptr || target->status.state != UBSE_MEM_EXPORT_SUCCESS ||
-        !IsSameExportResource(*target, ctx.newExportObj)) {
+    CleanupOldObjects(ctx);
+    const auto updated = exportMap.PutResourceIfMatches(
+        ctx.dstNodeId, ctx.name,
+        [&ctx](const UbseMemShareBorrowExportObj& obj) {
+            return obj.status.state == UBSE_MEM_EXPORT_SUCCESS && IsSameExportResource(obj, ctx.newExportObj);
+        },
+        [&ctx](UbseMemShareBorrowExportObj& obj) { obj.req.baseNodeId = ctx.dstNodeId; });
+    if (!updated) {
         UBSE_LOG_ERROR << "Final target export ledger missing or mismatched, name=" << ctx.name
                        << ", dstNodeId=" << ctx.dstNodeId;
         FailMigration(ctx, MIGRATE_FAIL_CONVERGE, ExportCleanup::PRESERVE);
         return;
     }
-    auto finalExport = *target;
-    finalExport.req.baseNodeId = ctx.dstNodeId;
-    // 旧源的删除写回可能覆盖名称索引，收尾后重新指向有效目标。
-    exportMap.PutResource(ctx.dstNodeId, ctx.name, finalExport);
     // 目标未导入时的导出结果、目标已导入时的末块提交已登记目标账户；name级索引收尾不重复记账。
     mgr.FinishSession(ctx.name, UBS_MEM_MIGRATE_STATE_SUCCESS);
 }
@@ -1750,8 +1838,18 @@ bool ReadNewExportMigrationSession(const UbseMemShareBorrowExportObj& obj, UbseM
     }
     const auto prepared = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(
         exportNodeId, obj.req.name);
-    if (prepared == nullptr || prepared->req.requestId != obj.req.requestId ||
-        prepared->req.requestNodeId != obj.req.requestNodeId) {
+    if (prepared != nullptr &&
+        (prepared->req.requestId != obj.req.requestId || prepared->req.requestNodeId != obj.req.requestNodeId)) {
+        UBSE_LOG_WARN << "Ignore stale migrate export result, name=" << obj.req.name
+                      << ", requestId=" << obj.req.requestId;
+        return false;
+    }
+    if (obj.status.errCode != UBSE_OK) {
+        UBSE_LOG_WARN << "Accept migrate export failure result without prepared ledger, name=" << obj.req.name
+                      << ", requestId=" << obj.req.requestId << ", errCode=" << FormatRetCode(obj.status.errCode);
+        return true;
+    }
+    if (prepared == nullptr) {
         UBSE_LOG_WARN << "Ignore stale migrate export result, name=" << obj.req.name
                       << ", requestId=" << obj.req.requestId;
         return false;
@@ -1778,12 +1876,17 @@ void ContinueNewExportMigration(const UbseMemShareBorrowExportObj& result, const
     }
     ctx.oldObj = exports.GetResource(ctx.srcNodeId, ctx.name);
     if (ctx.oldObj == nullptr) {
-        cleanupReason = MIGRATE_FAIL_OLD_OBJ_LOST;
-        UBSE_LOG_ERROR << "Migrate export result requires cleanup: old export ledger not found, name=" << ctx.name
-                       << ", sourceNodeId=" << ctx.srcNodeId << ", targetNodeId=" << ctx.dstNodeId;
-        mgr.SetRebuildRequired(ctx.name, true);
-        mgr.FinishSession(ctx.name, UBS_MEM_MIGRATE_STATE_FAILED, MIGRATE_FAIL_OLD_OBJ_LOST);
-        return;
+        // 故障迁移：源导出账本缺失时从导入侧重建快照
+        auto faultObj = std::make_shared<UbseMemShareBorrowExportObj>();
+        if (BuildFaultSourceExportObj(ctx.name, ctx.srcNodeId, *faultObj) != UBSE_OK) {
+            cleanupReason = MIGRATE_FAIL_OLD_OBJ_LOST;
+            UBSE_LOG_ERROR << "Migrate export result requires cleanup: old export ledger not found, name=" << ctx.name
+                           << ", sourceNodeId=" << ctx.srcNodeId << ", targetNodeId=" << ctx.dstNodeId;
+            mgr.SetRebuildRequired(ctx.name, true);
+            mgr.FinishSession(ctx.name, UBS_MEM_MIGRATE_STATE_FAILED, MIGRATE_FAIL_OLD_OBJ_LOST);
+            return;
+        }
+        ctx.oldObj = std::move(faultObj);
     }
     ctx.newExportObj = result;
     ctx.exportConfirmed = true;

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -53,13 +54,43 @@ static uint32_t CheckAcceptReq(const UbseMemShmMigrateReq& req)
     return UBSE_OK;
 }
 
+static uint32_t CheckImportMigrateMarkers(const std::string& name, const std::string& srcNodeId)
+{
+    for (const auto& importObj : GetAllImportObjsByName(name)) {
+        if (importObj->status.state != UBSE_MEM_IMPORT_SUCCESS || importObj->status.importResults.empty() ||
+            importObj->importNodeId == srcNodeId) {
+            continue;
+        }
+        if (importObj->migrateInfos.empty()) {
+            UBSE_LOG_WARN << "shm migrate legacy import metadata has no migration markers, name=" << name
+                          << ", nodeId=" << importObj->importNodeId;
+            return UBSE_ERR_MIGRATE_NOT_ALLOWED;
+        }
+    }
+    return UBSE_OK;
+}
+
 static uint32_t CheckBorrowRelation(const std::string& name, ConstExportObjPtr& oldObj,
                                     std::vector<ConstImportObjPtr>& importObjs)
 {
     auto [exportObjPtr, importObjPtrs] = GetMaxRefCountExportObj(name);
     if (exportObjPtr == nullptr) {
-        UBSE_LOG_ERROR << "shm migrate borrow relation not exist, name=" << name;
-        return UBSE_ERR_NOT_EXIST;
+        // 故障迁移：导出节点故障且导出账本缺失时，从导入侧在内存构造迁移源
+        const auto srcNodeId = InferFaultSourceNodeId(name);
+        auto faultObj = std::make_shared<UbseMemShareBorrowExportObj>();
+        const auto faultRet = BuildFaultSourceExportObj(name, srcNodeId, *faultObj);
+        if (faultRet != UBSE_OK) {
+            UBSE_LOG_ERROR << "shm migrate borrow relation not exist, name=" << name
+                           << ", ret=" << FormatRetCode(faultRet);
+            return faultRet;
+        }
+        const auto markerRet = CheckImportMigrateMarkers(name, srcNodeId);
+        if (markerRet != UBSE_OK) {
+            return markerRet;
+        }
+        oldObj = std::move(faultObj);
+        importObjs = std::move(importObjPtrs);
+        return UBSE_OK;
     }
     if (exportObjPtr->status.state != UBSE_MEM_EXPORT_SUCCESS || exportObjPtr->algoResult.exportNumaInfos.empty() ||
         exportObjPtr->status.exportObmmInfo.empty()) {
@@ -75,19 +106,11 @@ static uint32_t CheckBorrowRelation(const std::string& name, ConstExportObjPtr& 
                       << ", nodeId=" << exportObjPtr->algoResult.exportNumaInfos.front().nodeId;
         return UBSE_ERR_MIGRATE_NOT_ALLOWED;
     }
-    // 与CollectImportNodes使用相同的参与节点范围，覆盖目标及其他实际导入节点。
-    for (const auto& importObj : GetAllImportObjsByName(name)) {
-        if (importObj->status.state != UBSE_MEM_IMPORT_SUCCESS || importObj->status.importResults.empty() ||
-            importObj->importNodeId == exportObjPtr->algoResult.exportNumaInfos.front().nodeId) {
-            continue;
-        }
-        if (importObj->migrateInfos.empty()) {
-            UBSE_LOG_WARN << "shm migrate legacy import metadata has no migration markers, name=" << name
-                          << ", nodeId=" << importObj->importNodeId;
-            return UBSE_ERR_MIGRATE_NOT_ALLOWED;
-        }
-    }
     oldObj = exportObjPtr;
+    const auto markerRet = CheckImportMigrateMarkers(name, oldObj->algoResult.exportNumaInfos.front().nodeId);
+    if (markerRet != UBSE_OK) {
+        return markerRet;
+    }
     importObjs = std::move(importObjPtrs);
     return UBSE_OK;
 }
@@ -163,7 +186,21 @@ bool UbseMemShmMigrateService::IsReconciliationPending(const std::string& name)
     if (module == nullptr || !module->IsLeader()) {
         return false;
     }
-    return !UbseInitLedgerState::GetInstance().IsMigrationRecoveryCompleted() && NameHasMigrationTrace(name);
+    if (UbseInitLedgerState::GetInstance().IsMigrationRecoveryCompleted()) {
+        return false;
+    }
+    if (NameHasMigrationTrace(name)) {
+        return true;
+    }
+    if (UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetExportResourceByResId(name) !=
+        nullptr) {
+        return false;
+    }
+    if (!GetAllImportObjsByName(name).empty()) {
+        return false;
+    }
+    UBSE_LOG_WARN << "shm migrate deferred during reconciliation, name not found in any ledger, name=" << name;
+    return true;
 }
 
 uint32_t UbseMemShmMigrateService::CheckUserPermission(const std::string& name, const UbseUdsInfo& caller,
@@ -173,14 +210,23 @@ uint32_t UbseMemShmMigrateService::CheckUserPermission(const std::string& name, 
         UBSE_LOG_WARN << "Migration caller identity missing, name=" << name << ", uid=" << caller.uid;
         return UBSE_ERR_AUTH_FAILED;
     }
-    auto obj =
-        sessionOnly ?
-            nullptr :
-            UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetExportResourceByResId(name);
-    UbseUdsInfo owner{};
-    if (obj != nullptr) {
-        owner = obj->req.udsInfo;
-    } else {
+    std::optional<UbseUdsInfo> owner;
+    if (!sessionOnly) {
+        if (auto exportObj =
+                UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetExportResourceByResId(
+                    name);
+            exportObj != nullptr) {
+            owner = exportObj->req.udsInfo;
+        } else {
+            for (const auto& importObj : GetAllImportObjsByName(name)) {
+                if (importObj->status.state == UBSE_MEM_IMPORT_SUCCESS) {
+                    owner = importObj->req.udsInfo;
+                    break;
+                }
+            }
+        }
+    }
+    if (!owner.has_value()) {
         UbseMemShmMigrateSession session{};
         if (!UbseMemShmMigrateSessionManager::GetInstance().ReadSessionSnapshot(name, session)) {
             // 会话未登记时区分两种情况：
@@ -200,7 +246,7 @@ uint32_t UbseMemShmMigrateService::CheckUserPermission(const std::string& name, 
     if (caller.username == "root" || caller.username == "ubse") {
         return UBSE_OK;
     }
-    if (owner.username.empty() ? owner.uid == caller.uid : owner.username == caller.username) {
+    if (owner->username.empty() ? owner->uid == caller.uid : owner->username == caller.username) {
         return UBSE_OK;
     }
     auto conf = ubse::context::UbseContext::GetInstance().GetModule<ubse::config::UbseConfModule>();
@@ -222,7 +268,7 @@ uint32_t UbseMemShmMigrateService::CheckUserPermission(const std::string& name, 
         }
     }
     UBSE_LOG_WARN << "Migration user permission denied, name=" << name << ", username=" << caller.username
-                  << ", owner username=" << owner.username;
+                  << ", owner username=" << owner->username;
     return UBSE_ERR_AUTH_FAILED;
 }
 
@@ -456,12 +502,17 @@ uint32_t UbseMemShmMigrateService::Execute(const std::string& name)
     ctx.oldObj =
         UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(ctx.srcNodeId, ctx.name);
     if (ctx.oldObj == nullptr) {
-        DiscardPreparedExport(ctx.newExportObj);
-        UbseMemShmMigrateSessionManager::GetInstance().FinishSession(name, UBS_MEM_MIGRATE_STATE_FAILED,
-                                                                     MIGRATE_FAIL_OLD_OBJ_LOST);
-        UBSE_LOG_ERROR << "Migrate source export ledger disappeared before execution, name=" << name
-                       << ", dstNodeId=" << ctx.dstNodeId;
-        return UBSE_ERR_NOT_EXIST;
+        // 故障迁移：源导出账本缺失时从导入侧重建内存快照
+        auto faultObj = std::make_shared<UbseMemShareBorrowExportObj>();
+        if (BuildFaultSourceExportObj(ctx.name, ctx.srcNodeId, *faultObj) != UBSE_OK) {
+            DiscardPreparedExport(ctx.newExportObj);
+            UbseMemShmMigrateSessionManager::GetInstance().FinishSession(name, UBS_MEM_MIGRATE_STATE_FAILED,
+                                                                         MIGRATE_FAIL_OLD_OBJ_LOST);
+            UBSE_LOG_ERROR << "Migrate source export ledger disappeared before execution, name=" << name
+                           << ", dstNodeId=" << ctx.dstNodeId;
+            return UBSE_ERR_NOT_EXIST;
+        }
+        ctx.oldObj = std::move(faultObj);
     }
 
     if (ctx.targetKind == UbseMemMigrateTargetKind::IMPORT_NODE) {
