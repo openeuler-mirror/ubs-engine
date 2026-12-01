@@ -13,27 +13,6 @@
 #include "ubse_security_module.h"
 
 namespace ubse::security {
-// CapabilityGuard 桩实现：UT 环境不真正操作 capability，构造即视为提权成功
-CapabilityGuard::CapabilityGuard(const std::vector<__u32>& caps) : caps_(caps)
-{
-    enabled_ = true;
-}
-
-CapabilityGuard::~CapabilityGuard()
-{
-    Disable();
-}
-
-void CapabilityGuard::Disable()
-{
-    enabled_ = false;
-}
-
-bool CapabilityGuard::IsEnabled() const
-{
-    return enabled_;
-}
-
 UbseResult UbseSecurityModule::Initialize()
 {
     return 0;
