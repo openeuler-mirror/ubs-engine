@@ -27,7 +27,7 @@ defaults:
 
 concurrency:
   enable: true
-  max: 5
+  max: 10
   exceed-action: QUEUE
   preemption:
     enable: true
@@ -36,6 +36,7 @@ concurrency:
 stages:
   pr-check:
     name: pr-check
+    fail_fast: true
     jobs:
       associate_pr_comment:
         name: associate_pr_comment
