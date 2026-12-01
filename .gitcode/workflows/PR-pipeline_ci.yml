@@ -47,6 +47,7 @@ jobs:
     runs-on: [self-hosted, ubse, arm, cpu=16]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
     steps:
       - name: Checkout Source Code
         uses: checkout
@@ -74,6 +75,7 @@ jobs:
     runs-on: [self-hosted, ubse, arm, cpu=16]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
     steps:
       - name: Checkout Source Code
         uses: checkout
@@ -100,6 +102,7 @@ jobs:
     runs-on: [self-hosted, ubse, arm, cpu=16]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
     steps:
       - name: Checkout Source Code
         uses: checkout
@@ -126,6 +129,7 @@ jobs:
     runs-on: [self-hosted, ubse, arm, cpu=16]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
     steps:
       - name: Checkout Source Code
         uses: checkout
@@ -152,6 +156,7 @@ jobs:
     runs-on: [self-hosted, ubse, arm, cpu=16]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
     steps:
       - name: Checkout Source Code
         uses: checkout
@@ -180,6 +185,7 @@ jobs:
     runs-on: [self-hosted, ubse, arm, cpu=16]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
     steps:
       - name: Checkout Source Code
         uses: checkout
@@ -206,6 +212,7 @@ jobs:
     runs-on: [self-hosted, ubse, arm, cpu=16]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
     steps:
       - name: Checkout Source Code
         uses: checkout
@@ -232,6 +239,7 @@ jobs:
     runs-on: [self-hosted, ubse, arm, cpu=16]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
     steps:
       - name: Checkout Source Code
         uses: checkout
@@ -258,6 +266,7 @@ jobs:
     runs-on: [self-hosted, ubse, arm, cpu=16]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
     steps:
       - name: Checkout Source Code
         uses: checkout
@@ -284,6 +293,7 @@ jobs:
     runs-on: [self-hosted, ubse, arm, cpu=16]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
     steps:
       - name: Checkout Source Code
         uses: checkout
@@ -310,6 +320,7 @@ jobs:
     runs-on: [self-hosted, ubse, arm, cpu=16]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
     steps:
       - name: Checkout Source Code
         uses: checkout
