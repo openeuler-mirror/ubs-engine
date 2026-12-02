@@ -981,9 +981,6 @@ static uint32_t ExportWaitTimeout(const MigrationRunContext& ctx, const std::str
             return UBSE_OK;
         }
     }
-    // 期限未到则保留定时器继续探测，期限与探测间隔分离，避免合法的长耗时导出被误杀。
-    // cancelRequested不在此消费：结果回调会按取消做确认清理，这里抢先终态会使迟到结果无法被接受，
-    // 目标已建设备失去清理入口。
     if (std::chrono::steady_clock::now() - start < std::chrono::seconds(timeoutSeconds)) {
         return UBSE_OK;
     }

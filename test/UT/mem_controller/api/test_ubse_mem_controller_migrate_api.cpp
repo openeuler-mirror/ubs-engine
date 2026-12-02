@@ -2666,6 +2666,8 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateExecuteObmmExportFail)
 
     EXPECT_EQ(UBSE_OK, UbseMemShmMigrateService::GetInstance().Execute(SHM_NAME));
     ASSERT_TRUE(WaitMigrateTerminal(SHM_NAME));
+    // 目标账本回收由归还回调在执行器上异步完成，终态先行；断言前先排空异步任务避免竞态。
+    g_migrateExecutor->Wait();
 
     auto session = UbseMemShmMigrateSessionManager::GetInstance().GetSession(SHM_NAME);
     ASSERT_NE(session, nullptr);
@@ -2838,6 +2840,8 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigratePartialBeginRollbackRestoresMa
 
     EXPECT_EQ(UBSE_OK, UbseMemShmMigrateService::GetInstance().Execute(SHM_NAME));
     ASSERT_TRUE(WaitMigrateTerminal(SHM_NAME));
+    // 目标账本回收由归还回调在执行器上异步完成，终态先行；断言前先排空异步任务避免竞态。
+    g_migrateExecutor->Wait();
     const auto session = UbseMemShmMigrateSessionManager::GetInstance().GetSession(SHM_NAME);
     ASSERT_NE(session, nullptr);
     EXPECT_EQ(UBS_MEM_MIGRATE_STATE_FAILED, session->state);
@@ -2866,6 +2870,8 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateAsyncSendFailureDoesNotWaitFor
     g_beginSendAttempts.store(0);
     EXPECT_EQ(UBSE_OK, UbseMemShmMigrateService::GetInstance().Execute(SHM_NAME));
     ASSERT_TRUE(WaitMigrateTerminal(SHM_NAME));
+    // 目标账本回收由归还回调在执行器上异步完成，终态先行；断言前先排空异步任务避免竞态。
+    g_migrateExecutor->Wait();
     EXPECT_EQ(SEND_RETRY_TIMES, g_beginSendAttempts.load());
     const auto session = UbseMemShmMigrateSessionManager::GetInstance().GetSession(SHM_NAME);
     ASSERT_NE(session, nullptr);
@@ -3576,6 +3582,8 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateExecuteConsumeCancelAtCp2)
 
     EXPECT_EQ(UBSE_OK, UbseMemShmMigrateService::GetInstance().Execute(SHM_NAME));
     ASSERT_TRUE(WaitMigrateTerminal(SHM_NAME));
+    // 目标账本回收由归还回调在执行器上异步完成，终态先行；断言前先排空异步任务避免竞态。
+    g_migrateExecutor->Wait();
 
     auto session = UbseMemShmMigrateSessionManager::GetInstance().GetSession(SHM_NAME);
     ASSERT_NE(session, nullptr);
@@ -3988,6 +3996,8 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateMappedFailedFirstCommitThenRol
                             &MigrateSwitchEndImportRpcOkStub);
     ASSERT_EQ(UBSE_OK, service.Execute(SHM_NAME));
     ASSERT_TRUE(WaitMigrateTerminal(SHM_NAME));
+    // 目标账本回收由归还回调在执行器上异步完成，终态先行；断言前先排空异步任务避免竞态。
+    g_migrateExecutor->Wait();
     UbseMemShmMigrateSession snapshot{};
     ASSERT_TRUE(UbseMemShmMigrateSessionManager::GetInstance().ReadSessionSnapshot(SHM_NAME, snapshot));
     EXPECT_EQ(UBS_MEM_MIGRATE_STATE_FAILED, snapshot.state);
@@ -4133,6 +4143,8 @@ void CheckMappedBeginCancellation(bool cleanupSuccess)
     EXPECT_EQ(UBSE_OK, service.CheckOperationAllowed(SHM_NAME, true));
     EXPECT_NE(nullptr, GetShareImportObj(MIGRATE_DST_NODE_ID, SHM_NAME));
     EXPECT_NE(nullptr, GetShareExportObj(MIGRATE_SRC_NODE_ID, SHM_NAME));
+    // cleanupSuccess=true时账本回收由归还回调异步完成，断言前先排空异步任务避免竞态。
+    g_migrateExecutor->Wait();
     EXPECT_EQ(cleanupSuccess, GetShareExportObj(MIGRATE_DST_NODE_ID, SHM_NAME) == nullptr);
 }
 } // namespace
@@ -4203,6 +4215,8 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateMappedEmptyImportTimerFailureD
     ASSERT_TRUE(WaitHeld(g_mappedRollbackHeld));
     ASSERT_EQ(UBSE_OK, ReportMigrateResult(g_heldMappedRollback, UbseMemMigrateOpResp{UBSE_OK}));
     ASSERT_TRUE(WaitMigrateTerminal(SHM_NAME));
+    // 目标账本回收由归还回调在执行器上异步完成，终态先行；断言前先排空异步任务避免竞态。
+    g_migrateExecutor->Wait();
     UbseMemShmMigrateSession snapshot{};
     ASSERT_TRUE(UbseMemShmMigrateSessionManager::GetInstance().ReadSessionSnapshot(SHM_NAME, snapshot));
     EXPECT_EQ(UBS_MEM_MIGRATE_STATE_FAILED, snapshot.state);
@@ -4659,6 +4673,8 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateCancelWaitsForNewExportCallbac
     EXPECT_NE(nullptr, GetShareExportObj(MIGRATE_DST_NODE_ID, SHM_NAME));
     ASSERT_EQ(UBSE_OK, ReportExportResult(g_exportResultInfo, g_exportHeldResponse));
     ASSERT_TRUE(WaitMigrateTerminal(SHM_NAME));
+    // 目标账本回收由归还回调在执行器上异步完成，终态先行；断言前先排空异步任务避免竞态。
+    g_migrateExecutor->Wait();
     ASSERT_TRUE(mgr.ReadSessionSnapshot(SHM_NAME, snapshot));
     EXPECT_EQ(UBS_MEM_MIGRATE_STATE_CANCELED, snapshot.state);
     EXPECT_EQ(UBSE_OK, snapshot.failReason);
