@@ -91,6 +91,21 @@ uint32_t MigrateTimerRegisterStub(const std::string& name, UbseTimerHandler hand
     g_migrateTimers[name] = std::move(handler);
     return UBSE_OK;
 }
+uint32_t MigrateStepTimerRegisterFailStub(const std::string& name, UbseTimerHandler handler, uint32_t interval)
+{
+    if (name.find("_export_wait_") != std::string::npos) {
+        return MigrateTimerRegisterStub(name, std::move(handler), interval);
+    }
+    return UBSE_ERROR;
+}
+
+uint32_t MigrateExportWaitRegisterFailStub(const std::string& name, UbseTimerHandler handler, uint32_t interval)
+{
+    if (name.find("_export_wait_") != std::string::npos) {
+        return UBSE_ERROR;
+    }
+    return MigrateTimerRegisterStub(name, std::move(handler), interval);
+}
 void MigrateTimerUnregisterStub(const std::string& name)
 {
     std::lock_guard<std::mutex> lock(g_migrateTimersMutex);
@@ -2776,10 +2791,7 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateTimerFailureIsNotBusinessTimeo
     MigrateScheduleMockSet();
     MigrateRpcSuccessMockSet();
     MOCKER(&ubse::timer::UbseTimerHandlerRegister).reset();
-    MOCKER(&ubse::timer::UbseTimerHandlerRegister)
-        .stubs()
-        .will(returnValue(UBSE_ERROR))
-        .then(invoke(&MigrateTimerRegisterStub));
+    MOCKER(&ubse::timer::UbseTimerHandlerRegister).stubs().will(invoke(&MigrateStepTimerRegisterFailStub));
     MigratePhase2RpcMockSet(&MigrateSwitchBeginImportRpcOkStub, &MigrateDataCopyRpcOkStub,
                             &MigrateSwitchEndImportRpcOkStub);
     auto& service = UbseMemShmMigrateService::GetInstance();
@@ -4403,7 +4415,7 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateMappedOtherEndFailureKeepsComm
     CheckMappedTargetCommittedBeforeOtherEnd(false);
 }
 
-TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateNewExportHasNoStageTimer)
+TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateCompletesAfterExportWaitTimerRegistrationFails)
 {
     BuildMigrateExportObjWithBlocks(MIGRATE_SRC_NODE_ID, MIGRATE_SIZE_BYTES, MIGRATE_EXPECT_BLOCK_COUNT);
     MigrateNodeMockSetForExecute();
@@ -4414,6 +4426,8 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateNewExportHasNoStageTimer)
     MOCKER_CPP(exportFunc).stubs().will(invoke(&MigrateExportHoldCreateStub));
     MigratePhase2RpcMockSet(&MigrateSwitchBeginImportRpcOkStub, &MigrateDataCopyRpcOkStub,
                             &MigrateSwitchEndImportRpcOkStub);
+    MOCKER(&ubse::timer::UbseTimerHandlerRegister).reset();
+    MOCKER(&ubse::timer::UbseTimerHandlerRegister).stubs().will(invoke(&MigrateExportWaitRegisterFailStub));
     g_exportHeld.store(false);
     g_migratePhaseOrder.clear();
     ASSERT_EQ(UBSE_OK, UbseMemShmMigrateService::GetInstance().Execute(SHM_NAME));
@@ -4438,6 +4452,114 @@ TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateNewExportHasNoStageTimer)
     ASSERT_TRUE(WaitMigrateTerminal(SHM_NAME));
     ASSERT_TRUE(UbseMemShmMigrateSessionManager::GetInstance().ReadSessionSnapshot(SHM_NAME, snapshot));
     EXPECT_EQ(UBS_MEM_MIGRATE_STATE_SUCCESS, snapshot.state);
+}
+
+TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateExportWaitTimeoutFailsSessionAndCleansUpLateResult)
+{
+    BuildMigrateExportObjWithBlocks(MIGRATE_SRC_NODE_ID, MIGRATE_SIZE_BYTES, MIGRATE_EXPECT_BLOCK_COUNT);
+    MigrateNodeMockSetForExecute();
+    AcceptMigrateOnly();
+    MigrateScheduleMockSet();
+    MigrateComMockSet();
+    const auto exportFunc = &UbseComModule::RpcSend<MigrateExportReqPtr, UbseBaseMessagePtr>;
+    MOCKER_CPP(exportFunc).stubs().will(invoke(&MigrateExportHoldCreateStub));
+    MigratePhase2RpcMockSet(&MigrateSwitchBeginImportRpcOkStub, &MigrateDataCopyRpcOkStub,
+                            &MigrateSwitchEndImportRpcOkStub);
+    g_exportHeld.store(false);
+    ASSERT_EQ(UBSE_OK, UbseMemShmMigrateService::GetInstance().Execute(SHM_NAME));
+    ASSERT_TRUE(WaitHeld(g_exportHeld));
+    // 期限未到：EXPORTING会话下监控handler仅探测，不收敛也不注销。
+    std::string exportWaitTimerName;
+    {
+        std::lock_guard<std::mutex> lock(g_migrateTimersMutex);
+        ASSERT_EQ(1U, g_migrateTimers.size());
+        exportWaitTimerName = g_migrateTimers.begin()->first;
+        EXPECT_NE(std::string::npos, exportWaitTimerName.find("_export_wait_"));
+    }
+    PumpMigrateTimers();
+    {
+        std::lock_guard<std::mutex> lock(g_migrateTimersMutex);
+        EXPECT_EQ(1U, g_migrateTimers.count(exportWaitTimerName));
+    }
+    // 期限到期：EXPORTING会话经监控handler收敛为FAILED(RESULT_TIMEOUT)，监控定时器自注销。
+    ASSERT_TRUE(WaitMigrateTerminal(SHM_NAME));
+    g_migrateExecutor->Wait();
+    UbseMemShmMigrateSession snapshot{};
+    ASSERT_TRUE(UbseMemShmMigrateSessionManager::GetInstance().ReadSessionSnapshot(SHM_NAME, snapshot));
+    EXPECT_EQ(UBS_MEM_MIGRATE_STATE_FAILED, snapshot.state);
+    EXPECT_EQ(MIGRATE_FAIL_RESULT_TIMEOUT, snapshot.failReason);
+    EXPECT_FALSE(snapshot.completedBlocks.has_value());
+    EXPECT_TRUE(snapshot.rebuildRequired);
+    {
+        std::lock_guard<std::mutex> lock(g_migrateTimersMutex);
+        EXPECT_EQ(0U, g_migrateTimers.count(exportWaitTimerName));
+    }
+    // 迟到导出结果仅触发清理：目标半成品回收，老链路保留，会话停留FAILED可追溯。
+    ASSERT_EQ(UBSE_OK, ReportExportResult(g_exportResultInfo, g_exportHeldResponse));
+    g_migrateExecutor->Wait();
+    EXPECT_EQ(nullptr, GetShareExportObj(MIGRATE_DST_NODE_ID, SHM_NAME));
+    EXPECT_NE(nullptr, GetShareExportObj(MIGRATE_SRC_NODE_ID, SHM_NAME));
+    ASSERT_TRUE(UbseMemShmMigrateSessionManager::GetInstance().ReadSessionSnapshot(SHM_NAME, snapshot));
+    EXPECT_EQ(UBS_MEM_MIGRATE_STATE_FAILED, snapshot.state);
+    EXPECT_EQ(MIGRATE_FAIL_RESULT_TIMEOUT, snapshot.failReason);
+}
+
+TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateExportWaitMonitorSelfDeregistersAfterSessionChanges)
+{
+    BuildMigrateExportObjWithBlocks(MIGRATE_SRC_NODE_ID, MIGRATE_SIZE_BYTES, MIGRATE_EXPECT_BLOCK_COUNT);
+    MigrateNodeMockSetForExecute();
+    AcceptMigrateOnly();
+    MigrateScheduleMockSet();
+    MigrateComMockSet();
+    const auto exportFunc = &UbseComModule::RpcSend<MigrateExportReqPtr, UbseBaseMessagePtr>;
+    MOCKER_CPP(exportFunc).stubs().will(invoke(&MigrateExportHoldCreateStub));
+    MigratePhase2RpcMockSet(&MigrateSwitchBeginImportRpcOkStub, &MigrateDataCopyRpcOkStub,
+                            &MigrateSwitchEndImportRpcOkStub);
+    g_exportHeld.store(false);
+    ASSERT_EQ(UBSE_OK, UbseMemShmMigrateService::GetInstance().Execute(SHM_NAME));
+    ASSERT_TRUE(WaitHeld(g_exportHeld));
+    std::string exportWaitTimerName;
+    UbseTimerHandler exportWaitTimer;
+    {
+        std::lock_guard<std::mutex> lock(g_migrateTimersMutex);
+        ASSERT_EQ(1U, g_migrateTimers.size());
+        exportWaitTimerName = g_migrateTimers.begin()->first;
+        exportWaitTimer = g_migrateTimers.begin()->second;
+    }
+    // EXPORTING但期限未到：探测返回成功且保留定时器。
+    EXPECT_EQ(UBSE_OK, exportWaitTimer());
+    {
+        std::lock_guard<std::mutex> lock(g_migrateTimersMutex);
+        EXPECT_EQ(1U, g_migrateTimers.count(exportWaitTimerName));
+    }
+    // 正常导出结果推进到SUCCESS，监控定时器随结果路径注销。
+    ASSERT_EQ(UBSE_OK, ReportExportResult(g_exportResultInfo, g_exportHeldResponse));
+    ASSERT_TRUE(WaitMigrateTerminal(SHM_NAME));
+    g_migrateExecutor->Wait();
+    UbseMemShmMigrateSession snapshot{};
+    ASSERT_TRUE(UbseMemShmMigrateSessionManager::GetInstance().ReadSessionSnapshot(SHM_NAME, snapshot));
+    EXPECT_EQ(UBS_MEM_MIGRATE_STATE_SUCCESS, snapshot.state);
+    {
+        std::lock_guard<std::mutex> lock(g_migrateTimersMutex);
+        EXPECT_EQ(0U, g_migrateTimers.count(exportWaitTimerName));
+    }
+    // 终态后迟注册的旧监控定时器在下次触发时自注销，不扰动已成功的会话。
+    ASSERT_EQ(UBSE_OK, MigrateTimerRegisterStub(exportWaitTimerName, exportWaitTimer, 1));
+    EXPECT_EQ(UBSE_OK, exportWaitTimer());
+    {
+        std::lock_guard<std::mutex> lock(g_migrateTimersMutex);
+        EXPECT_EQ(0U, g_migrateTimers.count(exportWaitTimerName));
+    }
+    ASSERT_TRUE(UbseMemShmMigrateSessionManager::GetInstance().ReadSessionSnapshot(SHM_NAME, snapshot));
+    EXPECT_EQ(UBS_MEM_MIGRATE_STATE_SUCCESS, snapshot.state);
+    // 会话不存在时同样自注销。
+    UbseMemShmMigrateSessionManager::GetInstance().ClearSessions();
+    ASSERT_EQ(UBSE_OK, MigrateTimerRegisterStub(exportWaitTimerName, exportWaitTimer, 1));
+    EXPECT_EQ(UBSE_OK, exportWaitTimer());
+    {
+        std::lock_guard<std::mutex> lock(g_migrateTimersMutex);
+        EXPECT_EQ(0U, g_migrateTimers.count(exportWaitTimerName));
+    }
 }
 
 TEST_F(TestUbseMemControllerMigrateApi, ShmMigrateLateExportAfterSendFailureOnlyCleansUp)

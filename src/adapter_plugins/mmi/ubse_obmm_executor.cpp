@@ -51,7 +51,7 @@ static constexpr int OBMM_IMPORT_BASE_DIST = 40;
 uint64_t RmObmmExecutor::offlineTimeoutMs_ = DEFAULT_UNIMPORT_TIMEOUT_MS;
 bool RmObmmExecutor::offlineTimeoutConfigured_ = false;
 
-UbseResult RmObmmExecutor::MemcpyNcMt(void* dst, const void* src, size_t size, bool srcCacheable)
+UbseResult RmObmmExecutor::MemcpyNcMt(void* dst, const void* src, size_t size, bool srcCacheable, bool dstCacheable)
 {
     constexpr unsigned int NC_SRC = 1U << 0;
     constexpr unsigned int NC_DST = 1U << 1;
@@ -62,7 +62,7 @@ UbseResult RmObmmExecutor::MemcpyNcMt(void* dst, const void* src, size_t size, b
     // 拷贝线程数：burst 生效（配额与亲和性已临时放宽）时使用 burst 线程数，否则用日常默认值
     const unsigned int copyThreads = UbseCpuBurstUtil::GetInstance().IsActive() ? BURST_MEMCPY_COPY_THREADS :
                                                                                   DEFAULT_MEMCPY_COPY_THREADS;
-    const unsigned int flags = NC_DST | (srcCacheable ? 0U : NC_SRC);
+    const unsigned int flags = (srcCacheable ? 0U : NC_SRC) | (dstCacheable ? 0U : NC_DST);
     errno = 0;
     void* const copyDst = memcpyNcMtFunc(dst, src, size, copyThreads, flags);
     const int copyErrno = errno;

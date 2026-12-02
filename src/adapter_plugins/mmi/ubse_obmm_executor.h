@@ -105,7 +105,7 @@ struct ObmmPidExportParam {
 
 class RmObmmExecutor {
 public:
-    UbseResult MemcpyNcMt(void* dst, const void* src, size_t size, bool srcCacheable);
+    UbseResult MemcpyNcMt(void* dst, const void* src, size_t size, bool srcCacheable, bool dstCacheable);
     UbseResult Init();
     UbseResult Exit();
 

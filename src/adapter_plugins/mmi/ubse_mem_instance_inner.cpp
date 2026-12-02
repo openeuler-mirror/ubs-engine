@@ -542,7 +542,8 @@ uint32_t MemInstanceInnerShm::MemShmSwitchEndExecutor(const UbseMemShmSwitchObj&
     return RmObmmExecutor::GetInstance().ObmmSwitchEnd(switchObj.oldImportMemId, success);
 }
 
-uint32_t MemInstanceInnerShm::MemShmMigrateCopyExecutor(uint64_t memId, uint64_t size, bool srcCacheable)
+uint32_t MemInstanceInnerShm::MemShmMigrateCopyExecutor(uint64_t memId, uint64_t size, bool srcCacheable,
+                                                        bool dstCacheable)
 {
     constexpr uint64_t SWITCH_OLD = 1ULL << 61;
     constexpr uint64_t SWITCH_NEW = 1ULL << 60;
@@ -567,7 +568,7 @@ uint32_t MemInstanceInnerShm::MemShmMigrateCopyExecutor(uint64_t memId, uint64_t
         UBSE_LOG_ERROR << MMI_LOG_INFO << "Migrate copy enable capability failed, memId=" << memId << ", size=" << size;
         return UBSE_ERROR;
     }
-    const int openFlags = O_RDWR | O_SYNC;
+    const int openFlags = O_RDWR | (dstCacheable ? 0 : O_SYNC);
     const int fd = open(path.c_str(), openFlags);
     if (fd < 0) {
         char buf[STR_ERROR_BUF_SIZE] = {0};
@@ -603,7 +604,7 @@ uint32_t MemInstanceInnerShm::MemShmMigrateCopyExecutor(uint64_t memId, uint64_t
         close(fd);
         return UBSE_ERROR;
     }
-    const auto copyRet = RmObmmExecutor::GetInstance().MemcpyNcMt(newMap, oldMap, length, srcCacheable);
+    const auto copyRet = RmObmmExecutor::GetInstance().MemcpyNcMt(newMap, oldMap, length, srcCacheable, dstCacheable);
     if (copyRet != UBSE_OK) {
         UBSE_LOG_ERROR << MMI_LOG_INFO << "Migrate copy failed, memId=" << memId << ", size=" << size
                        << ", ret=" << copyRet;

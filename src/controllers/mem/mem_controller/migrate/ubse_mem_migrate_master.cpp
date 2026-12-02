@@ -948,6 +948,80 @@ static UbseMemReturnReq MakeMasterInnerReturnReq()
     return req;
 }
 
+static uint32_t ExportWaitTimeoutSeconds(const MigrationRunContext& ctx)
+{
+    uint64_t totalSize = 0;
+    for (const auto& info : ctx.newExportObj.algoResult.exportNumaInfos) {
+        totalSize += info.size;
+    }
+    const uint64_t timeoutSeconds = (totalSize + MIGRATE_EXPORT_RATE_BYTES_PER_S - 1) / MIGRATE_EXPORT_RATE_BYTES_PER_S;
+    return static_cast<uint32_t>(
+        std::clamp<uint64_t>(timeoutSeconds, MIGRATE_PHASE_TIMEOUT_S, MIGRATE_EXPORT_WAIT_MAX_S));
+}
+
+static uint32_t ExportWaitTimeout(const MigrationRunContext& ctx, const std::string& timerName,
+                                  std::chrono::steady_clock::time_point start, uint32_t timeoutSeconds)
+{
+    auto nameLock = LoggingLockGuard(ctx.name);
+    if (!IsCurrentMigration(ctx)) {
+        // 会话已更替或任务已推进，迟注册的旧定时器在本次回调中自行注销。
+        timer::UbseTimerHandlerUnregister(timerName);
+        return UBSE_OK;
+    }
+    UbseMemShmMigrateSession session{};
+    if (!UbseMemShmMigrateSessionManager::GetInstance().ReadSessionSnapshot(ctx.name, session) ||
+        session.state != UBS_MEM_MIGRATE_STATE_EXPORTING) {
+        timer::UbseTimerHandlerUnregister(timerName);
+        return UBSE_OK;
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_migrateTasksMutex);
+        if (g_migrateTasks.count(ctx.name) != 0) {
+            timer::UbseTimerHandlerUnregister(timerName);
+            return UBSE_OK;
+        }
+    }
+    // 期限未到则保留定时器继续探测，期限与探测间隔分离，避免合法的长耗时导出被误杀。
+    // cancelRequested不在此消费：结果回调会按取消做确认清理，这里抢先终态会使迟到结果无法被接受，
+    // 目标已建设备失去清理入口。
+    if (std::chrono::steady_clock::now() - start < std::chrono::seconds(timeoutSeconds)) {
+        return UBSE_OK;
+    }
+    timer::UbseTimerHandlerUnregister(timerName);
+    UBSE_LOG_ERROR << "Migrate export result timeout, name=" << ctx.name << ", targetNodeId=" << ctx.dstNodeId
+                   << ", timeoutSeconds=" << timeoutSeconds;
+    FailMigration(ctx, MIGRATE_FAIL_RESULT_TIMEOUT, ExportCleanup::PRESERVE);
+    return UBSE_OK;
+}
+
+static void UnregisterExportWaitMonitor(const MigrationRunContext& ctx)
+{
+    timer::UbseTimerHandlerUnregister(ctx.name + "_export_wait_" +
+                                      std::to_string(reinterpret_cast<uintptr_t>(ctx.sessionToken.get())));
+}
+
+static void RegisterExportWaitMonitor(const MigrationRunContext& ctx)
+{
+    const auto timerName =
+        ctx.name + "_export_wait_" + std::to_string(reinterpret_cast<uintptr_t>(ctx.sessionToken.get()));
+    const auto traceId = TraceContext::GetTraceId();
+    const auto timeoutSeconds = ExportWaitTimeoutSeconds(ctx);
+    const auto start = std::chrono::steady_clock::now();
+    const auto ret = timer::UbseTimerHandlerRegister(
+        timerName,
+        [ctx, timerName, traceId, timeoutSeconds, start]() {
+            TraceContext::SetTraceId(traceId);
+            const auto result = ExportWaitTimeout(ctx, timerName, start, timeoutSeconds);
+            TraceContext::Clear();
+            return result;
+        },
+        1);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_WARN << "Continuing migration without export wait timer, name=" << ctx.name
+                      << ", targetNodeId=" << ctx.dstNodeId << ", ret=" << FormatRetCode(ret);
+    }
+}
+
 uint32_t StartNewExport(MigrationRunContext ctx)
 {
     // export 下发前即通知 copy 节点（首个有效导入节点）预开 CPU 资源，
@@ -960,8 +1034,10 @@ uint32_t StartNewExport(MigrationRunContext ctx)
                                         ctx.newExportObj, ctx);
     if (ret != UBSE_OK) {
         FailMigration(ctx, MIGRATE_FAIL_RPC, ExportCleanup::PRESERVE);
+        return ret;
     }
-    return ret;
+    RegisterExportWaitMonitor(ctx);
+    return UBSE_OK;
 }
 
 static void StartExportCleanup(const MigrationRunContext& ctx, uint32_t reason)
@@ -1052,7 +1128,7 @@ static void DoCleanupOldObjects(const MigrationRunContext& ctx)
     const auto oldExport = exportMap.GetResource(ctx.srcNodeId, ctx.name);
     bool importDeleteSent = false;
     bool importDeleteFailed = false;
-    if (oldImport != nullptr && oldImport->req.baseNodeId == ctx.srcNodeId) {
+    if (oldImport != nullptr) {
         importDeleteSent = true;
         auto removed = *oldImport;
         removed.req.requestNodeId = MIGRATE_INNER_RETURN_NODE_ID;
@@ -1869,6 +1945,7 @@ void ContinueNewExportMigration(const UbseMemShareBorrowExportObj& result, const
     ctx.dstNodeId = session.dstNodeId;
     auto& mgr = UbseMemShmMigrateSessionManager::GetInstance();
     ctx.sessionToken = token;
+    UnregisterExportWaitMonitor(ctx);
     if (session.state == UBS_MEM_MIGRATE_STATE_FAILED) {
         cleanupReason = session.failReason == UBSE_OK ? MIGRATE_FAIL_CONVERGE : session.failReason;
         UBSE_LOG_WARN << "Handle late migrate export result for cleanup, name=" << ctx.name
