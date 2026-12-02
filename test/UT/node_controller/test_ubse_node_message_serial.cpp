@@ -93,6 +93,7 @@ UbseNodeInfo BuildFullTestNode(const std::string& nodeId)
     numa.free_hugepages_512M = 1;
     numa.nr_hugepages_1G = 2;
     numa.free_hugepages_1G = 2;
+    numa.hugepage_pool_bytes = 3ULL * 1024 * 1024 * 1024;
     numa.mempool_total = 65536;
     numa.mempool_used = 1024;
     numa.mempool_available_cleared = 2048;
@@ -161,6 +162,7 @@ void ExpectNodeEqual(const UbseNodeInfo& expect, const UbseNodeInfo& actual)
         EXPECT_EQ(info.bindCore, actual.numaInfos.at(loc).bindCore);
         EXPECT_EQ(info.size, actual.numaInfos.at(loc).size);
         EXPECT_EQ(info.freeSize, actual.numaInfos.at(loc).freeSize);
+        EXPECT_EQ(info.hugepage_pool_bytes, actual.numaInfos.at(loc).hugepage_pool_bytes);
         EXPECT_EQ(info.mempool_total, actual.numaInfos.at(loc).mempool_total);
         EXPECT_EQ(info.timestamp, actual.numaInfos.at(loc).timestamp);
     }

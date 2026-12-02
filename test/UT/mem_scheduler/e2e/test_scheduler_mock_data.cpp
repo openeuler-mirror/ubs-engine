@@ -37,6 +37,8 @@ UbseNumaInfo MakeNumaInfo(const std::string& nodeId, uint32_t numaId, uint32_t s
     info.free_hugepages_2M = freeHuge2M;
     info.nr_hugepages_1G = nrHuge1G;
     info.free_hugepages_1G = freeHuge1G;
+    info.hugepage_pool_bytes =
+        static_cast<uint64_t>(nrHuge2M) * 2ULL * 1024 * 1024 + static_cast<uint64_t>(nrHuge1G) * 1024ULL * 1024 * 1024;
     info.mempool_available_cleared = freeSizeKb * 1024;
     info.mempool_available_uncleared = 0;
     info.timestamp = TIME_STAMP;
