@@ -200,6 +200,16 @@ set(UBSE_IT_SCENARIOS
     tongsuan_1d_three_nodes_provider
     tongsuan_1d_two_nodes_sei_disabled
     tongsuan_1d_four_nodes
+    tongsuan_1d_four_nodes_migrate_resume_get
+    tongsuan_1d_four_nodes_migrate_resume_authority
+    tongsuan_1d_four_nodes_migrate_master_standby
+    tongsuan_1d_four_nodes_migrate_resume_prefix
+    tongsuan_1d_four_nodes_migrate_resume_source
+    tongsuan_1d_four_nodes_migrate_resume_deferred
+    tongsuan_1d_four_nodes_migrate_resume_fail
+    tongsuan_1d_four_nodes_migrate_resume_cancel
+    tongsuan_1d_four_nodes_migrate_re_migrate
+    tongsuan_1d_four_nodes_migrate_resume_multiblock
     tongsuan_1d_four_nodes_two_group
     tongsuan_1d_four_nodes_boundary_hostname
     tongsuan_1d_four_nodes_candidate_nodes

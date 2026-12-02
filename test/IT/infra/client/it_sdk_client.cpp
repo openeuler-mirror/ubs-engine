@@ -199,6 +199,11 @@ int32_t ItSdkClient::MemShmMigrateGet(const char* name, ubs_mem_shm_migrate_desc
     return InvokeSdk([&]() { return ubs_mem_shm_migrate_get(name, desc); });
 }
 
+int32_t ItSdkClient::MemShmMigrateCancel(const char* name)
+{
+    return InvokeSdk([&]() { return ubs_mem_shm_migrate_cancel(name); });
+}
+
 int32_t ItSdkClient::MemShmList(ubs_mem_shm_desc_t** shmDescs, uint32_t* shmDescCnt)
 {
     return InvokeSdk([&]() { return ubs_mem_shm_list(shmDescs, shmDescCnt); });
