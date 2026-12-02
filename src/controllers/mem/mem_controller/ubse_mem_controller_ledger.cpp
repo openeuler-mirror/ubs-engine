@@ -344,6 +344,21 @@ UbseResult MasterHandleSingleDebtHelper(const ImportObj& importObj, const Export
             hasUpPort = true;
         }
         auto targetDecoderState = hasUpPort ? UbseDecoderState::DECODER_VALID : UbseDecoderState::DECODER_TEMP_INVALID;
+        if constexpr (std::is_same_v<std::decay_t<ImportObj>, UbseMemShareBorrowImportObj>) {
+            auto exportIt = exportObjMap.find(exportDebtName);
+            if (targetDecoderState == UbseDecoderState::DECODER_VALID && exportIt != exportObjMap.end()) {
+                const auto& exportObj = exportIt->second;
+                if (exportObj.status.exportObmmInfo.size() < exportObj.migrateInfos.size() ||
+                    exportObj.status.state != UBSE_MEM_EXPORT_SUCCESS) {
+                    UBSE_LOG_WARN << "half-migrated share obj, defer decoder valid issue. name=" << name
+                                  << ", importNodeId=" << nodeId << ", borrowType=" << int(borrowType)
+                                  << ", exportState=" << static_cast<int>(exportObj.status.state)
+                                  << ", exportObmmInfoSize=" << exportObj.status.exportObmmInfo.size()
+                                  << ", migrateInfosSize=" << exportObj.migrateInfos.size();
+                    return ret;
+                }
+            }
+        }
         if (!IsValidDecoderStateTransition(importObj.status.decoderResult[0].state, targetDecoderState)) {
             UBSE_LOG_WARN << "name=" << name << ", importNodeId=" << nodeId << ", borrowType=" << int(borrowType)
                           << ", invalid decoder state transition, skip. decoderState="

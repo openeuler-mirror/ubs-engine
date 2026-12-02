@@ -416,13 +416,14 @@ uint32_t UbseMmiModule::UbseMemShmSwitchEndExecutor(const UbseMemShmSwitchObj& s
     return ret;
 }
 
-uint32_t UbseMmiModule::UbseMemShmMigrateCopyExecutor(uint64_t memId, uint64_t size, bool srcCacheable)
+uint32_t UbseMmiModule::UbseMemShmMigrateCopyExecutor(uint64_t memId, uint64_t size, bool srcCacheable,
+                                                      bool dstCacheable)
 {
     UBSE_LOG_INFO << MMI_LOG_INFO << "UbseMemShmMigrateCopyExecutor, memId=" << memId << ", size=" << size
-                  << ", srcCacheable=" << srcCacheable;
-    auto ret = MemInstanceInnerShm::GetInstance().MemShmMigrateCopyExecutor(memId, size, srcCacheable);
+                  << ", srcCacheable=" << srcCacheable << ", dstCacheable=" << dstCacheable;
+    auto ret = MemInstanceInnerShm::GetInstance().MemShmMigrateCopyExecutor(memId, size, srcCacheable, dstCacheable);
     UBSE_LOG_INFO << MMI_LOG_INFO << "UbseMemShmMigrateCopyExecutor end, ret=" << ret << ", memId=" << memId
-                  << ", size=" << size << ", srcCacheable=" << srcCacheable;
+                  << ", size=" << size << ", srcCacheable=" << srcCacheable << ", dstCacheable=" << dstCacheable;
     return ret;
 }
 

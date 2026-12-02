@@ -175,12 +175,14 @@ public:
     uint32_t UbseMemShmSwitchEndExecutor(const UbseMemShmSwitchObj& switchObj, bool success);
 
     /**
-    * @brief   shm类型故障迁移块级数据拷贝执行器
-    * @param memId  [IN] 切换间隙设备ID，双后端映射后使用memcpy_nc_mt拷贝
-    * @param size   [IN] 块大小(字节)
+    * @brief   shm类型故障迁移块级数据拷贝执行器，将SWITCH_OLD老后端整块拷贝至SWITCH_NEW新后端
+    * @param memId          [IN] 切换间隙设备ID
+    * @param size           [IN] 块大小(字节)，映射长度按设备mmap粒度向上对齐，实际拷贝按size
+    * @param srcCacheable   [IN] 源(SWITCH_OLD)访问属性；true(CC)，false(NC)，
+    * @param dstCacheable   [IN] 目标(SWITCH_NEW)访问属性；true(CC)，false(NC)
     * @return int    0：操作成功；非0：失败
     */
-    uint32_t UbseMemShmMigrateCopyExecutor(uint64_t memId, uint64_t size, bool srcCacheable);
+    uint32_t UbseMemShmMigrateCopyExecutor(uint64_t memId, uint64_t size, bool srcCacheable, bool dstCacheable);
 
     /**
     * @brief   addr借用import对象的执行器

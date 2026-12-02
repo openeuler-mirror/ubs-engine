@@ -453,12 +453,21 @@ uint32_t AgentInvalidateDecoderEntry(uint32_t attachSocketId, UbseMemImportStatu
         return res;
     }
     for (auto& decoderVal : status.decoderResult) {
+        if (decoderVal.handle == 0) {
+            UBSE_LOG_WARN << "Skip decoder entry with abnormal handle, handle=" << decoderVal.handle
+                          << ", marId=" << decoderVal.marId << ", curState=" << static_cast<int>(decoderVal.state)
+                          << ", targetState=" << static_cast<int>(targetState);
+            continue;
+        }
         if (!IsValidDecoderStateTransition(decoderVal.state, targetState)) {
             UBSE_LOG_WARN << "Invalid decoder state transition, skip. state=" << int(decoderVal.state)
                           << ", targetState=" << int(targetState) << ", handle=" << decoderVal.handle
                           << ", hpa=" << decoderVal.hpa << ", marId=" << decoderVal.marId;
             continue;
         }
+        UBSE_LOG_INFO << "Change decoder entry, handle=" << decoderVal.handle << ", marId=" << decoderVal.marId
+                      << ", curState=" << static_cast<int>(decoderVal.state)
+                      << ", targetState=" << static_cast<int>(targetState);
         UbseMamiMemWithdraw mamiDelInfo{chipDiePair.first, chipDiePair.second, decoderVal.marId,
                                         decoderId,         decoderVal.handle,  targetState};
         res = adapter_plugins::mti::UbseMtiInterface::GetInstance().InvalidateDecoderEntry(mamiDelInfo);
