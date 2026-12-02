@@ -34,6 +34,42 @@ constexpr uint64_t EMERGENCY_BYTES = 5 * GB;
 
 constexpr uint32_t KB_PER_GB = 1024 * 1024;
 
+// LoadConfig 类用例会改写单例上的配置成员, 作用域结束时按进入用例时的取值还原(即 fixture SetUp 之后
+// 的状态), 避免影响其它用例
+struct DecisionConfigRestore {
+    ProcessMemPidDecision& decision;
+    uint32_t processIntervalSec;
+    uint64_t freeMemoryThresholdBytes;
+    uint32_t timeoutPer128MbMs;
+    bool samePlanePrefer;
+    uint64_t fastPollIntervalMs;
+    uint64_t emergencyThresholdBytes;
+    uint32_t observeCycles;
+
+    DecisionConfigRestore()
+        : decision(ProcessMemPidDecision::GetInstance()),
+          processIntervalSec(decision.processIntervalSec_),
+          freeMemoryThresholdBytes(decision.freeMemoryThresholdBytes_),
+          timeoutPer128MbMs(decision.timeoutPer128MbMs_),
+          samePlanePrefer(decision.samePlanePrefer_),
+          fastPollIntervalMs(decision.fastPollIntervalMs_),
+          emergencyThresholdBytes(decision.emergencyThresholdBytes_),
+          observeCycles(decision.observeCycles_)
+    {
+    }
+
+    ~DecisionConfigRestore()
+    {
+        decision.processIntervalSec_ = processIntervalSec;
+        decision.freeMemoryThresholdBytes_ = freeMemoryThresholdBytes;
+        decision.timeoutPer128MbMs_ = timeoutPer128MbMs;
+        decision.samePlanePrefer_ = samePlanePrefer;
+        decision.fastPollIntervalMs_ = fastPollIntervalMs;
+        decision.emergencyThresholdBytes_ = emergencyThresholdBytes;
+        decision.observeCycles_ = observeCycles;
+    }
+};
+
 std::vector<ubse::mem::controller::UbseNumaMemoryDebtInfo> MakeLentDebts(const std::vector<std::string>& borrowers)
 {
     std::vector<ubse::mem::controller::UbseNumaMemoryDebtInfo> debts;
@@ -171,6 +207,7 @@ void TestProcessMemPidDecision::SetUp()
     // 门禁以 root 跑 UT, 而本 fixture 普遍以 getpid() 纳管自身进程; root 不在纳管范围,
     // 过滤器开着会静默跳过纳管, 故整个 fixture 关闭, TearDown 恢复默认值
     ubse::config::MockSetFilterRootProcess(false);
+    ubse::config::MockClearConfValues();
     ubse::mem::controller::MockResetAllErrors();
     ubse::com::MockResetRpcState();
     ubse::nodeController::MockSetCurrentNodeId("NODE0");
@@ -252,6 +289,7 @@ void TestProcessMemPidDecision::SetUp()
 void TestProcessMemPidDecision::TearDown()
 {
     ubse::config::MockSetFilterRootProcess(true);
+    ubse::config::MockClearConfValues();
     ProcessMemPidBridge::rmrsMigrateOut = {};
     ubse::smap::MockResetMigrateState();
     ProcessMemPidBridge::rmrsRemove = {};
@@ -272,6 +310,68 @@ void TestProcessMemPidDecision::TearDown()
     ubse::mem::controller::MockResetAllErrors();
     ubse::task_executor::MockSetExecutorAsync(false);
     ubse::com::MockResetRpcState();
+}
+
+TEST_F(TestProcessMemPidDecision, LoadConfigAllValuesEmptyFallsBackToDefaultsWithWarnLogs)
+{
+    // 测试单场景: plugin_process_mem.conf 所有配置项取值为空 → 每个数值/bool 配置项在
+    // process_mem.log 均有 config invalid 提示并回退默认值
+    DecisionConfigRestore restore;
+    ubse::config::MockSetConfValues({{"process_mem", {{"schedule_interval", ""}, {"pressing_free_threshold", ""}}}});
+    ubse::log::MockClearLogs();
+    auto& decision = ProcessMemPidDecision::GetInstance();
+    decision.LoadConfig();
+    decision.LoadOomReturnConfig();
+    EXPECT_EQ(decision.processIntervalSec_, 5u);
+    EXPECT_EQ(decision.freeMemoryThresholdBytes_, 15 * GB);
+    EXPECT_EQ(decision.timeoutPer128MbMs_, 1000u);
+    EXPECT_TRUE(decision.samePlanePrefer_);
+    EXPECT_EQ(decision.fastPollIntervalMs_, 200u);
+    EXPECT_EQ(decision.emergencyThresholdBytes_, 5 * GB);
+    EXPECT_EQ(decision.observeCycles_, 300u);
+    for (const char* key : {"schedule_interval", "pressing_free_threshold", "borrow.timeout", "borrow.must_same_plane",
+                            "collect_node_interval", "emergency_free_threshold", "observe_cycles"}) {
+        EXPECT_TRUE(
+            ubse::log::MockHasLogContaining(std::string("config invalid: ") + key + " missing or invalid value"))
+            << key;
+    }
+}
+
+TEST_F(TestProcessMemPidDecision, LoadConfigValidValuesAppliedWithoutWarnLog)
+{
+    DecisionConfigRestore restore;
+    ubse::config::MockSetConfValues(
+        {{"process_mem",
+          {{"schedule_interval", "30"},
+           {"pressing_free_threshold", "64"},
+           {"borrow.timeout", "2000"},
+           {"borrow.must_same_plane", "true"}}},
+         {"process_mem.oom", {{"collect_node_interval", "500"}, {"emergency_free_threshold", "8"}}},
+         {"process_mem.return", {{"observe_cycles", "100"}}}});
+    ubse::log::MockClearLogs();
+    auto& decision = ProcessMemPidDecision::GetInstance();
+    decision.LoadConfig();
+    decision.LoadOomReturnConfig();
+    EXPECT_EQ(decision.processIntervalSec_, 30u);
+    EXPECT_EQ(decision.freeMemoryThresholdBytes_, 64 * GB);
+    EXPECT_EQ(decision.timeoutPer128MbMs_, 2000u);
+    EXPECT_FALSE(decision.samePlanePrefer_);
+    EXPECT_EQ(decision.fastPollIntervalMs_, 500u);
+    EXPECT_EQ(decision.emergencyThresholdBytes_, 8 * GB);
+    EXPECT_EQ(decision.observeCycles_, 100u);
+    EXPECT_FALSE(ubse::log::MockHasLogContaining("config invalid"));
+}
+
+TEST_F(TestProcessMemPidDecision, LoadConfigWrongSectionFallsBackToDefaultWithWarnLog)
+{
+    // 配置项写错 section(observe_cycles 落在 process_mem 段而非 process_mem.return 段): 视同键缺失
+    DecisionConfigRestore restore;
+    ubse::config::MockSetConfValues({{"process_mem", {{"observe_cycles", "100"}}}});
+    ubse::log::MockClearLogs();
+    auto& decision = ProcessMemPidDecision::GetInstance();
+    decision.LoadOomReturnConfig();
+    EXPECT_EQ(decision.observeCycles_, 300u);
+    EXPECT_TRUE(ubse::log::MockHasLogContaining("config invalid: observe_cycles missing or invalid value"));
 }
 
 TEST_F(TestProcessMemPidDecision, PassiveReturnNoBroadcastWhenFreeAboveThreshold)

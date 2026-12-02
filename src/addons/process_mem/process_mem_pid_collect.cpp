@@ -27,7 +27,6 @@
 #include <string>
 #include <vector>
 
-#include "ubse_conf.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_security_module.h"
@@ -140,22 +139,9 @@ std::vector<pid_t> GetChildrenPids(pid_t parentPid)
 
 uint32_t ProcessMemPidCollect::Init()
 {
-    const std::string section = "process_mem";
-    const std::string collectIntervalKey = "collect_process_interval";
-    constexpr uint32_t defaultCollectInterval = 5;
-    constexpr uint32_t maxCollectInterval = 3600;
-    // 键缺失/非数字时框架不修改传入值, 以默认值初始化避免误报越界告警
-    uint32_t collectInterval = defaultCollectInterval;
-    ubse::config::UbseGetUInt(section, collectIntervalKey, collectInterval);
-    if (collectInterval < 1 || collectInterval > maxCollectInterval) {
-        UBSE_LOG_WARN << "[process_mem] config invalid: collect_process_interval=" << collectInterval
-                      << "s out of range [1, 3600], fallback to default " << defaultCollectInterval << "s";
-        collectInterval = defaultCollectInterval;
-    }
-
-    const std::string filterRootKey = "filter_root_process";
-    filterRootProcesses_ = true;
-    ubse::config::UbseGetBool(section, filterRootKey, filterRootProcesses_);
+    const uint32_t collectInterval = static_cast<uint32_t>(
+        ProcessMemPidConfigManager::LoadUIntConfig("process_mem", "collect_process_interval", 5, 1, 3600, "s"));
+    filterRootProcesses_ = ProcessMemPidConfigManager::LoadBoolConfig("process_mem", "filter_root_process", true);
 
     collectExecutor_ = ubse::task_executor::UbseTaskExecutor::Create("ProcMemCollect", 1, 16);
     if (collectExecutor_ == nullptr || !collectExecutor_->Start()) {

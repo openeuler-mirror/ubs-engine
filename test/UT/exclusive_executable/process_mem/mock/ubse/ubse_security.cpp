@@ -46,4 +46,26 @@ UbseResult UbseSecurityManager::ModifyEffectiveCapabilities(const std::vector<__
 {
     return 0;
 }
+
+// 采集侧以 RAII CapabilityGuard 按需提权, mock 沿用 ModifyEffectiveCapabilities 恒成功的语义,
+// 否则 process_mem UT 链接缺符号
+CapabilityGuard::CapabilityGuard(const std::vector<__u32>& caps) : caps_(caps)
+{
+    enabled_ = (UbseSecurityModule::ModifyEffectiveCapabilities(caps_, true) == 0);
+}
+
+CapabilityGuard::~CapabilityGuard()
+{
+    Disable();
+}
+
+void CapabilityGuard::Disable()
+{
+    enabled_ = false;
+}
+
+bool CapabilityGuard::IsEnabled() const
+{
+    return enabled_;
+}
 } // namespace ubse::security
