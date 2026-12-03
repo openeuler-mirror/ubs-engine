@@ -4,15 +4,19 @@
 
 #include "ubse_node_controller_collector.h"
 
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <fstream>
+#include <limits>
+#include <memory>
 #include <regex>
 #include "adapter_plugins/mti/ubse_mti_interface.h"
 #include "securec.h"
 
 #include "ubse_com.h"
 #include "ubse_conf_module.h"
+#include "ubse_math_util.h"
 #include "ubse_mem_configuration.h"
 #include "ubse_net_util.h"
 #include "ubse_node_controller_util.h"
@@ -433,6 +437,51 @@ UbseResult CollectHugePagesInfo(UbseNumaInfo& info, uint32_t numa)
     return UBSE_OK;
 }
 
+void CollectHugePagePoolBytes(uint32_t numa, uint64_t& poolBytes)
+{
+    poolBytes = 0;
+    const std::string dirPath = NR_PAGE_PREFIX_PATH + std::to_string(numa) + "/hugepages";
+    std::unique_ptr<DIR, decltype(&closedir)> dir(opendir(dirPath.c_str()), closedir);
+    if (dir == nullptr) {
+        UBSE_LOG_WARN << "numa=" << numa << " open " << dirPath << " failed, huge page pool treated as 0";
+        return;
+    }
+    static const std::regex hstateRgx("^hugepages-(\\d+)kB$");
+    uint64_t total = 0;
+    struct dirent* entry = nullptr;
+    while ((entry = readdir(dir.get())) != nullptr) {
+        std::smatch match;
+        const std::string name = entry->d_name;
+        if (!std::regex_match(name, match, hstateRgx)) {
+            continue;
+        }
+        uint64_t sizeKb = 0;
+        try {
+            sizeKb = std::stoull(match[1].str());
+        } catch (const std::exception& e) {
+            UBSE_LOG_WARN << "numa=" << numa << " parse hstate " << name << " failed: " << e.what();
+            continue;
+        }
+        if (sizeKb == 0 || sizeKb > std::numeric_limits<uint32_t>::max()) {
+            continue;
+        }
+        uint32_t count = 0;
+        if (CollectNrHugePages(numa, count, static_cast<uint32_t>(sizeKb)) != UBSE_OK) {
+            continue;
+        }
+        uint64_t pageBytes = 0;
+        uint64_t bytes = 0;
+        uint64_t added = 0;
+        if (!SizeKb2Byte(sizeKb, pageBytes) || __builtin_mul_overflow(count, pageBytes, &bytes) ||
+            !SafeAdd(total, bytes, added)) {
+            UBSE_LOG_WARN << "numa=" << numa << " huge page pool bytes overflow, hstate=" << name;
+            continue;
+        }
+        total = added;
+    }
+    poolBytes = total;
+}
+
 UbseResult CollectBasicInfo(UbseNumaInfo& info, uint32_t numa)
 {
     auto ret = CollectCpuList(numa, info.bindCore);
@@ -465,6 +514,7 @@ UbseResult CollectSingleNumaInfo(UbseNumaInfo& info, const std::string& nodeId, 
     if (ret != UBSE_OK) {
         return ret;
     }
+    CollectHugePagePoolBytes(numa, info.hugepage_pool_bytes);
     CollectObmmMemPoolInfo(numa, info.mempool_total, info.mempool_used, info.mempool_available_cleared,
                            info.mempool_available_uncleared);
     info.timestamp = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
