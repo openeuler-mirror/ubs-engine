@@ -33,15 +33,10 @@
 #include <gtest/gtest.h>
 #include <mockcpp/mockcpp.hpp>
 
-#include "config/ubse_conf.h"
-#include "message/ubse_ssu_alloc_msg.h"
-#include "message/ubse_ssu_query_verify_msg.h"
-#include "ssu_virt_it_vsock_client.h"
 #include "ubse_api_server_module.h"
 #include "ubse_com.h"
 #include "ubse_context.h"
 #include "ubse_error.h"
-#include "plugin_services/ssu/ubse_ssu_service.h"
 #include "ubse_serial_util.h"
 #include "ubse_service_registry.h"
 #include "ubse_ssu_controller_module.h"
@@ -49,18 +44,24 @@
 #include "ubse_ssu_service_imp.h"
 #include "ubse_ssu_vm_cache.h"
 #include "ubse_thread_pool_module.h"
+#include "ubse_timer_controller.h"
+#include "config/ubse_conf.h"
+#include "message/ubse_ssu_alloc_msg.h"
+#include "message/ubse_ssu_query_verify_msg.h"
+#include "plugin_services/ssu/ubse_ssu_service.h"
 #include "src/framework/vscok/ubse_vsock_message.h"
+#include "ssu_virt_it_vsock_client.h"
 
 namespace ubse::ssu::virt::it {
 
 using namespace ubse::ssu::message; // 引入 operator<</>>(UbseSerialization, UbseSsuAllocResult)
+using api::server::UbseApiServerModule;
 using ubse::plugin::service::ssu::UbseSsuAllocResult;
 using ubse::plugin::service::ssu::UbseSsuNameSpaceInfo;
+using ubse::plugin::service::ssu::UbseSsuService;
 using ubse::ssu::controller::UbseSsuControllerModule;
 using ubse::ssu::controller::UbseSsuVmCache;
 using ubse::ssu::service::UbseSsuServiceImp;
-using ubse::plugin::service::ssu::UbseSsuService;
-using api::server::UbseApiServerModule;
 using ubse::task_executor::UbseTaskExecutorModule;
 
 namespace {
@@ -74,22 +75,23 @@ constexpr int IT_WAIT_CONNECT_TIMEOUT_MS = 2000;
 
 // VM 模式 IPC 注册子集:查询(4)+ attach/detach(6)
 const std::set<uint16_t> g_vmModeIpcOps = {
-    UBSE_IPC_SSU_LIST_ALLOC_INFO,        UBSE_IPC_SSU_GET_ALLOC_INFO_BY_NAME, UBSE_IPC_SSU_GET_NS_STATS,
-    UBSE_IPC_SSU_GET_CONNECT_INFO,       UBSE_IPC_SSU_ATTACH_SPACE,           UBSE_IPC_SSU_DETACH_SPACE,
-    UBSE_IPC_SSU_ATTACH_LINEAR_SPACE,    UBSE_IPC_SSU_DETACH_LINEAR_SPACE,    UBSE_IPC_SSU_ATTACH_STRIPED_SPACE,
+    UBSE_IPC_SSU_LIST_ALLOC_INFO,      UBSE_IPC_SSU_GET_ALLOC_INFO_BY_NAME, UBSE_IPC_SSU_GET_NS_STATS,
+    UBSE_IPC_SSU_GET_CONNECT_INFO,     UBSE_IPC_SSU_ATTACH_SPACE,           UBSE_IPC_SSU_DETACH_SPACE,
+    UBSE_IPC_SSU_ATTACH_LINEAR_SPACE,  UBSE_IPC_SSU_DETACH_LINEAR_SPACE,    UBSE_IPC_SSU_ATTACH_STRIPED_SPACE,
     UBSE_IPC_SSU_DETACH_STRIPED_SPACE,
 };
 // host 模式全量:VM 子集 + 权限(2)+ alloc/free(2)+ FE 设备(3)
 const std::set<uint16_t> g_hostFullIpcOps = {
-    UBSE_IPC_SSU_ADD_ACCESS_PERMISSION, UBSE_IPC_SSU_REMOVE_ACCESS_PERMISSION, UBSE_IPC_SSU_ALLOC_SPACE,
-    UBSE_IPC_SSU_FREE_SPACE,            UBSE_IPC_SSU_GET_FE_DEVICE_LIST,        UBSE_IPC_SSU_FE_DEVICE_ALLOC,
+    UBSE_IPC_SSU_ADD_ACCESS_PERMISSION, UBSE_IPC_SSU_REMOVE_ACCESS_PERMISSION,
+    UBSE_IPC_SSU_ALLOC_SPACE,           UBSE_IPC_SSU_FREE_SPACE,
+    UBSE_IPC_SSU_GET_FE_DEVICE_LIST,    UBSE_IPC_SSU_FE_DEVICE_ALLOC,
     UBSE_IPC_SSU_FE_DEVICE_FREE,
 };
 
 // 配置 mock 状态(每个用例独立设置)
 bool g_itVmMode = false;
 
-uint32_t MockModuleUbseGetBool(const std::string &section, const std::string &key, bool &val)
+uint32_t MockModuleUbseGetBool(const std::string& section, const std::string& key, bool& val)
 {
     (void)section;
     if (key == std::string(ubse::ssu::controller::UBSE_SSU_CONF_VM_MODE_KEY)) {
@@ -100,7 +102,7 @@ uint32_t MockModuleUbseGetBool(const std::string &section, const std::string &ke
     return UBSE_OK;
 }
 
-uint32_t MockModuleUbseGetStr(const std::string &section, const std::string &key, std::string &val)
+uint32_t MockModuleUbseGetStr(const std::string& section, const std::string& key, std::string& val)
 {
     (void)section;
     (void)key;
@@ -108,7 +110,7 @@ uint32_t MockModuleUbseGetStr(const std::string &section, const std::string &key
     return UBSE_OK;
 }
 
-uint32_t MockModuleUbseGetUInt(const std::string &section, const std::string &key, uint32_t &val)
+uint32_t MockModuleUbseGetUInt(const std::string& section, const std::string& key, uint32_t& val)
 {
     (void)section;
     if (key == std::string(ubse::ssu::controller::UBSE_SSU_CONF_VSOCK_PORT_KEY)) {
@@ -122,16 +124,14 @@ uint32_t MockModuleUbseGetUInt(const std::string &section, const std::string &ke
 // 安装配置 mock(精确函数指针类型匹配,与 UT SetupVmConfigMocks 同一约定)
 void SetupModuleConfigMocks()
 {
-    MOCKER_CPP(static_cast<uint32_t (*)(const std::string &, const std::string &, bool &)>(
-        &ubse::config::UbseGetBool))
+    MOCKER_CPP(static_cast<uint32_t (*)(const std::string&, const std::string&, bool&)>(&ubse::config::UbseGetBool))
         .stubs()
         .will(invoke(MockModuleUbseGetBool));
-    MOCKER_CPP(static_cast<uint32_t (*)(const std::string &, const std::string &, std::string &)>(
-        &ubse::config::UbseGetStr))
+    MOCKER_CPP(
+        static_cast<uint32_t (*)(const std::string&, const std::string&, std::string&)>(&ubse::config::UbseGetStr))
         .stubs()
         .will(invoke(MockModuleUbseGetStr));
-    MOCKER_CPP(static_cast<uint32_t (*)(const std::string &, const std::string &, uint32_t &)>(
-        &ubse::config::UbseGetUInt))
+    MOCKER_CPP(static_cast<uint32_t (*)(const std::string&, const std::string&, uint32_t&)>(&ubse::config::UbseGetUInt))
         .stubs()
         .will(invoke(MockModuleUbseGetUInt));
 }
@@ -139,7 +139,7 @@ void SetupModuleConfigMocks()
 // RPC 端点注册依赖跨节点通信框架(需集群建链),进程内 IT 以 mockcpp 模拟 Build 成功,
 // host 模式 Start 的其余链路(timer/HTTP/IPC 注册)保持真实执行
 std::shared_ptr<ubse::com::UbseRpcEndpoint> MockBuildRpcEndpoint(uint16_t moduleCode, uint16_t opCode,
-                                                                 const ubse::com::UbseRpcMessageReceiver &receiver)
+                                                                 const ubse::com::UbseRpcMessageReceiver& receiver)
 {
     (void)moduleCode;
     (void)opCode;
@@ -149,9 +149,7 @@ std::shared_ptr<ubse::com::UbseRpcEndpoint> MockBuildRpcEndpoint(uint16_t module
 
 void SetupRpcEndpointMock()
 {
-    MOCKER_CPP(&ubse::com::UbseRpcEndpointFactory::Build)
-        .stubs()
-        .will(invoke(MockBuildRpcEndpoint));
+    MOCKER_CPP(&ubse::com::UbseRpcEndpointFactory::Build).stubs().will(invoke(MockBuildRpcEndpoint));
 }
 } // namespace
 
@@ -177,7 +175,7 @@ protected:
 void TestSsuVirtModuleMode::SetUp()
 {
     // 单例状态复位,避免跨用例污染
-    auto &service = UbseSsuServiceImp::GetInstance();
+    auto& service = UbseSsuServiceImp::GetInstance();
     service.SetVmCache(nullptr);
     service.SetVmMode(false);
 
@@ -198,8 +196,11 @@ void TestSsuVirtModuleMode::TearDown()
         taskExecutorModule_->Remove("ubseSsuVmFlush");
         taskExecutorModule_->Remove("ubseSsuController");
     }
+    // timer 框架在最后一个 handler 注销后由专用线程异步拆除(g_frameworkStopperThread),
+    // 不等待则进程退出时该 joinable 静态线程析构触发 std::terminate(abort 134)
+    ubse::timer::UbseTimerFrameworkFinalize();
     RemoveContextModules();
-    auto &service = UbseSsuServiceImp::GetInstance();
+    auto& service = UbseSsuServiceImp::GetInstance();
     service.SetVmCache(nullptr);
     service.SetVmMode(false);
     (void)::remove(cacheFilePath_.c_str());
@@ -210,7 +211,7 @@ void TestSsuVirtModuleMode::InjectContextModules()
 {
     apiServer_ = std::make_shared<UbseApiServerModule>();
     taskExecutorModule_ = std::make_shared<UbseTaskExecutorModule>();
-    auto &ctx = ubse::context::UbseContext::GetInstance();
+    auto& ctx = ubse::context::UbseContext::GetInstance();
     // 进程内 IT 注入:IT 目标以 -fno-access-control 编译,可写私有 moduleMap_
     ctx.moduleMap_[UbseApiServerModule::kModuleName] = apiServer_;
     ctx.moduleMap_[UbseTaskExecutorModule::kModuleName] = taskExecutorModule_;
@@ -218,7 +219,7 @@ void TestSsuVirtModuleMode::InjectContextModules()
 
 void TestSsuVirtModuleMode::RemoveContextModules()
 {
-    auto &ctx = ubse::context::UbseContext::GetInstance();
+    auto& ctx = ubse::context::UbseContext::GetInstance();
     ctx.moduleMap_.erase(UbseApiServerModule::kModuleName);
     ctx.moduleMap_.erase(UbseTaskExecutorModule::kModuleName);
     apiServer_.reset();
@@ -228,7 +229,7 @@ void TestSsuVirtModuleMode::RemoveContextModules()
 std::set<uint16_t> TestSsuVirtModuleMode::RegisteredSsuOpCodes() const
 {
     std::set<uint16_t> ops;
-    for (const auto &reg : apiServer_->pendingHandlers_) {
+    for (const auto& reg : apiServer_->pendingHandlers_) {
         EXPECT_EQ(0x0007, reg.moduleCode); // ubse_ipc_module_code_t::UBSE_SSU
         ops.insert(reg.opCode);
     }
@@ -272,8 +273,7 @@ TEST_F(TestSsuVirtModuleMode, ModuleInit_Start_VmMode)
     EXPECT_TRUE(UbseSsuServiceImp::GetInstance().IsVmMode());
     EXPECT_NE(nullptr, module_->vmCache_.get());
     EXPECT_NE(nullptr, module_->vsockServer_.get());
-    EXPECT_EQ(ubse::vsock::UbseVsockConnState::WAITING_CONNECT,
-              module_->vsockServer_->GetConnectionStatus());
+    EXPECT_EQ(ubse::vsock::UbseVsockConnState::WAITING_CONNECT, module_->vsockServer_->GetConnectionStatus());
     // 重启恢复语义:未重连前即可查询上次落盘数据
     UbseSsuAllocResult restored{};
     EXPECT_EQ(UBSE_OK, module_->vmCache_->GetAllocInfo("it_seed_alloc", restored));
@@ -285,8 +285,8 @@ TEST_F(TestSsuVirtModuleMode, ModuleInit_Start_VmMode)
 
     // 端到端就绪:mock ub-device-manager 推送可达
     ItVsockPushClient client;
-    ASSERT_TRUE(client.Connect(IT_VSOCK_CID_LOCAL,
-                               IT_MODULE_VSOCK_PORT_BASE + static_cast<uint32_t>(getpid() % 512) * IT_MAX_PORT_ATTEMPTS));
+    ASSERT_TRUE(client.Connect(
+        IT_VSOCK_CID_LOCAL, IT_MODULE_VSOCK_PORT_BASE + static_cast<uint32_t>(getpid() % 512) * IT_MAX_PORT_ATTEMPTS));
     ubse::serial::UbseSerialization ser;
     UbseSsuAllocResult pushed{};
     pushed.name = "it_module_vm_push";
@@ -295,7 +295,7 @@ TEST_F(TestSsuVirtModuleMode, ModuleInit_Start_VmMode)
     pushed.nameSpaceList[0].lbaFormat = ubse::plugin::service::ssu::UbseSsuLBAFormat::LBA_FORMAT_512;
     ser << pushed;
     ASSERT_TRUE(ser.Check());
-    auto *buf = ser.GetBuffer();
+    auto* buf = ser.GetBuffer();
     std::vector<uint8_t> body(buf, buf + ser.GetLength());
     ASSERT_TRUE(client.SendPush(ubse::vsock::UbseVsockMsgType::MSG_TYPE_PUSH_ALLOC_INFO, body, 7001));
     uint32_t statusCode = 0xFFFFFFFF;
@@ -306,7 +306,8 @@ TEST_F(TestSsuVirtModuleMode, ModuleInit_Start_VmMode)
 
     // Stop:server 停止 + 最终落盘
     module_->Stop();
-    struct stat st {};
+    struct stat st {
+    };
     EXPECT_EQ(0, stat(cacheFilePath_.c_str(), &st));
     EXPECT_FALSE(ubse::service::UbseServiceRegistry::GetInstance().HasService(UbseSsuService::kServiceName));
 }

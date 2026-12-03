@@ -375,6 +375,7 @@ TEST_F(TestUbseCom, UbseComHandle)
     MOCKER(&UbseComBase::ReplyMsg).stubs().will(returnValue(UBSE_OK));
     EXPECT_EQ(UBSE_OK, ubseHandler.Handle(req, resp, handlerCtx));
     delete handlerCtx;
+    delete testReq.data;
 }
 
 /*
