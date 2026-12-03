@@ -12,6 +12,7 @@
 
 #include "ubse_lcne_module.h"
 #include <dlfcn.h>
+#include <unistd.h>
 #include <cstdint>
 #include <iostream>
 #include <shared_mutex>
@@ -51,6 +52,10 @@ OPTIONAL_MODULE_IMPL(UbseLcneModule, UbseHttpModule);
 UBSE_DEFINE_THIS_MODULE("ubse");
 
 using UvsSetTopoInfo = uint32_t (*)(void* topo, uint32_t topNum);
+
+constexpr auto UBSE_ADMISSION_CONFIG_SECTION_NAME = "ubse_plugin_admission";
+constexpr auto SSU_PLUGIN_NAME = "ssu_plugin";
+const std::string SSU_PLUGIN_SO_PATH = "/usr/lib64/ubse_plugin/libssu_plugin.so";
 
 UbseResult UbseLcneModule::GetLcneConf()
 {
@@ -138,6 +143,25 @@ void UbseLcneModule::UpdateClusterIpListAndLocalIp()
     clusterIpList = ips;
 }
 
+bool UbseLcneModule::CheckPluginDeployed(const std::string& pluginName, const std::string& soPath)
+{
+    std::string pluginCode;
+    if (UbseGetStr(UBSE_ADMISSION_CONFIG_SECTION_NAME, pluginName, pluginCode) != UBSE_OK) {
+        return false;
+    }
+    if (access(soPath.c_str(), F_OK) != 0) {
+        UBSE_LOG_WARN << "[MTI] " << pluginName << " configured but " << soPath << " not exist.";
+        return false;
+    }
+    return true;
+}
+
+bool UbseLcneModule::CheckSsuScenario()
+{
+    // ssu 场景：clos 组网，ubse_plugin_admission.conf 配置了 ssu_plugin，且动态库存在
+    return UbseSmbios::GetInstance().IsClosType() && CheckPluginDeployed(SSU_PLUGIN_NAME, SSU_PLUGIN_SO_PATH);
+}
+
 UbseResult UbseLcneModule::Initialize()
 {
     // Init阶段，向lcne设备模块获取信息
@@ -146,10 +170,13 @@ UbseResult UbseLcneModule::Initialize()
         UBSE_LOG_ERROR << "[MTI] Failed to get mock lcne port.";
         return UBSE_ERROR;
     }
+    isSsuScenario_ = CheckSsuScenario();
+    UBSE_LOG_INFO << "[MTI] Ssu scenario=" << (isSsuScenario_ ? "true" : "false");
     std::unique_lock<std::shared_mutex> lock(rw_mutex);
     while (!g_globalStop.load()) {
-        if (GetLcneData() == UBSE_OK) {
-            UBSE_LOG_INFO << "[MTI] get lcne device info succeed.";
+        // ssu 场景下无法调用 lcne 接口，仅从 urma_admin show 获取本节点 eid 数据，其他数据获取不到
+        if ((isSsuScenario_ ? GetLocalUrmaEidByUrmaAdmin() : GetLcneData()) == UBSE_OK) {
+            UBSE_LOG_INFO << "[MTI] get device info succeed.";
             break;
         };
         // 等待3秒循环访问
@@ -189,6 +216,17 @@ UbseResult UbseLcneModule::Start()
 }
 
 void UbseLcneModule::Stop() {}
+
+UbseResult UbseLcneModule::GetLocalUrmaEidByUrmaAdmin()
+{
+    // ssu 场景下 lcne 接口不可用，执行一次 urma_admin show 解析本板所有 iou 的 eid
+    if (UbseLcneFeEid::GetInstance().GetAllComUrmaEidByUrmaAdmin(allSocketComEid) != UBSE_OK) {
+        UBSE_LOG_ERROR << "[MTI] Failed to get UrmaEid from urma_admin.";
+        return UBSE_ERROR;
+    }
+    UbseLcneUrmaEid::GetInstance().OutPutUrmaEidResultToLog(allSocketComEid);
+    return UBSE_OK;
+}
 
 UbseResult UbseLcneModule::GetComUrmaEid()
 {

@@ -21,6 +21,7 @@
 #include "ubse_error.h"
 #include "ubse_lcne_module.h"
 #include "ubse_net_util.h"
+#include "ubse_smbios.h"
 #include "ubse_str_util.h"
 #include "adapter_plugins/mti/ubse_mti_def.h"
 #include "adapter_plugins/mti/ubse_mti_eid_interface.h"
@@ -350,5 +351,54 @@ TEST_F(TestUbseLcneModule, UpdateClusterIpListAndLocalIp_LocalIpNotFound)
     MOCKER_CPP(&UbseNetUtil::GetIpInfo).stubs().with(outBound(localIps)).will(returnValue(UBSE_OK));
     module.UpdateClusterIpListAndLocalIp();
     EXPECT_TRUE(module.localIp.empty());
+}
+
+// ==================== ssu 场景判断测试 ====================
+
+// 未 Initialize 时默认非ssu 场景
+TEST_F(TestUbseLcneModule, IsSsuScenario_DefaultFalse)
+{
+    UbseLcneModule module;
+    EXPECT_FALSE(module.IsSsuScenario());
+}
+
+// 非 CLOS 组网：即使配置了 ssu_plugin，也非ssu 场景
+TEST_F(TestUbseLcneModule, CheckSsuScenario_NotClosType)
+{
+    MOCKER_CPP(&adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(false));
+    MOCKER_CPP(&ubse::config::UbseGetStr).stubs().will(returnValue(UBSE_OK));
+    UbseLcneModule module;
+    EXPECT_FALSE(module.CheckSsuScenario());
+}
+
+// CLOS 组网但 admission 未配置 ssu_plugin：非ssu 场景
+TEST_F(TestUbseLcneModule, CheckSsuScenario_NotConfigured)
+{
+    MOCKER_CPP(&adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::config::UbseGetStr).stubs().will(returnValue(UBSE_ERROR));
+    UbseLcneModule module;
+    EXPECT_FALSE(module.CheckSsuScenario());
+}
+
+// CLOS 组网，配置了 ssu_plugin 但动态库不存在（UT 环境 /usr/lib64/ubse_plugin/libssu_plugin.so 不存在）：非ssu 场景
+TEST_F(TestUbseLcneModule, CheckSsuScenario_SoNotExist)
+{
+    MOCKER_CPP(&adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::config::UbseGetStr).stubs().will(returnValue(UBSE_OK));
+    UbseLcneModule module;
+    EXPECT_FALSE(module.CheckSsuScenario());
+}
+
+// ssu 场景下 Initialize 走 urma_admin 路径（GetLocalUrmaEidByUrmaAdmin），不走 GetLcneData
+TEST_F(TestUbseLcneModule, Initialize_Ssu)
+{
+    UbseLcneModule module;
+    MOCKER_CPP(&UbseLcneModule::GetLcneConf).stubs().will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseLcneModule::CheckSsuScenario).stubs().will(returnValue(true));
+    MOCKER_CPP(&UbseLcneModule::GetLocalUrmaEidByUrmaAdmin).expects(once()).will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseLcneModule::GetLcneData).stubs().will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseLcneModule::FillNodeComInfo).stubs().will(returnValue(UBSE_OK));
+    EXPECT_EQ(UBSE_OK, module.Initialize());
+    EXPECT_TRUE(module.IsSsuScenario());
 }
 } // namespace ubse::mti

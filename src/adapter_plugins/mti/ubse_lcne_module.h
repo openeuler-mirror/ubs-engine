@@ -32,7 +32,10 @@ using namespace ubse::adapter_plugins::mti;
 class UbseLcneModule : public UbseModule {
 public:
     static constexpr const char* kModuleName = "UbseLcneModule";
-    std::string Name() const override { return kModuleName; }
+    std::string Name() const override
+    {
+        return kModuleName;
+    }
 
     UbseResult Initialize() override;
 
@@ -69,6 +72,12 @@ public:
 
     std::string GetClusterLocalIp();
 
+    // 是否为 ssu 场景，Initialize 时确定
+    bool IsSsuScenario() const
+    {
+        return isSsuScenario_;
+    }
+
 private:
     // 内部功能函数
     UbseResult GetLcneConf();
@@ -76,11 +85,20 @@ private:
 
     UbseResult GetLcneData();
 
+    // ssu 场景下 lcne 接口不可用，仅从 urma_admin show 解析获取本节点 eid 数据
+    UbseResult GetLocalUrmaEidByUrmaAdmin();
+
     UbseResult GetComUrmaEid();
 
     UbseResult FillNodeComInfo();
 
     bool IsPrimaryEidExist(const std::string& slotId);
+
+    // 判断是否为 ssu 场景：clos 组网，ubse_plugin_admission.conf 配置了 ssu_plugin 且对应动态库存在
+    bool CheckSsuScenario();
+
+    // 判断插件是否已部署：admission 配置存在且动态库存在
+    bool CheckPluginDeployed(const std::string& pluginName, const std::string& soPath);
 
     void UpdateClusterIpListAndLocalIp();
 
@@ -101,6 +119,7 @@ private:
     std::string localIp;
     std::vector<std::string> clusterIpList;
     std::shared_mutex rw_mutex;
+    bool isSsuScenario_{false}; // ssu 场景标识，Initialize 时确定， ssu 场景下 eid 数据从 urma_admin 获取
 };
 } // namespace ubse::mti
 

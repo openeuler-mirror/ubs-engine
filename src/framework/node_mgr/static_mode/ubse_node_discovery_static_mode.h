@@ -21,7 +21,7 @@ using namespace ubse::nodeController;
 
 class UbseNodeDiscoveryStaticMode {
 public:
-    static UbseNodeDiscoveryStaticMode &GetInstance()
+    static UbseNodeDiscoveryStaticMode& GetInstance()
     {
         static UbseNodeDiscoveryStaticMode instance;
         return instance;
@@ -34,10 +34,11 @@ public:
 private:
     uint32_t GenerateClusterStaticInfo();
 
-    uint32_t GenerateClosClusterStaticInfo();
+    // generatePortEid 为 false 时仅推算 primary eid（ssu 场景组 bonding_dev 只使用 primary eid）
+    uint32_t GenerateClosClusterStaticInfo(bool generatePortEid);
 
-    uint32_t GenerateClosStaticInfo(const UbseNodeStaticInfo &currentSuperNode, uint32_t serverIdx,
-                                    UbseNodeStaticInfo &info);
+    uint32_t GenerateClosStaticInfo(const UbseNodeStaticInfo& currentSuperNode, uint32_t serverIdx,
+                                    UbseNodeStaticInfo& info, bool generatePortEid);
 
     uint32_t podCapability_ = 0;
 
