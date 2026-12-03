@@ -25,6 +25,7 @@
 #include "ubse_mem_scheduler_impl.h"
 #include "ubse_mem_sign_verifier.h"
 #include "ubse_mem_util.h"
+#include "ubse_node_controller.h"
 #include "ubse_request_id_util.h"
 #include "ubse_str_util.h"
 #include "../ubse_mem_controller_ledger.h"
@@ -139,7 +140,6 @@ static uint32_t BuildMigrateReq(const UbseMemShareBorrowExportObj& oldObj, const
     uint32_t nodeId = 0;
     ConvertStrToUint32(req.requestNodeId, nodeId);
     static UbseRequestIdUtil requestIdUtil(UbseRequestType::INNER_REQUEST);
-    // 每轮准备独立请求标识，后续发送及重试均沿用准备账本中的值。
     req.requestId = requestIdUtil.GenerateRequestId(static_cast<uint8_t>(nodeId));
     NormalizeShareRegion(req);
     if (SetNodeIndex(req) != UBSE_OK) {
@@ -310,6 +310,115 @@ bool PrepareImportNodes(MigrationRunContext& ctx)
     }
     ctx.importNodes = CollectImportNodes(ctx.name, ctx.srcNodeId);
     return true;
+}
+
+std::string InferFaultSourceNodeId(const std::string& name)
+{
+    std::string srcNodeId;
+    for (const auto& importObj : GetAllImportObjsByName(name)) {
+        if (importObj == nullptr || importObj->status.state != UBSE_MEM_IMPORT_SUCCESS ||
+            importObj->algoResult.exportNumaInfos.empty()) {
+            continue;
+        }
+        const auto& nodeId = importObj->algoResult.exportNumaInfos.front().nodeId;
+        if (srcNodeId.empty()) {
+            srcNodeId = nodeId;
+        } else if (srcNodeId != nodeId) {
+            UBSE_LOG_ERROR << "Fault migrate imports reference different sources, name=" << name
+                           << ", first=" << srcNodeId << ", other=" << nodeId;
+            return "";
+        }
+    }
+    return srcNodeId;
+}
+
+uint32_t BuildFaultSourceExportObj(const std::string& name, const std::string& srcNodeId,
+                                   UbseMemShareBorrowExportObj& oldObj)
+{
+    if (name.empty() || srcNodeId.empty()) {
+        return UBSE_ERR_NOT_EXIST;
+    }
+    // 节点记录缺失视同故障,如主备切换清空节点表且通道中断导致记录无法重建
+    const auto srcNode = ubse::nodeController::UbseNodeController::GetInstance().GetNodeByIdSilent(srcNodeId);
+    if (!srcNode.nodeId.empty() &&
+        (srcNode.clusterState != ubse::nodeController::UbseNodeClusterState::UBSE_NODE_FAULT &&
+         srcNode.clusterState != ubse::nodeController::UbseNodeClusterState::UBSE_NODE_UNKNOWN)) {
+        UBSE_LOG_ERROR << "Fault migrate source node not faulted, name=" << name << ", srcNodeId=" << srcNodeId;
+        return UBSE_ERR_NOT_EXIST;
+    }
+    if (UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(srcNodeId, name) !=
+        nullptr) {
+        // 避免覆盖正常路径
+        UBSE_LOG_ERROR << "Fault migrate source export ledger exists, name=" << name << ", srcNodeId=" << srcNodeId;
+        return UBSE_ERR_MIGRATE_NOT_ALLOWED;
+    }
+    ConstImportObjPtr reference;
+    for (const auto& importObj : GetAllImportObjsByName(name)) {
+        if (importObj == nullptr || importObj->status.state != UBSE_MEM_IMPORT_SUCCESS ||
+            importObj->status.importResults.empty() || importObj->algoResult.exportNumaInfos.empty() ||
+            importObj->algoResult.exportNumaInfos.front().nodeId != srcNodeId || importObj->migrateInfos.empty() ||
+            importObj->exportObmmInfo.empty()) {
+            continue;
+        }
+        if (reference == nullptr) {
+            reference = importObj;
+            continue;
+        }
+        // 各导入方镜像的是同一份导出：块数、迁移标记及逐块memId必须一致。
+        if (importObj->exportObmmInfo.size() != reference->exportObmmInfo.size() ||
+            importObj->migrateInfos != reference->migrateInfos ||
+            !std::equal(importObj->exportObmmInfo.begin(), importObj->exportObmmInfo.end(),
+                        reference->exportObmmInfo.begin(),
+                        [](const auto& left, const auto& right) { return left.memId == right.memId; })) {
+            UBSE_LOG_ERROR << "Fault migrate import mirrors inconsistent, name=" << name << ", srcNodeId=" << srcNodeId
+                           << ", nodeId=" << importObj->importNodeId;
+            return UBSE_ERR_MIGRATE_NOT_ALLOWED;
+        }
+    }
+    if (reference == nullptr) {
+        UBSE_LOG_ERROR << "Fault migrate import ledger not usable, name=" << name << ", srcNodeId=" << srcNodeId;
+        return UBSE_ERR_NOT_EXIST;
+    }
+    const auto count = reference->exportObmmInfo.size();
+    if (reference->status.importResults.size() != count || reference->migrateInfos.size() != count ||
+        count > SHM_MIGRATE_MAX_BLOCKS) {
+        UBSE_LOG_ERROR << "Fault migrate import layout invalid, name=" << name << ", srcNodeId=" << srcNodeId
+                       << ", blocks=" << count << ", importResults=" << reference->status.importResults.size()
+                       << ", markers=" << reference->migrateInfos.size();
+        return UBSE_ERR_MIGRATE_NOT_ALLOWED;
+    }
+    const auto version = ShmMigrateVersion(reference->migrateInfos.front());
+    for (size_t b = 0; b < count; ++b) {
+        const auto& block = reference->exportObmmInfo[b];
+        if (block.memId == 0 || block.memIdStatus != UB_MEM_HEALTHY || block.desc.length == 0 ||
+            ShmMigrateIndex(reference->migrateInfos[b]) != b ||
+            ShmMigrateVersion(reference->migrateInfos[b]) != version) {
+            UBSE_LOG_ERROR << "Fault migrate import block invalid, name=" << name << ", srcNodeId=" << srcNodeId
+                           << ", indexId=" << b << ", memId=" << block.memId << ", memIdStatus=" << block.memIdStatus
+                           << ", length=" << block.desc.length << ", marker=" << reference->migrateInfos[b];
+            return UBSE_ERR_MIGRATE_NOT_ALLOWED;
+        }
+    }
+    uint32_t originExportNodeId = 0;
+    if (ConvertStrToUint32(srcNodeId, originExportNodeId) != UBSE_OK || originExportNodeId == 0 ||
+        originExportNodeId > SHM_MIGRATE_MAX_ORIGIN_NODE_ID) {
+        UBSE_LOG_ERROR << "Fault migrate source node id invalid, name=" << name << ", srcNodeId=" << srcNodeId;
+        return UBSE_ERROR_INVAL;
+    }
+    oldObj = {};
+    oldObj.algoResult = reference->algoResult;
+    oldObj.status.exportObmmInfo = reference->exportObmmInfo;
+    oldObj.status.state = UBSE_MEM_EXPORT_SUCCESS;
+    // size直接用import侧保留的值
+    oldObj.req = reference->req;
+    oldObj.migrateInfos.reserve(count);
+    for (size_t b = 0; b < count; ++b) {
+        oldObj.migrateInfos.push_back(MakeShmMigrateInfo(version, static_cast<uint32_t>(b), originExportNodeId, true));
+    }
+    oldObj.isCreateReportReceived = true; // 内存快照不参与创建上报，防止被普通导出流程覆盖
+    UBSE_LOG_WARN << "Fault migrate source rebuilt from import ledger, name=" << name << ", srcNodeId=" << srcNodeId
+                  << ", blocks=" << count << ", version=" << version << ", size=" << oldObj.req.size;
+    return UBSE_OK;
 }
 
 uint32_t ConvergeImportObjsToMaster(const MigrationRunContext& ctx)

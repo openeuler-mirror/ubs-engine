@@ -3780,7 +3780,7 @@ int32_t ubs_mem_shm_migrate_get(const char *name, ubs_mem_shm_migrate_desc_t **d
 
 | name | IN/OUT | description |
 | --- | --- | --- |
-| name | IN | 共享内存名，也是迁移会话键；最大长度 48 字节，含结尾字符 `\0`<br>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_` |
+| name | IN | 共享内存名，也是迁移会话键；最大长度 64 字节，不含结尾字符 `\0`<br />name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_` |
 | desc | OUT | 迁移会话快照，成功时由接口分配，调用者用 `free` 释放 |
 
 数据结构说明如下所示：

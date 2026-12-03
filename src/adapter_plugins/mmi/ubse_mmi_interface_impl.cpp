@@ -211,13 +211,14 @@ UbseResult UbseMmiInterfaceDefaultImpl::ReadShmSwitchState(uint64_t memId, ObmmS
     return ret;
 }
 
-UbseResult UbseMmiInterfaceDefaultImpl::ShmMigrateCopyExecutor(uint64_t memId, uint64_t size, bool srcCacheable)
+UbseResult UbseMmiInterfaceDefaultImpl::ShmMigrateCopyExecutor(uint64_t memId, uint64_t size, bool srcCacheable,
+                                                               bool dstCacheable)
 {
     const auto mmiModule = context::UbseContext::GetInstance().GetModule<ubse::mmi::UbseMmiModule>();
     if (mmiModule == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
-    return mmiModule->UbseMemShmMigrateCopyExecutor(memId, size, srcCacheable);
+    return mmiModule->UbseMemShmMigrateCopyExecutor(memId, size, srcCacheable, dstCacheable);
 }
 
 UbseResult UbseMmiInterfaceDefaultImpl::ReadShmMigrationBlock(uint64_t localMemId, const UbseMemMigrateRpcInfo& info,

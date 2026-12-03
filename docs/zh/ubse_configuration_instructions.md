@@ -282,6 +282,7 @@ default_k8s = mem.numa,topo
 |mem.fd|ubs\_mem\_fd\_create等|fd形态远端内存借用|通算大数据场景|
 |mem.numa|ubs\_mem\_numa\_create等|NUMA形态远端内存借用|通算大数据/虚拟化场景|
 |mem.shm|ubs\_mem\_shm\_create等|共享形态远端内存借用|通算大数据场景|
+|mem.shm.migrate|ubs\_mem\_shm\_migrate, ubs\_mem\_shm\_migrate\_get, ubs\_mem\_shm\_migrate\_cancel|共享内存故障迁移的发起、进度查询与取消|通算数据库场景|
 |mem.stat|ubs\_mem\_numastat\_get|内存统计查询|通算大数据场景|
 |topo|ubs\_topo\_node\_list等|拓扑信息查询|所有场景|
 |urma|ubs\_urma\_dev\_get等|URMA设备管理|URMA通信场景|

@@ -101,6 +101,7 @@ TEST_F(TestUbseMemController, UbseGetNumaMemDebtInfoWithNode)
     std::vector<UbseNumaMemoryDebtInfo> debtInfos;
     EXPECT_EQ(UBSE_ERR_INVALID_ARG, UbseGetNumaMemDebtInfoWithNode(nodeId, debtInfos));
     nodeId = "1";
+    MOCKER(GetClusterIpSet).stubs().will(returnValue(UBSE_OK));
     EXPECT_EQ(UBSE_ERR_INVALID_ARG, UbseGetNumaMemDebtInfoWithNode(nodeId, debtInfos));
     std::set<uint32_t> staticNodeInfoList{};
     ubse::nodeController::UbseNodeInfo staticNodeInfo1;
@@ -158,32 +159,39 @@ TEST_F(TestUbseMemController, UbseQueryResult)
 
 TEST_F(TestUbseMemController, CheckReconciliationStatus)
 {
-    // 场景 1: targetNodeId 不为空且节点工作正常
-    std::set<uint32_t> staticNodeInfoList = {1, 2, 3};
+    const std::string ip1 = "192.168.0.1";
+    const std::string ip2 = "192.168.0.2";
+    const std::string ip3 = "192.168.0.3";
     std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> nodeMap;
     nodeMap["1"] = ubse::nodeController::UbseNodeInfo{
-        .clusterState = ubse::nodeController::UbseNodeClusterState::UBSE_NODE_WORKING};
+        .comIp = ip1, .clusterState = ubse::nodeController::UbseNodeClusterState::UBSE_NODE_WORKING};
     nodeMap["2"] = ubse::nodeController::UbseNodeInfo{
-        .clusterState = ubse::nodeController::UbseNodeClusterState::UBSE_NODE_WORKING};
+        .comIp = ip2, .clusterState = ubse::nodeController::UbseNodeClusterState::UBSE_NODE_WORKING};
     nodeMap["3"] = ubse::nodeController::UbseNodeInfo{
-        .clusterState = ubse::nodeController::UbseNodeClusterState::UBSE_NODE_WORKING};
+        .comIp = ip3, .clusterState = ubse::nodeController::UbseNodeClusterState::UBSE_NODE_WORKING};
+    const std::set<std::string> clusterIpSet = {ip1, ip2, ip3};
+
+    // 场景 1: targetNodeId 不为空且节点工作正常
     std::string targetNodeId = "1";
-    EXPECT_EQ(CheckReconciliationStatus(staticNodeInfoList, nodeMap, targetNodeId), UBSE_OK);
+    EXPECT_EQ(CheckReconciliationStatus(clusterIpSet, nodeMap, targetNodeId), UBSE_OK);
 
     // 场景 2: targetNodeId 为空，且所有节点工作正常
     targetNodeId = "";
-    EXPECT_EQ(CheckReconciliationStatus(staticNodeInfoList, nodeMap, targetNodeId), UBSE_OK);
+    EXPECT_EQ(CheckReconciliationStatus(clusterIpSet, nodeMap, targetNodeId), UBSE_OK);
 
-    // 场景 3: targetNodeId 为空，且节点不存在于 nodeMap 中
+    // 场景 3: targetNodeId 为空，且集群IP不存在于 node controller 中
+    std::set<std::string> unknownIpSet = clusterIpSet;
+    unknownIpSet.insert("192.168.0.100");
+    EXPECT_EQ(CheckReconciliationStatus(unknownIpSet, nodeMap, targetNodeId), UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS);
+
+    // 场景 4: targetNodeId 为空，且集群IP对应的节点不存在于 nodeMap 中
     nodeMap.erase("1");
-    EXPECT_EQ(CheckReconciliationStatus(staticNodeInfoList, nodeMap, targetNodeId),
-              UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS);
+    EXPECT_EQ(CheckReconciliationStatus(clusterIpSet, nodeMap, targetNodeId), UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS);
 
-    // 场景 4: targetNodeId 为空，且节点存在于 nodeMap 中但不在工作状态
-    nodeMap["1"] =
-        ubse::nodeController::UbseNodeInfo{.clusterState = ubse::nodeController::UbseNodeClusterState::UBSE_NODE_INIT};
-    EXPECT_EQ(CheckReconciliationStatus(staticNodeInfoList, nodeMap, targetNodeId),
-              UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS);
+    // 场景 5: targetNodeId 为空，且节点存在于 nodeMap 中但不在工作状态
+    nodeMap["1"] = ubse::nodeController::UbseNodeInfo{
+        .comIp = ip1, .clusterState = ubse::nodeController::UbseNodeClusterState::UBSE_NODE_INIT};
+    EXPECT_EQ(CheckReconciliationStatus(clusterIpSet, nodeMap, targetNodeId), UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS);
 }
 
 TEST_F(TestUbseMemController, UbseGetNumaMemDebtInfo)
@@ -191,6 +199,7 @@ TEST_F(TestUbseMemController, UbseGetNumaMemDebtInfo)
     std::vector<UbseNumaMemoryDebtInfo> debtInfos;
 
     // 场景 1: 获取账本信息失败
+    MOCKER(GetClusterIpSet).stubs().will(returnValue(UBSE_OK));
     MOCKER(UbseGetMemDebtInfo).stubs().will(returnValue(UBSE_ERROR));
     EXPECT_EQ(UbseGetNumaMemDebtInfo(debtInfos), UBSE_ERR_INTERNAL);
 
@@ -604,6 +613,7 @@ TEST_F(TestUbseMemController, UbseGetAddrMemDebtInfoWithNode)
     EXPECT_EQ(UbseGetAddrMemDebtInfoWithNode("", debtInfos), UBSE_ERR_INVALID_ARG);
 
     // 场景 2: 节点不在静态列表中
+    MOCKER(GetClusterIpSet).stubs().will(returnValue(UBSE_OK));
     MOCKER(IsNodeInStaticList).stubs().will(returnValue(false));
     EXPECT_EQ(UbseGetAddrMemDebtInfoWithNode(nodeId, debtInfos), UBSE_ERR_INVALID_ARG);
 

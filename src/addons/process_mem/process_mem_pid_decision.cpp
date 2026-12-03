@@ -19,7 +19,6 @@
 
 #include <securec.h>
 
-#include "ubse_conf.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_mem_controller.h"
@@ -31,7 +30,6 @@
 #include "process_mem_pid_collect.h"
 #include "process_mem_pid_config_manager.h"
 #include "process_mem_pid_info_manager.h"
-#include "process_mem_pid_migrate_ledger.h"
 #include "trace_context.h"
 
 namespace process_mem::decision {
@@ -577,83 +575,30 @@ std::string ProcessMemPidDecision::GetCurrentNodeId()
 void ProcessMemPidDecision::LoadConfig()
 {
     const std::string section = "process_mem";
-
-    const std::string intervalKey = "schedule_interval";
-    ubse::config::UbseGetUInt(section, intervalKey, processIntervalSec_);
-    constexpr uint32_t defaultInterval = 5;
-    constexpr uint32_t maxInterval = 3600;
-    if (processIntervalSec_ < 1 || processIntervalSec_ > maxInterval) {
-        UBSE_LOG_WARN << "[process_mem] config invalid: schedule_interval=" << processIntervalSec_
-                      << "s out of range [1, 3600], fallback to default " << defaultInterval << "s";
-        processIntervalSec_ = defaultInterval;
-    }
-
-    const std::string thresholdKey = "pressing_free_threshold";
-    uint64_t thresholdGb = 15;
-    ubse::config::UbseGetULong(section, thresholdKey, thresholdGb);
-    constexpr uint64_t defaultThresholdGb = 15;
-    constexpr uint64_t maxThresholdGb = 4096;
-    if (thresholdGb < 1 || thresholdGb > maxThresholdGb) {
-        UBSE_LOG_WARN << "[process_mem] config invalid: pressing_free_threshold=" << thresholdGb
-                      << "GB out of range [1, 4096], fallback to default " << defaultThresholdGb << "GB";
-        thresholdGb = defaultThresholdGb;
-    }
+    processIntervalSec_ = static_cast<uint32_t>(
+        ProcessMemPidConfigManager::LoadUIntConfig(section, "schedule_interval", 5, 1, 3600, "s"));
+    const uint64_t thresholdGb =
+        ProcessMemPidConfigManager::LoadUIntConfig(section, "pressing_free_threshold", 15, 1, 4096, "GB");
     freeMemoryThresholdBytes_ = GbToBytes(thresholdGb);
-
-    const std::string timeoutKey = "borrow.timeout";
-    ubse::config::UbseGetUInt(section, timeoutKey, timeoutPer128MbMs_);
-    constexpr uint32_t defaultTimeoutMs = 1000;
-    constexpr uint32_t maxTimeoutMs = 1800000;
-    if (timeoutPer128MbMs_ == 0 || timeoutPer128MbMs_ > maxTimeoutMs) {
-        UBSE_LOG_WARN << "[process_mem] config invalid: borrow.timeout=" << timeoutPer128MbMs_
-                      << "ms out of range [1, 1800000], fallback to default " << defaultTimeoutMs << "ms";
-        timeoutPer128MbMs_ = defaultTimeoutMs;
-    }
-
-    const std::string samePlaneKey = "borrow.must_same_plane";
-    bool mustSamePlane = false;
-    ubse::config::UbseGetBool(section, samePlaneKey, mustSamePlane);
+    timeoutPer128MbMs_ = static_cast<uint32_t>(
+        ProcessMemPidConfigManager::LoadUIntConfig(section, "borrow.timeout", 1000, 1, 1800000, "ms"));
     // Config semantics: true=must be same plane (strict filtering);
     // UbseMemBorrower.samePlanePrefer is the opposite: true=soft preference
-    samePlanePrefer_ = !mustSamePlane;
+    samePlanePrefer_ = !ProcessMemPidConfigManager::LoadBoolConfig(section, "borrow.must_same_plane", false);
 }
 
 void ProcessMemPidDecision::LoadOomReturnConfig()
 {
     const std::string oomSection = "process_mem.oom";
-    uint32_t fastPollMs = 200;
-    ubse::config::UbseGetUInt(oomSection, "collect_node_interval", fastPollMs);
-    constexpr uint32_t defaultFastPollMs = 200;
-    constexpr uint32_t minFastPollMs = 50;
-    constexpr uint32_t maxFastPollMs = 60000;
-    if (fastPollMs < minFastPollMs || fastPollMs > maxFastPollMs) {
-        UBSE_LOG_WARN << "[process_mem] config invalid: collect_node_interval=" << fastPollMs
-                      << "ms out of range [50, 60000], fallback to default " << defaultFastPollMs << "ms";
-        fastPollMs = defaultFastPollMs;
-    }
-    fastPollIntervalMs_ = fastPollMs;
-    uint32_t emergencyGb = 5;
-    ubse::config::UbseGetUInt(oomSection, "emergency_free_threshold", emergencyGb);
-    constexpr uint32_t defaultEmergencyGb = 5;
-    constexpr uint32_t maxEmergencyGb = 4096;
-    if (emergencyGb < 1 || emergencyGb > maxEmergencyGb) {
-        UBSE_LOG_WARN << "[process_mem] config invalid: emergency_free_threshold=" << emergencyGb
-                      << "GB out of range [1, 4096], fallback to default " << defaultEmergencyGb << "GB";
-        emergencyGb = defaultEmergencyGb;
-    }
-    emergencyThresholdBytes_ = GbToBytes(emergencyGb);
-
     const std::string returnSection = "process_mem.return";
-    uint32_t observeCycles = 300;
-    ubse::config::UbseGetUInt(returnSection, "observe_cycles", observeCycles);
-    constexpr uint32_t defaultObserveCycles = 300;
-    constexpr uint32_t maxObserveCycles = 4096;
-    if (observeCycles < 1 || observeCycles > maxObserveCycles) {
-        UBSE_LOG_WARN << "[process_mem] config invalid: observe_cycles=" << observeCycles
-                      << " out of range [1, 4096], fallback to default " << defaultObserveCycles;
-        observeCycles = defaultObserveCycles;
-    }
-    observeCycles_ = observeCycles;
+    const uint64_t fastPollMs =
+        ProcessMemPidConfigManager::LoadUIntConfig(oomSection, "collect_node_interval", 200, 50, 60000, "ms");
+    fastPollIntervalMs_ = fastPollMs;
+    const uint64_t emergencyGb =
+        ProcessMemPidConfigManager::LoadUIntConfig(oomSection, "emergency_free_threshold", 5, 1, 4096, "GB");
+    emergencyThresholdBytes_ = GbToBytes(emergencyGb);
+    observeCycles_ = static_cast<uint32_t>(
+        ProcessMemPidConfigManager::LoadUIntConfig(returnSection, "observe_cycles", 300, 1, 4096, ""));
 
     if (emergencyThresholdBytes_ >= freeMemoryThresholdBytes_) {
         UBSE_LOG_WARN << "[process_mem] config invalid: emergency_free_threshold="
@@ -1702,7 +1647,7 @@ def::AtomicMigrateResult ProcessMemPidDecision::CommitBorrowAndMigrate(pid_t pid
                         result = def::AtomicMigrateResult::kFail;
                         return;
                     }
-                    auto migrateRet = RmrsMigrateToNumas(pid, debtId, groups, false);
+                    auto migrateRet = RmrsMigrateToNumas(pid, debtId, groups);
                     if (migrateRet != 0) {
                         if (IsConcurrencyConflict(static_cast<uint32_t>(migrateRet))) {
                             // 并发冲突: 同 numa 迁移/归还操作在飞, 账本未变更, 放锁等待后重试
@@ -1729,10 +1674,6 @@ def::AtomicMigrateResult ProcessMemPidDecision::CommitBorrowAndMigrate(pid_t pid
                     result = def::AtomicMigrateResult::kOk;
                 },
                 "borrow_commit");
-            // 台账镜像回填挪出缓存锁(仍持 pid 锁): 台账无进程内读方, 缓存提交后补记语义不变
-            if (result == def::AtomicMigrateResult::kOk) {
-                UpdateMigrateLedgerMirror(pid, groups);
-            }
         }
         if (!conflict) {
             return result;
@@ -2087,26 +2028,9 @@ void ProcessMemPidDecision::SplitBorrowIntoChunks(pid_t pid, uint64_t need, int 
     }
 }
 
-int ProcessMemPidDecision::RmrsMigrateToNumas(pid_t pid, const std::string& debtId, const def::MigrateOutGroups& groups,
-                                              bool updateLedger)
+int ProcessMemPidDecision::RmrsMigrateToNumas(pid_t pid, const std::string& debtId, const def::MigrateOutGroups& groups)
 {
-    int ret =
-        pid::bridge::ProcessMemPidBridge::MigrateOutToNumas(pid, groups, debtId.empty() ? "" : "debt_id=" + debtId);
-    if (ret != 0) {
-        return ret;
-    }
-    if (updateLedger) {
-        UpdateMigrateLedgerMirror(pid, groups);
-    }
-    return ret;
-}
-
-// migrate_out 每次为 pid 全量配额声明(存量+增量/削减后), 成功后整 pid 覆盖台账为声明
-// 镜像, 不依赖 smap 查询; 每组声明按组 srcNumaId 记账, 未知源(-1)组沿用占位 src=0;
-// 迁回的 0 值目标行跳过, 全零声明等价清空该 pid 行
-void ProcessMemPidDecision::UpdateMigrateLedgerMirror(pid_t pid, const def::MigrateOutGroups& groups)
-{
-    process_mem::ledger::ProcessMemPidMigrateLedger::GetInstance().ReplacePidRows(pid, groups);
+    return pid::bridge::ProcessMemPidBridge::MigrateOutToNumas(pid, groups, debtId.empty() ? "" : "debt_id=" + debtId);
 }
 
 void ProcessMemPidDecision::CheckTimeouts(uint64_t roundNum)
@@ -3693,13 +3617,6 @@ uint32_t ProcessMemPidDecision::MigrateDebtToReplacement(const def::ReturnReques
                   << " new_remote_numa=" << out.remoteNuma << " new_debt_id=" << out.debtId
                   << " migrate_gb=" << BytesToGbDouble(migrateBytes);
 
-    // r2r 同步迁移成功即数据到位: 台账按迁移量增减(旧 numa 减、新 numa 加), 部分迁移时
-    // 不整行替换, 保留旧 numa 上其余债务的声明量; 行键源与债务 usrInfo.srcNuma 同源
-    // (历史债务无源信息时兜底 0, 与 migrate_out 覆盖钩子写入的旧行键一致)
-    int ledgerSrcNuma = (ctx.srcNuma >= 0) ? ctx.srcNuma : 0;
-    process_mem::ledger::ProcessMemPidMigrateLedger::GetInstance().MoveRowBytes(pid, ledgerSrcNuma, ctx.oldRemoteNuma,
-                                                                                out.remoteNuma, migrateBytes);
-
     ProcessMemPidInfoManager::GetInstance().UpdateManagedPidBorrowStateAtomic(
         pid,
         [&](def::BorrowState& borrow, def::ProcessStatus&) {
@@ -3718,7 +3635,7 @@ uint32_t ProcessMemPidDecision::MigrateDebtToReplacement(const def::ReturnReques
             newSlot.debtId = out.debtId;
             newSlot.remoteNumaId = out.remoteNuma;
             // 槽保留原始归属(未知源维持 -1, 与新债 usrInfo 同源): -1 使归还落点判定回退整机口径、
-            // OOM 主动归还跳过等 lender 被动; ledgerSrcNuma 兜底 0 仅为台账行键占位, 不可复用到槽
+            // OOM 主动归还跳过等 lender 被动
             newSlot.srcNumaId = ctx.srcNuma;
             newSlot.capacity = item.size;
             newSlot.migratedBytes = migrateBytes;

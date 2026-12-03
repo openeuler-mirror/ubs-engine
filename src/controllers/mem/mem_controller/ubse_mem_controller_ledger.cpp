@@ -11,6 +11,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include "adapter_plugins/mti/ubse_topology_interface.h"
 
 #include "ubse_common_def.h"
@@ -35,6 +36,7 @@
 #include "ubse_mem_def.h"
 #include "ubse_mem_update_obj_state.simpo.h"
 #include "ubse_mem_util.h"
+#include "ubse_net_util.h"
 #include "ubse_node_controller.h"
 #include "ubse_node_controller_util.h"
 #include "ubse_security_module.h"
@@ -342,6 +344,21 @@ UbseResult MasterHandleSingleDebtHelper(const ImportObj& importObj, const Export
             hasUpPort = true;
         }
         auto targetDecoderState = hasUpPort ? UbseDecoderState::DECODER_VALID : UbseDecoderState::DECODER_TEMP_INVALID;
+        if constexpr (std::is_same_v<std::decay_t<ImportObj>, UbseMemShareBorrowImportObj>) {
+            auto exportIt = exportObjMap.find(exportDebtName);
+            if (targetDecoderState == UbseDecoderState::DECODER_VALID && exportIt != exportObjMap.end()) {
+                const auto& exportObj = exportIt->second;
+                if (exportObj.status.exportObmmInfo.size() < exportObj.migrateInfos.size() ||
+                    exportObj.status.state != UBSE_MEM_EXPORT_SUCCESS) {
+                    UBSE_LOG_WARN << "half-migrated share obj, defer decoder valid issue. name=" << name
+                                  << ", importNodeId=" << nodeId << ", borrowType=" << int(borrowType)
+                                  << ", exportState=" << static_cast<int>(exportObj.status.state)
+                                  << ", exportObmmInfoSize=" << exportObj.status.exportObmmInfo.size()
+                                  << ", migrateInfosSize=" << exportObj.migrateInfos.size();
+                    return ret;
+                }
+            }
+        }
         if (!IsValidDecoderStateTransition(importObj.status.decoderResult[0].state, targetDecoderState)) {
             UBSE_LOG_WARN << "name=" << name << ", importNodeId=" << nodeId << ", borrowType=" << int(borrowType)
                           << ", invalid decoder state transition, skip. decoderState="
@@ -628,18 +645,21 @@ static void TryStartMigrationRecovery()
     if (!CheckNodeIsMaster()) {
         return;
     }
-    std::vector<std::string> ips;
-    const auto ret = adapter_plugins::mti::UbseMtiInterface::GetInstance().GetClusterIpList(ips);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_WARN << "Failed to read cluster IP list for migration recovery, " << FormatRetCode(ret);
+    if (UbseInitLedgerState::GetInstance().IsMigrationRecoveryCompleted()) {
         return;
     }
-    if (ips.empty() && config::UbseIsMemShareSupported()) {
-        UBSE_LOG_WARN << "Cluster IP list must not be empty when shared memory borrowing is supported";
+    if (!config::UbseIsMemShareSupported()) {
+        UbseInitLedgerState::GetInstance().MarkMigrationRecoveryCompleted();
         return;
     }
-    // 不支持共享内存功能且ip为空时，按零个期望节点进入同一恢复扫描流程。
-    const auto expectedNodeCount = std::set<std::string>(ips.begin(), ips.end()).size();
+    std::vector<std::string> expectedIps;
+    const auto ret = adapter_plugins::mti::UbseMtiInterface::GetInstance().GetClusterIpList(expectedIps);
+    if (ret != UBSE_OK || expectedIps.empty()) {
+        UBSE_LOG_WARN << "Failed to read cluster IP list for migration recovery, " << FormatRetCode(ret)
+                      << ", expectedIpsSize=" << expectedIps.size();
+        return;
+    }
+    const auto expectedNodeCount = std::set<std::string>(expectedIps.begin(), expectedIps.end()).size();
     const auto action = UbseInitLedgerState::GetInstance().TryStartMigrationRecovery(expectedNodeCount);
     auto joinNodeIds = [](const std::vector<std::string>& ids) {
         std::string result;
@@ -653,15 +673,20 @@ static void TryStartMigrationRecovery()
     };
     if (action == MigrationRecoveryAction::WAIT_FOR_RECONCILIATION) {
         const auto doneNodeIds = UbseInitLedgerState::GetInstance().GetInitLedgerDoneNodes();
+        const auto faultNodeIds = UbseInitLedgerState::GetInstance().GetFaultNodes();
         UBSE_LOG_WARN << "Migration recovery wait for reconciliation, expectedNodeCount=" << expectedNodeCount
-                      << ", initLedgerDoneNodeIds=" << joinNodeIds(doneNodeIds);
+                      << ",initLedgerDoneNodeIds=" << joinNodeIds(doneNodeIds)
+                      << ", faultExcludeNodeIds=" << joinNodeIds(faultNodeIds);
         return;
     }
     if (action != MigrationRecoveryAction::REBUILD_MIGRATION_TASKS) {
         return;
     }
-    UBSE_LOG_WARN << "Migration recovery start, expectedNodeCount=" << expectedNodeCount
-                  << ", share borrowing enabled=" << config::UbseIsMemShareSupported();
+    const auto doneNodeIds = UbseInitLedgerState::GetInstance().GetInitLedgerDoneNodes();
+    const auto faultNodeIds = UbseInitLedgerState::GetInstance().GetFaultNodes();
+    UBSE_LOG_INFO << "Migration recovery start, expectedNodeCount=" << expectedNodeCount
+                  << ", initLedgerDoneNodeIds=" << joinNodeIds(doneNodeIds)
+                  << ", faultExcludeNodeIds=" << joinNodeIds(faultNodeIds);
     auto task = []() {
         if (CheckNodeIsMaster()) {
             // 参与节点暂不可用时暂缓本轮恢复，重置恢复触发标记，等节点上线通知后再次扫描。
@@ -689,8 +714,9 @@ UbseResult LedgerHandler(const ubse::nodeController::UbseNodeInfo& node)
         UbseInitLedgerState::GetInstance().SetInitLedgerDone(node.nodeId, false);
     } else if (node.clusterState == UbseNodeClusterState::UBSE_NODE_WORKING) {
         UbseInitLedgerState::GetInstance().SetInitLedgerDone(node.nodeId, true);
-        TryStartMigrationRecovery();
+        UbseInitLedgerState::GetInstance().SetFaultNode(node.nodeId, false);
     }
+    TryStartMigrationRecovery();
 
     if (node.clusterState != UbseNodeClusterState::UBSE_NODE_SMOOTHING) {
         return UBSE_OK;
@@ -2876,8 +2902,11 @@ UbseResult AgentModifyRemoteNumaStatus(const std::vector<std::pair<int64_t, int>
     }
 
     resourceExecutor->Execute([numaStatus]() {
-        std::vector<__u32> caps{CAP_DAC_OVERRIDE};
-        UbseSecurityModule::ModifyEffectiveCapabilities(caps, true);
+        CapabilityGuard capsGuard({CAP_DAC_OVERRIDE});
+        if (!capsGuard.IsEnabled()) {
+            UBSE_LOG_ERROR << "Add CAP_DAC_OVERRIDE failed when write critical_err file";
+            return;
+        }
         for (const auto& [numaId, status] : numaStatus) {
             if (numaId < 0 || numaId > TOPOLOGY_MAX_TOTAL_NUMA) {
                 UBSE_LOG_ERROR << "Invalid numa id=" << numaId << ", status=" << status;
@@ -2907,7 +2936,6 @@ UbseResult AgentModifyRemoteNumaStatus(const std::vector<std::pair<int64_t, int>
                 UBSE_LOG_ERROR << "Failed to write critical_err file, numaId=" << numaId;
             }
         }
-        UbseSecurityModule::ModifyEffectiveCapabilities(caps, false);
     });
     return UBSE_OK;
 }

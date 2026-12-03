@@ -33,6 +33,7 @@
 #include "ubse_com_def.h" // for UbseReplyResult, UbseReplyResultToString
 #include "ubse_com_op_code.h"
 #include "ubse_event.h"
+#include "ubse_init_ledger_state.h"
 #include "ubse_ipc_common_def.h"
 #include "ubse_ipc_utils.h"
 #include "ubse_json_util.h"
@@ -70,6 +71,7 @@ const std::string MEM_FAULT_DELIVER_TASK_PREFIX = "MemFaultDeliver";
 const std::string MEM_FAULT_INFO_JSON_MEM_ID = "memid";
 const std::string MEM_FAULT_INFO_JSON_RAS_TYPE = "raw_ubus_mem_err_type";
 const std::string PANIC_REBOOT_FAULT_LOCAL_EVENT_ID = "UbsePanicAndRebootFaultLocalEvent";
+const std::string SHM_MIGRATE_FAULT_LOCAL_EVENT_ID = "UbseShmMigrateFaultLocalEvent";
 const std::string BMC_FAULT_TIMER_NAME = "BmcFaultTimer";
 const std::string PORT_UP_DOWN_EVENT_ID = "topology.port.linkupdown";
 const uint32_t BMC_FAULT_MAX_RETRY_COUNT = 5;
@@ -469,6 +471,14 @@ UbseResult UbseMemFaultManager::RemoveTaskExecutor(const std::string& name)
     return UBSE_OK;
 }
 
+static UbseResult ShmMigrateFaultHandler(ALARM_FAULT_TYPE faultType, const std::string& faultNodeId)
+{
+    UBSE_LOG_INFO << "[MEM_CONTROLLER] Shm migrate fault handler, faultType=" << static_cast<uint16_t>(faultType)
+                  << ", faultNodeId=" << faultNodeId;
+    UbseInitLedgerState::GetInstance().SetFaultNode(faultNodeId, true);
+    return UBSE_OK;
+}
+
 UbseResult UbseMemFaultManager::InitMemFaultManager()
 {
     UBSE_LOG_INFO << "[MEM_CONTROLLER] Started to register mem fault alarm.";
@@ -524,6 +534,13 @@ UbseResult UbseMemFaultManager::InitMemFaultManager()
         return ret;
     }
 
+    eventId = SHM_MIGRATE_FAULT_LOCAL_EVENT_ID;
+    ret = event::UbseSubEvent(eventId, ShmMigrateFaultLocalEventHandler, event::HIGH);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to subscribe shm migrate fault local event. " << FormatRetCode(ret);
+        return ret;
+    }
+
     UBSE_LOG_INFO << "[MEM_CONTROLLER] Succeed to register mem fault alarm.";
     return ret;
 }
@@ -558,6 +575,14 @@ UbseResult UbseMemFaultManager::DeInitMemFaultManager()
         return ret;
     }
 
+    eventId = SHM_MIGRATE_FAULT_LOCAL_EVENT_ID;
+    ret = event::UbseUnSubEvent(eventId, ShmMigrateFaultLocalEventHandler);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to unsubscribe shm migrate fault local event. "
+                       << FormatRetCode(ret);
+        return ret;
+    }
+
     eventId = PORT_UP_DOWN_EVENT_ID;
     ret = event::UbseUnSubEvent(eventId, PortDownUpEventHandle);
     if (ret != UBSE_OK) {
@@ -574,6 +599,28 @@ UbseResult UbseMemFaultManager::DeInitMemFaultManager()
     return ret;
 }
 
+static UbseResult ParsePanicRebootFaultEventMsg(const std::string& eventMessage, std::string& faultNodeId,
+                                                ALARM_FAULT_TYPE& faultType)
+{
+    size_t pos = eventMessage.find('_');
+    if (pos == std::string::npos) {
+        UBSE_LOG_ERROR << "[MEM_CONTROLLER] Invalid event message format, expected 'nodeId_faultType'.";
+        return UBSE_ERROR_INVAL;
+    }
+
+    faultNodeId = eventMessage.substr(0, pos);
+    std::string faultTypeStr = eventMessage.substr(pos + 1);
+
+    uint32_t faultTypeValue = 0;
+    if (utils::ConvertStrToUint32(faultTypeStr, faultTypeValue) != UBSE_OK) {
+        UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to parse fault type, faultTypeStr=" << faultTypeStr;
+        return UBSE_ERROR_INVAL;
+    }
+
+    faultType = static_cast<ALARM_FAULT_TYPE>(faultTypeValue);
+    return UBSE_OK;
+}
+
 uint32_t UbseMemFaultManager::PanicRebootFaultEventHandler(std::string& eventId, std::string& eventMessage)
 {
     UBSE_LOG_INFO << "[MEM_CONTROLLER] Received panic reboot fault event, eventId=" << eventId
@@ -583,23 +630,33 @@ uint32_t UbseMemFaultManager::PanicRebootFaultEventHandler(std::string& eventId,
         return UBSE_ERROR_INVAL;
     }
 
-    size_t pos = eventMessage.find('_');
-    if (pos == std::string::npos) {
-        UBSE_LOG_ERROR << "[MEM_CONTROLLER] Invalid event message format, expected 'nodeId_faultType'.";
-        return UBSE_ERROR_INVAL;
+    std::string faultNodeId;
+    ALARM_FAULT_TYPE faultType{};
+    auto ret = ParsePanicRebootFaultEventMsg(eventMessage, faultNodeId, faultType);
+    if (ret != UBSE_OK) {
+        return ret;
     }
 
-    std::string faultNodeId = eventMessage.substr(0, pos);
-    std::string faultTypeStr = eventMessage.substr(pos + 1);
-
-    uint32_t faultTypeValue = 0;
-    if (utils::ConvertStrToUint32(faultTypeStr, faultTypeValue) != UBSE_OK) {
-        UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to parse fault type, faultTypeStr=" << faultTypeStr;
-        return UBSE_ERROR_INVAL;
-    }
-
-    ALARM_FAULT_TYPE faultType = static_cast<ALARM_FAULT_TYPE>(faultTypeValue);
     return MemReportWhenExportNodeOnFault(faultType, faultNodeId);
+}
+
+uint32_t UbseMemFaultManager::ShmMigrateFaultLocalEventHandler(std::string& eventId, std::string& eventMessage)
+{
+    UBSE_LOG_INFO << "[MEM_CONTROLLER] Received shm migrate fault local event, eventId=" << eventId
+                  << ", eventMessage=" << eventMessage;
+    if (eventMessage.empty()) {
+        UBSE_LOG_ERROR << "[MEM_CONTROLLER] Event message is empty.";
+        return UBSE_ERROR_INVAL;
+    }
+
+    std::string faultNodeId;
+    ALARM_FAULT_TYPE faultType{};
+    auto ret = ParsePanicRebootFaultEventMsg(eventMessage, faultNodeId, faultType);
+    if (ret != UBSE_OK) {
+        return ret;
+    }
+
+    return ShmMigrateFaultHandler(faultType, faultNodeId);
 }
 
 uint32_t UbseMemFaultManager::BmcFaultHandler(ALARM_FAULT_TYPE alarmFaultEvent, const std::string& faultInfo)

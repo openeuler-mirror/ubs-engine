@@ -42,7 +42,7 @@ using ubse::adapter_plugins::mmi::ShmMigrateIsExport;
 using ubse::adapter_plugins::mmi::ShmMigrateVersion;
 
 std::vector<__u32> overrideCap = {CAP_DAC_OVERRIDE};
-static std::vector<__u32> switchCap = {CAP_SYS_ADMIN};
+static std::vector<__u32> switchCap = {CAP_SYS_ADMIN, CAP_DAC_OVERRIDE};
 static const std::string OBMM_LOG_INFO = "#######UB[OBMM]########";
 static constexpr uint64_t OFFLINE_TIMEOUT_MIN_S = 10;
 static constexpr uint64_t OFFLINE_TIMEOUT_MAX_S = 1800;
@@ -51,7 +51,7 @@ static constexpr int OBMM_IMPORT_BASE_DIST = 40;
 uint64_t RmObmmExecutor::offlineTimeoutMs_ = DEFAULT_UNIMPORT_TIMEOUT_MS;
 bool RmObmmExecutor::offlineTimeoutConfigured_ = false;
 
-UbseResult RmObmmExecutor::MemcpyNcMt(void* dst, const void* src, size_t size, bool srcCacheable)
+UbseResult RmObmmExecutor::MemcpyNcMt(void* dst, const void* src, size_t size, bool srcCacheable, bool dstCacheable)
 {
     constexpr unsigned int NC_SRC = 1U << 0;
     constexpr unsigned int NC_DST = 1U << 1;
@@ -62,9 +62,14 @@ UbseResult RmObmmExecutor::MemcpyNcMt(void* dst, const void* src, size_t size, b
     // 拷贝线程数：burst 生效（配额与亲和性已临时放宽）时使用 burst 线程数，否则用日常默认值
     const unsigned int copyThreads = UbseCpuBurstUtil::GetInstance().IsActive() ? BURST_MEMCPY_COPY_THREADS :
                                                                                   DEFAULT_MEMCPY_COPY_THREADS;
-    const unsigned int flags = NC_DST | (srcCacheable ? 0U : NC_SRC);
-    if (memcpyNcMtFunc(dst, src, size, copyThreads, flags) != dst) {
-        UBSE_LOG_ERROR << MMI_LOG_INFO << "memcpy_nc_mt returned unexpected destination, size=" << size;
+    const unsigned int flags = (srcCacheable ? 0U : NC_SRC) | (dstCacheable ? 0U : NC_DST);
+    errno = 0;
+    void* const copyDst = memcpyNcMtFunc(dst, src, size, copyThreads, flags);
+    const int copyErrno = errno;
+    if (copyDst != dst) {
+        char buf[STR_ERROR_BUF_SIZE] = {0};
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "memcpy_nc_mt failed, size=" << size << ", errno=" << copyErrno
+                       << ", errMsg=" << RmCommonUtils::GetInstance().GetStrError(copyErrno, buf, STR_ERROR_BUF_SIZE);
         return UBSE_ERROR;
     }
     return UBSE_OK;
@@ -280,6 +285,11 @@ mem_id RmObmmExecutor::ObmmExport(size_t size[MAX_NUMA_NODES], int arraySize, co
         return INVALID_MEM_ID;
     }
     CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmExport enable CAP_DAC_OVERRIDE failed.";
+        RmCommonUtils::GetInstance().SafeFree(obmmMemDesc);
+        return INVALID_MEM_ID;
+    }
     mem_id memId = obmmExportFunc(size, obmmFlags, obmmMemDesc);
     overrideCapGuard.Disable();
     UBSE_LOG_INFO << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmExport returned! memid=" << memId
@@ -313,6 +323,10 @@ UbseResult RmObmmExecutor::ObmmUnExport(mem_id id)
         return UBSE_ERROR_NULLPTR;
     }
     CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmUnExport enable CAP_DAC_OVERRIDE failed.";
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     auto ret = obmmUnexportFunc(id, flags);
     overrideCapGuard.Disable();
     if (ret && errno != ENOENT) {
@@ -368,6 +382,11 @@ mem_id RmObmmExecutor::ObmmImport(const ubse_mem_obmm_mem_desc& desc, const Obmm
         return INVALID_MEM_ID;
     }
     CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmImport enable CAP_DAC_OVERRIDE failed.";
+        RmCommonUtils::GetInstance().SafeFree(obmmMemDesc);
+        return INVALID_MEM_ID;
+    }
     memid = obmmImportFunc(obmmMemDesc, obmmFlags, OBMM_IMPORT_BASE_DIST, numa);
     overrideCapGuard.Disable();
     if (memid == INVALID_MEM_ID) {
@@ -404,6 +423,10 @@ UbseResult RmObmmExecutor::ObmmUnImport(mem_id id)
         return UBSE_ERROR_NULLPTR;
     }
     CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmUnImport enable CAP_DAC_OVERRIDE failed.";
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     ret = obmmUnimportFunc(id, obmmFlags);
     overrideCapGuard.Disable();
     if (ret && errno != ENOENT) {
@@ -436,6 +459,11 @@ UbseResult RmObmmExecutor::ObmmUnImport(mem_id id, uint64_t timeoutMs)
     });
 
     CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO
+                       << "ObmmUnImport with timeout enable CAP_DAC_OVERRIDE failed, memid=" << id;
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     ret = obmmUnimportFunc(id, obmmFlags);
     overrideCapGuard.Disable();
 
@@ -801,6 +829,11 @@ UbseResult RmObmmExecutor::ObmmExportPid(ObmmPidExportParam& param, ubse_mem_obm
                   << reinterpret_cast<uint64_t>(param.va) // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
                   << ", size=" << param.size;
     CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmExportPid enable CAP_DAC_OVERRIDE failed.";
+        RmCommonUtils::GetInstance().SafeFree(obmmMemDesc);
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     param.memid = obmmExportByPidFunc(param.pid, param.va, param.size, flag, obmmMemDesc);
     overrideCapGuard.Disable();
     if (param.memid == INVALID_MEM_ID) {
@@ -833,6 +866,10 @@ UbseResult RmObmmExecutor::ObmmQueryUBPaByMemId(uint64_t handle, unsigned long o
         return UBSE_ERROR_NULLPTR;
     }
     CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmQueryUBPaByMemId enable CAP_DAC_OVERRIDE failed.";
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     auto ret = obmmQueryPaByMemIdFunc(handle, offset, pa);
     overrideCapGuard.Disable();
     if (ret != 0) {
@@ -857,6 +894,10 @@ UbseResult RmObmmExecutor::ObmmPreImport(struct obmm_preimport_info* preimport_i
     }
 
     CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmPreImport enable CAP_DAC_OVERRIDE failed.";
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     auto ret = obmmPreImportFunc(preimport_info, flags);
     overrideCapGuard.Disable();
 
@@ -888,6 +929,10 @@ UbseResult RmObmmExecutor::ObmmUnPreImport(struct obmm_preimport_info* preimport
         return UBSE_ERROR_NULLPTR;
     }
     CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmUnPreImport enable CAP_DAC_OVERRIDE failed.";
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     auto ret = obmmUnPreImportFunc(preimport_info, flags);
     overrideCapGuard.Disable();
     if (ret != 0) {

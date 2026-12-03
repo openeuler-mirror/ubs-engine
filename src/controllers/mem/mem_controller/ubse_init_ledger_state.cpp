@@ -12,6 +12,7 @@
 
 #include "ubse_init_ledger_state.h"
 
+#include <algorithm>
 #include <chrono>
 
 namespace ubse::mem::controller {
@@ -43,6 +44,22 @@ std::vector<std::string> UbseInitLedgerState::GetInitLedgerDoneNodes()
     return {initLedgerDoneSet_.begin(), initLedgerDoneSet_.end()};
 }
 
+void UbseInitLedgerState::SetFaultNode(const std::string& nodeId, bool faulted)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (faulted) {
+        faultExcludeSet_.insert(nodeId);
+    } else {
+        faultExcludeSet_.erase(nodeId);
+    }
+}
+
+std::vector<std::string> UbseInitLedgerState::GetFaultNodes()
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    return {faultExcludeSet_.begin(), faultExcludeSet_.end()};
+}
+
 bool UbseInitLedgerState::WaitInitLedgerDone(const std::string& nodeId, uint32_t timeoutMs)
 {
     std::unique_lock<std::mutex> lock(mutex_);
@@ -57,16 +74,18 @@ void UbseInitLedgerState::ResetMigrationRecovery(bool leader)
     initLedgerDoneSet_.clear();
     migrationRecoveryAllowed_ = leader;
     migrationRecoveryCompleted_ = false;
+    if (!leader) {
+        faultExcludeSet_.clear();
+    }
 }
 
-MigrationRecoveryAction UbseInitLedgerState::TryStartMigrationRecovery(std::size_t expectedNodeCount)
+MigrationRecoveryAction UbseInitLedgerState::TryStartMigrationRecovery(size_t expectedNodeCount)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!migrationRecoveryAllowed_) {
         return MigrationRecoveryAction::RECOVERY_ALREADY_TRIGGERED;
     }
-    // 调用方确认无需等待节点对账时，可以传入零个期望节点。
-    if (initLedgerDoneSet_.size() < expectedNodeCount) {
+    if (initLedgerDoneSet_.size() + faultExcludeSet_.size() != expectedNodeCount || initLedgerDoneSet_.empty()) {
         return MigrationRecoveryAction::WAIT_FOR_RECONCILIATION;
     }
     migrationRecoveryAllowed_ = false;

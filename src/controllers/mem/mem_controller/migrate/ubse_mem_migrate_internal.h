@@ -23,10 +23,15 @@ namespace ubse::mem::controller {
 
 namespace migrate_detail {
 using namespace ubse::adapter_plugins::mmi;
-// 业务结果等待期限（秒），发送重试使用借用链路常量
 constexpr uint32_t MIGRATE_PHASE_TIMEOUT_S = 10;
 constexpr uint64_t MIGRATE_COPY_TIMEOUT_BASE_S = 30;
 constexpr uint64_t MIGRATE_COPY_TIMEOUT_BYTES_PER_S = 4ULL * 1024 * 1024 * 1024;
+constexpr uint64_t MIGRATE_EXPORT_RATE_BYTES_PER_S = (1ULL << 30) * 1000 / 136;
+// 单次迁移最大导出容量1GB * 1024次导出
+constexpr uint64_t MIGRATE_EXPORT_MAX_BYTES = 1ULL << 40;
+constexpr uint64_t MIGRATE_EXPORT_WAIT_MAX_S =
+    (MIGRATE_EXPORT_MAX_BYTES + MIGRATE_EXPORT_RATE_BYTES_PER_S - 1) / MIGRATE_EXPORT_RATE_BYTES_PER_S;
+constexpr char MIGRATE_INNER_RETURN_NODE_ID[] = "65536";
 using ConstExportObjPtr = std::shared_ptr<const UbseMemShareBorrowExportObj>;
 using ConstImportObjPtr = std::shared_ptr<const UbseMemShareBorrowImportObj>;
 

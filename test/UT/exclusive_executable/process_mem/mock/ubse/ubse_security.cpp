@@ -10,20 +10,9 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include "ubse_security.h"
 #include "ubse_security_module.h"
 
 namespace ubse::security {
-uint32_t ChangeOverrideCapability(bool isAdd)
-{
-    return 0;
-}
-
-uint32_t ChangePtraceCapability(bool isAdd)
-{
-    return 0;
-}
-
 UbseResult UbseSecurityModule::Initialize()
 {
     return 0;
@@ -56,5 +45,27 @@ UbseResult UbseSecurityManager::SetInitialCapabilities()
 UbseResult UbseSecurityManager::ModifyEffectiveCapabilities(const std::vector<__u32>& caps, bool isAdd)
 {
     return 0;
+}
+
+// 采集侧以 RAII CapabilityGuard 按需提权, mock 沿用 ModifyEffectiveCapabilities 恒成功的语义,
+// 否则 process_mem UT 链接缺符号
+CapabilityGuard::CapabilityGuard(const std::vector<__u32>& caps) : caps_(caps)
+{
+    enabled_ = (UbseSecurityModule::ModifyEffectiveCapabilities(caps_, true) == 0);
+}
+
+CapabilityGuard::~CapabilityGuard()
+{
+    Disable();
+}
+
+void CapabilityGuard::Disable()
+{
+    enabled_ = false;
+}
+
+bool CapabilityGuard::IsEnabled() const
+{
+    return enabled_;
 }
 } // namespace ubse::security

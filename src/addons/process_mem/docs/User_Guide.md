@@ -114,7 +114,7 @@ emergency_free_threshold=5
 | collect_node_interval | 200 | 毫秒 | [50, 60000] | OOM 紧急快速轮询间隔，用于本地空闲内存的持续监控（逐 NUMA 紧急判定与观测窗口采样）。参数不在配置范围内则采用默认值并打印告警日志。 |
 | emergency_free_threshold | 5 | GB | [1, 4096] | 阈值按各本地 NUMA 的 MemTotal 占比拆分，任一 NUMA 空闲内存低于其份额时触发紧急借用（缺口补足至该 NUMA 的 pressing 份额），并向借入节点广播紧急归还请求（仅回收占用该 NUMA 的借出债务，广播间隔不低于 2s）。应小于 pressing_free_threshold，配置颠倒时启动打印告警日志。参数不在配置范围内则采用默认值并打印告警日志。 |
 
-> 配置键缺失、非数字或 bool 取值非法时保留默认值，由配置框架打印告警；数值超出允许范围时回退默认值，并在 `process_mem.log` 打印 `config invalid:` 告警日志，均不影响启动。
+> 配置键缺失（含取值为空，框架解析时空值条目按缺失处理）、非数字或 bool 取值非法时保留默认值；数值超出允许范围时回退默认值。以上情况均在 `process_mem.log` 打印 `config invalid:` 告警日志（读取失败时配置框架另在 `ubse.log` 打印告警），均不影响启动。
 
 `pressing_free_threshold` 由容量规划推导，各变量含义：
 
@@ -156,7 +156,7 @@ tail -f /var/log/ubse/process_mem.log
 
 `process_mem.log` 中应能看到 process_mem 初始化信息（如 `decision init` 日志）。
 
-检查配置是否全部合法（无输出表示无越界配置）：
+检查配置是否全部合法（无输出表示所有配置项均可正常读取且未越界）：
 
 ```bash
 grep "config invalid" /var/log/ubse/process_mem.log

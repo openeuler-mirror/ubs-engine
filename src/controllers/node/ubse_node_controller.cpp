@@ -30,6 +30,8 @@
 #include "ubse_node_controller_collector.h"
 #include "ubse_node_controller_master.h"
 #include "ubse_node_controller_util.h"
+#include "ubse_node_info_serial.h"
+#include "ubse_physical_link_serial.h"
 #include "ubse_serial_util.h"
 #include "ubse_smbios.h"
 #include "ubse_str_util.h"
@@ -51,9 +53,6 @@ UBSE_DEFINE_THIS_MODULE("ubse");
 
 const uint32_t LOCAL_HANDLER_RETRY_DURATION = 2;
 const uint32_t LOCAL_HANDLER_MAX_RETRY_TIMES = 300; // 最大重试300次(约10分钟)，避免handler持续失败导致线程永久阻塞
-const uint32_t IPV4_LENGTH = 4;
-const uint32_t IPV6_LENGTH = 16;
-constexpr size_t MAX_IP_ADDR_NUM = 1024;
 constexpr uint32_t FAULT_STATE_PROTECT_SECONDS = 60;
 
 // 当前system_clock epoch毫秒时刻，用于FAULT节点登记时刻同步（镜像继承剩余保护窗口）
@@ -923,104 +922,10 @@ std::set<uint32_t> UbseNodeController::UbseGetAllDeployedNode()
     return deployedNode;
 }
 
-UbseResult GetUbseIpAddrVecOffset(const std::vector<UbseIpAddr>& ipList, UbseSerialization& outStream)
-{
-    // 数组类型先存入长度
-    outStream << (right_v<size_t>(ipList.size()));
-    for (size_t i = 0; i < ipList.size(); i++) {
-        UbseSerialization item;
-        // 根据ip_list的元素拼装UbseIpAddr
-        auto type = ipList[i].type;
-        item << enum_v(type);
-        std::vector<uint8_t> ipv6Vec{};
-        std::vector<uint8_t> ipv4Vec{};
-        if (type == UbseIpType::UBSE_IP_V4) {
-            for (size_t j = 0; j < IPV4_LENGTH; j++) { // 4个字符存储ipv4地址
-                ipv4Vec.push_back(ipList[i].ipv4.addr[j]);
-            }
-            item << ipv4Vec;
-        } else {
-            for (size_t j = 0; j < IPV6_LENGTH; j++) { // 16个字符存储ipv6地址
-                ipv6Vec.push_back(ipList[i].ipv6.addr[j]);
-            }
-            item << ipv6Vec;
-        }
-        outStream << item;
-        if (!outStream.Check()) {
-            UBSE_LOG_ERROR << "Ubse serialize ip addr vec failed";
-            return UBSE_ERROR;
-        }
-    }
-    return UBSE_OK;
-}
-
-UbseResult GetUbseNumaInfoVecOffset(const std::unordered_map<UbseNumaLocation, UbseNumaInfo, UbseNumaLocation::Hash,
-                                                             UbseNumaLocation::Equal>& numaInfos,
-                                    UbseSerialization& outStream)
-{
-    outStream << (right_v<size_t>(numaInfos.size()));
-    for (auto numa : numaInfos) {
-        UbseSerialization item;
-        item << numa.first.nodeId << numa.first.numaId << numa.second.socketId << numa.second.bindCore
-             << numa.second.size << numa.second.freeSize << numa.second.nr_hugepages_2M << numa.second.free_hugepages_2M
-             << numa.second.timestamp << numa.second.nr_hugepages_1G << numa.second.free_hugepages_1G
-             << numa.second.mempool_total << numa.second.mempool_used << numa.second.mempool_available_cleared
-             << numa.second.mempool_available_uncleared << numa.second.nr_hugepages_512M
-             << numa.second.free_hugepages_512M;
-        outStream << item;
-        if (!outStream.Check()) {
-            UBSE_LOG_ERROR << "Ubse serialize numa info vec failed";
-            return UBSE_ERROR;
-        }
-    }
-    return UBSE_OK;
-}
-
-UbseResult GetUbseCpuInfoOffset(
-    std::unordered_map<UbseCpuLocation, UbseCpuInfo, UbseCpuLocation::Hash, UbseCpuLocation::Equal> cpuInfos,
-    UbseSerialization& outStream)
-{
-    outStream << (right_v<size_t>(cpuInfos.size()));
-    for (auto cpu : cpuInfos) {
-        UbseSerialization item;
-        item << cpu.first.nodeId << cpu.first.chipId << cpu.second.slotId << cpu.second.socketId
-             << cpu.second.primaryEid << cpu.second.chipId << cpu.second.dieId << cpu.second.eid << cpu.second.guid
-             << cpu.second.busNodeCna;
-        item << (right_v<size_t>(cpu.second.portInfos.size()));
-        for (auto portInfo : cpu.second.portInfos) {
-            UbseSerialization portItem;
-            portItem << portInfo.first << portInfo.second.ifName << portInfo.second.portRole
-                     << enum_v(portInfo.second.portStatus) << portInfo.second.portCna << portInfo.second.urmaEid
-                     << portInfo.second.remoteSlotId << portInfo.second.remoteChipId << portInfo.second.remoteDieId
-                     << portInfo.second.remoteIfName << portInfo.second.remotePortId;
-            item << portItem;
-        }
-        outStream << item;
-        if (!outStream.Check()) {
-            UBSE_LOG_ERROR << "Ubse serialize cpu info vec failed";
-            return UBSE_ERROR;
-        }
-    }
-    return UBSE_OK;
-}
-
+// 兼容壳：委托 message/ubse_node_info_serial 新层实现（报文格式已重构，全集群同版本切换）
 UbseResult GetUbseNodeInfoOffset(UbseNodeInfo info, UbseSerialization& outStream)
 {
-    outStream << info.nodeId << info.slotId << info.bondingEid << info.hostName << info.comIp << info.guid
-              << enum_v(info.allocator) << info.pmdMapping << info.blockSize << info.nodeMaxLendGb;
-    UbseSerialization ipAddrOffset;
-    auto ret = GetUbseIpAddrVecOffset(info.ipList, ipAddrOffset);
-    UbseSerialization numaInfoOffset;
-    ret |= GetUbseNumaInfoVecOffset(info.numaInfos, numaInfoOffset);
-    UbseSerialization cpuInfoOffset;
-    ret |= GetUbseCpuInfoOffset(info.cpuInfos, cpuInfoOffset);
-    outStream << ipAddrOffset << numaInfoOffset << cpuInfoOffset << enum_v(info.localState) << enum_v(info.clusterState)
-              << info.eventMessage << info.isLender << enum_v(info.sysSentryState) << enum_v(info.obmmState);
-
-    if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Ubse serialize node info data failed, " << FormatRetCode(ret);
-        return ret;
-    }
+    UbseNodeInfoSer(outStream, info);
     if (!outStream.Check()) {
         UBSE_LOG_ERROR << "Ubse serialize node info check failed";
         return UBSE_ERROR;
@@ -1030,291 +935,60 @@ UbseResult GetUbseNodeInfoOffset(UbseNodeInfo info, UbseSerialization& outStream
 
 uint32_t SerializeUbseNode(UbseNodeInfo info, uint8_t*& buffer, size_t& size)
 {
-    UbseSerialization outStream;
-    auto ret = GetUbseNodeInfoOffset(info, outStream);
+    auto ret = UbseNodeInfoToBuffer(info, buffer, size);
     if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Ubse serialize node info data failed";
+        UBSE_LOG_ERROR << "Ubse serialize node info data failed, " << FormatRetCode(ret);
         return ret;
     }
-    size = outStream.GetLength();
-    buffer = outStream.GetBuffer(true);
     return UBSE_OK;
 }
 
 uint32_t SerializeUbseNodeList(std::vector<UbseNodeInfo> infos, uint8_t*& buffer, size_t& size)
 {
-    UbseResult ret = UBSE_OK;
-    UbseSerialization outStream;
-    outStream << (right_v<size_t>(infos.size()));
-    for (size_t i = 0; i < infos.size(); i++) {
-        UbseSerialization item;
-        ret = GetUbseNodeInfoOffset(infos[i], item);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "Ubse serialize node info list[" << i << "]  failed, " << FormatRetCode(ret);
-            return ret;
-        }
-        outStream << item;
-        if (!outStream.Check()) {
-            UBSE_LOG_ERROR << "Ubse serialize node info list[" << i << "]  failed, " << FormatRetCode(ret);
-            return UBSE_ERROR;
-        }
+    auto ret = UbseNodeInfoListToBuffer(infos, buffer, size);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "Ubse serialize node info list failed, " << FormatRetCode(ret);
+        return ret;
     }
-    size = outStream.GetLength();
-    buffer = outStream.GetBuffer(true);
     return UBSE_OK;
 }
 
 uint32_t SerializeDevDirConnectInfo(std::map<std::string, PhysicalLink>& devDirConnectInfo, uint8_t*& buffer,
                                     size_t& size)
 {
-    UbseResult ret = UBSE_OK;
-    UbseSerialization outStream;
-    outStream << (right_v<size_t>(devDirConnectInfo.size()));
-    for (auto& physicalLinkInfo : devDirConnectInfo) {
-        std::string linkId = physicalLinkInfo.first;
-        PhysicalLink physicalLink = physicalLinkInfo.second;
-        outStream << linkId << physicalLink.slotId << physicalLink.chipId << physicalLink.portId
-                  << physicalLink.interfaceName << physicalLink.peerSlotId << physicalLink.peerChipId
-                  << physicalLink.peerPortId << physicalLink.peerInterfaceName << enum_v(physicalLink.linkStatus);
-        if (!outStream.Check()) {
-            UBSE_LOG_ERROR << "Ubse serialize devDirConnectInfo failed, " << FormatRetCode(ret);
-            return UBSE_ERROR;
-        }
-    }
-    size = outStream.GetLength();
-    buffer = outStream.GetBuffer(true);
-    return UBSE_OK;
-}
-
-// 通用IP数据验证和复制函数
-template <typename IpAddrType>
-UbseResult ValidateAndCopyIpData(const std::vector<uint8_t>& srcData, IpAddrType& destAddr, size_t expectedSize,
-                                 const char* ipTypeName)
-{
-    if (srcData.size() != expectedSize) {
-        UBSE_LOG_ERROR << ipTypeName << " address size mismatch. Expected: " << expectedSize
-                       << ", Got: " << srcData.size();
-        return UBSE_ERROR;
-    }
-
-    std::copy(srcData.begin(), srcData.end(), destAddr.addr);
-    return UBSE_OK;
-}
-
-UbseResult SetUbseIpAddr(UbseDeSerialization& inStream, UbseIpAddr& addr)
-{
-    std::vector<uint8_t> ipData{};
-
-    // 读取IP类型
-    inStream >> enum_v(addr.type);
-    if (!inStream.Check()) {
-        UBSE_LOG_ERROR << "Failed to deserialize IP type.";
-        return UBSE_ERROR;
-    }
-
-    // 读取IP数据
-    inStream >> ipData;
-    if (!inStream.Check()) {
-        UBSE_LOG_ERROR << "Failed to deserialize IP address data.";
-        return UBSE_ERROR;
-    }
-
-    // 根据类型验证和复制数据
-    switch (addr.type) {
-        case UbseIpType::UBSE_IP_V4:
-            return ValidateAndCopyIpData(ipData, addr.ipv4, IPV4_LENGTH, "IPv4");
-
-        case UbseIpType::UBSE_IP_V6:
-            return ValidateAndCopyIpData(ipData, addr.ipv6, IPV6_LENGTH, "IPv6");
-
-        default:
-            UBSE_LOG_ERROR << "Unsupported IP type: " << static_cast<int>(addr.type);
-            return UBSE_ERROR;
-    }
-}
-
-UbseResult ParseIpList(UbseDeSerialization& inStream, UbseNodeInfo& info)
-{
-    // 数组类型simpo先获取元素个数
-    size_t itemNum = 0;
-    inStream >> itemNum;
-    if (!inStream.Check()) {
-        UBSE_LOG_ERROR << "Ubse deserialize itemNum failed";
-        return UBSE_ERROR;
-    }
-    if (itemNum > MAX_IP_ADDR_NUM) {
-        UBSE_LOG_ERROR << "Ubse deserialize ip addr num exceed limit, itemNum=" << itemNum;
-        return UBSE_ERROR_INVAL;
-    }
-
-    UbseResult ret = UBSE_OK;
-    std::vector<UbseIpAddr> ipAddrVec{};
-    for (size_t i = 0; i < itemNum; i++) {
-        // 设置子元素
-        UbseDeSerialization item;
-        inStream >> item;
-        UbseIpAddr ipAddr{};
-        ret = SetUbseIpAddr(item, ipAddr);
-        if (!inStream.Check() || ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "Ubse deserialize ubse ip addr vec failed, " << FormatRetCode(ret);
-            return ret;
-        }
-        ipAddrVec.push_back(ipAddr);
-    }
-    info.ipList = ipAddrVec;
-    return UBSE_OK;
-}
-
-uint32_t ParseNumaInfo(UbseDeSerialization& inStream, UbseNodeInfo& nodeInfo)
-{
-    size_t itemNum = 0;
-    inStream >> itemNum;
-    if (!inStream.Check()) {
-        UBSE_LOG_ERROR << "Ubse deserialize itemNum failed";
-        return UBSE_ERROR;
-    }
-    for (size_t i = 0; i < itemNum; i++) {
-        UbseDeSerialization item;
-        inStream >> item;
-        UbseNumaLocation location{};
-        item >> location.nodeId >> location.numaId;
-        if (!item.Check()) {
-            UBSE_LOG_ERROR << "Ubse deserialize numa location failed";
-            return UBSE_ERROR;
-        }
-        UbseNumaInfo info{};
-        info.location = location;
-        item >> info.socketId >> info.bindCore >> info.size >> info.freeSize >> info.nr_hugepages_2M >>
-            info.free_hugepages_2M >> info.timestamp >> info.nr_hugepages_1G >> info.free_hugepages_1G >>
-            info.mempool_total >> info.mempool_used >> info.mempool_available_cleared >>
-            info.mempool_available_uncleared >> info.nr_hugepages_512M >> info.free_hugepages_512M;
-        if (!item.Check()) {
-            UBSE_LOG_ERROR << "Ubse deserialize numa info vec failed";
-            return UBSE_ERROR;
-        }
-        nodeInfo.numaInfos[location] = info;
-    }
-    return UBSE_OK;
-}
-
-uint32_t ParseCpuInfo(UbseDeSerialization& inStream, UbseNodeInfo& nodeInfo)
-{
-    errno_t cpyRet = 0;
-    size_t itemNum = 0;
-    inStream >> itemNum;
-    if (!inStream.Check()) {
-        UBSE_LOG_ERROR << "Ubse deserialize itemNum failed";
-        return UBSE_ERROR;
-    }
-    for (size_t i = 0; i < itemNum; i++) {
-        UbseDeSerialization item;
-        inStream >> item;
-        UbseCpuLocation location{};
-        item >> location.nodeId >> location.chipId;
-        UbseCpuInfo info{};
-        item >> info.slotId;
-        item >> info.socketId; // key里面为lcne的chipid，值里面有socketid也有lcne的chipid
-        std::string primaryEid;
-        item >> primaryEid;
-        cpyRet = strcpy_s(info.primaryEid, sizeof(info.primaryEid), primaryEid.c_str());
-        if (cpyRet != EOK) {
-            UBSE_LOG_ERROR << "cpy primary eid failed, ErrorCode=" << cpyRet;
-            return cpyRet;
-        }
-        item >> info.chipId >> info.dieId >> info.eid >> info.guid >> info.busNodeCna;
-        size_t portNum = 0;
-        item >> portNum;
-        if (!item.Check()) {
-            UBSE_LOG_ERROR << "Ubse deserialize cpu info vec failed";
-            return UBSE_ERROR;
-        }
-        for (size_t j = 0; j < portNum; j++) {
-            UbseDeSerialization port;
-            item >> port;
-            UbsePortInfo portInfo{};
-            port >> portInfo.portId >> portInfo.ifName >> portInfo.portRole >> enum_v(portInfo.portStatus) >>
-                portInfo.portCna >> portInfo.urmaEid >> portInfo.remoteSlotId >> portInfo.remoteChipId >>
-                portInfo.remoteDieId >> portInfo.remoteIfName >> portInfo.remotePortId;
-            if (!item.Check()) {
-                UBSE_LOG_ERROR << "Ubse deserialize portInfo failed";
-                return UBSE_ERROR;
-            }
-            info.portInfos[portInfo.portId] = portInfo;
-        }
-        nodeInfo.cpuInfos[location] = info;
+    auto ret = DevDirConnectMapToBuffer(devDirConnectInfo, buffer, size);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "Ubse serialize devDirConnectInfo failed, " << FormatRetCode(ret);
+        return ret;
     }
     return UBSE_OK;
 }
 
 uint32_t ParseNodeInfo(UbseNodeInfo& info, UbseDeSerialization& inStream)
 {
-    inStream >> info.nodeId >> info.slotId;
-    std::string bondingEid;
-    inStream >> bondingEid;
-    auto cpyRet = strcpy_s(info.bondingEid, sizeof(info.bondingEid), bondingEid.c_str());
-    if (cpyRet != EOK) {
-        UBSE_LOG_ERROR << "cpy bonding eid failed, ErrorCode=" << cpyRet;
-        return cpyRet;
+    if (!UbseNodeInfoDe(inStream, info) || !inStream.Check()) {
+        UBSE_LOG_ERROR << "Ubse deserialize node info failed";
+        return UBSE_ERROR;
     }
-    inStream >> info.hostName;
-    inStream >> info.comIp;
-    inStream >> info.guid;
-    inStream >> enum_v(info.allocator);
-    inStream >> info.pmdMapping;
-    inStream >> info.blockSize;
-    inStream >> info.nodeMaxLendGb;
-    if (!inStream.Check()) {
-        UBSE_LOG_WARN << "node info missing nodeMaxLendGb, likely old-version peer, nodeId=" << info.nodeId;
-        return UBSE_ERROR_DESERIALIZE_FAILED;
-    }
-    UbseDeSerialization ipAddrOffset;
-    UbseDeSerialization numaInfoOffset;
-    UbseDeSerialization cpuInfoOffset;
-    inStream >> ipAddrOffset >> numaInfoOffset >> cpuInfoOffset;
-    inStream >> enum_v(info.localState) >> enum_v(info.clusterState);
-    inStream >> info.eventMessage >> info.isLender >> enum_v(info.sysSentryState) >> enum_v(info.obmmState);
-    auto ret = ParseIpList(ipAddrOffset, info);
-    ret |= ParseNumaInfo(numaInfoOffset, info);
-    ret |= ParseCpuInfo(cpuInfoOffset, info);
-    return ret;
+    return UBSE_OK;
 }
 
 uint32_t DeSerializeUbseNode(UbseNodeInfo& info, uint8_t* buffer, size_t size)
 {
-    UbseDeSerialization inStream(buffer, size);
-    if (!inStream.Check()) {
-        UBSE_LOG_ERROR << "Deserialize mem node info failed";
-        return UBSE_ERROR;
+    auto ret = UbseNodeInfoFromBuffer(info, buffer, size);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "Ubse deserialize node info failed, " << FormatRetCode(ret);
+        return ret;
     }
-    return ParseNodeInfo(info, inStream);
+    return UBSE_OK;
 }
 
 uint32_t DeSerializeUbseNodeList(std::vector<UbseNodeInfo>& infos, uint8_t* buffer, size_t size)
 {
-    UbseResult ret = UBSE_OK;
-    UbseDeSerialization inStream(buffer, size);
-    size_t num = 0;
-    inStream >> num;
-    if (!inStream.Check()) {
-        return UBSE_ERROR;
-    }
-    // num来自对端报文，限制预分配上限，避免异常超大值触发内存分配失败
-    constexpr size_t MAX_NODE_INFO_RESERVE = 1024;
-    infos.reserve(std::min(num, MAX_NODE_INFO_RESERVE));
-    for (size_t i = 0; i < num; i++) {
-        UbseDeSerialization item;
-        inStream >> item;
-        UbseNodeInfo info{};
-        ret = ParseNodeInfo(info, item);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "Ubse deserialize node info list[" << i << "]  failed, " << FormatRetCode(ret);
-            return ret;
-        }
-        infos.push_back(info);
-        if (!inStream.Check()) {
-            UBSE_LOG_ERROR << "Ubse deserialize node info list[" << i << "]  failed, " << FormatRetCode(ret);
-            return UBSE_ERROR;
-        }
+    auto ret = UbseNodeInfoListFromBuffer(infos, buffer, size);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "Ubse deserialize node info list failed, " << FormatRetCode(ret);
+        return ret;
     }
     return UBSE_OK;
 }
@@ -1322,29 +996,10 @@ uint32_t DeSerializeUbseNodeList(std::vector<UbseNodeInfo>& infos, uint8_t* buff
 uint32_t DeSerializeDevDirConnectInfo(std::map<std::string, PhysicalLink>& devDirConnectInfo, uint8_t* buffer,
                                       size_t size)
 {
-    UbseResult ret = UBSE_OK;
-    UbseDeSerialization inStream(buffer, size);
-    // map大小
-    size_t num = 0;
-    inStream >> num;
-    if (!inStream.Check()) {
-        return UBSE_ERROR;
-    }
-    for (size_t i = 0; i < num; i++) {
-        std::string linkId;
-        inStream >> linkId;
-        if (!inStream.Check()) {
-            return UBSE_ERROR;
-        }
-        auto& physicalLink = devDirConnectInfo[linkId];
-        inStream >> physicalLink.slotId >> physicalLink.chipId >> physicalLink.portId >> physicalLink.interfaceName >>
-            physicalLink.peerSlotId >> physicalLink.peerChipId >> physicalLink.peerPortId >>
-            physicalLink.peerInterfaceName;
-        inStream >> enum_v(physicalLink.linkStatus);
-        if (!inStream.Check()) {
-            UBSE_LOG_ERROR << "Ubse deserialize node info list[" << i << "]  failed, " << FormatRetCode(ret);
-            return UBSE_ERROR;
-        }
+    auto ret = DevDirConnectMapFromBuffer(devDirConnectInfo, buffer, size);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "Ubse deserialize devDirConnectInfo failed, " << FormatRetCode(ret);
+        return ret;
     }
     return UBSE_OK;
 }

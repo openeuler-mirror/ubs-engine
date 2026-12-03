@@ -356,11 +356,7 @@ private:
     // createRet: 创建失败时的 ubse 返回码(供调用方区分容量不足类错误触发拆分 fallback)
     bool CreateNumaDebt(pid_t pid, uint64_t need, int srcNumaId, const std::string& debtId, uint64_t roundNum,
                         CreatedDebtInfo& out, uint32_t& createRet);
-    // updateLedger=false: 调用方(借用提交段)持缓存锁, 台账镜像须由其在锁外补记, 见 UpdateMigrateLedgerMirror
-    int RmrsMigrateToNumas(pid_t pid, const std::string& debtId, const def::MigrateOutGroups& groups,
-                           bool updateLedger = true);
-    // migrate_out 成功后的台账镜像回填: 整 pid 覆盖分组声明, 迁回(全零目标)声明等价清空该 pid 行
-    void UpdateMigrateLedgerMirror(pid_t pid, const def::MigrateOutGroups& groups);
+    int RmrsMigrateToNumas(pid_t pid, const std::string& debtId, const def::MigrateOutGroups& groups);
 
     bool CheckPidTimeoutSlots(pid_t pid, def::BorrowState& borrow, uint64_t roundNum);
     uint32_t DoReturnDebtOnce(pid_t pid, const def::ReturnRequestItem& item, ReturnScene scene,

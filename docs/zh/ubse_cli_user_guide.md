@@ -39,6 +39,7 @@ sudo -u ubse ubsectl [-h | --help] COMMAND TYPE [-h | --help][OPTIONS]
 | delete  | 从UBSE中删除资源      |
 | change  | 修改UBSE中的信息或资源   |
 | display | 查看UBSE中的信息或资源   |
+| check   | 检查UBSE中信息或资源的健康状态 |
 | attach  | 在UBSE中绑定资源      |
 | detach  | 从UBSE中解绑资源      |
 
@@ -450,9 +451,9 @@ $ ubsectl display memory -t node_borrow
 --------------------------------------------
 borrow_node   lend_node        size   
 --------------------------------------------
-node-1(1)     node-2(2)        450   
-node-1(1)     node-3(3)        450   
-node-4(4)     node-3(3)        100   
+node-1(1)     node-2(2)        512   
+node-1(1)     node-3(3)        512   
+node-4(4)     node-3(3)        128   
 --------------------------------------------
 ```
 
@@ -495,9 +496,9 @@ $ ubsectl display memory -t node_lend
 --------------------------------------------
 lend_node     borrow_node      size   
 --------------------------------------------
-node-1(1)     node-2(2)        450   
-node-1(1)     node-3(3)        450   
-node-4(4)     node-3(3)        100   
+node-1(1)     node-2(2)        512   
+node-1(1)     node-3(3)        512   
+node-4(4)     node-3(3)        128   
 --------------------------------------------
 ```
 
@@ -540,8 +541,8 @@ ubsectl只能在root，ubse用户中运行，可管理所有内存资源。
 | type        | 内存借用的类型                                                | 可选值：[ numa \| fd \| share ]                                                                                                                     |
 | borrow_node | 借入节点信息。例：computer1(1)<br>节点信息由2部分组成：<br>1.括号前部分：主机名<br>2.括号内部分：节点的槽位号 | 字符串                                                                                                                                       |
 | lend_node   | 借出节点信息。例：computer1(1)<br/>节点信息由2部分组成：<br/>1.括号前部分：主机名<br/>2.括号内部分：节点的槽位号 | 字符串                                                                                                                                       |
-| lend_numa | 借出NUMA信息。例：1(216)<br/>NUMA信息由2部分组成：<br/>1.括号前部分：numaId<br/>2.括号内部分：socketId | 字符串                                                                                                                                       |
-| lend_size   | NUMA节点的借用内存总量，单位: MB                             | 整数                                                                                                                                        |
+| lend_numa | 借出numa信息。例：1(216)<br/>numa信息由2部分组成：<br/>1.括号前部分：numaId<br/>2.括号内部分：socketId | 字符串                                                                                                                                       |
+| lend_size   | 借用内存总量，单位: MB                                     | 整数，一般为128的整数倍（如128、256、1280）                                                                                                 |
 | status      | 借用状态                                                    | 可选值：<br>done：借用完成<br>exporting：借出节点正在执行导出<br>importing：代入节点正在执行导入<br>unexporting：借出节点正在取消导出<br>unimporting：代入节点正在取消导入<br>abnormal：删除导入失败，账本与实际状态不一致，清理占用后重试归还<br>fault：当次借用请求出现故障 |
 | handle | 资源操作句柄<br/>句柄含义：<br/>NUMA类型：远端numaId<br/>fd、share类型：内存块标识信息集合 | numa-id: 整数<br/>mem-ids: 整数数组，用`,`分隔                                                                                                        |
 
@@ -554,17 +555,17 @@ ubsectl只能在root，ubse用户中运行，可管理所有内存资源。
     ------------------------------------------------------------------------------------------------
     name         type    borrow_node   lend_node   lend_numa   lend_size       status       handle    
     ------------------------------------------------------------------------------------------------
-    memory1      numa    node-1(1)     node-3(3)   1(216)      100             done         5
-    memory2      share   node-1(1)     node-3(3)   1(216)      200             done         1,2
-    memory2      share   node-2(2)     node-3(3)   1(216)      1200            done         3,4
-    memory3      share                 node-3(3)   1(216)      1200            done         -
-    memory4      numa    node-2(2)     node-3(3)   1(216)      1300            exporting    -
-    memory5      fd      node-1(1)     node-3(3)   1(216)      1400            importing    -
-    memory6      numa                  node-3(3)   1(216)      1300            unexporting  -
-    memory7      fd      node-1(1)     node-3(3)   1(216)      1400            unimporting  -
-    memory8      numa    node-2(2)     -(3)        1(216)      1500            fault        5,6,7
-    memory9      fd      -(2)          node-3(3)   1(216)      1500            fault        -
-    memory10     share   node-1(1)     -(3)        1(216)      1200            fault        8,9
+    memory1      numa    node-1(1)     node-3(3)   1(216)      128             done         5
+    memory2      share   node-1(1)     node-3(3)   1(216)      256             done         1,2
+    memory2      share   node-2(2)     node-3(3)   1(216)      1280            done         3,4
+    memory3      share                 node-3(3)   1(216)      1280            done         -
+    memory4      numa    node-2(2)     node-3(3)   1(216)      1408            exporting    -
+    memory5      fd      node-1(1)     node-3(3)   1(216)      1536            importing    -
+    memory6      numa                  node-3(3)   1(216)      1408            unexporting  -
+    memory7      fd      node-1(1)     node-3(3)   1(216)      1536            unimporting  -
+    memory8      numa    node-2(2)     -(3)        1(216)      1536            fault        5,6,7
+    memory9      fd      -(2)          node-3(3)   1(216)      1536            fault        -
+    memory10     share   node-1(1)     -(3)        1(216)      1280            fault        8,9
     ------------------------------------------------------------------------------------------------
     ```
 
@@ -927,15 +928,16 @@ ubsectl change process-mem (-p <pid> | -n <name>) -s <size> -r <remote-ratio>
 |------|------|------|
 | -p<br/>--pid | 与 -n 二选一，目标进程的PID | 整数，范围 1 ~ 4194304 |
 | -n<br/>--name | 与 -p 二选一，目标进程名（comm），匹配所有同名进程 | 字符串，最长 15 字符，仅含字母/数字/点/冒号/下划线/连字符 |
-| -s<br/>--size | 必选，进程期望最大内存大小 | 格式为数字+单位(B/K/M/G，按1024换算)，支持最多两位小数，范围 128M ~ 32G，如 512M、1G、1.5G |
-| -r<br/>--remote-ratio | 必选，远端内存占比上限 | 小数，范围 0.0 ~ 1.0 |
+| -s<br/>--size | 必选，进程期望最大内存大小 | 格式为数字+单位(B/K/M/G，按1024换算)，支持最多两位小数，范围 128M~32G，如 512M、1G、1.5G |
+| -r<br/>--remote-ratio | 必选，远端内存占比上限 | 小数，范围 0.0-1.0，最多支持两位小数（如 0.25、0.75） |
 
 **约束限制**
 
-1. ubsectl只能在root、ubse用户中运行。
+1. ubsectl只能在root，ubse用户中运行。
 2. 需要目标节点的 process_mem 插件正常启动，否则配置无法生效。
 3. -p 与 -n 互斥，必须二选一。
 4. 当进程已有子进程时，子进程会继承该配置。
+5. 若同一进程同时命中按名称（-n）配置和按PID（-p）配置，以PID配置为准，此时 `display process-mem -t proc_detail` 中该进程的 name 显示为 N/A。
 
 **输出信息说明**
 
@@ -956,10 +958,10 @@ ubsectl change process-mem (-p <pid> | -n <name>) -s <size> -r <remote-ratio>
 2. 按进程名配置（匹配当前节点所有同名进程）。
 
     ```bash
-    $ ubsectl change process-mem -n myapp -s 512M -r 0.3
+    $ ubsectl change process-mem -n myapp -s 512M -r 0.35
     Name: myapp
     Size: 0.5G
-    RemoteRatio: 0.30
+    RemoteRatio: 0.35
     Set process-mem config successfully
     ```
 
@@ -1091,7 +1093,7 @@ ubsectl display topo -t <OPTIONS>
 
 | 字段名     | 字段描述        | 字段取值    |
 |---------|-------------|---------|
-| -t      | 必选，根据节点类型过滤 | 可取值：[ cpu ] |
+| -t<br/>--type | 必选，根据节点类型过滤 | 可取值：[ cpu ] |
 
 **约束限制**
 
@@ -1583,8 +1585,7 @@ ubsectl create urma-qos -p <priority> -c <cir>
 2. --pri和--cir参数必须同时提供，且数量必须匹配。
 3. 优先级配置数量最多为2组（即最多两个优先级）。
 4. 不允许配置重复的优先级。
-5. CLOS组网模式不支持-n参数。
-6. 不支持修改，需执行`ubsectl delete urma-qos`删除后重新创建。
+5. 不支持修改，需执行`ubsectl delete urma-qos`删除后重新创建。
 
 **输出信息说明**
 
@@ -1594,7 +1595,6 @@ ubsectl create urma-qos -p <priority> -c <cir>
 
 | 错误信息 | 说明 |
 |---------|------|
-| ERROR: CLOS networking does not support -n option. | CLOS组网模式不支持指定节点。 |
 | ERROR: Both --pri and --cir are required. | --pri和--cir参数必须同时提供。 |
 | ERROR: Invalid priority or bandwidth value. | 优先级或带宽值无效。 |
 | ERROR: Priority must be 0 or 1. | 优先级必须是0或1。 |
@@ -1647,7 +1647,6 @@ ubsectl delete urma-qos
 **约束限制**
 
 1. ubsectl只能在root、ubse用户中运行。
-2. CLOS组网模式不支持-n参数。
 
 **输出信息说明**
 
@@ -1657,7 +1656,6 @@ ubsectl delete urma-qos
 
 | 错误信息 | 说明 |
 |---------|------|
-| ERROR: CLOS networking does not support -n option. | CLOS组网模式不支持指定节点。 |
 | ERROR: Failed to access UBM interface, please check UBM service status. | 无法访问UBM接口，请检查UBM服务状态。 |
 
 **示例**
@@ -1686,7 +1684,6 @@ ubsectl display urma-qos
 **约束限制**
 
 1. ubsectl只能在root、ubse用户中运行。
-2. CLOS组网模式不支持-n参数。
 
 **输出信息说明**
 
@@ -1699,7 +1696,6 @@ ubsectl display urma-qos
 
 | 错误信息 | 说明 |
 |---------|------|
-| ERROR: CLOS networking does not support -n option. | CLOS组网模式不支持指定节点。 |
 | ERROR: No ETS QoS priority groups has been created, please run: ubsectl create urma-qos. | 未创建ETS QoS优先级组，请先执行创建命令。 |
 | ERROR: Failed to access UBM interface, please check UBM service status. | 无法访问UBM接口，请检查UBM服务状态。 |
 | ERROR: Failed to create ETS QoS template, No ETS QoS template exists. | 创建ETS QoS模板失败，不存在ETS QoS模板。 |

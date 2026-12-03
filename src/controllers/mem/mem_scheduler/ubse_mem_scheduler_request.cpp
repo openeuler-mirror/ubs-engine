@@ -11,6 +11,8 @@
  */
 #include "ubse_mem_scheduler_request.h"
 
+#include <algorithm>
+
 #include "ubse_logger.h"
 #include "ubse_math_util.h"
 #include "ubse_mem_scheduler_node_manager.h"
@@ -207,16 +209,18 @@ SchedulerRequest SchedulerRequest::BuildFromShareBorrow(const adapter_plugins::m
     schedulerReq.requestSize_ = AlignRequestSize(
         req.size, GetRequestNodeBlockSize(schedulerReq.importNodeId_, schedulerReq.requestNodeId_, info));
     schedulerReq.provideNodes_ = req.providerList;
-    schedulerReq.params_["shmRegion"] = req.shmRegion;
 
     if (req.withAffinity.enableCreateWithAffinity) {
         schedulerReq.params_["affinitySocketId"] = static_cast<int>(req.withAffinity.affinitySocketId);
     }
 
-    schedulerReq.filterNames_ = {"ConfigConsistencyFilter", "LenderRoleFilter",  "ProviderFilter",
-                                 "NodeStateFilter",         "RegionFilter",      "LendCountFilter",
-                                 "TopoReachabilityFilter",  "MaxLentSizeFilter", "SharedPoolFilter",
-                                 "FreeMemoryFilter"};
+    schedulerReq.filterNames_ = {"ConfigConsistencyFilter", "LenderRoleFilter", "ProviderFilter",
+                                 "NodeStateFilter",         "LendCountFilter",  "TopoReachabilityFilter",
+                                 "MaxLentSizeFilter",       "SharedPoolFilter", "FreeMemoryFilter"};
+    if (!req.isMigrate) {
+        schedulerReq.params_["shmRegion"] = req.shmRegion;
+        schedulerReq.filterNames_.emplace_back("RegionFilter");
+    }
     if (!req.providerList.empty()) {
         schedulerReq.filterNames_.emplace_back("RequestedProvidersFilter");
     }

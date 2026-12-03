@@ -37,9 +37,6 @@ constexpr size_t MAX_MEM_DESC_COUNT = 2000; // 查询内存信息列表返回的
 
 static UbseMemStage ShmStageWithMigration(const std::string& name, UbseMemStage stage)
 {
-    if (stage != UbseMemStage::UBSE_CREATING && stage != UbseMemStage::UBSE_EXIST) {
-        return stage;
-    }
     UbseMemShmMigrateSession session{};
     if (!UbseMemShmMigrateSessionManager::GetInstance().ReadSessionSnapshot(name, session)) {
         return stage;

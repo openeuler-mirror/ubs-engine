@@ -14,6 +14,7 @@
 #include <cerrno>
 #include <cstring>
 
+#include "ubse_conf.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
 
@@ -207,6 +208,38 @@ void ProcessMemPidConfigManager::QueryProcMemConfigCallback(const std::string& k
     }
     auto configs = static_cast<std::vector<def::ProcessMemNewConfigInfo>*>(ctx);
     configs->push_back(config);
+}
+
+uint64_t ProcessMemPidConfigManager::LoadUIntConfig(const std::string& section, const std::string& key,
+                                                    uint64_t defaultVal, uint64_t minVal, uint64_t maxVal,
+                                                    const std::string& unit)
+{
+    uint64_t value = defaultVal;
+    const auto ret = ubse::config::UbseGetULong(section, key, value);
+    if (ret != UBSE_OK) {
+        // 框架不改写入参, 此处显式回退默认值并打印, 避免读取失败时插件日志无任何提示
+        UBSE_LOG_WARN << "[process_mem] config invalid: " << key << " missing or invalid value, "
+                      << ubse::log::FormatRetCode(ret) << ", fallback to default " << defaultVal << unit;
+        return defaultVal;
+    }
+    if (value < minVal || value > maxVal) {
+        UBSE_LOG_WARN << "[process_mem] config invalid: " << key << "=" << value << unit << " out of range [" << minVal
+                      << ", " << maxVal << "], fallback to default " << defaultVal << unit;
+        return defaultVal;
+    }
+    return value;
+}
+
+bool ProcessMemPidConfigManager::LoadBoolConfig(const std::string& section, const std::string& key, bool defaultVal)
+{
+    bool value = defaultVal;
+    const auto ret = ubse::config::UbseGetBool(section, key, value);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_WARN << "[process_mem] config invalid: " << key << " missing or invalid value, "
+                      << ubse::log::FormatRetCode(ret) << ", fallback to default " << (defaultVal ? "true" : "false");
+        return defaultVal;
+    }
+    return value;
 }
 
 } // namespace process_mem::manager

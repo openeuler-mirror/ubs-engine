@@ -670,9 +670,14 @@ void RunP0CliTopoCpuLinkChange01(ubse::it::infra::ItCluster& cluster)
     EXPECT_UBSE_OK(cluster.GetNode("2").NotifyLinkUpDown(true, "400GUB2/2/2"));
 
     // 查询拓扑 CLI，校验 1-2 链路 down（链路减少一条）
-    std::vector<ubse::it::infra::ItTopoCpuLink> topoLinks;
-    EXPECT_IT_OK(cluster.GetCliInvoker("1").QueryTopoCpu(topoLinks));
-    EXPECT_EQ(topoLinks.size(), 11);
+    // link-down 事件上报后引擎拓扑异步收敛, 轮询等待, 避免时序竞态导致偶发失败
+    auto ret = ubse::it::infra::ItWaitHelper::WaitForCondition(
+        [&]() -> bool {
+            std::vector<ubse::it::infra::ItTopoCpuLink> topoLinks;
+            return cluster.GetCliInvoker("1").QueryTopoCpu(topoLinks) == UBSE_OK && topoLinks.size() == 11;
+        },
+        10000);
+    EXPECT_UBSE_OK(ret) << "1-2 link should be down (topoLinks.size() should converge to 11)";
 
     // 恢复断链, 1、2 节点分别上报 link-up
     cluster.GetNode("1").ClearLinkDowns();
@@ -680,9 +685,14 @@ void RunP0CliTopoCpuLinkChange01(ubse::it::infra::ItCluster& cluster)
     EXPECT_UBSE_OK(cluster.GetNode("1").NotifyLinkUpDown(false, "400GUB1/2/2"));
     EXPECT_UBSE_OK(cluster.GetNode("2").NotifyLinkUpDown(false, "400GUB2/2/2"));
 
-    // 再次查询拓扑 CLI，校验 1-2 链路恢复 up（链路增加一条）
-    EXPECT_IT_OK(cluster.GetCliInvoker("1").QueryTopoCpu(topoLinks));
-    EXPECT_EQ(topoLinks.size(), 12);
+    // 再次查询拓扑 CLI，校验 1-2 链路恢复 up（链路增加一条）, 同样轮询等待收敛
+    ret = ubse::it::infra::ItWaitHelper::WaitForCondition(
+        [&]() -> bool {
+            std::vector<ubse::it::infra::ItTopoCpuLink> topoLinks;
+            return cluster.GetCliInvoker("1").QueryTopoCpu(topoLinks) == UBSE_OK && topoLinks.size() == 12;
+        },
+        10000);
+    EXPECT_UBSE_OK(ret) << "1-2 link should be up (topoLinks.size() should converge to 12)";
 }
 
 // P1-CliTopoCpu-LinkOneNodeOnline-01: 链路一端节点在线, 另一侧节点离线

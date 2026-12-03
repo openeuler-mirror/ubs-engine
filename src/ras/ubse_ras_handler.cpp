@@ -967,6 +967,11 @@ UbseResult HandlePanicAndRebootFaultPreSet(ALARM_FAULT_TYPE faultType, const std
         UBSE_LOG_WARN << "Publish panic and reboot fault local event failed, eventId="
                       << panicAndRebootFaultLocalEventId << ", eventMsg=" << eventMsg << ", " << FormatRetCode(ret);
     }
+    std::string shmMigrateFaultLocalEventId = "UbseShmMigrateFaultLocalEvent";
+    if (ret = ubse::event::UbsePubEvent(shmMigrateFaultLocalEventId, eventMsg); ret != UBSE_OK) {
+        UBSE_LOG_WARN << "Publish shm migrate fault local event failed, eventId=" << shmMigrateFaultLocalEventId
+                      << ", eventMsg=" << eventMsg << ", " << FormatRetCode(ret);
+    }
     SwitchRoleWhenMasterFault(faultNodeId);
 
     UbseRoleInfo roleInfo;
@@ -1163,10 +1168,15 @@ UbseResult HandleCnaAndEidMsg(const std::string& faultInfo, std::string& faultNo
         UBSE_LOG_ERROR << "split panic sysSentry msg fail, faultInfo=" << faultInfo;
         return UBSE_RAS_PANIC_REBOOT_MSG_INVALID;
     }
+    // 双路解析：优先EID（urma通道），解析失败或eid为空时降级用CNA（uvb通道）
     faultNodeId = QueryNodeIdByEid(eid);
+    if (!faultNodeId.empty() && IsDigitString(faultNodeId)) {
+        return UBSE_OK;
+    }
+    faultNodeId = QueryNodeIdByCna(cna);
     if (faultNodeId.empty() || !IsDigitString(faultNodeId)) {
-        UBSE_LOG_ERROR << "query node id by eid fail, please check lcne, eid=" << eid;
-        return UBSE_RAS_ERROR_QUERY_NODE_BY_EID;
+        UBSE_LOG_ERROR << "query node id by eid and cna fail, eid=" << eid << ", cna=" << cna;
+        return UBSE_RAS_ERROR_QUERY_NODE_BY_CNA;
     }
     return UBSE_OK;
 }
@@ -1201,6 +1211,43 @@ std::string QueryNodeIdByEid(const std::string& eid)
         return "";
     }
     return eids[lowerEid];
+}
+
+std::string QueryNodeIdByCna(const std::string& cna)
+{
+    if (cna.empty()) {
+        return "";
+    }
+    // 数据源为node controller的集群节点信息（各节点本地收集busNodeCna后集群同步）。
+    // 注意：mti的GetClusterCpuTopo仅包含本机设备，无法解析远端节点CNA
+    auto nodes = UbseNodeController::GetInstance().GetAllNodes();
+    std::set<std::string> matchNodeIds;
+    for (const auto& nodeInfoPair : nodes) {
+        for (const auto& cpuInfoPair : nodeInfoPair.second.cpuInfos) {
+            if (std::to_string(cpuInfoPair.second.busNodeCna) == cna) {
+                matchNodeIds.insert(nodeInfoPair.first);
+            }
+        }
+    }
+    if (matchNodeIds.empty()) {
+        UBSE_LOG_WARN << "Query node id by cna not found, cna=" << cna;
+        for (const auto& nodeInfoPair : nodes) {
+            for (const auto& cpuInfoPair : nodeInfoPair.second.cpuInfos) {
+                UBSE_LOG_INFO << "Cluster cna nodeId map: nodeId=" << nodeInfoPair.first
+                              << ", cna=" << std::to_string(cpuInfoPair.second.busNodeCna);
+            }
+        }
+        return "";
+    }
+    if (matchNodeIds.size() > 1) {
+        // 同一CNA对应多个nodeId为异常，告警并取首个（set有序，取最小nodeId）
+        std::string conflictNodeIds;
+        for (const auto& nodeId : matchNodeIds) {
+            conflictNodeIds += nodeId + ",";
+        }
+        UBSE_LOG_WARN << "Same cna maps to multiple nodeIds, cna=" << cna << ", nodeIds=" << conflictNodeIds;
+    }
+    return *matchNodeIds.begin();
 }
 
 UbseResult UbseRasHandler::RegisterNodeHandler(const NodeHandlerType& handlerType, const NodeHandler& handler)

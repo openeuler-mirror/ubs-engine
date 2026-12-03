@@ -940,11 +940,11 @@ uint32_t UbseMemShmMigrateService::DataCopy(const UbseMemMigrateDataCopyReq& req
     if (check != UBSE_OK) {
         return check;
     }
-    // 不缓存 copy 结果；每次有效请求都重新映射并实际拷贝。
-    // self-import 引用本地物理 export，源按 CC 访问；普通 import 的远端源按 NC 访问。
+    const auto dstCacheable = local->req.ubseMemPrivData.cacheableFlag != 0;
+    const auto srcCacheable = local->realExe ? dstCacheable : true;
     const auto ret = UbseMmiInterface::GetInstance().ShmMigrateCopyExecutor(
         local->status.importResults[info.blockIndex].memId, local->exportObmmInfo[info.blockIndex].desc.length,
-        !local->realExe);
+        srcCacheable, dstCacheable);
     if (ret != UBSE_OK) {
         auto context = block.context ? *block.context : MakeSwitchContext(info);
         return CloseFailedOperation(info, context, ret);

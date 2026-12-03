@@ -27,7 +27,7 @@ using HandlerMap = std::vector<std::pair<std::string, AlarmFaultHandler>>;
 using NodeStateHandler = std::function<void(const std::string& faultInfo)>;
 using NodeHandler = std::function<UbseResult(const std::string& nodeId)>;
 
-constexpr std::array<char, 11> SPECIAL_CHAR_WHITE_LIST{'_', '{', '}', '\'', '\"', ':', '[', ']', ',', ' ', '-'};
+constexpr std::array<char, 12> SPECIAL_CHAR_WHITE_LIST{'_', '{', '}', '\'', '\"', ':', '[', ']', ',', ' ', '-', '.'};
 
 const std::string UBSE_RAS_FAULT_HANDLE_THREAD_POOL = "ubse_ras_fault_handle_thread_pool";
 const std::string UBSE_RAS_FAULT_HANDLE_RESULT_CLEAN_TIMER = "ubse_ras_fault_handle_result_clean_timer";
@@ -189,6 +189,7 @@ private:
 bool IsMemInitFinished();
 UbseResult HandleCnaAndEidMsg(const std::string& faultInfo, std::string& faultNodeId);
 std::string QueryNodeIdByEid(const std::string& eid);
+std::string QueryNodeIdByCna(const std::string& cna);
 UbseResult ReportAckToSysSentry(ALARM_FAULT_TYPE alarmFaultType, const std::string& message);
 void LogMemDebtInfoWithNode(ALARM_FAULT_TYPE faultType, const std::string& faultNode);
 void ClearFaultHandlerResult(const std::string& msgId);

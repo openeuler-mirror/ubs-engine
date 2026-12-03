@@ -19,6 +19,7 @@
 #include "ubse_conf.h"
 #include "ubse_context.h"
 #include "ubse_lcne_module.h"
+#include "ubse_node_controller.h"
 #include "ubse_os_util.h"
 #include "ubse_pointer_process.h"
 #include "ubse_ras_handler.h"

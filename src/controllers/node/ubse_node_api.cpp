@@ -20,6 +20,8 @@
 #include "ubse_node_api_convert.h"
 #include "ubse_node_controller.h"
 #include "ubse_node_controller_query_api.h"
+#include "ubse_node_payload_serial.h"
+#include "ubse_physical_link_serial.h"
 #include "ubse_serial_util.h"
 #include "ubse_smbios.h"
 #include "ubse_str_util.h"
@@ -214,40 +216,44 @@ uint32_t UbseNodeApi::UbseQueryClusterInfo(const UbseIpcMessage& req, const Ubse
     std::vector<UbseNodeInfo> nodeList;
     UbseClusterList(nodeList);
     std::unordered_map<std::string, std::string> roleMap = UbseGetRoleMap(context);
-    UbseSerialization ubseSerial;
-    ubseSerial << (right_v<std::size_t>(nodeList.size()));
-    // hostName(slotId), role, bondingEid;
+    std::vector<ClusterInfoEntry> entries;
+    entries.reserve(nodeList.size());
+    // hostName(slotId), role, bondingEid, guid 四串展示条目
     for (const auto& node : nodeList) {
         UBSE_LOG_INFO << "requestId=" << context.requestId << ", hostname=" << node.hostName
                       << ", slotId=" << node.slotId << ", clusterState=" << static_cast<uint32_t>(node.clusterState);
         bool isOnline = node.clusterState == UbseNodeClusterState::UBSE_NODE_SMOOTHING ||
                         node.clusterState == UbseNodeClusterState::UBSE_NODE_WORKING;
         std::string slotIdStr = std::to_string(node.slotId);
-        ubseSerial << ((!isOnline || node.hostName.empty() ? "-" : node.hostName) + "(" + slotIdStr + ")");
+        ClusterInfoEntry entry;
+        entry.hostSlotId = (!isOnline || node.hostName.empty() ? "-" : node.hostName) + "(" + slotIdStr + ")";
         if (!isOnline || UbseSmbios::GetInstance().IsClosType()) {
-            ubseSerial << "-";
+            entry.role = "-";
         } else {
             auto it = roleMap.find(slotIdStr);
-            if (it != roleMap.end()) {
-                ubseSerial << it->second;
-            } else {
-                ubseSerial << UBSE_ROLE_AGENT;
-            }
+            entry.role = it != roleMap.end() ? it->second : UBSE_ROLE_AGENT;
         }
-        ubseSerial << (UbseSmbios::GetInstance().IsClosType() ? "-" : node.bondingEid);
-        ubseSerial << (!isOnline || node.guid.empty() ? "-" : node.guid);
+        entry.bondingEid = UbseSmbios::GetInstance().IsClosType() ? "-" : node.bondingEid;
+        entry.guid = !isOnline || node.guid.empty() ? "-" : node.guid;
+        entries.push_back(entry);
     }
-    if (!ubseSerial.Check()) {
+    uint8_t* buffer = nullptr;
+    size_t size = 0;
+    if (ClusterInfoPayloadSer(entries, buffer, size) != UBSE_OK) {
         UBSE_LOG_ERROR << "requestId=" << context.requestId << ", Serialization of cluster response info failed";
         return UBSE_ERROR_SERIALIZE_FAILED;
     }
-    UbseIpcMessage res{ubseSerial.GetBuffer(), static_cast<uint32_t>(ubseSerial.GetLength())};
+    UbseIpcMessage res{buffer, static_cast<uint32_t>(size)};
     auto apiServerModule = UbseContext::GetInstance().GetModule<UbseApiServerModule>();
     if (apiServerModule == nullptr) {
         UBSE_LOG_ERROR << "requestId=" << context.requestId << ", Get api server module failed";
+        delete[] buffer;
+        buffer = nullptr;
         return UBSE_ERROR_NULLPTR;
     }
     auto ret = apiServerModule->SendResponse(UBSE_OK, context.requestId, res);
+    delete[] buffer;
+    buffer = nullptr;
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "requestId=" << context.requestId << ", ClusterInfoQuery response send failed,"
                        << FormatRetCode(ret);
@@ -514,44 +520,14 @@ UbseResult UbseNodeApi::Register()
     return UBSE_OK;
 }
 
-UbseResult GetPhysicalLinkOffset(CliPhysicalLink link, UbseSerialization& outStream)
-{
-    outStream << link.node << link.socketId << link.portId << link.interfaceName << link.peerNode << link.peerSocketId
-              << link.peerPortId << link.peerInterfaceName << link.linkId;
-    if (!outStream.Check()) {
-        UBSE_LOG_ERROR << "Ubse serialize cpu link info failed.";
-        return UBSE_ERROR;
-    }
-    return UBSE_OK;
-}
-
+// 兼容壳：委托 message/ubse_physical_link_serial 新层实现（与CLI侧DeSerializePhysicalLinks同commit两端一致）
 uint32_t SerializePhysicalLinks(std::vector<CliPhysicalLink> links, uint8_t*& buffer, size_t& size)
 {
-    UbseResult ret = UBSE_OK;
-    UbseSerialization outStream;
-    outStream << (right_v<size_t>(links.size()));
-    if (!outStream.Check()) {
-        UBSE_LOG_ERROR << "Ubse serialize cpu link info failed.";
-        return UBSE_ERROR;
+    auto ret = CliPhysicalLinkListToBuffer(links, buffer, size);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "Ubse serialize cpu link info failed, " << FormatRetCode(ret);
+        return ret;
     }
-    for (size_t i = 0; i < links.size(); i++) {
-        UbseSerialization item;
-        ret = GetPhysicalLinkOffset(links[i], item);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "Ubse serialize cpulinkinfo list[" << i << "] failed at serialization step, "
-                           << FormatRetCode(ret);
-            return ret;
-        }
-        outStream << item;
-        if (!outStream.Check()) {
-            UBSE_LOG_ERROR << "Ubse serialize cpulinkinfo list[" << i << "] failed at writing to stream, "
-                           << FormatRetCode(ret);
-            return UBSE_ERROR;
-        }
-    }
-
-    size = outStream.GetLength();
-    buffer = outStream.GetBuffer(true);
     return UBSE_OK;
 }
 

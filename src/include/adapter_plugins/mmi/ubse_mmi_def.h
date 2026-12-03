@@ -308,6 +308,7 @@ struct UbseMemShareBorrowReq : public UbseMemBaseBorrowReq {
     bool shmAnonymous{false}; // true:匿名共享内存，需要自动清理；false:非匿名共享内存，无需自动清理
     UbseMemShmAffinitySocketInfo withAffinity{0, "", false}; // 默认不启用指定CPU平面创建
     UbseMemLenderInfo lenderInfo;                            // 指定借出方信息
+    bool isMigrate{false};
     friend std::ostream& operator<<(std::ostream& os, const UbseMemShareBorrowReq& obj);
 };
 

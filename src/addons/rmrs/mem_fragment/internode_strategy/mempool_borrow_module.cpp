@@ -1884,7 +1884,11 @@ MpResult MempoolBorrowModule::MemBorrowExecuteSplitsForFaultInOverCommit(const S
                                  .size = split.sizeBytes}; // 单位字节，直接透传（record.size 为字节口径）
 
         UbseMemNumaDesc desc;
-        MpResult ret = ProcessSingleBorrowWithLenderInOverCommit(srcParam, {lender}, processMemUsrInfo, desc);
+        ProcessMemUsrInfo splitUsrInfo = processMemUsrInfo;
+        splitUsrInfo.srcNuma = static_cast<int32_t>(split.srcNuma);
+        SrcMemoryBorrowParam splitSrcParam = srcParam;
+        splitSrcParam.srcNumaId = split.srcNuma; // consistency only; debt attribution uses usrInfo.srcNuma
+        MpResult ret = ProcessSingleBorrowWithLenderInOverCommit(splitSrcParam, {lender}, splitUsrInfo, desc);
         if (ret != MEM_POOLING_OK) {
             UBSE_LOGGER_ERROR(MP_MODULE_NAME, MP_MODULE_CODE)
                 << "[MemBorrow] Split borrow failed, i=" << i << " node=" << split.lendNodeId

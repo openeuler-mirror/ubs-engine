@@ -14,6 +14,8 @@
 
 #include <mockcpp/ProcStub.h>
 #include <ubse_node.h>
+#include <map>
+#include <unordered_map>
 
 #include <mockcpp/mockcpp.hpp>
 
@@ -953,6 +955,15 @@ TEST_F(TestUbseMemControllerLedger, MigrationRecoveryWaitsForConfiguredNodeCount
     MOCKER_CPP(&UbseContext::GetModule<UbseLcneModule>).stubs().will(returnValue(lcne));
     const std::vector<std::string> ips{"192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.4"};
     MOCKER_CPP(&UbseLcneModule::GetClusterIpList).stubs().will(returnValue(ips));
+    std::unordered_map<std::string, nodeController::UbseNodeInfo> nodeMap;
+    for (const auto& [nodeId, ip] : std::map<std::string, std::string>{
+             {"1", "192.0.2.1"}, {"2", "192.0.2.2"}, {"3", "192.0.2.3"}, {"4", "192.0.2.4"}}) {
+        nodeController::UbseNodeInfo info;
+        info.nodeId = nodeId;
+        info.comIp = ip;
+        nodeMap.emplace(nodeId, info);
+    }
+    MOCKER_CPP(&UbseNodeController::GetAllNodes).stubs().will(returnValue(nodeMap));
     MOCKER(&UbseNodeController::GetStaticNodeInfo).expects(never());
     MOCKER(&UbseNodeGetLinkUpNodes).expects(never());
     MOCKER(&GetExecutor).expects(never());
@@ -991,7 +1002,7 @@ TEST_F(TestUbseMemControllerLedger, MigrationRecoveryKeepsCompletedLedgerUntilIn
     state.ResetMigrationRecovery(false);
 }
 
-TEST_F(TestUbseMemControllerLedger, MigrationRecoverySubmitsScanWithoutShmAndConfiguredIps)
+TEST_F(TestUbseMemControllerLedger, MigrationRecoverySkipsWithoutShmSupport)
 {
     auto& state = UbseInitLedgerState::GetInstance();
     MOCKER(&CheckNodeIsMaster).stubs().will(returnValue(true));
@@ -1001,13 +1012,14 @@ TEST_F(TestUbseMemControllerLedger, MigrationRecoverySubmitsScanWithoutShmAndCon
     auto lcne = std::make_shared<UbseLcneModule>();
     MOCKER_CPP(&UbseContext::GetModule<UbseLcneModule>).stubs().will(returnValue(lcne));
     MOCKER_CPP(&UbseLcneModule::GetClusterIpList).stubs().will(returnValue(std::vector<std::string>{}));
-    MOCKER(&GetExecutor).expects(once()).will(returnValue(UbseTaskExecutorPtr{}));
+    MOCKER(&GetExecutor).expects(never());
     nodeController::UbseNodeInfo node;
     node.nodeId = "2";
     node.clusterState = UbseNodeClusterState::UBSE_NODE_WORKING;
     state.ResetMigrationRecovery(true);
+    // 未启用共享内存时无需恢复扫描，直接标记恢复完成，不阻塞迁移API的对账判定。
     EXPECT_EQ(UBSE_OK, LedgerHandler(node));
-    EXPECT_FALSE(state.IsMigrationRecoveryCompleted());
+    EXPECT_TRUE(state.IsMigrationRecoveryCompleted());
     state.ResetMigrationRecovery(false);
 }
 
@@ -1018,21 +1030,42 @@ TEST_F(TestUbseMemControllerLedger, MigrationRecoveryWaitsForValidClusterIpList)
     MOCKER(&CheckNodeIsMaster).stubs().will(returnValue(true));
     using ubse::mti::UbseLcneModule;
     auto lcne = std::make_shared<UbseLcneModule>();
-    MOCKER_CPP(&UbseContext::GetModule<UbseLcneModule>)
-        .stubs()
-        .will(returnValue(std::shared_ptr<UbseLcneModule>{}))
-        .then(returnValue(lcne));
+    MOCKER_CPP(&UbseContext::GetModule<UbseLcneModule>).stubs().will(returnValue(lcne));
     MOCKER_CPP(&UbseLcneModule::GetClusterIpList).stubs().will(returnValue(std::vector<std::string>{}));
-    MOCKER(&config::UbseIsMemShareSupported).expects(once()).will(returnValue(true));
+    MOCKER_CPP(&UbseNodeController::GetAllNodes)
+        .stubs()
+        .will(returnValue(std::unordered_map<std::string, nodeController::UbseNodeInfo>{}));
+    MOCKER(&config::UbseIsMemShareSupported).stubs().will(returnValue(true));
     MOCKER(&GetExecutor).expects(never());
 
     nodeController::UbseNodeInfo node;
     node.nodeId = "2";
     node.clusterState = UbseNodeClusterState::UBSE_NODE_WORKING;
-    EXPECT_EQ(UBSE_OK, LedgerHandler(node)); // IP 列表读取失败。
-    EXPECT_EQ(UBSE_OK, LedgerHandler(node)); // 支持共享内存，空列表无效。
+    EXPECT_EQ(UBSE_OK, LedgerHandler(node)); // 支持共享内存，空集群列表无效。
     EXPECT_FALSE(state.IsMigrationRecoveryCompleted());
     EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(1));
+    state.ResetMigrationRecovery(false);
+}
+
+TEST_F(TestUbseMemControllerLedger, MigrationRecoveryWaitsUntilExpectedCountReached)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    state.ResetMigrationRecovery(true);
+    MOCKER(&CheckNodeIsMaster).stubs().will(returnValue(true));
+    using ubse::mti::UbseLcneModule;
+    auto lcne = std::make_shared<UbseLcneModule>();
+    MOCKER_CPP(&UbseContext::GetModule<UbseLcneModule>).stubs().will(returnValue(lcne));
+    // 集群期望 3 个节点，仅 2 个节点完成对账：按数量判定未达标，不启动恢复扫描。
+    const std::vector<std::string> ips{"192.0.2.1", "192.0.2.2", "192.0.2.3"};
+    MOCKER_CPP(&UbseLcneModule::GetClusterIpList).stubs().will(returnValue(ips));
+    MOCKER(&GetExecutor).expects(never());
+
+    nodeController::UbseNodeInfo node;
+    node.clusterState = UbseNodeClusterState::UBSE_NODE_WORKING;
+    for (const auto& nodeId : {"2", "3"}) {
+        node.nodeId = nodeId;
+        EXPECT_EQ(UBSE_OK, LedgerHandler(node));
+    }
     state.ResetMigrationRecovery(false);
 }
 
