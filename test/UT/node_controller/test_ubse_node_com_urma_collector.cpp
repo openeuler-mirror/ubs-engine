@@ -80,6 +80,19 @@ TEST_F(TestUbseNodeComUrmaCollector, GetAllHostPlanningBondings)
     EXPECT_EQ(hostUrmaInfos[1].devList[0].feList[0].portEid["port3"], "eid3");
 }
 
+// SetComUrma 内部经 GetAllHostPlanningBondings 调 ubse::nodeMgr::GetAllNodes，
+// 需打桩返回非空节点，否则空集群在进入目标分支前提前返回 UBSE_ERROR
+static void MockClusterNodesForSetComUrma()
+{
+    std::vector<UbseNodeStaticInfo> clusterNodes;
+    UbseNodeStaticInfo node{};
+    node.nodeId = "1";
+    node.bonding0Eid = "devEid1";
+    node.feEidList["1"] = UbseMtiEidGroup{"entityId1", "primaryEid1", {{"port1", "eid1"}}};
+    clusterNodes = {node};
+    MOCKER_CPP(ubse::nodeMgr::GetAllNodes).stubs().will(returnValue(clusterNodes));
+}
+
 TEST_F(TestUbseNodeComUrmaCollector, SetComUrmaInfo)
 {
     UbseNodeComUrmaCollector collector;
@@ -89,6 +102,7 @@ TEST_F(TestUbseNodeComUrmaCollector, SetComUrmaInfo)
     UbseUrmaUvsFe srcFe2{"2", "entityId2", "primaryEid2", {{"port2", "eid2"}}};
     collector.comUrmaInfos[curNodeId].feList = {srcFe1, srcFe2};
     collector.comUrmaInfos[curNodeId].urmaDevEid = utils::GenerateUrmaDevEid(0, 1, 0, 0);
+    MockClusterNodesForSetComUrma();
     UbseNodeInfo nodeInfo{};
     nodeInfo.nodeId = curNodeId;
     MOCKER_CPP(&UbseNodeController::GetCurNode).stubs().will(returnValue(nodeInfo));
@@ -117,6 +131,7 @@ TEST_F(TestUbseNodeComUrmaCollector, SetComUrmaInfo_HostBondingNotRegist)
     std::vector<PhysicalLink> physicalLinks;
     std::string curNodeId = "1";
     collector.comUrmaInfos[curNodeId].urmaDevEid = utils::GenerateUrmaDevEid(0, 1, 0, 0);
+    MockClusterNodesForSetComUrma();
     UbseNodeInfo nodeInfo{};
     nodeInfo.nodeId = curNodeId;
     MOCKER_CPP(&UbseNodeController::GetCurNode).stubs().will(returnValue(nodeInfo));
@@ -131,6 +146,7 @@ TEST_F(TestUbseNodeComUrmaCollector, SetComUrmaInfo_PushTopoFailed)
     std::vector<PhysicalLink> physicalLinks;
     std::string curNodeId = "1";
     collector.comUrmaInfos[curNodeId].urmaDevEid = utils::GenerateUrmaDevEid(0, 1, 0, 0);
+    MockClusterNodesForSetComUrma();
     UbseNodeInfo nodeInfo{};
     nodeInfo.nodeId = curNodeId;
     MOCKER_CPP(&UbseNodeController::GetCurNode).stubs().will(returnValue(nodeInfo));

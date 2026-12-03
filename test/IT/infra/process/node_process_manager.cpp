@@ -12,9 +12,9 @@
 
 #include "node_process_manager.h"
 
+#include <pwd.h>
 #include <signal.h>
 #include <spawn.h>
-#include <pwd.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -110,6 +110,9 @@ std::vector<std::string> NodeProcessManager::BuildChildEnvironment() const
     // for non-privileged runs; privileged runs use launcher bind-mounts).
     environment.emplace_back("UBSE_IT_CERT_DIR=" + workDir_ + "/cert");
     environment.emplace_back("UBSE_IT_LCNE_CERT_DIR=" + workDir_ + "/lcne_cert");
+    // Per-node plugin dir (consumed by the preload stub's path redirection
+    // for non-privileged runs; privileged runs use launcher bind-mounts).
+    environment.emplace_back("UBSE_IT_PLUGIN_DIR=" + workDir_ + "/plugin");
     return environment;
 }
 
@@ -130,16 +133,18 @@ bool NodeProcessManager::InitSharedCaDir() const
         return false;
     }
     const std::vector<std::pair<std::string, std::string>> resources = {
-        {"/cacert.pem", "/CA/cacert.pem"}, {"/cakey.pem", "/CA/cakey.pem"}, {"/ca.crl", "/CA/ca.crl"},
-        {"/cert.sh",    "/cert.sh"},
+        {"/cacert.pem", "/CA/cacert.pem"},
+        {"/cakey.pem", "/CA/cakey.pem"},
+        {"/ca.crl", "/CA/ca.crl"},
+        {"/cert.sh", "/cert.sh"},
     };
     for (const auto& [name, relTarget] : resources) {
         const std::string src = certResourceDir_ + name;
         if (!std::filesystem::exists(src)) {
             continue; // ca.crl is optional
         }
-        std::filesystem::copy_file(src, certAuthorityDir_ + relTarget, std::filesystem::copy_options::overwrite_existing,
-                                   ec);
+        std::filesystem::copy_file(src, certAuthorityDir_ + relTarget,
+                                   std::filesystem::copy_options::overwrite_existing, ec);
         if (ec) {
             IT_LOG_WARN << "Failed to copy cert resource " << src << ": " << ec.message();
             return false;
@@ -243,7 +248,8 @@ bool NodeProcessManager::ImportCertsViaUbsectl(const std::string& certToolDir) c
         if (!std::filesystem::exists(src)) {
             continue; // optional file (e.g. ca.crl) not present
         }
-        std::filesystem::copy_file(src, lcneCertDir + "/" + name, std::filesystem::copy_options::overwrite_existing, ec);
+        std::filesystem::copy_file(src, lcneCertDir + "/" + name, std::filesystem::copy_options::overwrite_existing,
+                                   ec);
         if (ec) {
             IT_LOG_WARN << "Failed to mirror " << src << " into lcne_cert: " << ec.message();
         }
@@ -350,13 +356,50 @@ UbseResult NodeProcessManager::Start()
     const std::vector<std::pair<std::string, std::string>> pluginArtifacts = {
         {stubLibDir_ + "/libmem_plugin.so", workDir_ + "/plugin/libmem_plugin.so"},
         {stubLibDir_ + "/libnpu_plugin.so", workDir_ + "/plugin/libnpu_plugin.so"},
-};
+    };
     for (const auto& [src, dst] : pluginArtifacts) {
         if (std::filesystem::exists(src)) {
             std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing);
         } else {
             IT_LOG_WARN << "Plugin artifact not found, skip: " << src;
         }
+    }
+
+    // 受限容器降级兜底: 部分 runner 的 libstdc++ 目录迭代调用链会绕过 preload
+    // 的 opendir 拦截, 路径重定向不生效时 daemon 在 directory_iterator 处
+    // filesystem_error 未捕获导致 terminate。一次性 CI 容器内 root 通常可写
+    // /usr/lib64, 直接把 mock 插件落到真实插件目录, 让插件发现/dlopen 全链路
+    // 走真实路径, 不依赖任何符号拦截; 无权限时告警并继续走重定向兜底。
+    // 特权模式下 bind mount 会按节点遮蔽该目录, 不影响特权路径。
+    const std::string systemPluginDir = "/usr/lib64/ubse_plugin";
+    std::error_code sysPluginEc;
+    std::filesystem::create_directories(systemPluginDir, sysPluginEc);
+    if (!sysPluginEc) {
+        for (const auto& [src, dst] : pluginArtifacts) {
+            (void)dst;
+            if (!std::filesystem::exists(src)) {
+                continue;
+            }
+            const std::string sysDst = systemPluginDir + "/" + std::filesystem::path(src).filename().string();
+            // 多节点并发落盘同一目录: 先写临时文件再原子 rename, 避免覆盖截断瞬间
+            // 其他节点的 daemon dlopen 读到半个文件
+            const std::string sysTmp = sysDst + ".staging." + std::to_string(static_cast<long>(getpid()));
+            std::error_code copyEc;
+            std::filesystem::copy_file(src, sysTmp, std::filesystem::copy_options::overwrite_existing, copyEc);
+            if (copyEc) {
+                std::filesystem::remove(sysTmp, copyEc);
+                IT_LOG_WARN << "Failed to stage plugin to " << sysDst << ": " << copyEc.message();
+                continue;
+            }
+            std::filesystem::rename(sysTmp, sysDst, copyEc);
+            if (copyEc) {
+                std::filesystem::remove(sysTmp, copyEc);
+                IT_LOG_WARN << "Failed to publish staged plugin " << sysDst << ": " << copyEc.message();
+            }
+        }
+    } else {
+        IT_LOG_WARN << "Cannot create " << systemPluginDir << ": " << sysPluginEc.message()
+                    << ", plugin discovery relies on preload redirection";
     }
 
     /* Create xalarm FIFO (idempotent, already done by stub if daemon started first) */

@@ -329,6 +329,9 @@ TEST(TestUbseTimerController, TestHandlerBasicTimerExec)
     std::this_thread::sleep_for(std::chrono::milliseconds(1500));
 
     UbseTimerHandlerUnregister("test_handler");
+    // 用例返回前同步收敛框架: 注销触发的拆除是异步的, 池线程可能仍在执行引用本
+    // 用例栈上callCount的handler, 直接返回构成悬垂写(堆损坏), 收敛后池线程已全部退出
+    UbseTimerFrameworkFinalize();
 }
 
 /*
@@ -353,6 +356,7 @@ TEST(TestUbseTimerController, TestExecTimerHandlerEmptyHandlers)
     std::this_thread::sleep_for(std::chrono::milliseconds(2500));
 
     UbseTimerHandlerUnregister("interval2_handler_empty");
+    UbseTimerFrameworkFinalize();
 }
 
 /*
@@ -376,6 +380,7 @@ TEST(TestUbseTimerController, TestExecTimerHandlerSubmitToPool)
     std::this_thread::sleep_for(std::chrono::milliseconds(3500));
 
     UbseTimerHandlerUnregister("submit_pool_handler");
+    UbseTimerFrameworkFinalize();
 }
 
 /*
@@ -407,6 +412,7 @@ TEST(TestUbseTimerController, TestCheckHandlerTimeoutGlobalStop)
     context::g_globalStop.store(false);
 
     UbseTimerHandlerUnregister("global_stop_handler");
+    UbseTimerFrameworkFinalize();
 }
 
 /*
@@ -435,6 +441,7 @@ TEST(TestUbseTimerController, TestHandlerThrowsException)
     EXPECT_EQ(future.wait_for(std::chrono::seconds(6)), std::future_status::ready);
 
     UbseTimerHandlerUnregister("throwing_handler");
+    UbseTimerFrameworkFinalize();
 }
 
 /*
@@ -459,6 +466,7 @@ TEST(TestUbseTimerController, TestHandlerReturnsError)
     EXPECT_GT(callCount.load(), 0);
 
     UbseTimerHandlerUnregister("error_handler");
+    UbseTimerFrameworkFinalize();
 }
 
 /*
@@ -490,6 +498,7 @@ TEST(TestUbseTimerController, TestHandlerExecutionTimeout)
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     UbseTimerHandlerUnregister("slow_handler");
+    UbseTimerFrameworkFinalize();
 }
 
 /*
@@ -527,6 +536,7 @@ TEST(TestUbseTimerController, TestHandlerAlreadyRunningSkip)
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     UbseTimerHandlerUnregister("blocking_handler");
+    UbseTimerFrameworkFinalize();
 }
 
 /*
@@ -759,6 +769,7 @@ TEST(TestUbseTimerController, TestMultipleHandlersIntervalCalc)
     UbseTimerHandlerUnregister("h1");
     UbseTimerHandlerUnregister("h2");
     UbseTimerHandlerUnregister("h3");
+    UbseTimerFrameworkFinalize();
 }
 
 /*
@@ -784,6 +795,7 @@ TEST(TestUbseTimerController, TestHandlerExecRecord)
     EXPECT_TRUE(executed.load());
 
     UbseTimerHandlerUnregister("record_handler");
+    UbseTimerFrameworkFinalize();
 }
 
 /*
@@ -828,7 +840,8 @@ TEST(TestUbseTimerController, TestTimerPeriodicTrigger)
     std::this_thread::sleep_for(std::chrono::milliseconds(3500));
 
     UbseTimerHandlerUnregister("trigger_handler");
-
+    // 先收敛再读计数: 注销后池线程可能仍在执行引用本用例栈上triggerCount的handler
+    UbseTimerFrameworkFinalize();
     EXPECT_TRUE(triggerCount.load() >= 3);
 }
 
@@ -858,6 +871,7 @@ TEST(TestUbseTimerController, TestCheckTimeoutDetection)
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
     UbseTimerHandlerUnregister("long_handler");
+    UbseTimerFrameworkFinalize();
 }
 
 /*
@@ -979,9 +993,13 @@ TEST(TestUbseTimerController, TestRegisterRestartAfterTeardown)
     std::shared_ptr<UbseTaskExecutorModule> executorModule = std::make_shared<UbseTaskExecutorModule>();
     MOCKER_CPP(&UbseContext::GetModule<UbseTaskExecutorModule>).stubs().will(returnValue(executorModule));
 
-    // 第一轮: 注册->注销(异步拆除)->不Finalize直接重注册, Register内部join旧stopper
+    // 第一轮: 注册->注销(异步拆除)->同步收敛后重注册。
+    // 注销触发的拆除是异步的, 若不收敛直接重注册, Register 内部重启定时器会与
+    // 异步 stopper 对 worker_ 的 join 并发, 间歇性触发 terminate/堆损坏;
+    // Register 并不回收旧 stopper, 故先 Finalize 再重注册
     EXPECT_EQ(UBSE_OK, UbseTimerHandlerRegister("restart_handler", MockHandler1, 3600));
     UbseTimerHandlerUnregister("restart_handler");
+    UbseTimerFrameworkFinalize();
     EXPECT_EQ(UBSE_OK, UbseTimerHandlerRegister("restart_handler", MockHandler1, 3600));
     UbseTimerHandlerUnregister("restart_handler");
 

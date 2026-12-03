@@ -234,7 +234,9 @@ TEST_F(TestNodeControllerCollector, CollectCpuList)
     CPU_LIST_PREFIX_PATH = std::filesystem::current_path().string() + "node";
     CreateCpuListFile("0-1");
     EXPECT_EQ(CollectCpuList(0, cpuList), UBSE_OK);
-    EXPECT_EQ(cpuList.size(), 2);
+    // 使用 ASSERT：若创建 cpu list 文件失败（如目录无权限），cpuList 为空，
+    // 继续访问 cpuList[0] 会越界段错误；断言失败即中止本用例
+    ASSERT_EQ(cpuList.size(), 2);
     EXPECT_EQ(cpuList[0], 0);
     EXPECT_EQ(cpuList[1], 1);
     RemoveCpuDir();
@@ -447,7 +449,8 @@ int CreateNumaFile(const std::string& content)
 
     std::ofstream numa(NUMA_PATH, std::ios::binary);
     if (!numa) {
-        std::cerr << "Failed to create numa files" << std::endl;
+        std::cerr << "Failed to create numa files"
+                  << ", path=" << NUMA_PATH << ", errno=" << errno << " (" << strerror(errno) << ")" << std::endl;
         return 1;
     }
     numa << content;
@@ -474,7 +477,7 @@ TEST_F(TestNodeControllerCollector, GetLocalNumas)
 
     CreateNumaFile("0-1");
     EXPECT_EQ(GetLocalNumas(nodeIds), UBSE_OK);
-    EXPECT_EQ(nodeIds.size(), 2);
+    ASSERT_EQ(nodeIds.size(), 2);
     EXPECT_EQ(nodeIds[0], 0);
     EXPECT_EQ(nodeIds[1], 1);
 

@@ -36,18 +36,19 @@
 #include <gtest/gtest.h>
 #include <mockcpp/mockcpp.hpp>
 
-#include "config/ubse_conf.h"
-#include "message/ubse_ssu_alloc_msg.h"
-#include "message/ubse_ssu_query_verify_msg.h"
-#include "ssu_virt_it_mock_adapter.h"
-#include "ssu_virt_it_vsock_client.h"
 #include "ubse_error.h"
 #include "ubse_serial_util.h"
 #include "ubse_ssu_service_imp.h"
 #include "ubse_ssu_vm_cache.h"
 #include "ubse_thread_pool.h"
+#include "ubse_timer_controller.h"
+#include "config/ubse_conf.h"
+#include "message/ubse_ssu_alloc_msg.h"
+#include "message/ubse_ssu_query_verify_msg.h"
 #include "src/framework/vscok/ubse_vsock_message.h"
 #include "src/framework/vscok/ubse_vsock_server.h"
+#include "ssu_virt_it_mock_adapter.h"
+#include "ssu_virt_it_vsock_client.h"
 
 namespace ubse::ssu::virt::it {
 
@@ -70,8 +71,8 @@ constexpr int IT_MAX_PORT_ATTEMPTS = 32;
 constexpr int IT_CLIENT_TIMEOUT_SEC = 10;
 // IT 身份(与适配器 mock customData 默认值对齐)
 constexpr uid_t IT_UID = 2000;
-constexpr const char *IT_USER_NAME = "it_user";
-constexpr const char *IT_HOST_NQN = "nqn.2024-01.org.nvmexpress:uuid:11111111-1111-1111-1111-111111111111";
+constexpr const char* IT_USER_NAME = "it_user";
+constexpr const char* IT_HOST_NQN = "nqn.2024-01.org.nvmexpress:uuid:11111111-1111-1111-1111-111111111111";
 // 适配器 eid 为固定 16 字符(与适配器侧构造 namespace 信息的长度约束保持一致)
 constexpr size_t IT_EID_LEN = 16;
 
@@ -79,52 +80,51 @@ constexpr size_t IT_EID_LEN = 16;
 // 消息体序列化(与 controller 推送 handler 反序列化格式一致)
 // ---------------------------------------------------------------------------
 
-std::vector<uint8_t> SerializeAllocBody(const UbseSsuAllocResult &ar)
+std::vector<uint8_t> SerializeAllocBody(const UbseSsuAllocResult& ar)
 {
     ubse::serial::UbseSerialization ser;
     ser << ar;
     EXPECT_TRUE(ser.Check());
-    auto *buf = ser.GetBuffer();
+    auto* buf = ser.GetBuffer();
     return std::vector<uint8_t>(buf, buf + ser.GetLength());
 }
 
-std::vector<uint8_t> SerializeConnectPushBody(const std::string &name,
-                                              const std::vector<UbseSsuConnectInfo> &list)
+std::vector<uint8_t> SerializeConnectPushBody(const std::string& name, const std::vector<UbseSsuConnectInfo>& list)
 {
     ubse::serial::UbseSerialization ser;
     ser << name;
     uint32_t count = static_cast<uint32_t>(list.size());
     ser << count;
-    for (const auto &ci : list) {
+    for (const auto& ci : list) {
         ser << ci;
     }
     EXPECT_TRUE(ser.Check());
-    auto *buf = ser.GetBuffer();
+    auto* buf = ser.GetBuffer();
     return std::vector<uint8_t>(buf, buf + ser.GetLength());
 }
 
 std::vector<uint8_t> SerializeFullSyncBody(
-    const std::vector<UbseSsuAllocResult> &allocList,
-    const std::vector<std::pair<std::string, std::vector<UbseSsuConnectInfo>>> &connectList)
+    const std::vector<UbseSsuAllocResult>& allocList,
+    const std::vector<std::pair<std::string, std::vector<UbseSsuConnectInfo>>>& connectList)
 {
     ubse::serial::UbseSerialization ser;
     uint32_t allocCount = static_cast<uint32_t>(allocList.size());
     ser << allocCount;
-    for (const auto &ar : allocList) {
+    for (const auto& ar : allocList) {
         ser << ar;
     }
     uint32_t connectCount = static_cast<uint32_t>(connectList.size());
     ser << connectCount;
-    for (const auto &entry : connectList) {
+    for (const auto& entry : connectList) {
         ser << entry.first;
         uint32_t ciCount = static_cast<uint32_t>(entry.second.size());
         ser << ciCount;
-        for (const auto &ci : entry.second) {
+        for (const auto& ci : entry.second) {
             ser << ci;
         }
     }
     EXPECT_TRUE(ser.Check());
-    auto *buf = ser.GetBuffer();
+    auto* buf = ser.GetBuffer();
     return std::vector<uint8_t>(buf, buf + ser.GetLength());
 }
 
@@ -132,7 +132,7 @@ std::vector<uint8_t> SerializeFullSyncBody(
 // 推送辅助:发送并等待 ACK,断言成功
 // ---------------------------------------------------------------------------
 
-void PushAndExpectAck(ItVsockPushClient &client, UbseVsockMsgType msgType, const std::vector<uint8_t> &body,
+void PushAndExpectAck(ItVsockPushClient& client, UbseVsockMsgType msgType, const std::vector<uint8_t>& body,
                       uint64_t clientRequestId)
 {
     ASSERT_TRUE(client.SendPush(msgType, body, clientRequestId));
@@ -152,17 +152,18 @@ bool IsVsockLoopbackAvailable()
     if (fd < 0) {
         return false;
     }
-    struct sockaddr_vm addr {};
+    struct sockaddr_vm addr {
+    };
     addr.svm_family = AF_VSOCK;
     addr.svm_cid = IT_VSOCK_CID_LOCAL;
     addr.svm_port = VMADDR_PORT_ANY;
-    bool ok = bind(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) == 0;
+    bool ok = bind(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0;
     (void)close(fd);
     return ok;
 }
 
 // UbseGetStr mock:GetDevList 内部 GetAdminNqn 需要(与 UT 同一约定)
-uint32_t MockItUbseGetStr(const std::string &section, const std::string &configKey, std::string &configVal)
+uint32_t MockItUbseGetStr(const std::string& section, const std::string& configKey, std::string& configVal)
 {
     (void)section;
     (void)configKey;
@@ -170,7 +171,7 @@ uint32_t MockItUbseGetStr(const std::string &section, const std::string &configK
     return UBSE_OK;
 }
 
-UbseSsuAllocResult MakeAllocResult(const std::string &name, const UbseSsuNameSpaceInfo &nsInfo)
+UbseSsuAllocResult MakeAllocResult(const std::string& name, const UbseSsuNameSpaceInfo& nsInfo)
 {
     UbseSsuAllocResult ar{};
     ar.name = name;
@@ -186,7 +187,7 @@ UbseSsuAllocResult MakeAllocResult(const std::string &name, const UbseSsuNameSpa
 }
 
 // 轮询等待连接状态(accept 在 server 事件循环线程异步完成,connect 返回不等于已受理)
-bool WaitForConnState(const ubse::vsock::UbseVsockServer &server, ubse::vsock::UbseVsockConnState expected,
+bool WaitForConnState(const ubse::vsock::UbseVsockServer& server, ubse::vsock::UbseVsockConnState expected,
                       int timeoutMs)
 {
     constexpr int kPollIntervalMs = 10;
@@ -202,9 +203,11 @@ bool WaitForConnState(const ubse::vsock::UbseVsockServer &server, ubse::vsock::U
 // 用 openssl 自签生成 TLS 冒烟证书(2 天有效期,进程级临时目录):
 // server.pem/server_key.pem/trust.pem/key_pwd.txt 与 vsock server certDir 契约一致;
 // 另生成 client.pem/client_key.pem(无密码)供客户端双向认证出示
-bool MakeItTlsCertDir(const std::string &dir)
+bool MakeItTlsCertDir(const std::string& dir)
 {
-    std::string cmd = "command -v openssl >/dev/null 2>&1 && mkdir -p " + dir + " && cd " + dir + " && "
+    std::string cmd =
+        "command -v openssl >/dev/null 2>&1 && mkdir -p " + dir + " && cd " + dir +
+        " && "
         "openssl req -x509 -newkey rsa:2048 -nodes -keyout ca_key.pem -out ca.pem -days 2 -subj /CN=ssu-it-ca && "
         "openssl genrsa -aes256 -passout pass:itpwd -out server_key.pem 2048 && "
         "openssl req -new -key server_key.pem -passin pass:itpwd -subj /CN=ssu-it-server -out server.csr && "
@@ -242,7 +245,7 @@ void TestSsuVirtPush::SetUp()
     (void)::remove(cacheFilePath_.c_str());
 
     // 4) ServiceImp 进入 VM 模式(缓存指针在模块组装后注入)
-    auto &service = UbseSsuServiceImp::GetInstance();
+    auto& service = UbseSsuServiceImp::GetInstance();
     service.SetVmMode(true);
 
     // 5) 进程内组装 SSU 控制器模块(与 InitializeVmMode 相同的装配,复用真实推送 handler;
@@ -295,19 +298,22 @@ void TestSsuVirtPush::TearDown()
         }
     }
     // 恢复 ServiceImp host 模式状态,避免污染其他测试
-    auto &service = UbseSsuServiceImp::GetInstance();
+    auto& service = UbseSsuServiceImp::GetInstance();
     service.SetVmCache(nullptr);
     service.SetVmMode(false);
     if (module_ != nullptr && module_->vmCache_ != nullptr) {
         module_->vmCache_->Clear();
     }
     module_.reset();
+    // timer 框架在最后一个 handler 注销后由专用线程异步拆除(g_frameworkStopperThread),
+    // 不等待则进程退出时该 joinable 静态线程析构触发 std::terminate(abort 134)
+    ubse::timer::UbseTimerFrameworkFinalize();
     (void)::remove(cacheFilePath_.c_str());
     GlobalMockObject::verify();
     ReleaseItAdapterDlHandle();
 }
 
-UbseSsuSpaceReq TestSsuVirtPush::MakeSpaceReq(const std::string &name)
+UbseSsuSpaceReq TestSsuVirtPush::MakeSpaceReq(const std::string& name)
 {
     UbseSsuSpaceReq req{};
     req.name = name;
@@ -342,8 +348,8 @@ TEST_F(TestSsuVirtPush, PushAllocInfo_FullCycle)
     const std::string name = "it_alloc_cycle";
     const std::string eid(IT_EID_LEN, 'A');
     auto nsInfo = RegisterAdapterNs(eid, "nqn.target." + name, 1, std::string(16, 'P'));
-    PushAndExpectAck(client, UbseVsockMsgType::MSG_TYPE_PUSH_ALLOC_INFO, SerializeAllocBody(MakeAllocResult(name, nsInfo)),
-                     1001);
+    PushAndExpectAck(client, UbseVsockMsgType::MSG_TYPE_PUSH_ALLOC_INFO,
+                     SerializeAllocBody(MakeAllocResult(name, nsInfo)), 1001);
 
     // 缓存已更新
     UbseSsuAllocResult cached{};
@@ -354,11 +360,12 @@ TEST_F(TestSsuVirtPush, PushAllocInfo_FullCycle)
     UbseSsuAllocIdentityInfo identity{};
     identity.userName = IT_USER_NAME;
     identity.uid = IT_UID;
-    UbseSsuAllocResult queried{};
+    std::vector<UbseSsuAllocResult> queried;
     ASSERT_EQ(UBSE_OK, UbseSsuServiceImp::GetInstance().GetAllocInfoByName(name, queried, identity));
-    EXPECT_EQ(name, queried.name);
-    ASSERT_EQ(1u, queried.nameSpaceList.size());
-    EXPECT_EQ(nsInfo.nsDevPath, queried.nameSpaceList[0].nsDevPath);
+    ASSERT_EQ(1u, queried.size());
+    EXPECT_EQ(name, queried[0].name);
+    ASSERT_EQ(1u, queried[0].nameSpaceList.size());
+    EXPECT_EQ(nsInfo.nsDevPath, queried[0].nameSpaceList[0].nsDevPath);
 
     // attach → detach 全链路
     std::vector<std::string> nsDevPaths;
@@ -391,8 +398,8 @@ TEST_F(TestSsuVirtPush, PushConnectInfo_FullCycle)
     const std::string name = "it_connect";
     const std::string eid(IT_EID_LEN, 'B');
     auto nsInfo = RegisterAdapterNs(eid, "nqn.target." + name, 1, std::string(16, 'Q'));
-    PushAndExpectAck(client, UbseVsockMsgType::MSG_TYPE_PUSH_ALLOC_INFO, SerializeAllocBody(MakeAllocResult(name, nsInfo)),
-                     2001);
+    PushAndExpectAck(client, UbseVsockMsgType::MSG_TYPE_PUSH_ALLOC_INFO,
+                     SerializeAllocBody(MakeAllocResult(name, nsInfo)), 2001);
 
     std::vector<UbseSsuConnectInfo> pushedList{MakeItConnectInfo(name, eid)};
     PushAndExpectAck(client, UbseVsockMsgType::MSG_TYPE_PUSH_CONNECT_INFO, SerializeConnectPushBody(name, pushedList),
@@ -517,8 +524,8 @@ TEST_F(TestSsuVirtPush, PushDuringAttach_NoConflict)
     const std::string name = "it_conflict";
     const std::string eid(IT_EID_LEN, 'C');
     auto nsInfo = RegisterAdapterNs(eid, "nqn.target." + name, 1, std::string(16, 'R'));
-    PushAndExpectAck(client, UbseVsockMsgType::MSG_TYPE_PUSH_ALLOC_INFO, SerializeAllocBody(MakeAllocResult(name, nsInfo)),
-                     5001);
+    PushAndExpectAck(client, UbseVsockMsgType::MSG_TYPE_PUSH_ALLOC_INFO,
+                     SerializeAllocBody(MakeAllocResult(name, nsInfo)), 5001);
 
     std::atomic<bool> stop{false};
     std::atomic<int> queryOkCount{0};
@@ -538,8 +545,9 @@ TEST_F(TestSsuVirtPush, PushDuringAttach_NoConflict)
         identity.userName = IT_USER_NAME;
         identity.uid = IT_UID;
         while (!stop.load()) {
-            UbseSsuAllocResult queried{};
-            if (UbseSsuServiceImp::GetInstance().GetAllocInfoByName(name, queried, identity) == UBSE_OK) {
+            std::vector<UbseSsuAllocResult> queried;
+            if (UbseSsuServiceImp::GetInstance().GetAllocInfoByName(name, queried, identity) == UBSE_OK &&
+                !queried.empty()) {
                 queryOkCount.fetch_add(1);
             }
         }
@@ -647,11 +655,11 @@ TEST(TestSsuVirtTls, TlsHandshake_PushAllocInfo_Ack)
     ASSERT_NE(nullptr, server) << "failed to start TLS vsock server on any candidate port";
 
     // 应答 handler:回空 body ACK(与推送协议 ACK 形态一致)
-    auto *serverPtr = server.get();
+    auto* serverPtr = server.get();
     ASSERT_EQ(UBSE_OK, server->RegisterHandler(
                            0x0007, static_cast<uint16_t>(UbseVsockMsgType::MSG_TYPE_PUSH_ALLOC_INFO),
-                           [serverPtr](const ubse::vsock::UbseIpcMessage &, const ubse::vsock::UbseRequestContext &ctx) {
-                               ubse::vsock::UbseIpcMessage empty {};
+                           [serverPtr](const ubse::vsock::UbseIpcMessage&, const ubse::vsock::UbseRequestContext& ctx) {
+                               ubse::vsock::UbseIpcMessage empty{};
                                empty.buffer = nullptr;
                                empty.length = 0;
                                return serverPtr->SendResponse(UBSE_OK, ctx.requestId, empty);
@@ -659,8 +667,8 @@ TEST(TestSsuVirtTls, TlsHandshake_PushAllocInfo_Ack)
 
     ItVsockPushClient client;
     ASSERT_TRUE(client.Connect(IT_VSOCK_CID_LOCAL, port));
-    ASSERT_TRUE(client.EnableTls(certDir)) << "TLS handshake failed, err="
-                                           << ERR_error_string(ERR_get_error(), nullptr);
+    ASSERT_TRUE(client.EnableTls(certDir))
+        << "TLS handshake failed, err=" << ERR_error_string(ERR_get_error(), nullptr);
 
     // 加密链路上完成一次推送 → ACK 交互
     const std::vector<uint8_t> body = {1, 2, 3, 4};

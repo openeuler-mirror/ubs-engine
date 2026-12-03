@@ -13,11 +13,28 @@
 #include "test_ubse_security_manager.h"
 
 #include <linux/capability.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 #include "ubse_error.h"
 #include "ubse_security_manager.h"
 
 namespace ubse::ut::security {
+
+namespace {
+// 读取当前进程的permitted能力集，用于动态选择不在集合内的能力位
+uint64_t GetPermittedCaps()
+{
+    __user_cap_header_struct hdr{};
+    hdr.version = _LINUX_CAPABILITY_VERSION_3;
+    hdr.pid = 0;
+    __user_cap_data_struct data[2] = {};
+    if (syscall(SYS_capget, &hdr, &data) != 0) {
+        return 0;
+    }
+    return (static_cast<uint64_t>(data[1].permitted) << 32) | data[0].permitted;
+}
+} // namespace
 
 void TestUbseSecurityManager::SetUp()
 {
@@ -101,9 +118,24 @@ TEST_F(TestUbseSecurityManager, testModifyEffectiveCapabilitiesRemove)
  */
 TEST_F(TestUbseSecurityManager, testModifyEffectiveCapabilitiesNotPermitted)
 {
-    const std::vector<__u32> caps = {CAP_KILL};
+    // 动态选择一个不在permitted集合中的能力位，避免依赖运行环境的permitted集
+    // （门禁runner以root运行时CAP_KILL在permitted集合中，固定写死会误报）
+    const uint64_t permitted = GetPermittedCaps();
+    __u32 cap = CAP_KILL;
+    bool found = false;
+    for (__u32 candidate = CAP_LAST_CAP + 1; candidate > 0; --candidate) {
+        if ((permitted & (1ULL << (candidate - 1))) == 0) {
+            cap = candidate - 1;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        GTEST_SKIP() << "Skipping: all capabilities are in permitted set";
+    }
+    const std::vector<__u32> caps = {cap};
     auto result = ubse::security::UbseSecurityManager::ModifyEffectiveCapabilities(caps, true);
-    // CAP_KILL不在permitted集合中，应返回UBSE_ERROR_INVAL；若capget本身就失败则跳过
+    // 若capget本身就失败则跳过
     if (result == UBSE_ERROR) {
         GTEST_SKIP() << "Skipping: requires root capabilities for capget";
     }

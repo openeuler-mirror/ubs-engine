@@ -25,10 +25,14 @@
  *   connect(2) to LCNE fixed UDS -> redirect to this IT node's mock LCNE UDS
  *   /var/run/ubse access -> redirect to this IT node runtime directory
  *   /etc/ubse access -> redirect to this IT node config directory
+ *   /var/log/ubse access -> redirect to this IT node log directory (UBSE_IT_LOG_PATH)
  *     (opendir, lstat, stat, fopen, realpath, access)
  *   /var/lib/ubse/cert and /var/lib/ubse/lcne_cert -> redirect to this IT
  *     node's cert dirs (UBSE_IT_CERT_DIR / UBSE_IT_LCNE_CERT_DIR), so
  *     non-privileged runs see per-node certificates without bind-mounts
+ *   /usr/lib64/ubse_plugin -> redirect to this IT node's plugin dir
+ *     (UBSE_IT_PLUGIN_DIR); opendir/stat chain + dlopen interception, so
+ *     the daemon discovers and dlopes controller plugins without bind-mounts
  *   /sys/devices/system/node/* -> redirect to UBSE_IT_SYSFS_DIR sysfs tree
  *   /sys/devices/system/cpu/*  -> redirect to UBSE_IT_SYSFS_DIR sysfs tree
  *   /sys/kernel/obmm_mempool/* -> redirect to UBSE_IT_SYSFS_DIR sysfs tree
@@ -60,13 +64,16 @@ constexpr uint16_t ELECTION_TCP_PORT = 1901;
 constexpr const char* UBSE_DEFAULT_CONF_DIR = "/etc/ubse";
 constexpr const char* UBSE_DEFAULT_LCNE_UDS_PATH = "/run/ubm/socket/ubm_nuds/restconf.sock";
 constexpr const char* UBSE_DEFAULT_RUNTIME_DIR = "/var/run/ubse";
+constexpr const char* UBSE_DEFAULT_LOG_DIR = "/var/log/ubse";
 constexpr const char* UBSE_IT_UDS_SOCKET_PATH_ENV = "UBSE_IT_UDS_SOCKET_PATH";
 constexpr const char* UBSE_IT_AUTH_USER = "ubse";
 constexpr const char* UBSE_OBMM_DEV_PREFIX = "/dev/obmm_shmdev";
 constexpr const char* UBSE_DEFAULT_CERT_DIR = "/var/lib/ubse/cert";
 constexpr const char* UBSE_DEFAULT_LCNE_CERT_DIR = "/var/lib/ubse/lcne_cert";
+constexpr const char* UBSE_DEFAULT_PLUGIN_DIR = "/usr/lib64/ubse_plugin";
 constexpr const char* UBSE_IT_CERT_DIR_ENV = "UBSE_IT_CERT_DIR";
 constexpr const char* UBSE_IT_LCNE_CERT_DIR_ENV = "UBSE_IT_LCNE_CERT_DIR";
+constexpr const char* UBSE_IT_PLUGIN_DIR_ENV = "UBSE_IT_PLUGIN_DIR";
 
 bool IsObmmDevicePath(const char* path)
 {
@@ -320,6 +327,59 @@ std::string RedirectUbseCertPath(const char* path)
     return original;
 }
 
+// 插件目录重定向：daemon 按生产路径 /usr/lib64/ubse_plugin 扫描并 dlopen
+// 控制器插件（UbsePluginLoader::DiscoverAndLoad）。特权环境下 node_launcher
+// 通过 bind mount 把 workdir/plugin 映射到该路径；受限容器（无 CAP_SYS_ADMIN，
+// unshare/mount 均失败）下挂载不可用，这里通过 UBSE_IT_PLUGIN_DIR（由
+// node_process_manager 注入，= <workDir>/plugin）在 opendir/stat 等路径入口
+// 以及 dlopen 处重定向，使 daemon 在无挂载场景也能发现并加载控制器插件。
+// 与 cert 目录重定向同款模式。
+std::string RedirectUbsePluginPath(const char* path)
+{
+    if (path == nullptr) {
+        return "";
+    }
+    const char* pluginDir = getenv(UBSE_IT_PLUGIN_DIR_ENV);
+    if (pluginDir == nullptr || pluginDir[0] == '\0') {
+        return path;
+    }
+    std::string original(path);
+    if (original == UBSE_DEFAULT_PLUGIN_DIR) {
+        return pluginDir;
+    }
+    if (original.rfind(std::string(UBSE_DEFAULT_PLUGIN_DIR) + "/", 0) == 0) {
+        return pluginDir + original.substr(strlen(UBSE_DEFAULT_PLUGIN_DIR));
+    }
+    return original;
+}
+
+// 日志路径重定向：daemon 日志模块按生产路径 /var/log/ubse 初始化。
+// 特权环境下 node_launcher 通过 bind mount 把 workdir/log 映射到 /var/log/ubse；
+// 受限容器（无 CAP_SYS_ADMIN，unshare/mount 均失败）下挂载不可用，这里通过
+// UBSE_IT_LOG_PATH（由 node_process_manager 注入，= <workDir>/log）在
+// realpath 等路径入口处直接重定向，使 daemon 日志落到测试可读的 workDir/log。
+// 与 conf 目录重定向同款模式；realpath 命中后 UbseLoggerFilesink 后续 I/O
+// 均使用重定向后的真实路径，无需再拦截。
+std::string RedirectUbseLogPath(const char* path)
+{
+    if (path == nullptr) {
+        return "";
+    }
+    const char* itLogDir = getenv("UBSE_IT_LOG_PATH");
+    if (itLogDir == nullptr || itLogDir[0] == '\0') {
+        return path;
+    }
+    std::string original(path);
+    std::string logDir(itLogDir);
+    if (original == UBSE_DEFAULT_LOG_DIR) {
+        return logDir;
+    }
+    if (original.rfind(std::string(UBSE_DEFAULT_LOG_DIR) + "/", 0) == 0) {
+        return logDir + original.substr(strlen(UBSE_DEFAULT_LOG_DIR));
+    }
+    return original;
+}
+
 // Sysfs paths read by UbseNodeControllerCollector via std::ifstream.
 // When UBSE_IT_SYSFS_DIR is set, redirect these paths so the collector
 // reads from the IT-generated virtual sysfs tree instead of the real
@@ -408,6 +468,8 @@ extern "C" DIR* opendir(const char* name)
     }
     std::string redirected = RedirectSysfsPath(name);
     redirected = RedirectUbseConfPath(redirected.c_str());
+    redirected = RedirectUbseLogPath(redirected.c_str());
+    redirected = RedirectUbsePluginPath(redirected.c_str());
     return real_opendir(redirected.c_str());
 }
 
@@ -432,6 +494,8 @@ extern "C" int lstat(const char* path, struct stat* buf)
     std::string redirected = RedirectSysfsPath(path);
     redirected = RedirectUbseConfPath(redirected.c_str());
     redirected = RedirectUbseCertPath(redirected.c_str());
+    redirected = RedirectUbseLogPath(redirected.c_str());
+    redirected = RedirectUbsePluginPath(redirected.c_str());
     redirected = RedirectUbseRuntimePath(redirected.c_str());
     return real_lstat(redirected.c_str(), buf);
 }
@@ -446,17 +510,22 @@ extern "C" FILE* fopen64(const char* path, const char* mode)
     std::string redirected = RedirectSysfsPath(path);
     redirected = RedirectUbseConfPath(redirected.c_str());
     redirected = RedirectUbseCertPath(redirected.c_str());
+    redirected = RedirectUbseLogPath(redirected.c_str());
+    redirected = RedirectUbsePluginPath(redirected.c_str());
     return real_fopen64(redirected.c_str(), mode);
 }
 
 // fopen and fopen64 are aliased on 64-bit glibc; intercept both to be safe.
 extern "C" FILE* fopen(const char* path, const char* mode) __attribute__((alias("fopen64")));
 
-// open/openat with cert-path redirection. Needed by "ubsectl import cert",
-// which creates the destination files (/var/lib/ubse/cert/server.pem etc.)
-// via open(O_CREAT): the preload redirect maps them onto this node's
-// workDir/cert so the CLI writes per-node certs without mount namespaces.
-// Only cert paths are redirected; all other paths pass through unchanged.
+// open/openat with cert-path and plugin-dir redirection. Needed by
+// "ubsectl import cert", which creates the destination files
+// (/var/lib/ubse/cert/server.pem etc.) via open(O_CREAT): the preload
+// redirect maps them onto this node's workDir/cert so the CLI writes
+// per-node certs without mount namespaces. The plugin-dir redirect is
+// needed because libstdc++'s fs::directory_iterator enumerates via
+// open/openat + fdopendir (not opendir): without it the daemon's
+// UbsePluginLoader cannot see the redirected plugin directory.
 extern "C" int open(const char* pathname, int flags, ...)
 {
     mode_t mode = 0;
@@ -472,6 +541,7 @@ extern "C" int open(const char* pathname, int flags, ...)
         return -1;
     }
     std::string redirected = RedirectUbseCertPath(pathname);
+    redirected = RedirectUbsePluginPath(redirected.c_str());
     return real_open(redirected.c_str(), flags, mode);
 }
 
@@ -492,6 +562,7 @@ extern "C" int openat(int dirfd, const char* pathname, int flags, ...)
         return -1;
     }
     std::string redirected = RedirectUbseCertPath(pathname);
+    redirected = RedirectUbsePluginPath(redirected.c_str());
     return real_openat(dirfd, redirected.c_str(), flags, mode);
 }
 
@@ -518,6 +589,8 @@ extern "C" int stat(const char* path, struct stat* buf)
     std::string redirected = RedirectSysfsPath(path);
     redirected = RedirectUbseConfPath(redirected.c_str());
     redirected = RedirectUbseCertPath(redirected.c_str());
+    redirected = RedirectUbseLogPath(redirected.c_str());
+    redirected = RedirectUbsePluginPath(redirected.c_str());
     redirected = RedirectUbseRuntimePath(redirected.c_str());
     return real_stat(redirected.c_str(), buf);
 }
@@ -543,8 +616,42 @@ extern "C" int statx(int dirfd, const char* pathname, int flags, unsigned int ma
     redirected = RedirectUbseConfPath(redirected.c_str());
     redirected = RedirectUbseCertPath(redirected.c_str());
     redirected = RedirectUbseRuntimePath(redirected.c_str());
+    redirected = RedirectUbsePluginPath(redirected.c_str());
     return real_statx(dirfd, redirected.c_str(), flags, mask, statxbuf);
 }
+
+// ============================================================
+// dlopen redirect for the plugin directory: fs::directory_iterator
+// yields entry paths under the original /usr/lib64/ubse_plugin
+// prefix (redirection happens at syscall level inside opendir),
+// so UbsePluginLoader's dlopen("/usr/lib64/ubse_plugin/x.so")
+// must be redirected here as well.
+// ============================================================
+
+static void* (*real_dlopen)(const char*, int) = nullptr;
+
+static void init_real_dlopen()
+{
+    if (real_dlopen == nullptr) {
+        real_dlopen = reinterpret_cast<void* (*)(const char*, int)>(dlsym(RTLD_NEXT, "dlopen"));
+    }
+}
+
+extern "C" void* dlopen(const char* filename, int flags)
+{
+    init_real_dlopen();
+    if (real_dlopen == nullptr) {
+        errno = ENOSYS;
+        return nullptr;
+    }
+    if (filename == nullptr) {
+        return real_dlopen(filename, flags);
+    }
+    std::string redirected = RedirectUbsePluginPath(filename);
+    return real_dlopen(redirected.c_str(), flags);
+}
+
+extern "C" void* dlopen64(const char* filename, int flags) __attribute__((alias("dlopen")));
 
 // ============================================================
 // /var/run/ubse runtime path redirection for non-root IT nodes.
@@ -610,7 +717,14 @@ extern "C" char* realpath(const char* path, char* resolvedPath)
 
     std::string sysfsRedirected = RedirectSysfsPath(path);
     std::string confRedirected = RedirectUbseConfPath(sysfsRedirected.c_str());
-    std::string finalRedirected = RedirectUbseRuntimePath(confRedirected.c_str());
+    std::string logRedirected = RedirectUbseLogPath(confRedirected.c_str());
+    // hcom 的 OOB TLS 初始化 (net_oob_openssl.cpp VerifyCA) 会对回调返回的 CA
+    // 证书路径做 realpath 校验；无挂载环境下 /var/lib/ubse/cert 不存在，必须
+    // 与 open/stat/access 一致地重定向到 UBSE_IT_CERT_DIR，否则 hcom 判定
+    // “Failed to get valid CA cert path via callback” 导致 TLS 连接失败。
+    std::string certRedirected = RedirectUbseCertPath(logRedirected.c_str());
+    std::string pluginRedirected = RedirectUbsePluginPath(certRedirected.c_str());
+    std::string finalRedirected = RedirectUbseRuntimePath(pluginRedirected.c_str());
     return real_realpath(finalRedirected.c_str(), resolvedPath);
 }
 
@@ -688,8 +802,10 @@ extern "C" int access(const char* pathname, int mode)
 
     std::string sysfsRedirected = RedirectSysfsPath(pathname);
     std::string confRedirected = RedirectUbseConfPath(sysfsRedirected.c_str());
-    std::string certRedirected = RedirectUbseCertPath(confRedirected.c_str());
-    std::string finalRedirected = RedirectUbseRuntimePath(certRedirected.c_str());
+    std::string logRedirected = RedirectUbseLogPath(confRedirected.c_str());
+    std::string certRedirected = RedirectUbseCertPath(logRedirected.c_str());
+    std::string pluginRedirected = RedirectUbsePluginPath(certRedirected.c_str());
+    std::string finalRedirected = RedirectUbseRuntimePath(pluginRedirected.c_str());
     return real_access(finalRedirected.c_str(), mode);
 }
 

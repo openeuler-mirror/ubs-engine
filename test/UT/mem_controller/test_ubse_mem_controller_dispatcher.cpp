@@ -14,6 +14,7 @@
 #include "ubse_api_server_module.h"
 #include "ubse_com_module.h"
 #include "ubse_context.h"
+#include "ubse_election_module.h"
 #include "ubse_error.h"
 #include "ubse_mem_async_processor.h"
 #include "ubse_mem_buffer_convert.h"
@@ -21,7 +22,6 @@
 #include "ubse_mem_controller_dispatcher.h"
 #include "ubse_mem_controller_query_api.h"
 #include "ubse_node_api_convert.h"
-#include "ubse_election_module.h"
 
 namespace ubse::mem_controller::ut {
 using namespace ubse::mem::controller;
@@ -87,7 +87,7 @@ TEST_F(TestUbseMemControllerDispatcher, RegisterShmSdkDispatcher)
 
 TEST_F(TestUbseMemControllerDispatcher, BufferToShmBorrowReq)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseMemShareBorrowReqSimpoPtr reqSimpoPtr{};
     std::string requestNodeId = "1";
     UbseRequestContext context;
@@ -109,7 +109,7 @@ TEST_F(TestUbseMemControllerDispatcher, BufferToShmBorrowReq)
 TEST_F(TestUbseMemControllerDispatcher, BufferToShmAttachReq)
 {
     UbseMemControllerDispatcher dispatcher;
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseMemShareAttachReqSimpoPtr reqSimpo;
     std::string requestNodeId = "1";
     UbseRequestContext context;
@@ -124,7 +124,7 @@ TEST_F(TestUbseMemControllerDispatcher, BufferToShmStatusGetReq)
 {
     UbseMemControllerDispatcher dispatcher;
     MOCKER(UbseMemShmtatusGetReqUnPack).stubs().will(returnValue(UBSE_OK)).then(returnValue(UBSE_ERROR));
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     std::string name;
     EXPECT_EQ(dispatcher.BufferToShmStatusGetReq(buffer, name), UBSE_OK);
     EXPECT_EQ(dispatcher.BufferToShmStatusGetReq(buffer, name), UBSE_ERROR);
@@ -134,7 +134,7 @@ TEST_F(TestUbseMemControllerDispatcher, BufferToShmGetReq)
 {
     UbseMemControllerDispatcher dispatcher;
     MOCKER(UbseMemShmGetReqUnpack).stubs().will(returnValue(UBSE_OK)).then(returnValue(UBSE_ERROR));
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     std::string name;
     EXPECT_EQ(dispatcher.BufferToShmGetReq(buffer, name), UBSE_OK);
     EXPECT_EQ(dispatcher.BufferToShmGetReq(buffer, name), UBSE_ERROR);
@@ -142,7 +142,7 @@ TEST_F(TestUbseMemControllerDispatcher, BufferToShmGetReq)
 
 TEST_F(TestUbseMemControllerDispatcher, BufferToShmDetachReq)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseMemShareDetachReqSimpoPtr reqSimpo;
     std::string requestNodeId;
     UbseRequestContext context;
@@ -159,7 +159,7 @@ TEST_F(TestUbseMemControllerDispatcher, BufferToShmDetachReq)
 
 TEST_F(TestUbseMemControllerDispatcher, BufferToShmReturnReq)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseMemReturnReqSimpoPtr reqSimpo;
     std::string requestNodeId;
     UbseRequestContext context;
@@ -215,7 +215,7 @@ TEST_F(TestUbseMemControllerDispatcher, MemReturnRespDispatcher)
 
 TEST_F(TestUbseMemControllerDispatcher, MemShmCreateDispatcher)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseRequestContext context;
     UbseMemControllerDispatcher dispatcher;
     EXPECT_EQ(dispatcher.MemShmCreateDispatcher(buffer, context), UBSE_ERR_DAEMON_UNREACHABLE);
@@ -254,7 +254,7 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmCreateDispatcher)
 
 TEST_F(TestUbseMemControllerDispatcher, MemShmCreateDispatcherWithAffinity)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseRequestContext context;
     UbseMemControllerDispatcher dispatcher;
     EXPECT_EQ(dispatcher.MemShmCreateDispatcherWithAffinity(buffer, context), UBSE_ERR_DAEMON_UNREACHABLE);
@@ -275,8 +275,7 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmCreateDispatcherWithAffinity)
         .will(returnValue(UBSE_ERROR))
         .then(returnValue(UBSE_OK));
     election::UbseRoleInfo masterInfoWithAffinity{"1", election::ELECTION_ROLE_MASTER, 1};
-    MOCKER(ubse::election::UbseGetMasterInfo)
-        .stubs().with(outBound(masterInfoWithAffinity)).will(returnValue(UBSE_OK));
+    MOCKER(ubse::election::UbseGetMasterInfo).stubs().with(outBound(masterInfoWithAffinity)).will(returnValue(UBSE_OK));
     EXPECT_EQ(dispatcher.MemShmCreateDispatcherWithAffinity(buffer, context), UBSE_ERROR);
     EXPECT_EQ(dispatcher.MemShmCreateDispatcherWithAffinity(buffer, context), UBSE_ERROR_NULLPTR);
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
@@ -294,8 +293,7 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmCreateDispatcherWithAffinity)
         .with(outBound(localNodeId), outBound(masterNodeId))
         .will(returnValue(UBSE_OK));
     masterInfoWithAffinity = {"2", election::ELECTION_ROLE_MASTER, 1};
-    MOCKER(ubse::election::UbseGetMasterInfo)
-        .stubs().with(outBound(masterInfoWithAffinity)).will(returnValue(UBSE_OK));
+    MOCKER(ubse::election::UbseGetMasterInfo).stubs().with(outBound(masterInfoWithAffinity)).will(returnValue(UBSE_OK));
     EXPECT_EQ(dispatcher.MemShmCreateDispatcherWithAffinity(buffer, context), UBSE_ERROR_NULLPTR);
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
     EXPECT_NE(dispatcher.MemShmCreateDispatcherWithAffinity(buffer, context), UBSE_OK);
@@ -306,7 +304,7 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmCreateDispatcherWithAffinity)
 
 TEST_F(TestUbseMemControllerDispatcher, MemShmAttachDispatcher)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseRequestContext context;
     UbseMemControllerDispatcher dispatcher;
     EXPECT_EQ(dispatcher.MemShmAttachDispatcher(buffer, context), UBSE_ERR_DAEMON_UNREACHABLE);
@@ -321,8 +319,7 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmAttachDispatcher)
         .will(returnValue(UBSE_ERROR))
         .then(returnValue(UBSE_OK));
     election::UbseRoleInfo masterInfoAttach{"1", election::ELECTION_ROLE_MASTER, 1};
-    MOCKER(ubse::election::UbseGetMasterInfo)
-        .stubs().with(outBound(masterInfoAttach)).will(returnValue(UBSE_OK));
+    MOCKER(ubse::election::UbseGetMasterInfo).stubs().with(outBound(masterInfoAttach)).will(returnValue(UBSE_OK));
     EXPECT_EQ(dispatcher.MemShmAttachDispatcher(buffer, context), UBSE_ERROR);
     EXPECT_EQ(dispatcher.MemShmAttachDispatcher(buffer, context), UBSE_ERROR_NULLPTR);
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
@@ -340,8 +337,7 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmAttachDispatcher)
         .with(outBound(localNodeId), outBound(masterNodeId))
         .will(returnValue(UBSE_OK));
     masterInfoAttach = {"2", election::ELECTION_ROLE_MASTER, 1};
-    MOCKER(ubse::election::UbseGetMasterInfo)
-        .stubs().with(outBound(masterInfoAttach)).will(returnValue(UBSE_OK));
+    MOCKER(ubse::election::UbseGetMasterInfo).stubs().with(outBound(masterInfoAttach)).will(returnValue(UBSE_OK));
     EXPECT_EQ(dispatcher.MemShmAttachDispatcher(buffer, context), UBSE_ERROR_NULLPTR);
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
     EXPECT_NE(dispatcher.MemShmAttachDispatcher(buffer, context), UBSE_OK);
@@ -352,7 +348,7 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmAttachDispatcher)
 
 TEST_F(TestUbseMemControllerDispatcher, MemShmMemFaultGet)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseRequestContext context;
     UbseMemControllerDispatcher dispatcher;
     EXPECT_EQ(dispatcher.MemShmMemFaultGet(buffer, context), UBSE_ERROR_NULLPTR);
@@ -373,7 +369,7 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmMemFaultGet)
 
 TEST_F(TestUbseMemControllerDispatcher, MemShmGetDispatcher)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseRequestContext context;
     UbseMemControllerDispatcher dispatcher;
     EXPECT_EQ(dispatcher.MemShmGetDispatcher(buffer, context), UBSE_ERROR_NULLPTR);
@@ -403,7 +399,7 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmGetDispatcher)
 
 TEST_F(TestUbseMemControllerDispatcher, MemShmListDispatcher)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseRequestContext context;
     UbseMemControllerDispatcher dispatcher;
     EXPECT_EQ(dispatcher.MemShmListDispatcher(buffer, context), UBSE_ERROR_NULLPTR);
@@ -427,22 +423,24 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmListDispatcher)
 
 TEST_F(TestUbseMemControllerDispatcher, MemShmDetachDispatcher)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseRequestContext context;
     UbseMemControllerDispatcher dispatcher;
     EXPECT_EQ(dispatcher.MemShmDetachDispatcher(buffer, context), UBSE_ERROR);
     election::UbseRoleInfo currentRoleInfo{"1", election::ELECTION_ROLE_AGENT, 1};
-    MOCKER(ubse::election::UbseGetCurrentNodeInfo)
-        .stubs().with(outBound(currentRoleInfo)).will(returnValue(UBSE_OK));
+    MOCKER(ubse::election::UbseGetCurrentNodeInfo).stubs().with(outBound(currentRoleInfo)).will(returnValue(UBSE_OK));
     MOCKER(&UbseMemControllerDispatcher::BufferToShmDetachReq)
         .stubs()
         .will(returnValue(UBSE_ERROR))
         .then(returnValue(UBSE_OK));
-    std::shared_ptr<ubse::election::UbseElectionModule> electionModule = std::make_shared<ubse::election::UbseElectionModule>();
+    std::shared_ptr<ubse::election::UbseElectionModule> electionModule =
+        std::make_shared<ubse::election::UbseElectionModule>();
     MOCKER(&UbseContext::GetModule<ubse::election::UbseElectionModule>).stubs().will(returnValue(electionModule));
     election::Node master{"1"};
     MOCKER(&ubse::election::UbseElectionModule::GetLocalMasterNode)
-        .stubs().with(outBound(master)).will(returnValue(UBSE_OK));
+        .stubs()
+        .with(outBound(master))
+        .will(returnValue(UBSE_OK));
     EXPECT_EQ(dispatcher.MemShmDetachDispatcher(buffer, context), UBSE_ERROR);
     EXPECT_EQ(dispatcher.MemShmDetachDispatcher(buffer, context), UBSE_ERROR);
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
@@ -457,7 +455,9 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmDetachDispatcher)
     MOCKER(&UbseContext::GetModule<ubse::election::UbseElectionModule>).stubs().will(returnValue(electionModule));
     master = {"2"};
     MOCKER(&ubse::election::UbseElectionModule::GetLocalMasterNode)
-        .stubs().with(outBound(master)).will(returnValue(UBSE_OK));
+        .stubs()
+        .with(outBound(master))
+        .will(returnValue(UBSE_OK));
     EXPECT_NE(dispatcher.MemShmDetachDispatcher(buffer, context), UBSE_OK);
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
     EXPECT_NE(dispatcher.MemShmDetachDispatcher(buffer, context), UBSE_OK);
@@ -468,16 +468,14 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmDetachDispatcher)
 
 TEST_F(TestUbseMemControllerDispatcher, MemShmReturnDispatcher)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseRequestContext context;
     UbseMemControllerDispatcher dispatcher;
     EXPECT_NE(dispatcher.MemShmReturnDispatcher(buffer, context), UBSE_OK);
     election::UbseRoleInfo currentRoleInfo{"1", election::ELECTION_ROLE_AGENT, 1};
-    MOCKER(ubse::election::UbseGetCurrentNodeInfo)
-        .stubs().with(outBound(currentRoleInfo)).will(returnValue(UBSE_OK));
+    MOCKER(ubse::election::UbseGetCurrentNodeInfo).stubs().with(outBound(currentRoleInfo)).will(returnValue(UBSE_OK));
     election::UbseRoleInfo masterInfo{"1", election::ELECTION_ROLE_MASTER, 1};
-    MOCKER(ubse::election::UbseGetMasterInfo)
-        .stubs().with(outBound(masterInfo)).will(returnValue(UBSE_OK));
+    MOCKER(ubse::election::UbseGetMasterInfo).stubs().with(outBound(masterInfo)).will(returnValue(UBSE_OK));
     MOCKER(&UbseMemControllerDispatcher::BufferToShmReturnReq)
         .stubs()
         .will(returnValue(UBSE_ERROR))
@@ -493,8 +491,7 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmReturnDispatcher)
     MOCKER(&UbseContext::GetModule<UbseComModule>).reset();
     MOCKER(ubse::election::UbseGetMasterInfo).reset();
     masterInfo = {"2", election::ELECTION_ROLE_MASTER, 1};
-    MOCKER(ubse::election::UbseGetMasterInfo)
-        .stubs().with(outBound(masterInfo)).will(returnValue(UBSE_OK));
+    MOCKER(ubse::election::UbseGetMasterInfo).stubs().with(outBound(masterInfo)).will(returnValue(UBSE_OK));
     EXPECT_NE(dispatcher.MemShmReturnDispatcher(buffer, context), UBSE_OK);
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
     EXPECT_NE(dispatcher.MemShmReturnDispatcher(buffer, context), UBSE_OK);
@@ -505,7 +502,7 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmReturnDispatcher)
 
 TEST_F(TestUbseMemControllerDispatcher, UbseMemFdPermissionDispatch)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseRequestContext context;
     UbseMemControllerDispatcher dispatcher;
     EXPECT_EQ(dispatcher.UbseMemFdPermissionDispatch(buffer, context), UBSE_ERROR);
@@ -532,7 +529,7 @@ TEST_F(TestUbseMemControllerDispatcher, UbseMemFdPermissionDispatch)
 
 TEST_F(TestUbseMemControllerDispatcher, UbseMemFdGetDispatch)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseRequestContext context;
     UbseMemControllerDispatcher dispatcher;
     MOCKER(UbseMemNameUnpack).stubs().will(returnValue(UBSE_OK));
@@ -550,7 +547,7 @@ TEST_F(TestUbseMemControllerDispatcher, UbseMemFdGetDispatch)
 
 TEST_F(TestUbseMemControllerDispatcher, UbseMemNumaBorrowWithCandidate)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseRequestContext context;
     UbseMemControllerDispatcher dispatcher;
     MOCKER(UbseMemNumaCreateWithCandidateReqUnpack).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
@@ -561,7 +558,7 @@ TEST_F(TestUbseMemControllerDispatcher, UbseMemNumaBorrowWithCandidate)
 
 TEST_F(TestUbseMemControllerDispatcher, UbseMemNumaGetDispatch)
 {
-    UbseIpcMessage buffer;
+    UbseIpcMessage buffer{};
     UbseRequestContext context;
     UbseMemControllerDispatcher dispatcher;
     MOCKER(UbseMemNameUnpack).stubs().will(returnValue(UBSE_OK));
