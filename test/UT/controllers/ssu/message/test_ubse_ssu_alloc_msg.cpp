@@ -53,7 +53,7 @@ TEST_F(TestUbseSsuAllocMsg, ReqRoundTrip)
     UbseSsuAllocReqMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetAllocRequest();
+    const auto& got = deserialized.GetAllocRequest();
     EXPECT_EQ("alloc-req", got.requestId);
     EXPECT_EQ("node-3", got.requestNodeId);
     EXPECT_EQ("alloc_user", got.identityInfo.userName);
@@ -96,7 +96,7 @@ TEST_F(TestUbseSsuAllocMsg, RespEmptyNsList)
     UbseSsuAllocRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetSsuAllocResp();
+    const auto& got = deserialized.GetSsuAllocResp();
     EXPECT_EQ("alloc-resp", got.requestId);
     EXPECT_EQ(0, got.errorCode);
     EXPECT_EQ(UbseSsuNsState::ATTACHED, got.state);
@@ -143,7 +143,7 @@ TEST_F(TestUbseSsuAllocMsg, RespWithNsList)
     UbseSsuAllocRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetSsuAllocResp();
+    const auto& got = deserialized.GetSsuAllocResp();
     EXPECT_EQ("alloc-resp-2", got.requestId);
     EXPECT_EQ(0, got.errorCode);
     EXPECT_EQ(UbseSsuNsState::CREATED, got.state);

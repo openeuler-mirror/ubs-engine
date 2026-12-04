@@ -9,17 +9,17 @@
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
  */
-#include "ubse_error.h"
 #include "ubse_list_alloc_info_handler.h"
+#include "ubse_error.h"
 #include "ubse_logger.h"
-#include "../message/ubse_ssu_handler_message.h"
 #include "../../ubse_ssu_utils.h"
+#include "../message/ubse_ssu_handler_message.h"
 namespace ubse::ssu::ipc {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::plugin::service::ssu;
 using namespace common::def;
 
-UbseResult UbseListAllocInfoHandler::Pack(api::server::UbseIpcMessage &response)
+UbseResult UbseListAllocInfoHandler::Pack(api::server::UbseIpcMessage& response)
 {
     return message::SsuAllocResultListPack(result, response);
 }
@@ -51,12 +51,11 @@ void UbseListAllocInfoHandler::LogResponse()
 {
     UBSE_LOG_DEBUG << "ListAllocInfo resp: result.size=" << result.size();
     for (size_t i = 0; i < result.size(); i++) {
-        const auto &r = result[i];
-        UBSE_LOG_DEBUG << "  result[" << i << "]: name=" << r.name
-                       << ", strategy=" << static_cast<uint32_t>(r.strategy)
+        const auto& r = result[i];
+        UBSE_LOG_DEBUG << "  result[" << i << "]: name=" << r.name << ", strategy=" << static_cast<uint32_t>(r.strategy)
                        << ", nameSpaceList.size=" << r.nameSpaceList.size();
         for (size_t j = 0; j < r.nameSpaceList.size(); j++) {
-            const auto &ns = r.nameSpaceList[j];
+            const auto& ns = r.nameSpaceList[j];
             UBSE_LOG_DEBUG << "    ns[" << j << "]: tgtEid=" << ns.tgtEid << ", tgtNqn=" << utils::MaskNqn(ns.tgtNqn)
                            << ", nsUuid=" << ns.nsUuid << ", namespaceId=" << ns.namespaceId
                            << ", nsDevPath=" << ns.nsDevPath << ", nsSize=" << ns.nsSize

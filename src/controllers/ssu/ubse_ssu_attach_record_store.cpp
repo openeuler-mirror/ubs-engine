@@ -15,16 +15,16 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <chrono>
 #include <cerrno>
+#include <chrono>
 #include <fstream>
 #include <sstream>
-#include "rapidjson/stringbuffer.h"
-#include "rapidjson/writer.h"
-#include "src/framework/misc/ubse_env_util.h"
 #include "ubse_election.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
+#include "rapidjson/stringbuffer.h"
+#include "rapidjson/writer.h"
+#include "src/framework/misc/ubse_env_util.h"
 
 namespace ubse::ssu::persist {
 
@@ -36,7 +36,7 @@ UBSE_DEFINE_THIS_MODULE("ubse");
 namespace {
 
 // 记录文件默认路径（env UBSE_SSU_ATTACH_RECORD_FILE 可覆盖，测试用）
-constexpr const char *DEFAULT_RECORD_FILE = "/var/lib/ubse/ssu/attach_records.json";
+constexpr const char* DEFAULT_RECORD_FILE = "/var/lib/ubse/ssu/attach_records.json";
 
 // 记录文件格式版本
 constexpr uint32_t RECORD_FILE_VERSION = 1;
@@ -47,7 +47,7 @@ constexpr mode_t RECORD_FILE_MODE = S_IRUSR | S_IWUSR;
 // 记录目录权限
 constexpr mode_t RECORD_DIR_MODE = 0755;
 
-std::string GetDirName(const std::string &path)
+std::string GetDirName(const std::string& path)
 {
     const auto pos = path.find_last_of('/');
     if (pos == std::string::npos) {
@@ -60,7 +60,7 @@ std::string GetDirName(const std::string &path)
 }
 
 // 逐级创建目录（已存在则忽略），返回目录是否可用
-bool MakeDirs(const std::string &dir)
+bool MakeDirs(const std::string& dir)
 {
     if (dir.empty() || dir == ".") {
         return true;
@@ -74,11 +74,12 @@ bool MakeDirs(const std::string &dir)
         }
     }
     mkdir(dir.c_str(), RECORD_DIR_MODE);
-    struct stat st {};
+    struct stat st {
+    };
     return stat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 }
 
-bool ReadFileToString(const std::string &path, std::string &content)
+bool ReadFileToString(const std::string& path, std::string& content)
 {
     std::ifstream file(path, std::ios::binary);
     if (!file.is_open()) {
@@ -102,7 +103,7 @@ std::string GetCurrentNodeIdSafe()
 
 } // namespace
 
-UbseSsuAttachRecordStore &UbseSsuAttachRecordStore::GetInstance()
+UbseSsuAttachRecordStore& UbseSsuAttachRecordStore::GetInstance()
 {
     static UbseSsuAttachRecordStore instance;
     return instance;
@@ -113,8 +114,7 @@ uint32_t UbseSsuAttachRecordStore::Init()
     std::lock_guard<std::mutex> lock(mtx_);
     filePath_ = GetEnv<std::string>("UBSE_SSU_ATTACH_RECORD_FILE", DEFAULT_RECORD_FILE);
     if (!MakeDirs(GetDirName(filePath_))) {
-        UBSE_LOG_ERROR << "SSU attach record store: create dir failed, filePath=" << filePath_
-                       << ", errno=" << errno;
+        UBSE_LOG_ERROR << "SSU attach record store: create dir failed, filePath=" << filePath_ << ", errno=" << errno;
         return UBSE_ERROR;
     }
     const uint32_t ret = LoadLocked();
@@ -143,23 +143,21 @@ uint32_t UbseSsuAttachRecordStore::LoadLocked()
 {
     // 入口 clear：保证重入 Init（env 切换/重试）时内存视图与文件状态一致，任何失败短路径均从空开始
     records_.clear();
-    struct stat st {};
+    struct stat st {
+    };
     if (stat(filePath_.c_str(), &st) != 0) {
         if (errno == ENOENT) {
-            UBSE_LOG_INFO << "SSU attach record file not exist, start with empty records, filePath="
-                          << filePath_;
+            UBSE_LOG_INFO << "SSU attach record file not exist, start with empty records, filePath=" << filePath_;
             return UBSE_OK; // 文件不存在视为空（首次部署/未挂载过）
         }
-        UBSE_LOG_ERROR << "SSU attach record file stat failed, filePath=" << filePath_
-                       << ", errno=" << errno;
+        UBSE_LOG_ERROR << "SSU attach record file stat failed, filePath=" << filePath_ << ", errno=" << errno;
         return UBSE_ERROR;
     }
 
     // 校验0：属主须为运行用户、权限 0600（捕获权限漂移，文件按不可信输入处理）
     if (st.st_uid != geteuid() || (st.st_mode & 0777) != RECORD_FILE_MODE) {
         UBSE_LOG_ERROR << "SSU attach record file owner/mode check failed, filePath=" << filePath_
-                       << ", uid=" << st.st_uid << ", mode=" << (st.st_mode & 0777)
-                       << ", expectMode=600"
+                       << ", uid=" << st.st_uid << ", mode=" << (st.st_mode & 0777) << ", expectMode=600"
                        << ", refuse to load";
         return UBSE_ERROR;
     }
@@ -199,7 +197,7 @@ uint32_t UbseSsuAttachRecordStore::LoadLocked()
         IsolateBadFileLocked("invalid records field");
         return UBSE_ERROR;
     }
-    const auto &recordArr = doc["records"];
+    const auto& recordArr = doc["records"];
     // 校验1：记录总数先 cap 再 reserve（防篡改 count 内存耗尽）
     if (recordArr.Size() > MAX_ATTACH_RECORDS) {
         IsolateBadFileLocked("record count exceeds cap, count=" + std::to_string(recordArr.Size()));
@@ -214,9 +212,8 @@ uint32_t UbseSsuAttachRecordStore::LoadLocked()
         }
         records_[record.name] = std::move(record);
     }
-    UBSE_LOG_INFO << "SSU attach record file loaded, filePath=" << filePath_
-                  << ", total=" << recordArr.Size() << ", valid=" << records_.size()
-                  << ", nodeId=" << fileNodeId;
+    UBSE_LOG_INFO << "SSU attach record file loaded, filePath=" << filePath_ << ", total=" << recordArr.Size()
+                  << ", valid=" << records_.size() << ", nodeId=" << fileNodeId;
     return UBSE_OK;
 }
 
@@ -225,13 +222,13 @@ std::vector<UbseSsuAttachRecord> UbseSsuAttachRecordStore::GetAll()
     std::lock_guard<std::mutex> lock(mtx_);
     std::vector<UbseSsuAttachRecord> result;
     result.reserve(records_.size());
-    for (const auto &kv : records_) {
+    for (const auto& kv : records_) {
         result.emplace_back(kv.second);
     }
     return result;
 }
 
-std::optional<UbseSsuAttachRecord> UbseSsuAttachRecordStore::Get(const std::string &name)
+std::optional<UbseSsuAttachRecord> UbseSsuAttachRecordStore::Get(const std::string& name)
 {
     std::lock_guard<std::mutex> lock(mtx_);
     auto it = records_.find(name);
@@ -241,7 +238,7 @@ std::optional<UbseSsuAttachRecord> UbseSsuAttachRecordStore::Get(const std::stri
     return it->second;
 }
 
-uint32_t UbseSsuAttachRecordStore::Upsert(const UbseSsuAttachRecord &record)
+uint32_t UbseSsuAttachRecordStore::Upsert(const UbseSsuAttachRecord& record)
 {
     if (record.name.empty()) {
         return UBSE_ERROR;
@@ -260,7 +257,7 @@ uint32_t UbseSsuAttachRecordStore::Upsert(const UbseSsuAttachRecord &record)
     return UBSE_OK;
 }
 
-uint32_t UbseSsuAttachRecordStore::Remove(const std::string &name)
+uint32_t UbseSsuAttachRecordStore::Remove(const std::string& name)
 {
     std::lock_guard<std::mutex> lock(mtx_);
     if (records_.find(name) == records_.end()) {
@@ -280,12 +277,12 @@ uint32_t UbseSsuAttachRecordStore::PersistLocked()
 {
     // 全量序列化
     rapidjson::Document doc(rapidjson::kObjectType);
-    auto &allocator = doc.GetAllocator();
+    auto& allocator = doc.GetAllocator();
     doc.AddMember("version", RECORD_FILE_VERSION, allocator);
     const std::string nodeId = GetCurrentNodeIdSafe();
     doc.AddMember("nodeId", rapidjson::Value(nodeId.c_str(), allocator), allocator);
     rapidjson::Value recordArr(rapidjson::kArrayType);
-    for (const auto &kv : records_) {
+    for (const auto& kv : records_) {
         rapidjson::Value item(rapidjson::kObjectType);
         SerializeRecord(kv.second, item, allocator);
         recordArr.PushBack(item, allocator);
@@ -301,14 +298,15 @@ uint32_t UbseSsuAttachRecordStore::PersistLocked()
     // 原子写：tmp + write + fsync(文件) + rename + fsync(目录)，任一环节失败返回错误
     // （fsync 目录必须在 rename 之后，才能把 rename 产生的目录项变更刷盘保证其持久性）
     const std::string tmpPath = filePath_ + ".tmp";
-    const auto cleanupTmp = [&tmpPath]() { unlink(tmpPath.c_str()); };
+    const auto cleanupTmp = [&tmpPath]() {
+        unlink(tmpPath.c_str());
+    };
     const int fd = open(tmpPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, RECORD_FILE_MODE);
     if (fd < 0) {
-        UBSE_LOG_ERROR << "SSU attach record: open tmp file failed, path=" << tmpPath
-                       << ", errno=" << errno;
+        UBSE_LOG_ERROR << "SSU attach record: open tmp file failed, path=" << tmpPath << ", errno=" << errno;
         return UBSE_ERROR;
     }
-    const char *data = buffer.GetString();
+    const char* data = buffer.GetString();
     size_t remaining = buffer.GetSize();
     while (remaining > 0) {
         const ssize_t written = write(fd, data, remaining);
@@ -354,12 +352,11 @@ uint32_t UbseSsuAttachRecordStore::PersistLocked()
     return UBSE_OK;
 }
 
-void UbseSsuAttachRecordStore::IsolateBadFileLocked(const std::string &reason)
+void UbseSsuAttachRecordStore::IsolateBadFileLocked(const std::string& reason)
 {
     // system_clock 无失败返回值，规避 time() 返回值需检查的告警
-    const auto nowSecs = std::chrono::duration_cast<std::chrono::seconds>(
-                             std::chrono::system_clock::now().time_since_epoch())
-                             .count();
+    const auto nowSecs =
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     const std::string basePath = filePath_ + ".bad." + std::to_string(nowSecs);
     // rename 对已存在目标会静默覆盖（不返回 EEXIST），须先探测存在性递增后缀，
     // 防同秒二次隔离（如 Init 重试）覆盖前次隔离现场

@@ -27,12 +27,11 @@ public:
 
 protected:
     // Helper: create a ledger entry with namespaces for permission tests
-    static void SetupPermLedger(const std::string &name, UbseSsuNsState state,
-                                const std::vector<UbseSsuDevNameSpace> &nsList);
+    static void SetupPermLedger(const std::string& name, UbseSsuNsState state,
+                                const std::vector<UbseSsuDevNameSpace>& nsList);
 
     // Helper: create a ledger entry with namespaces for GetNsStats tests
-    static void SetupStatsLedger(const std::string &name,
-                                 const std::vector<UbseSsuDevNameSpace> &nsList);
+    static void SetupStatsLedger(const std::string& name, const std::vector<UbseSsuDevNameSpace>& nsList);
 };
 
 // ============================================================================

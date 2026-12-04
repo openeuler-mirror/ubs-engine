@@ -44,18 +44,18 @@ using namespace api::server;
 
 const std::string SSU_PERMISSION = "ssu";
 
-UbseResult RegisterSsuIpcHandler(const uint16_t opCode, const std::string &permission,
+UbseResult RegisterSsuIpcHandler(const uint16_t opCode, const std::string& permission,
                                  std::function<std::unique_ptr<UbseSsuHandler>()> factory)
 {
-    auto callback = [factory](const UbseIpcMessage &buffer, const UbseRequestContext &context) -> UbseResult {
+    auto callback = [factory](const UbseIpcMessage& buffer, const UbseRequestContext& context) -> UbseResult {
         return factory()->Execute(buffer, context);
     };
     auto ret = RegisterIpcHandler(UBSE_SSU, opCode, callback, permission);
     return ret;
 }
 
-UbseResult UbseSsuHandler::Execute(const api::server::UbseIpcMessage &buffer,
-                                   const api::server::UbseRequestContext &context)
+UbseResult UbseSsuHandler::Execute(const api::server::UbseIpcMessage& buffer,
+                                   const api::server::UbseRequestContext& context)
 {
     UBSE_LOG_DEBUG << "Execute called via base pointer, type: " << typeid(*this).name();
     auto ret = Init(buffer, context);
@@ -106,15 +106,15 @@ UbseResult UbseSsuHandler::PopulateIdentityInfo()
     }
     return ret;
 }
-UbseResult UbseSsuHandler::Init(const api::server::UbseIpcMessage &buffer,
-                                const api::server::UbseRequestContext &context)
+UbseResult UbseSsuHandler::Init(const api::server::UbseIpcMessage& buffer,
+                                const api::server::UbseRequestContext& context)
 {
     buffer_ = &buffer;
     context_ = &context;
     return PopulateIdentityInfo();
 }
 template <typename Handler>
-static UbseResult RegisterHandler(const ubse_ipc_ssu_op_code_t opCode, const std::string &permission)
+static UbseResult RegisterHandler(const ubse_ipc_ssu_op_code_t opCode, const std::string& permission)
 {
     auto ret =
         RegisterSsuIpcHandler(static_cast<uint16_t>(opCode), permission, []() { return std::make_unique<Handler>(); });

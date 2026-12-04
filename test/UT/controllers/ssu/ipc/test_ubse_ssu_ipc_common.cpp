@@ -7,8 +7,8 @@
 #include "ubse_ipc_common.h"
 namespace ubse::ssu::ipc::ut {
 
-using ubse::utils::UbseOsUtil;
 using ubse::service::UbseServiceRegistry;
+using ubse::utils::UbseOsUtil;
 
 void IpcTestFixture::SetUp()
 {

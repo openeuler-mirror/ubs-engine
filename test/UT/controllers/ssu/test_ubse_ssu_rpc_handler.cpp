@@ -16,10 +16,18 @@
 #include "test_ubse_ssu_rpc_handler.h"
 
 #include <fcntl.h>
+#include <unistd.h>
 #include <cstdlib>
 #include <memory>
 #include <optional>
-#include <unistd.h>
+#include "ubse_com.h"
+#include "ubse_com_op_code.h"
+#include "ubse_context.h"
+#include "ubse_error.h"
+#include "ubse_ssu_attach_record_store.h"
+#include "ubse_ssu_service_imp.h"
+#include "ubse_ssu_utils.h"
+#include "ubse_thread_pool_module.h"
 #include "framework/misc/ubse_future_mgr.h"
 #include "message/ubse_ssu_alloc_msg.h"
 #include "message/ubse_ssu_attach_detach_verify_msg.h"
@@ -31,14 +39,6 @@
 #include "message/ubse_ssu_sync_resp_msg.h"
 #include "test_ubse_ssu_service_imp_fixture.h"
 #include "trace_context.h"
-#include "ubse_com.h"
-#include "ubse_com_op_code.h"
-#include "ubse_context.h"
-#include "ubse_error.h"
-#include "ubse_ssu_attach_record_store.h"
-#include "ubse_ssu_service_imp.h"
-#include "ubse_ssu_utils.h"
-#include "ubse_thread_pool_module.h"
 
 // ====== 直接包含production源码，static保证内部链接不冲突 ======
 #include "ubse_ssu_rpc_processor.cpp"
@@ -73,13 +73,12 @@ void TestUbseSsuRpcHandler::SetUp()
     ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance().Init();
 }
 
-
 void TestUbseSsuRpcHandler::TearDown()
 {
     UbseSsuDebtLedger::GetInstance().SetReady(false);
     CleanupLedger();
     // 清理本测试的挂载记录临时文件并复位env，杜绝后续测试经单例残留filePath_续写
-    if (const char *envPath = getenv("UBSE_SSU_ATTACH_RECORD_FILE"); envPath != nullptr) {
+    if (const char* envPath = getenv("UBSE_SSU_ATTACH_RECORD_FILE"); envPath != nullptr) {
         unlink(envPath);
         unlink((std::string(envPath) + ".tmp").c_str());
         unsetenv("UBSE_SSU_ATTACH_RECORD_FILE");
@@ -88,14 +87,14 @@ void TestUbseSsuRpcHandler::TearDown()
     GlobalMockObject::verify();
 }
 
-void TestUbseSsuRpcHandler::PutLedgerEntry(const std::string &name, UbseSsuNsState state)
+void TestUbseSsuRpcHandler::PutLedgerEntry(const std::string& name, UbseSsuNsState state)
 {
     auto entry = std::make_shared<const UbseSsuLedgerEntry>(UbseSsuLedgerEntry{name, {}, {}, state, {}});
     UbseSsuDebtLedger::GetInstance().Put(name, entry);
 }
 
-void TestUbseSsuRpcHandler::PutLedgerEntry(const std::string &name, UbseSsuNsState state, UbseSsuAllocStrategy strategy,
-                                           const std::unordered_set<std::string> &attachNodes)
+void TestUbseSsuRpcHandler::PutLedgerEntry(const std::string& name, UbseSsuNsState state, UbseSsuAllocStrategy strategy,
+                                           const std::unordered_set<std::string>& attachNodes)
 {
     UbseSsuLedgerEntry entry{};
     entry.name = name;
@@ -108,7 +107,7 @@ void TestUbseSsuRpcHandler::PutLedgerEntry(const std::string &name, UbseSsuNsSta
 void TestUbseSsuRpcHandler::CleanupLedger()
 {
     auto allEntries = UbseSsuDebtLedger::GetInstance().GetAll();
-    for (const auto &entry : allEntries) {
+    for (const auto& entry : allEntries) {
         UbseSsuDebtLedger::GetInstance().Remove(entry->name);
     }
 }
@@ -119,7 +118,7 @@ void TestUbseSsuRpcHandler::CleanupLedger()
 struct SerializedData {
     std::unique_ptr<uint8_t[]> data;
     uint32_t size{0};
-    explicit SerializedData(const UbseRpcMessage &msg)
+    explicit SerializedData(const UbseRpcMessage& msg)
     {
         msg.Serialize(data, size);
     }
@@ -210,7 +209,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_DeserializeFail)
     const uint8_t invalidData[] = {0x00, 0x01, 0x02};
     HandleStatusReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -223,7 +222,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_EntryNotFound)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_SPACE_NOT_FOUND);
 }
@@ -237,7 +236,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_TransitionCreatingToCreated)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_ns");
@@ -254,7 +253,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_TransitionCreatedToAttaching)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_ns");
@@ -271,7 +270,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_TransitionAttachingToAttached
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_ns");
@@ -288,7 +287,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_TransitionAttachingToCreated)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_ns");
@@ -305,7 +304,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_TransitionAttachedToCreated)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_ns");
@@ -322,7 +321,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_InvalidTransitionCreatedToCre
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_STATE_INVALID);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_ns");
@@ -343,7 +342,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_NormalAttachNodeA)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_normal");
@@ -361,7 +360,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_NormalMultiNodeAttach)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_normal");
@@ -381,7 +380,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_NormalDetachOneOfTwo)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_normal");
@@ -401,7 +400,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_NormalDetachLastNode)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_normal");
@@ -419,7 +418,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_NormalDetachNodeNotInMap)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_normal");
@@ -437,7 +436,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_NormalEmptyNodeIdRejected)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_STATE_INVALID);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_normal");
@@ -455,7 +454,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_NormalCreatingRejected)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_STATE_INVALID);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_normal");
@@ -477,7 +476,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_LedgerNotReady)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_MASTER_NOT_READY);
     // 账本状态不被修改
@@ -496,7 +495,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_LedgerReadyEntryNotFound)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_SPACE_NOT_FOUND);
 }
@@ -519,7 +518,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_AttachedIdempotentRereport)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
     auto updated = UbseSsuDebtLedger::GetInstance().Get("test_linear_rereport");
@@ -548,7 +547,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_AttacherMismatchReportRejecte
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_ATTACHER_MISMATCH);
     // attachNodes不被污染：仍仅含原attacher
@@ -576,7 +575,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleStatusReceiver_FaultedSpaceReportRejected)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleStatusReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_SPACE_FAULTED);
     // FAULTED状态与attachNodes均不被上报篡改
@@ -597,7 +596,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleAllocRespReceiver_DeserializeFail)
     const uint8_t invalidData[] = {0x00, 0x01};
     HandleAllocRespReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -615,7 +614,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleAllocRespReceiver_Success)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleAllocRespReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
 }
@@ -631,7 +630,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleFreeRespReceiver_DeserializeFail)
     const uint8_t invalidData[] = {0x00};
     HandleFreeRespReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -647,7 +646,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleFreeRespReceiver_Success)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleFreeRespReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
 }
@@ -663,7 +662,7 @@ TEST_F(TestUbseSsuRpcHandler, HandlePermRespReceiver_DeserializeFail)
     const uint8_t invalidData[] = {0xFF};
     HandlePermRespReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -679,7 +678,7 @@ TEST_F(TestUbseSsuRpcHandler, HandlePermRespReceiver_Success)
     std::unique_ptr<UbseRpcMessage> resp;
     HandlePermRespReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
 }
@@ -695,7 +694,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleAttachDetachVerifyReqReceiver_DeserializeFai
     const uint8_t invalidData[] = {0x00};
     HandleAttachDetachVerifyReqReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto verifyResp = dynamic_cast<UbseSsuAttachDetachVerifyRespMsg *>(resp.get());
+    auto verifyResp = dynamic_cast<UbseSsuAttachDetachVerifyRespMsg*>(resp.get());
     ASSERT_NE(verifyResp, nullptr);
     EXPECT_EQ(verifyResp->GetAttachDetachVerifyResp().errorCode, UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -711,7 +710,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetNsStatsReqReceiver_DeserializeFail)
     const uint8_t invalidData[] = {0x00};
     HandleGetNsStatsReqReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto nsStatsResp = dynamic_cast<UbseSsuGetNsStatsRespMsg *>(resp.get());
+    auto nsStatsResp = dynamic_cast<UbseSsuGetNsStatsRespMsg*>(resp.get());
     ASSERT_NE(nsStatsResp, nullptr);
     EXPECT_EQ(nsStatsResp->GetGetNsStatsResp().errorCode, UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -720,7 +719,8 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetNsStatsReqReceiver_DeserializeFail)
 TEST_F(TestUbseSsuRpcHandler, HandleGetNsStatsReqReceiver_Success)
 {
     MOCKER_CPP_VIRTUAL(UbseSsuServiceImp::GetInstance(), &UbseSsuServiceImp::GetNsStats)
-        .stubs().will(returnValue(UBSE_OK));
+        .stubs()
+        .will(returnValue(UBSE_OK));
 
     UbseSsuAllocIdentityInfo identity;
     identity.uid = 100;
@@ -730,7 +730,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetNsStatsReqReceiver_Success)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleGetNsStatsReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto nsStatsResp = dynamic_cast<UbseSsuGetNsStatsRespMsg *>(resp.get());
+    auto nsStatsResp = dynamic_cast<UbseSsuGetNsStatsRespMsg*>(resp.get());
     ASSERT_NE(nsStatsResp, nullptr);
     EXPECT_EQ(nsStatsResp->GetGetNsStatsResp().errorCode, UBSE_OK);
 }
@@ -738,9 +738,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetNsStatsReqReceiver_Success)
 // 验证成功 → 返回带nsVerifyList和nameSpaceList的响应
 TEST_F(TestUbseSsuRpcHandler, HandleAttachDetachVerifyReqReceiver_Success)
 {
-    MOCKER(&UbseSsuServiceImp::VerifyAttachDetachPrecondition)
-        .stubs()
-        .will(returnValue(UBSE_OK));
+    MOCKER(&UbseSsuServiceImp::VerifyAttachDetachPrecondition).stubs().will(returnValue(UBSE_OK));
 
     PutLedgerEntry("test_verify", UbseSsuNsState::CREATED);
 
@@ -752,7 +750,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleAttachDetachVerifyReqReceiver_Success)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleAttachDetachVerifyReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto verifyResp = dynamic_cast<UbseSsuAttachDetachVerifyRespMsg *>(resp.get());
+    auto verifyResp = dynamic_cast<UbseSsuAttachDetachVerifyRespMsg*>(resp.get());
     ASSERT_NE(verifyResp, nullptr);
     EXPECT_EQ(verifyResp->GetAttachDetachVerifyResp().errorCode, UBSE_OK);
 }
@@ -764,7 +762,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleListAllocInfoReqReceiver_DeserializeFail)
     const uint8_t invalidData[] = {0x00};
     HandleListAllocInfoReqReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto listResp = dynamic_cast<UbseSsuListAllocInfoRespMsg *>(resp.get());
+    auto listResp = dynamic_cast<UbseSsuListAllocInfoRespMsg*>(resp.get());
     ASSERT_NE(listResp, nullptr);
     EXPECT_EQ(listResp->GetListAllocInfoResp().errorCode, UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -773,7 +771,8 @@ TEST_F(TestUbseSsuRpcHandler, HandleListAllocInfoReqReceiver_DeserializeFail)
 TEST_F(TestUbseSsuRpcHandler, HandleListAllocInfoReqReceiver_Success)
 {
     MOCKER_CPP_VIRTUAL(UbseSsuServiceImp::GetInstance(), &UbseSsuServiceImp::ListAllocInfo)
-        .stubs().will(returnValue(UBSE_OK));
+        .stubs()
+        .will(returnValue(UBSE_OK));
 
     UbseSsuAllocIdentityInfo identity;
     identity.uid = 100;
@@ -783,7 +782,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleListAllocInfoReqReceiver_Success)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleListAllocInfoReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto listResp = dynamic_cast<UbseSsuListAllocInfoRespMsg *>(resp.get());
+    auto listResp = dynamic_cast<UbseSsuListAllocInfoRespMsg*>(resp.get());
     ASSERT_NE(listResp, nullptr);
     EXPECT_EQ(listResp->GetListAllocInfoResp().errorCode, UBSE_OK);
 }
@@ -795,7 +794,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetAllocInfoReqReceiver_DeserializeFail)
     const uint8_t invalidData[] = {0x00};
     HandleGetAllocInfoReqReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto getResp = dynamic_cast<UbseSsuGetAllocInfoRespMsg *>(resp.get());
+    auto getResp = dynamic_cast<UbseSsuGetAllocInfoRespMsg*>(resp.get());
     ASSERT_NE(getResp, nullptr);
     EXPECT_EQ(getResp->GetGetAllocInfoResp().errorCode, UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -804,7 +803,8 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetAllocInfoReqReceiver_DeserializeFail)
 TEST_F(TestUbseSsuRpcHandler, HandleGetAllocInfoReqReceiver_Success)
 {
     MOCKER_CPP_VIRTUAL(UbseSsuServiceImp::GetInstance(), &UbseSsuServiceImp::GetAllocInfoByName)
-        .stubs().will(returnValue(UBSE_OK));
+        .stubs()
+        .will(returnValue(UBSE_OK));
 
     UbseSsuAllocIdentityInfo identity;
     identity.uid = 100;
@@ -814,7 +814,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetAllocInfoReqReceiver_Success)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleGetAllocInfoReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto getResp = dynamic_cast<UbseSsuGetAllocInfoRespMsg *>(resp.get());
+    auto getResp = dynamic_cast<UbseSsuGetAllocInfoRespMsg*>(resp.get());
     ASSERT_NE(getResp, nullptr);
     EXPECT_EQ(getResp->GetGetAllocInfoResp().errorCode, UBSE_OK);
 }
@@ -826,7 +826,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetConnectInfoReqReceiver_DeserializeFail)
     const uint8_t invalidData[] = {0x00};
     HandleGetConnectInfoReqReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto connResp = dynamic_cast<UbseSsuGetConnectInfoRespMsg *>(resp.get());
+    auto connResp = dynamic_cast<UbseSsuGetConnectInfoRespMsg*>(resp.get());
     ASSERT_NE(connResp, nullptr);
     EXPECT_EQ(connResp->GetGetConnectInfoResp().errorCode, UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -835,7 +835,8 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetConnectInfoReqReceiver_DeserializeFail)
 TEST_F(TestUbseSsuRpcHandler, HandleGetConnectInfoReqReceiver_Success)
 {
     MOCKER_CPP_VIRTUAL(UbseSsuServiceImp::GetInstance(), &UbseSsuServiceImp::GetConnectInfo)
-        .stubs().will(returnValue(UBSE_OK));
+        .stubs()
+        .will(returnValue(UBSE_OK));
 
     UbseSsuAllocIdentityInfo identity;
     identity.uid = 100;
@@ -845,7 +846,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetConnectInfoReqReceiver_Success)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleGetConnectInfoReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto connResp = dynamic_cast<UbseSsuGetConnectInfoRespMsg *>(resp.get());
+    auto connResp = dynamic_cast<UbseSsuGetConnectInfoRespMsg*>(resp.get());
     ASSERT_NE(connResp, nullptr);
     EXPECT_EQ(connResp->GetGetConnectInfoResp().errorCode, UBSE_OK);
 }
@@ -854,7 +855,8 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetConnectInfoReqReceiver_Success)
 TEST_F(TestUbseSsuRpcHandler, HandleGetConnectInfoReqReceiver_Fail)
 {
     MOCKER_CPP_VIRTUAL(UbseSsuServiceImp::GetInstance(), &UbseSsuServiceImp::GetConnectInfo)
-        .stubs().will(returnValue(UBSE_ERROR));
+        .stubs()
+        .will(returnValue(UBSE_ERROR));
 
     UbseSsuAllocIdentityInfo identity;
     identity.uid = 100;
@@ -864,7 +866,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetConnectInfoReqReceiver_Fail)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleGetConnectInfoReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto connResp = dynamic_cast<UbseSsuGetConnectInfoRespMsg *>(resp.get());
+    auto connResp = dynamic_cast<UbseSsuGetConnectInfoRespMsg*>(resp.get());
     ASSERT_NE(connResp, nullptr);
     EXPECT_EQ(connResp->GetGetConnectInfoResp().errorCode, UBSE_ERROR);
 }
@@ -880,7 +882,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleAllocReqReceiver_DeserializeFail)
     const uint8_t invalidData[] = {0x00, 0x01, 0x02};
     HandleAllocReqReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -904,7 +906,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleAllocReqReceiver_ExecutorNull)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleAllocReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_EXECUTOR_NULL);
 }
@@ -920,7 +922,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleFreeReqReceiver_DeserializeFail)
     const uint8_t invalidData[] = {0x00};
     HandleFreeReqReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -936,7 +938,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleFreeReqReceiver_ExecutorNull)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleFreeReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_EXECUTOR_NULL);
 }
@@ -952,7 +954,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleAddPermReqReceiver_DeserializeFail)
     const uint8_t invalidData[] = {0x00};
     HandleAddPermReqReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -968,7 +970,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleAddPermReqReceiver_ExecutorNull)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleAddPermReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_EXECUTOR_NULL);
 }
@@ -980,7 +982,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleRemovePermReqReceiver_DeserializeFail)
     const uint8_t invalidData[] = {0x00};
     HandleRemovePermReqReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -996,7 +998,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleRemovePermReqReceiver_ExecutorNull)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleRemovePermReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_SSU_ERROR_EXECUTOR_NULL);
 }
@@ -1017,7 +1019,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleAllocRespReceiver_SetResultFail)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleAllocRespReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
 }
@@ -1033,7 +1035,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleFreeRespReceiver_SetResultFail)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleFreeRespReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
 }
@@ -1049,7 +1051,7 @@ TEST_F(TestUbseSsuRpcHandler, HandlePermRespReceiver_SetResultFail)
     std::unique_ptr<UbseRpcMessage> resp;
     HandlePermRespReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg *>(resp.get());
+    auto syncResp = dynamic_cast<UbseSsuSyncRespMsg*>(resp.get());
     ASSERT_NE(syncResp, nullptr);
     EXPECT_EQ(syncResp->GetErrorCode(), UBSE_OK);
 }
@@ -1057,9 +1059,7 @@ TEST_F(TestUbseSsuRpcHandler, HandlePermRespReceiver_SetResultFail)
 // HandleAttachDetachVerifyReqReceiver: Verify成功但entryPtr为null（账本中无对应entry）
 TEST_F(TestUbseSsuRpcHandler, HandleAttachDetachVerifyReqReceiver_VerifySuccessEntryNotFound)
 {
-    MOCKER(&UbseSsuServiceImp::VerifyAttachDetachPrecondition)
-        .stubs()
-        .will(returnValue(UBSE_OK));
+    MOCKER(&UbseSsuServiceImp::VerifyAttachDetachPrecondition).stubs().will(returnValue(UBSE_OK));
 
     // 不放入账本，验证entryPtr == nullptr分支
     UbseSsuAllocIdentityInfo identity;
@@ -1070,7 +1070,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleAttachDetachVerifyReqReceiver_VerifySuccessE
     std::unique_ptr<UbseRpcMessage> resp;
     HandleAttachDetachVerifyReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto verifyResp = dynamic_cast<UbseSsuAttachDetachVerifyRespMsg *>(resp.get());
+    auto verifyResp = dynamic_cast<UbseSsuAttachDetachVerifyRespMsg*>(resp.get());
     ASSERT_NE(verifyResp, nullptr);
     EXPECT_EQ(verifyResp->GetAttachDetachVerifyResp().errorCode, UBSE_OK);
 }
@@ -1078,9 +1078,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleAttachDetachVerifyReqReceiver_VerifySuccessE
 // HandleAttachDetachVerifyReqReceiver: Verify失败
 TEST_F(TestUbseSsuRpcHandler, HandleAttachDetachVerifyReqReceiver_VerifyFail)
 {
-    MOCKER(&UbseSsuServiceImp::VerifyAttachDetachPrecondition)
-        .stubs()
-        .will(returnValue(UBSE_ERROR));
+    MOCKER(&UbseSsuServiceImp::VerifyAttachDetachPrecondition).stubs().will(returnValue(UBSE_ERROR));
 
     PutLedgerEntry("test_verify_fail", UbseSsuNsState::CREATED);
 
@@ -1092,7 +1090,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleAttachDetachVerifyReqReceiver_VerifyFail)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleAttachDetachVerifyReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto verifyResp = dynamic_cast<UbseSsuAttachDetachVerifyRespMsg *>(resp.get());
+    auto verifyResp = dynamic_cast<UbseSsuAttachDetachVerifyRespMsg*>(resp.get());
     ASSERT_NE(verifyResp, nullptr);
     EXPECT_EQ(verifyResp->GetAttachDetachVerifyResp().errorCode, UBSE_ERROR);
 }
@@ -1101,7 +1099,8 @@ TEST_F(TestUbseSsuRpcHandler, HandleAttachDetachVerifyReqReceiver_VerifyFail)
 TEST_F(TestUbseSsuRpcHandler, HandleGetNsStatsReqReceiver_Fail)
 {
     MOCKER_CPP_VIRTUAL(UbseSsuServiceImp::GetInstance(), &UbseSsuServiceImp::GetNsStats)
-        .stubs().will(returnValue(UBSE_ERROR));
+        .stubs()
+        .will(returnValue(UBSE_ERROR));
 
     UbseSsuAllocIdentityInfo identity;
     identity.uid = 100;
@@ -1111,7 +1110,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetNsStatsReqReceiver_Fail)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleGetNsStatsReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto nsStatsResp = dynamic_cast<UbseSsuGetNsStatsRespMsg *>(resp.get());
+    auto nsStatsResp = dynamic_cast<UbseSsuGetNsStatsRespMsg*>(resp.get());
     ASSERT_NE(nsStatsResp, nullptr);
     EXPECT_EQ(nsStatsResp->GetGetNsStatsResp().errorCode, UBSE_ERROR);
 }
@@ -1120,7 +1119,8 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetNsStatsReqReceiver_Fail)
 TEST_F(TestUbseSsuRpcHandler, HandleListAllocInfoReqReceiver_Fail)
 {
     MOCKER_CPP_VIRTUAL(UbseSsuServiceImp::GetInstance(), &UbseSsuServiceImp::ListAllocInfo)
-        .stubs().will(returnValue(UBSE_ERROR));
+        .stubs()
+        .will(returnValue(UBSE_ERROR));
 
     UbseSsuAllocIdentityInfo identity;
     identity.uid = 100;
@@ -1130,7 +1130,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleListAllocInfoReqReceiver_Fail)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleListAllocInfoReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto listResp = dynamic_cast<UbseSsuListAllocInfoRespMsg *>(resp.get());
+    auto listResp = dynamic_cast<UbseSsuListAllocInfoRespMsg*>(resp.get());
     ASSERT_NE(listResp, nullptr);
     EXPECT_EQ(listResp->GetListAllocInfoResp().errorCode, UBSE_ERROR);
 }
@@ -1139,7 +1139,8 @@ TEST_F(TestUbseSsuRpcHandler, HandleListAllocInfoReqReceiver_Fail)
 TEST_F(TestUbseSsuRpcHandler, HandleGetAllocInfoReqReceiver_Fail)
 {
     MOCKER_CPP_VIRTUAL(UbseSsuServiceImp::GetInstance(), &UbseSsuServiceImp::GetAllocInfoByName)
-        .stubs().will(returnValue(UBSE_ERROR));
+        .stubs()
+        .will(returnValue(UBSE_ERROR));
 
     UbseSsuAllocIdentityInfo identity;
     identity.uid = 100;
@@ -1149,7 +1150,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleGetAllocInfoReqReceiver_Fail)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleGetAllocInfoReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto getResp = dynamic_cast<UbseSsuGetAllocInfoRespMsg *>(resp.get());
+    auto getResp = dynamic_cast<UbseSsuGetAllocInfoRespMsg*>(resp.get());
     ASSERT_NE(getResp, nullptr);
     EXPECT_EQ(getResp->GetGetAllocInfoResp().errorCode, UBSE_ERROR);
 }
@@ -1160,7 +1161,7 @@ namespace {
 
 // 平账handler测试用挂载记录：nsList为空（探测语义上ProbeLocalMountReady恒命中，
 // 无需真实设备文件），可选聚合块设备选项（携带devName）
-UbseSsuAttachRecord MakeReconcileRecord(const std::string &name, UbseSsuAttachRecordState state,
+UbseSsuAttachRecord MakeReconcileRecord(const std::string& name, UbseSsuAttachRecordState state,
                                         bool withBlockDevice = false)
 {
     UbseSsuAttachRecord record{};
@@ -1181,8 +1182,7 @@ UbseSsuAttachRecord MakeReconcileRecord(const std::string &name, UbseSsuAttachRe
     return record;
 }
 
-UbseSsuReconcileItem MakeReconcileItem(const std::string &name, UbseSsuReconcileAction action,
-                                       bool hasRecord = false)
+UbseSsuReconcileItem MakeReconcileItem(const std::string& name, UbseSsuReconcileAction action, bool hasRecord = false)
 {
     UbseSsuReconcileItem item;
     item.name = name;
@@ -1192,9 +1192,9 @@ UbseSsuReconcileItem MakeReconcileItem(const std::string &name, UbseSsuReconcile
 }
 
 // 从store按名查记录
-std::optional<UbseSsuAttachRecord> FindRecord(const std::string &name)
+std::optional<UbseSsuAttachRecord> FindRecord(const std::string& name)
 {
-    for (const auto &record : ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance().GetAll()) {
+    for (const auto& record : ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance().GetAll()) {
         if (record.name == name) {
             return record;
         }
@@ -1208,9 +1208,8 @@ std::optional<UbseSsuAttachRecord> FindRecord(const std::string &name)
 // （{name, recordState, devName}，不含nsList明细）
 TEST_F(TestUbseSsuRpcHandler, HandleMountSummaryReqReceiver_ReturnsStoreSummary)
 {
-    auto &store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
-    ASSERT_EQ(store.Upsert(MakeReconcileRecord("sp_sum_attached", UbseSsuAttachRecordState::ATTACHED, true)),
-              UBSE_OK);
+    auto& store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
+    ASSERT_EQ(store.Upsert(MakeReconcileRecord("sp_sum_attached", UbseSsuAttachRecordState::ATTACHED, true)), UBSE_OK);
     ASSERT_EQ(store.Upsert(MakeReconcileRecord("sp_sum_pending", UbseSsuAttachRecordState::PENDING)), UBSE_OK);
 
     UbseSsuMountSummaryReqMsg reqMsg;
@@ -1218,15 +1217,15 @@ TEST_F(TestUbseSsuRpcHandler, HandleMountSummaryReqReceiver_ReturnsStoreSummary)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleMountSummaryReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto summaryResp = dynamic_cast<UbseSsuMountSummaryRespMsg *>(resp.get());
+    auto summaryResp = dynamic_cast<UbseSsuMountSummaryRespMsg*>(resp.get());
     ASSERT_NE(summaryResp, nullptr);
-    const auto &data = summaryResp->GetMountSummaryResp();
+    const auto& data = summaryResp->GetMountSummaryResp();
     EXPECT_EQ(data.errorCode, UBSE_OK);
     ASSERT_EQ(data.items.size(), 2U);
     // GetAll为无序map，按name查找逐项校验
-    const UbseSsuMountSummaryItem *attachedItem = nullptr;
-    const UbseSsuMountSummaryItem *pendingItem = nullptr;
-    for (const auto &item : data.items) {
+    const UbseSsuMountSummaryItem* attachedItem = nullptr;
+    const UbseSsuMountSummaryItem* pendingItem = nullptr;
+    for (const auto& item : data.items) {
         if (item.name == "sp_sum_attached") {
             attachedItem = &item;
         } else if (item.name == "sp_sum_pending") {
@@ -1251,7 +1250,7 @@ std::vector<std::function<void()>> g_capturedReconcileTasks;
 
 // mock UbseContext::GetModule<UbseTaskExecutorModule>：返回带ubseSsuController executor的真实module
 
-std::shared_ptr<task_executor::UbseTaskExecutorModule> MockGetTaskExecutorModule(ubse::context::UbseContext *self)
+std::shared_ptr<task_executor::UbseTaskExecutorModule> MockGetTaskExecutorModule(ubse::context::UbseContext* self)
 {
     (void)self;
     static auto module = std::make_shared<task_executor::UbseTaskExecutorModule>();
@@ -1265,7 +1264,7 @@ std::shared_ptr<task_executor::UbseTaskExecutorModule> MockGetTaskExecutorModule
 }
 
 // mock UbseTaskExecutor::Execute(std::function)：捕获任务不入队
-bool MockCaptureReconcileExecute(task_executor::UbseTaskExecutor *self, const std::function<void()> &task)
+bool MockCaptureReconcileExecute(task_executor::UbseTaskExecutor* self, const std::function<void()>& task)
 {
     (void)self;
     g_capturedReconcileTasks.push_back(task);
@@ -1282,7 +1281,7 @@ static void SetupSsuExecutorCapture()
     MOCKER_CPP(&ubse::context::UbseContext::GetModule<task_executor::UbseTaskExecutorModule>)
         .stubs()
         .will(invoke(MockGetTaskExecutorModule));
-    bool (task_executor::UbseTaskExecutor::*executeFunc)(const std::function<void()> &) =
+    bool (task_executor::UbseTaskExecutor::*executeFunc)(const std::function<void()>&) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER_CPP(executeFunc).reset();
     MOCKER_CPP(executeFunc).stubs().will(invoke(MockCaptureReconcileExecute));
@@ -1292,7 +1291,7 @@ static void SetupSsuExecutorCapture()
 static void ResetSsuExecutorCapture()
 {
     MOCKER_CPP(&ubse::context::UbseContext::GetModule<task_executor::UbseTaskExecutorModule>).reset();
-    bool (task_executor::UbseTaskExecutor::*executeFunc)(const std::function<void()> &) =
+    bool (task_executor::UbseTaskExecutor::*executeFunc)(const std::function<void()>&) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER_CPP(executeFunc).reset();
     g_capturedReconcileTasks.clear();
@@ -1318,7 +1317,7 @@ static void RunCapturedReconcileTasks()
 {
     auto tasks = std::move(g_capturedReconcileTasks);
     g_capturedReconcileTasks.clear();
-    for (auto &task : tasks) {
+    for (auto& task : tasks) {
         task();
     }
 }
@@ -1330,7 +1329,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_DeserializeFail)
     const uint8_t invalidData[] = {0x00};
     HandleReconcileReqReceiver(invalidData, sizeof(invalidData), resp);
     ASSERT_NE(resp, nullptr);
-    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg *>(resp.get());
+    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg*>(resp.get());
     ASSERT_NE(reconcileResp, nullptr);
     EXPECT_EQ(reconcileResp->GetReconcileResp().errorCode, UBSE_SSU_ERROR_DESERIALIZE_FAILED);
 }
@@ -1346,7 +1345,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_ExecutorNull)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleReconcileReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg *>(resp.get());
+    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg*>(resp.get());
     ASSERT_NE(reconcileResp, nullptr);
     EXPECT_EQ(reconcileResp->GetReconcileResp().errorCode, UBSE_SSU_ERROR_EXECUTOR_NULL);
 }
@@ -1366,7 +1365,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_SingleFlightReject)
     std::unique_ptr<UbseRpcMessage> resp;
     HandleReconcileReqReceiver(sd.data.get(), sd.size, resp);
     ASSERT_NE(resp, nullptr);
-    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg *>(resp.get());
+    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg*>(resp.get());
     ASSERT_NE(reconcileResp, nullptr);
     EXPECT_EQ(reconcileResp->GetReconcileResp().errorCode, UBSE_ERR_RESOURCE_BUSY);
     EXPECT_TRUE(g_capturedReconcileTasks.empty()); // 未提交任务到executor
@@ -1381,7 +1380,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_RemountProbeHitConverge
     SsuExecutorCaptureGuard executorGuard;
     ubse::ssu::service::ut::SetupAgentRoleAndRpcSuccess();
     ubse::ssu::service::ut::ResetStatusUpdateMockState();
-    auto &store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
+    auto& store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
     ASSERT_EQ(store.Upsert(MakeReconcileRecord("sp_remount_hit", UbseSsuAttachRecordState::SUSPECT)), UBSE_OK);
 
     UbseSsuReconcileReq req;
@@ -1390,9 +1389,9 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_RemountProbeHitConverge
     SerializedData sd(reqMsg);
     std::unique_ptr<UbseRpcMessage> resp;
     HandleReconcileReqReceiver(sd.data.get(), sd.size, resp);
-    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg *>(resp.get());
+    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg*>(resp.get());
     ASSERT_NE(reconcileResp, nullptr);
-    const auto &data = reconcileResp->GetReconcileResp();
+    const auto& data = reconcileResp->GetReconcileResp();
     ASSERT_EQ(data.items.size(), 1U);
     EXPECT_EQ(data.items[0].result, UBSE_OK); // 受理即回
     // 受理后未回放前不产生副作用
@@ -1421,7 +1420,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_RemountNoRecordAdoptsUu
     SsuExecutorCaptureGuard executorGuard;
     ubse::ssu::service::ut::SetupAgentRoleAndRpcSuccess();
     ubse::ssu::service::ut::ResetStatusUpdateMockState();
-    auto &store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
+    auto& store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
     auto staleRecord = MakeReconcileRecord("sp_remount_norecord", UbseSsuAttachRecordState::ATTACHED);
     staleRecord.resourceUuid = uuidV1; // 旧代uuid，异于item.uuid
     ASSERT_EQ(store.Upsert(staleRecord), UBSE_OK);
@@ -1436,7 +1435,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_RemountNoRecordAdoptsUu
     SerializedData sd(reqMsg);
     std::unique_ptr<UbseRpcMessage> resp;
     HandleReconcileReqReceiver(sd.data.get(), sd.size, resp);
-    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg *>(resp.get());
+    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg*>(resp.get());
     ASSERT_NE(reconcileResp, nullptr);
     ASSERT_EQ(reconcileResp->GetReconcileResp().items.size(), 1U);
     EXPECT_EQ(reconcileResp->GetReconcileResp().items[0].result, UBSE_OK);
@@ -1447,7 +1446,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_RemountNoRecordAdoptsUu
     auto record = FindRecord("sp_remount_norecord");
     ASSERT_TRUE(record.has_value());
     EXPECT_EQ(record->resourceUuid, uuidV2);
-    EXPECT_EQ(record->identity.uid, 100); // 空壳的identity.uid为0，保留即未被替换
+    EXPECT_EQ(record->identity.uid, 100);              // 空壳的identity.uid为0，保留即未被替换
     EXPECT_EQ(store.GetAll().size(), storeSizeBefore); // 无空壳记录写入（无空name记录）
     EXPECT_EQ(ubse::ssu::service::ut::g_lastStatusUpdateName, "sp_remount_norecord");
     EXPECT_EQ(ubse::ssu::service::ut::g_lastStatusUpdateState, UbseSsuNsState::ATTACHED);
@@ -1459,7 +1458,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_CleanupRemovesResidueRe
     SsuExecutorCaptureGuard executorGuard;
     ubse::ssu::service::ut::SetupAgentRoleAndRpcSuccess();
     ubse::ssu::service::ut::ResetStatusUpdateMockState();
-    auto &store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
+    auto& store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
     ASSERT_EQ(store.Upsert(MakeReconcileRecord("sp_residue", UbseSsuAttachRecordState::ATTACHED)), UBSE_OK);
 
     UbseSsuReconcileReq req;
@@ -1468,9 +1467,9 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_CleanupRemovesResidueRe
     SerializedData sd(reqMsg);
     std::unique_ptr<UbseRpcMessage> resp;
     HandleReconcileReqReceiver(sd.data.get(), sd.size, resp);
-    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg *>(resp.get());
+    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg*>(resp.get());
     ASSERT_NE(reconcileResp, nullptr);
-    const auto &data = reconcileResp->GetReconcileResp();
+    const auto& data = reconcileResp->GetReconcileResp();
     ASSERT_EQ(data.items.size(), 1U);
     EXPECT_EQ(data.items[0].result, UBSE_OK);
     // 受理后未回放前记录仍在（异步执行尚未发生）
@@ -1494,7 +1493,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_CleanupIdempotentWhenRe
     SerializedData sd(reqMsg);
     std::unique_ptr<UbseRpcMessage> resp;
     HandleReconcileReqReceiver(sd.data.get(), sd.size, resp);
-    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg *>(resp.get());
+    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg*>(resp.get());
     ASSERT_NE(reconcileResp, nullptr);
     EXPECT_EQ(reconcileResp->GetReconcileResp().items[0].result, UBSE_OK);
 
@@ -1514,7 +1513,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_ReportWithoutRecordSkip
     SerializedData sd(reqMsg);
     std::unique_ptr<UbseRpcMessage> resp;
     HandleReconcileReqReceiver(sd.data.get(), sd.size, resp);
-    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg *>(resp.get());
+    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg*>(resp.get());
     ASSERT_NE(reconcileResp, nullptr);
     EXPECT_EQ(reconcileResp->GetReconcileResp().items[0].result, UBSE_OK);
 
@@ -1529,7 +1528,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_ReportAttachedRereports
     SsuExecutorCaptureGuard executorGuard;
     ubse::ssu::service::ut::SetupAgentRoleAndRpcSuccess();
     ubse::ssu::service::ut::ResetStatusUpdateMockState();
-    auto &store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
+    auto& store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
     ASSERT_EQ(store.Upsert(MakeReconcileRecord("sp_rereport", UbseSsuAttachRecordState::ATTACHED, true)), UBSE_OK);
 
     UbseSsuReconcileReq req;
@@ -1538,9 +1537,9 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_ReportAttachedRereports
     SerializedData sd(reqMsg);
     std::unique_ptr<UbseRpcMessage> resp;
     HandleReconcileReqReceiver(sd.data.get(), sd.size, resp);
-    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg *>(resp.get());
+    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg*>(resp.get());
     ASSERT_NE(reconcileResp, nullptr);
-    const auto &data = reconcileResp->GetReconcileResp();
+    const auto& data = reconcileResp->GetReconcileResp();
     ASSERT_EQ(data.items.size(), 1U);
     EXPECT_EQ(data.items[0].result, UBSE_OK);
 
@@ -1556,7 +1555,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_ReportPendingSkipped)
     SsuExecutorCaptureGuard executorGuard;
     ubse::ssu::service::ut::SetupAgentRoleAndRpcSuccess();
     ubse::ssu::service::ut::ResetStatusUpdateMockState();
-    auto &store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
+    auto& store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
     ASSERT_EQ(store.Upsert(MakeReconcileRecord("sp_report_pending", UbseSsuAttachRecordState::PENDING)), UBSE_OK);
 
     UbseSsuReconcileReq req;
@@ -1565,7 +1564,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_ReportPendingSkipped)
     SerializedData sd(reqMsg);
     std::unique_ptr<UbseRpcMessage> resp;
     HandleReconcileReqReceiver(sd.data.get(), sd.size, resp);
-    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg *>(resp.get());
+    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg*>(resp.get());
     ASSERT_NE(reconcileResp, nullptr);
     EXPECT_EQ(reconcileResp->GetReconcileResp().items[0].result, UBSE_OK);
 
@@ -1581,7 +1580,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_ReportSpaceNotFoundSelf
     ubse::ssu::service::ut::SetupAgentRoleAndRpcSuccess();
     ubse::ssu::service::ut::ResetStatusUpdateMockState();
     ubse::ssu::service::ut::g_mockStatusUpdateResult = UBSE_SSU_ERROR_SPACE_NOT_FOUND;
-    auto &store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
+    auto& store = ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance();
     ASSERT_EQ(store.Upsert(MakeReconcileRecord("sp_self_heal", UbseSsuAttachRecordState::ATTACHED)), UBSE_OK);
 
     UbseSsuReconcileReq req;
@@ -1590,7 +1589,7 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_ReportSpaceNotFoundSelf
     SerializedData sd(reqMsg);
     std::unique_ptr<UbseRpcMessage> resp;
     HandleReconcileReqReceiver(sd.data.get(), sd.size, resp);
-    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg *>(resp.get());
+    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg*>(resp.get());
     ASSERT_NE(reconcileResp, nullptr);
     EXPECT_EQ(reconcileResp->GetReconcileResp().items[0].result, UBSE_OK);
 
@@ -1629,9 +1628,9 @@ TEST_F(TestUbseSsuRpcHandler, HandleReconcileReqReceiver_MultiItemsResultsMapped
     SerializedData sd(reqMsg);
     std::unique_ptr<UbseRpcMessage> resp;
     HandleReconcileReqReceiver(sd.data.get(), sd.size, resp);
-    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg *>(resp.get());
+    auto reconcileResp = dynamic_cast<UbseSsuReconcileRespMsg*>(resp.get());
     ASSERT_NE(reconcileResp, nullptr);
-    const auto &data = reconcileResp->GetReconcileResp();
+    const auto& data = reconcileResp->GetReconcileResp();
     ASSERT_EQ(data.items.size(), 3U);
     EXPECT_EQ(data.items[0].name, "sp_m1");
     EXPECT_EQ(data.items[0].result, UBSE_OK);

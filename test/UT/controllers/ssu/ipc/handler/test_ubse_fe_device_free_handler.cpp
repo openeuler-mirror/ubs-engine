@@ -3,8 +3,8 @@
  * ubs-engine is licensed under Mulan PSL v2.
  */
 
-#include "test_ubse_ssu_ipc_helper.h"
 #include "ubse_fe_device_free_handler.h"
+#include "test_ubse_ssu_ipc_helper.h"
 
 namespace ubse::ssu::ipc::ut {
 

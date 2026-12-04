@@ -16,9 +16,9 @@
 #include <gtest/gtest.h>
 #include <mockcpp/mockcpp.hpp>
 
-#include "ubse_ssu_def.h"
-#include "ubse_ssu_adapter_impl.h"
 #include "ubse_conf.h"
+#include "ubse_ssu_adapter_impl.h"
+#include "ubse_ssu_def.h"
 
 namespace ubse::adapter_plugins::ssu::ut {
 using namespace ubse::adapter_plugins::ssu::def;
@@ -31,17 +31,12 @@ public:
     void TearDown() override;
 
     static std::string MakeEid(char c);
-    static UbseSsuDevInfo MakeDevInfo(const std::string &eid, const std::string &subNqn);
-    static UbseSsuDevNameSpace MakeNameSpaceForCreate(const std::string &eid,
-                                                      const std::string &subNqn,
-                                                      uint64_t nsze,
+    static UbseSsuDevInfo MakeDevInfo(const std::string& eid, const std::string& subNqn);
+    static UbseSsuDevNameSpace MakeNameSpaceForCreate(const std::string& eid, const std::string& subNqn, uint64_t nsze,
                                                       uint64_t ncap);
-    static UbseSsuDevNameSpace MakeNameSpaceForBasic(const std::string &eid,
-                                                     const std::string &subNqn,
-                                                     uint32_t namespaceId,
-                                                     const std::string &guid);
-    static DevInfoT MakeDevInfoT(const std::string &eid, const std::string &subNqn,
-                                 DevStatusT state, uint32_t nsCount);
+    static UbseSsuDevNameSpace MakeNameSpaceForBasic(const std::string& eid, const std::string& subNqn,
+                                                     uint32_t namespaceId, const std::string& guid);
+    static DevInfoT MakeDevInfoT(const std::string& eid, const std::string& subNqn, DevStatusT state, uint32_t nsCount);
 };
 
 } // namespace ubse::adapter_plugins::ssu::ut

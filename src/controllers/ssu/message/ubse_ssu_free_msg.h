@@ -38,13 +38,13 @@ class UbseSsuFreeReqMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuFreeReqMsg() = default;
 
-    UbseSsuFreeReqMsg(const std::string &requestId, const std::string &requestNodeId, const std::string &name,
-                      const std::string &resourceUuid, const UbseSsuAllocIdentityInfo &identity);
-    
-    const UbseSsuFreeReq &GetSsuFreeRequest() const;
+    UbseSsuFreeReqMsg(const std::string& requestId, const std::string& requestNodeId, const std::string& name,
+                      const std::string& resourceUuid, const UbseSsuAllocIdentityInfo& identity);
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    const UbseSsuFreeReq& GetSsuFreeRequest() const;
+
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuFreeReq req_{};
@@ -54,11 +54,11 @@ class UbseSsuFreeRespMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuFreeRespMsg() = default;
 
-    explicit UbseSsuFreeRespMsg(const UbseSsuFreeResp &resp);
-    const UbseSsuFreeResp &GetSsuFreeResponse() const;
+    explicit UbseSsuFreeRespMsg(const UbseSsuFreeResp& resp);
+    const UbseSsuFreeResp& GetSsuFreeResponse() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuFreeResp resp_{};

@@ -20,10 +20,10 @@
 #include <functional>
 #include <thread>
 
-#include "framework/misc/ubse_logging_lock_guard.h"
-#include "test_ubse_ssu_service_imp_fixture.h"
 #include "ubse_ssu_attach_record_store.h"
 #include "ubse_ssu_mount_ops.h"
+#include "framework/misc/ubse_logging_lock_guard.h"
+#include "test_ubse_ssu_service_imp_fixture.h"
 
 namespace ubse::ssu::service::ut {
 
@@ -46,7 +46,7 @@ void ResetBlockDeviceMockCounters()
     g_stopCallCount.store(0);
 }
 
-int CountProbe(UbseSsuAdapterImpl *self, const std::string &devName, UbseSsuAddressingType addressingType)
+int CountProbe(UbseSsuAdapterImpl* self, const std::string& devName, UbseSsuAddressingType addressingType)
 {
     (void)self;
     (void)devName;
@@ -55,8 +55,8 @@ int CountProbe(UbseSsuAdapterImpl *self, const std::string &devName, UbseSsuAddr
     return 1; // 元数据残留 → Assemble 分支
 }
 
-uint32_t CountAssemble(UbseSsuAdapterImpl *self, const std::string &devName,
-                       const std::vector<std::string> &devicePathList, std::string &devicePath,
+uint32_t CountAssemble(UbseSsuAdapterImpl* self, const std::string& devName,
+                       const std::vector<std::string>& devicePathList, std::string& devicePath,
                        UbseSsuAddressingType addressingType)
 {
     (void)self;
@@ -68,7 +68,7 @@ uint32_t CountAssemble(UbseSsuAdapterImpl *self, const std::string &devName,
     return UBSE_OK;
 }
 
-uint32_t CountStop(UbseSsuAdapterImpl *self, const std::string &devName)
+uint32_t CountStop(UbseSsuAdapterImpl* self, const std::string& devName)
 {
     (void)self;
     (void)devName;
@@ -80,7 +80,7 @@ uint32_t CountStop(UbseSsuAdapterImpl *self, const std::string &devName)
 
 // 阶段2重报收集：记录上报的空间名序列；g_onStatusReport在每次上报前触发（注入测试副作用）
 std::vector<std::string> g_reportedNames;
-std::function<void(const std::string &)> g_onStatusReport;
+std::function<void(const std::string&)> g_onStatusReport;
 
 void ResetReportCollector()
 {
@@ -88,16 +88,16 @@ void ResetReportCollector()
     g_onStatusReport = nullptr;
 }
 
-uint32_t CollectStatusUpdateRpcSend(UbseRpcEndpoint *self, const std::string &targetNodeId,
-                                    const UbseRpcMessage &req, UbseRpcMessage &resp)
+uint32_t CollectStatusUpdateRpcSend(UbseRpcEndpoint* self, const std::string& targetNodeId, const UbseRpcMessage& req,
+                                    UbseRpcMessage& resp)
 {
     (void)self;
     (void)targetNodeId;
-    const auto *statusReq = dynamic_cast<const UbseSsuStatusReqMsg *>(&req);
+    const auto* statusReq = dynamic_cast<const UbseSsuStatusReqMsg*>(&req);
     if (statusReq == nullptr) {
         return UBSE_ERROR;
     }
-    const auto &name = statusReq->GetStatusUpdateReq().requestName;
+    const auto& name = statusReq->GetStatusUpdateReq().requestName;
     if (g_onStatusReport) {
         g_onStatusReport(name);
     }
@@ -119,7 +119,7 @@ void SetupReportCollector()
 
 // 阶段1重取守卫UT的Probe钩子：处理空间A的阶段1重挂时删除空间B
 // （模拟B的SDK detach先于恢复流程处理到B之前完成）
-int GuardRemoveBProbe(UbseSsuAdapterImpl *self, const std::string &devName, UbseSsuAddressingType addressingType)
+int GuardRemoveBProbe(UbseSsuAdapterImpl* self, const std::string& devName, UbseSsuAddressingType addressingType)
 {
     (void)self;
     (void)devName;
@@ -130,7 +130,7 @@ int GuardRemoveBProbe(UbseSsuAdapterImpl *self, const std::string &devName, Ubse
 
 // 阶段2重取守卫UT的报告钩子：上报空间A时删除空间B
 // （模拟B在阶段1之后、阶段2重报之前被free自愈/SDK detach删除）
-void HookRemoveBOnReportA(const std::string &name)
+void HookRemoveBOnReportA(const std::string& name)
 {
     if (name == "space_rep_a") {
         UbseSsuAttachRecordStore::GetInstance().Remove("space_rep_b");
@@ -171,7 +171,7 @@ public:
 protected:
     // 记录的nsDevPath无需过白名单：Upsert直接进内存视图（不走反序列化校验），
     // 探测用access()，因此可指向临时目录下的真实文件
-    static UbseSsuAttachRecord MakeRecoverRecord(const std::string &name, const std::string &nsDevPath,
+    static UbseSsuAttachRecord MakeRecoverRecord(const std::string& name, const std::string& nsDevPath,
                                                  bool withBlockDevice = false,
                                                  UbseSsuAttachRecordState state = UbseSsuAttachRecordState::ATTACHED)
     {
@@ -209,16 +209,16 @@ protected:
         return record;
     }
 
-    static void TouchFile(const std::string &path)
+    static void TouchFile(const std::string& path)
     {
-        FILE *file = fopen(path.c_str(), "w");
+        FILE* file = fopen(path.c_str(), "w");
         if (file != nullptr) {
             fclose(file);
         }
     }
 
     // master对账用：预置Rebuild后状态的账本条目（CREATED、attachNodes空）
-    static void PutRebuiltLedgerEntry(const std::string &name, UbseSsuAllocStrategy strategy)
+    static void PutRebuiltLedgerEntry(const std::string& name, UbseSsuAllocStrategy strategy)
     {
         UbseSsuLedgerEntry entry{};
         entry.name = name;
@@ -241,8 +241,7 @@ TEST_F(TestUbseSsuServiceImpRecover, AllMountedProbeHitNoAdapterCall)
 {
     const std::string devPath = "/tmp/ubse_ssut_recover_probe_hit_dev";
     TouchFile(devPath);
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_probe_hit", devPath)),
-              UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_probe_hit", devPath)), UBSE_OK);
     // 账本就绪（fixture默认）下master对账需命中条目，否则走"空间已释放"清理路径调detach
     PutRebuiltLedgerEntry("space_probe_hit", UbseSsuAllocStrategy::NORMAL);
 
@@ -258,8 +257,7 @@ TEST_F(TestUbseSsuServiceImpRecover, OsRestartRemountIdempotent)
 {
     const std::string devPath = "/tmp/ubse_ssut_recover_remount_dev";
     unlink(devPath.c_str()); // 确保缺失
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_remount", devPath)),
-              UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_remount", devPath)), UBSE_OK);
     // 同UT9：账本就绪后对账需命中条目，避免误走清理路径调detach
     PutRebuiltLedgerEntry("space_remount", UbseSsuAllocStrategy::NORMAL);
 
@@ -285,7 +283,7 @@ TEST_F(TestUbseSsuServiceImpRecover, OsRestartRemountAssembleAggregateDevice)
     ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(record), UBSE_OK);
 
     // mock Probe命中（元数据残留）→ Assemble
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::ProbeBlockDevice).stubs().will(invoke(CountProbe));
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::AssembleBlockDevice).stubs().will(invoke(CountAssemble));
 
@@ -307,7 +305,7 @@ TEST_F(TestUbseSsuServiceImpRecover, MasterLedgerReconcileAfterRebuild)
     UbseSsuDebtLedger::GetInstance().SetReady(true);
 
     // 聚合设备缺失走重挂路径：mock Probe命中（元数据残留）→ Assemble，避免真实LVM/mdadm命令
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::ProbeBlockDevice).stubs().will(invoke(CountProbe));
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::AssembleBlockDevice).stubs().will(invoke(CountAssemble));
 
@@ -326,8 +324,7 @@ TEST_F(TestUbseSsuServiceImpRecover, MasterLedgerNotReadyDeferReconcile)
 {
     const std::string devPath = "/tmp/ubse_ssut_recover_defer_dev";
     TouchFile(devPath);
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_defer", devPath, true)),
-              UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_defer", devPath, true)), UBSE_OK);
     PutRebuiltLedgerEntry("space_defer", UbseSsuAllocStrategy::LINEAR);
     UbseSsuDebtLedger::GetInstance().SetReady(false); // 首次采集未完成
 
@@ -350,15 +347,15 @@ TEST_F(TestUbseSsuServiceImpRecover, MasterLedgerEntryGoneSelfHeal)
     // 不放账本条目 = space已被free
     UbseSsuDebtLedger::GetInstance().SetReady(true);
 
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     // 聚合设备缺失走重挂路径：mock Probe/Assemble避免真实LVM/mdadm命令，重挂成功后对账触发自愈
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::ProbeBlockDevice).stubs().will(invoke(CountProbe));
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::AssembleBlockDevice).stubs().will(invoke(CountAssemble));
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::StopBlockDevice).stubs().will(invoke(CountStop));
 
     EXPECT_EQ(service_.RecoverLocalAttachments(), UBSE_OK);
-    EXPECT_EQ(GetRecords().size(), 0u); // 记录删除
-    EXPECT_EQ(g_stopCallCount.load(), 1); // 聚合设备停止
+    EXPECT_EQ(GetRecords().size(), 0u);     // 记录删除
+    EXPECT_EQ(g_stopCallCount.load(), 1);   // 聚合设备停止
     EXPECT_EQ(g_detachCallCount.load(), 1); // NS卸载
     unlink(devPath.c_str());
 }
@@ -369,15 +366,14 @@ TEST_F(TestUbseSsuServiceImpRecover, AgentReportSpaceNotFoundSelfHeal)
 {
     const std::string devPath = "/tmp/ubse_ssut_recover_agent_gone_dev";
     TouchFile(devPath);
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_agent_gone", devPath)),
-              UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_agent_gone", devPath)), UBSE_OK);
 
     SetupAgentRoleAndRpcSuccess();
     g_mockStatusUpdateResult = UBSE_SSU_ERROR_SPACE_NOT_FOUND;
 
     EXPECT_EQ(service_.RecoverLocalAttachments(), UBSE_OK);
     EXPECT_EQ(g_statusUpdateCallCount, 5u); // 与MASTER_NOT_READY同款纯重试
-    EXPECT_EQ(GetRecords().size(), 1u); // 记录保留，交由对账CLEANUP收敛
+    EXPECT_EQ(GetRecords().size(), 1u);     // 记录保留，交由对账CLEANUP收敛
     EXPECT_EQ(g_detachCallCount.load(), 0); // 不自愈清理
     unlink(devPath.c_str());
 }
@@ -387,15 +383,14 @@ TEST_F(TestUbseSsuServiceImpRecover, AgentReportNotReadyRetryKeepsRecord)
 {
     const std::string devPath = "/tmp/ubse_ssut_recover_retry_dev";
     TouchFile(devPath);
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_retry", devPath)),
-              UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_retry", devPath)), UBSE_OK);
 
     SetupAgentRoleAndRpcSuccess();
     g_mockStatusUpdateResult = UBSE_SSU_ERROR_MASTER_NOT_READY;
 
     EXPECT_EQ(service_.RecoverLocalAttachments(), UBSE_OK);
     EXPECT_EQ(g_statusUpdateCallCount, 5u); // 5次重试
-    EXPECT_EQ(GetRecords().size(), 1u); // 记录保留
+    EXPECT_EQ(GetRecords().size(), 1u);     // 记录保留
     EXPECT_EQ(g_detachCallCount.load(), 0); // 不自愈清理
     unlink(devPath.c_str());
 }
@@ -435,8 +430,7 @@ TEST_F(TestUbseSsuServiceImpRecover, ResourceLockSerializesWithConcurrentHolder)
 {
     const std::string devPath = "/tmp/ubse_ssut_recover_lock_dev";
     unlink(devPath.c_str()); // 探测缺失，触发RemountLocal
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_lock", devPath)),
-              UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_lock", devPath)), UBSE_OK);
     UbseSsuDebtLedger::GetInstance().SetReady(false);
 
     // 模拟SDK并发操作：另一线程持有同名resourceLock
@@ -475,14 +469,13 @@ TEST_F(TestUbseSsuServiceImpRecover, RecordRemovedBeforeLocalRecoverySkipped)
     // B：NORMAL，NS设备缺失 → 若被复活将调用attach原语
     const std::string devPathB = "/tmp/ubse_ssut_recover_guard1_b";
     unlink(devPathB.c_str());
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_guard_a", devPathA, true)), UBSE_OK);
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_guard_b", devPathB)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_guard_a", devPathA, true)),
+              UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_guard_b", devPathB)), UBSE_OK);
 
     SetupAgentRoleAndRpcSuccess();
     SetupReportCollector();
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::ProbeBlockDevice).stubs().will(invoke(GuardRemoveBProbe));
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::AssembleBlockDevice).stubs().will(invoke(CountAssemble));
 
@@ -506,10 +499,8 @@ TEST_F(TestUbseSsuServiceImpRecover, RecordRemovedBeforeReportSkipped)
     TouchFile(devPathA);
     const std::string devPathB = "/tmp/ubse_ssut_recover_guard2_b";
     unlink(devPathB.c_str());
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_rep_a", devPathA)), UBSE_OK);
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_rep_b", devPathB)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_rep_a", devPathA)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_rep_b", devPathB)), UBSE_OK);
 
     SetupAgentRoleAndRpcSuccess();
     SetupReportCollector();
@@ -537,8 +528,7 @@ TEST_F(TestUbseSsuServiceImpRecover, TwoPhaseSyncOnlyAttachedReported)
     const std::string devPathPend = "/tmp/ubse_ssut_recover_2p_pend";
     unlink(devPathPend.c_str()); // C挂载未完成（作废）
 
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_2p_ok", devPathOk)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_2p_ok", devPathOk)), UBSE_OK);
     ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
                   MakeRecoverRecord("space_2p_sus", devPathSus, false, UbseSsuAttachRecordState::SUSPECT)),
               UBSE_OK);
@@ -560,7 +550,7 @@ TEST_F(TestUbseSsuServiceImpRecover, TwoPhaseSyncOnlyAttachedReported)
     ASSERT_EQ(records.size(), 2u); // PENDING作废删除
     bool susKept = false;
     bool okKept = false;
-    for (const auto &record : records) {
+    for (const auto& record : records) {
         if (record.name == "space_2p_sus") {
             EXPECT_EQ(record.recordState, UbseSsuAttachRecordState::SUSPECT); // 保留原状态
             susKept = true;
@@ -586,8 +576,7 @@ TEST_F(TestUbseSsuServiceImpRecover, Phase2WaitsModuleReadyBeforeReport)
     setenv("UBSE_SSU_RECOVER_RETRY_INTERVAL_MS", "100", 1);
     const std::string devPath = "/tmp/ubse_ssut_recover_gate";
     TouchFile(devPath); // NS设备在位：阶段1探测命中，零挂载原语
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_gate", devPath)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_gate", devPath)), UBSE_OK);
 
     SetupAgentRoleAndRpcSuccess();
     SetupReportCollector();
@@ -610,8 +599,7 @@ TEST_F(TestUbseSsuServiceImpRecover, Phase2ProceedsAfterModuleReadyWaitTimeout)
     UbseSsuServiceImp::ResetModuleReady();
     const std::string devPath = "/tmp/ubse_ssut_recover_gate_to";
     TouchFile(devPath);
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_gate_to", devPath)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_gate_to", devPath)), UBSE_OK);
 
     SetupAgentRoleAndRpcSuccess();
     SetupReportCollector();
@@ -627,7 +615,7 @@ TEST_F(TestUbseSsuServiceImpRecover, Phase2ProceedsAfterModuleReadyWaitTimeout)
 namespace {
 
 // 独占策略账本条目（可指定restoredFromHardware），allocReq/allocResult策略一致供verify校验
-UbseSsuLedgerEntry MakeExclusiveEntry(const std::string &name, bool restoredFromHardware,
+UbseSsuLedgerEntry MakeExclusiveEntry(const std::string& name, bool restoredFromHardware,
                                       UbseSsuAllocStrategy strategy = UbseSsuAllocStrategy::LINEAR)
 {
     UbseSsuLedgerEntry entry{};
@@ -700,8 +688,7 @@ TEST_F(TestUbseSsuServiceImpRecover, ReconcileWindowGuardsExclusiveRestoredSpace
 
     // 非硬件恢复条目（等价于窗口内新分配空间）不受窗口限制
     auto freshEntry = MakeExclusiveEntry("space_win_new", false);
-    UbseSsuDebtLedger::GetInstance().Put("space_win_new",
-                                         std::make_shared<const UbseSsuLedgerEntry>(freshEntry));
+    UbseSsuDebtLedger::GetInstance().Put("space_win_new", std::make_shared<const UbseSsuLedgerEntry>(freshEntry));
     EXPECT_EQ(service_.VerifyAttachDetachPrecondition("space_win_new", MakeIdentity(), "node_other",
                                                       AttachOption(UbseSsuAllocStrategy::LINEAR), resp),
               UBSE_OK);
@@ -775,7 +762,7 @@ TEST_F(TestUbseSsuServiceImpRecover, AttacherInvariantLedgerGuardPreconditions)
 namespace {
 
 // 构造含指定空间名NS的采集设备列表（模拟该空间硬件在线）
-std::vector<UbseSsuDevInfo> MakeDevListWithSpace(const std::string &eid, const std::string &spaceName)
+std::vector<UbseSsuDevInfo> MakeDevListWithSpace(const std::string& eid, const std::string& spaceName)
 {
     auto ns = UbseSsuServiceImpTestBase::MakeNsForCache(eid, "nqn.fault.recover", 1);
     std::strncpy(ns.customData.name, spaceName.c_str(), sizeof(ns.customData.name) - 1);
@@ -793,11 +780,10 @@ std::vector<UbseSsuDevInfo> MakeDevListWithSpace(const std::string &eid, const s
 // 才置FAULTED（不足窗口不动作）；重新出现后计数清零，FAULTED回正CREATED（attachNodes空）
 TEST_F(TestUbseSsuServiceImpRecover, SpaceFaultDebounceAndRecover)
 {
-    UbseSsuDebtLedger::GetInstance().Put("space_fault_a",
-                                         std::make_shared<const UbseSsuLedgerEntry>(
-                                             MakeExclusiveEntry("space_fault_a", false)));
+    UbseSsuDebtLedger::GetInstance().Put(
+        "space_fault_a", std::make_shared<const UbseSsuLedgerEntry>(MakeExclusiveEntry("space_fault_a", false)));
     const std::vector<UbseSsuDevInfo> emptyList{};
-    auto &ledger = UbseSsuDebtLedger::GetInstance();
+    auto& ledger = UbseSsuDebtLedger::GetInstance();
 
     // 周期1~2：防抖不足，不迁移状态
     service_.ReconcileSpaceFaultStates(emptyList);
@@ -849,9 +835,8 @@ TEST_F(TestUbseSsuServiceImpRecover, SpaceFaultSkipsCreatingIdleAndNotReady)
 
     // 账本未就绪：CREATED空间缺失不计数（后续就绪首周期从0开始防抖）
     UbseSsuDebtLedger::GetInstance().SetReady(false);
-    UbseSsuDebtLedger::GetInstance().Put("space_fault_e",
-                                         std::make_shared<const UbseSsuLedgerEntry>(
-                                             MakeExclusiveEntry("space_fault_e", false)));
+    UbseSsuDebtLedger::GetInstance().Put(
+        "space_fault_e", std::make_shared<const UbseSsuLedgerEntry>(MakeExclusiveEntry("space_fault_e", false)));
     for (int i = 0; i < SSU_FAULT_DEBOUNCE_CYCLES; ++i) {
         service_.ReconcileSpaceFaultStates(emptyList);
     }
@@ -885,9 +870,9 @@ TEST_F(TestUbseSsuServiceImpRecover, FaultedSpaceBlocksVerifyButFreeAllowed)
     // detach verify：同样拦截
     auto detachOption = AttachOption(UbseSsuAllocStrategy::LINEAR);
     detachOption.isAttach = false;
-    EXPECT_EQ(service_.VerifyAttachDetachPrecondition("space_fault_op", MakeIdentity(), "node_attacher",
-                                                      detachOption, resp),
-              UBSE_SSU_ERROR_SPACE_FAULTED);
+    EXPECT_EQ(
+        service_.VerifyAttachDetachPrecondition("space_fault_op", MakeIdentity(), "node_attacher", detachOption, resp),
+        UBSE_SSU_ERROR_SPACE_FAULTED);
 
     // free保留：FAULTED下允许止损（不要求先detach），账本条目移除
     EXPECT_EQ(service_.ExecuteFree("space_fault_op", "", MakeIdentity()), UBSE_OK);
@@ -913,7 +898,7 @@ TEST_F(TestUbseSsuServiceImpRecover, RemountFailConvergeToSuspectThenRecover)
 
     auto getRecordState = []() {
         auto records = GetRecords();
-        for (const auto &r : records) {
+        for (const auto& r : records) {
             if (r.name == "space_remount_suspect") {
                 return r.recordState;
             }
@@ -954,15 +939,15 @@ TEST_F(TestUbseSsuServiceImpRecover, RemountFailConvergeToSuspectThenRecover)
 namespace {
 
 // 回拨节点离线时刻，模拟离线持续超阈值（UT不等待真实SSU_NODE_OFFLINE_THRESHOLD_SECONDS）
-void RewindOfflineSince(UbseSsuServiceImp &svc, const std::string &nodeId, std::chrono::seconds back)
+void RewindOfflineSince(UbseSsuServiceImp& svc, const std::string& nodeId, std::chrono::seconds back)
 {
     std::lock_guard<std::mutex> lock(svc.nodeOfflineTracker_.mtx_);
     svc.nodeOfflineTracker_.since_[nodeId] -= back;
 }
 
 // ATTACHED状态账本条目（可指定策略与挂载节点集合）
-UbseSsuLedgerEntry MakeAttachedEntry(const std::string &name, UbseSsuAllocStrategy strategy,
-                                     const std::unordered_set<std::string> &attachNodes)
+UbseSsuLedgerEntry MakeAttachedEntry(const std::string& name, UbseSsuAllocStrategy strategy,
+                                     const std::unordered_set<std::string>& attachNodes)
 {
     UbseSsuLedgerEntry entry{};
     entry.name = name;
@@ -980,10 +965,12 @@ UbseSsuLedgerEntry MakeAttachedEntry(const std::string &name, UbseSsuAllocStrate
 TEST_F(TestUbseSsuServiceImpRecover, NodeOfflineRemoveNormalAttacherAfterThreshold)
 {
     const std::string nodeId = "node_gone";
-    UbseSsuDebtLedger::GetInstance().Put("space_off_norm", std::make_shared<const UbseSsuLedgerEntry>(
-        MakeAttachedEntry("space_off_norm", UbseSsuAllocStrategy::NORMAL, {nodeId, "node_stay"})));
-    UbseSsuDebtLedger::GetInstance().Put("space_off_solo", std::make_shared<const UbseSsuLedgerEntry>(
-        MakeAttachedEntry("space_off_solo", UbseSsuAllocStrategy::NORMAL, {nodeId})));
+    UbseSsuDebtLedger::GetInstance().Put("space_off_norm",
+                                         std::make_shared<const UbseSsuLedgerEntry>(MakeAttachedEntry(
+                                             "space_off_norm", UbseSsuAllocStrategy::NORMAL, {nodeId, "node_stay"})));
+    UbseSsuDebtLedger::GetInstance().Put(
+        "space_off_solo", std::make_shared<const UbseSsuLedgerEntry>(
+                              MakeAttachedEntry("space_off_solo", UbseSsuAllocStrategy::NORMAL, {nodeId})));
 
     service_.OnNodeDownEvent(nodeId);
 
@@ -995,12 +982,12 @@ TEST_F(TestUbseSsuServiceImpRecover, NodeOfflineRemoveNormalAttacherAfterThresho
     // 离线持续超阈值：NORMAL空间摘除离线节点
     RewindOfflineSince(service_, nodeId, std::chrono::seconds(SSU_NODE_OFFLINE_THRESHOLD_SECONDS + 1));
     service_.ReconcileOfflineNodes();
-    const auto *normEntry = UbseSsuDebtLedger::GetInstance().Get("space_off_norm").get();
+    const auto* normEntry = UbseSsuDebtLedger::GetInstance().Get("space_off_norm").get();
     EXPECT_EQ(normEntry->attachNodes.count(nodeId), 0U);
     EXPECT_EQ(normEntry->attachNodes.count("node_stay"), 1U);
     EXPECT_EQ(normEntry->state, UbseSsuNsState::ATTACHED);
     // 摘空后回CREATED
-    const auto *soloEntry = UbseSsuDebtLedger::GetInstance().Get("space_off_solo").get();
+    const auto* soloEntry = UbseSsuDebtLedger::GetInstance().Get("space_off_solo").get();
     EXPECT_TRUE(soloEntry->attachNodes.empty());
     EXPECT_EQ(soloEntry->state, UbseSsuNsState::CREATED);
 
@@ -1014,14 +1001,15 @@ TEST_F(TestUbseSsuServiceImpRecover, NodeOfflineRemoveNormalAttacherAfterThresho
 TEST_F(TestUbseSsuServiceImpRecover, NodeOfflineExclusiveSpaceKeepsAttacher)
 {
     const std::string nodeId = "node_excl_gone";
-    UbseSsuDebtLedger::GetInstance().Put("space_off_excl", std::make_shared<const UbseSsuLedgerEntry>(
-        MakeAttachedEntry("space_off_excl", UbseSsuAllocStrategy::LINEAR, {nodeId})));
+    UbseSsuDebtLedger::GetInstance().Put(
+        "space_off_excl", std::make_shared<const UbseSsuLedgerEntry>(
+                              MakeAttachedEntry("space_off_excl", UbseSsuAllocStrategy::LINEAR, {nodeId})));
 
     service_.OnNodeDownEvent(nodeId);
     RewindOfflineSince(service_, nodeId, std::chrono::seconds(SSU_NODE_OFFLINE_THRESHOLD_SECONDS + 1));
     service_.ReconcileOfflineNodes();
 
-    const auto *entry = UbseSsuDebtLedger::GetInstance().Get("space_off_excl").get();
+    const auto* entry = UbseSsuDebtLedger::GetInstance().Get("space_off_excl").get();
     EXPECT_EQ(entry->attachNodes.count(nodeId), 1U);
     EXPECT_EQ(entry->state, UbseSsuNsState::ATTACHED);
 
@@ -1036,8 +1024,9 @@ TEST_F(TestUbseSsuServiceImpRecover, NodeOfflineExclusiveSpaceKeepsAttacher)
 TEST_F(TestUbseSsuServiceImpRecover, NodeUpClearsOfflineRecordAndDownIdempotent)
 {
     const std::string nodeId = "node_back";
-    UbseSsuDebtLedger::GetInstance().Put("space_off_return", std::make_shared<const UbseSsuLedgerEntry>(
-        MakeAttachedEntry("space_off_return", UbseSsuAllocStrategy::NORMAL, {nodeId})));
+    UbseSsuDebtLedger::GetInstance().Put(
+        "space_off_return", std::make_shared<const UbseSsuLedgerEntry>(
+                                MakeAttachedEntry("space_off_return", UbseSsuAllocStrategy::NORMAL, {nodeId})));
 
     // 空nodeId事件忽略
     service_.OnNodeDownEvent("");
@@ -1073,8 +1062,8 @@ TEST_F(TestUbseSsuServiceImpRecover, NodeUpClearsOfflineRecordAndDownIdempotent)
 namespace {
 
 // 摘要项（{name, recordState, devName, resourceUuid}，不含nsList明细）
-UbseSsuMountSummaryItem MakeSummaryItem(const std::string &name, UbseSsuAttachRecordState state,
-                                        const std::string &devName = "", const std::string &resourceUuid = "")
+UbseSsuMountSummaryItem MakeSummaryItem(const std::string& name, UbseSsuAttachRecordState state,
+                                        const std::string& devName = "", const std::string& resourceUuid = "")
 {
     UbseSsuMountSummaryItem item;
     item.name = name;
@@ -1085,10 +1074,9 @@ UbseSsuMountSummaryItem MakeSummaryItem(const std::string &name, UbseSsuAttachRe
 }
 
 // 按name查平账项（diff遍历账本为无序map，输出顺序不定）
-const UbseSsuReconcileItem *FindReconcileItem(const std::vector<UbseSsuReconcileItem> &items,
-                                               const std::string &name)
+const UbseSsuReconcileItem* FindReconcileItem(const std::vector<UbseSsuReconcileItem>& items, const std::string& name)
 {
-    for (const auto &item : items) {
+    for (const auto& item : items) {
         if (item.name == name) {
             return &item;
         }
@@ -1097,9 +1085,9 @@ const UbseSsuReconcileItem *FindReconcileItem(const std::vector<UbseSsuReconcile
 }
 
 // 从store按名查记录状态（不存在返回nullopt）
-std::optional<UbseSsuAttachRecord> FindRecoverRecord(const std::string &name)
+std::optional<UbseSsuAttachRecord> FindRecoverRecord(const std::string& name)
 {
-    for (const auto &record : TestUbseSsuServiceImpRecover::GetRecords()) {
+    for (const auto& record : TestUbseSsuServiceImpRecover::GetRecords()) {
         if (record.name == name) {
             return record;
         }
@@ -1117,25 +1105,28 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileDiffRules)
 {
     const std::string nodeId = "nodeA";
     // 账本侧
-    UbseSsuDebtLedger::GetInstance().Put("sp_remount", std::make_shared<const UbseSsuLedgerEntry>(
-        MakeAttachedEntry("sp_remount", UbseSsuAllocStrategy::NORMAL, {nodeId}))); // 期望挂载无记录
-    UbseSsuDebtLedger::GetInstance().Put("sp_ok", std::make_shared<const UbseSsuLedgerEntry>(
-        MakeAttachedEntry("sp_ok", UbseSsuAllocStrategy::NORMAL, {nodeId}))); // 一致
-    UbseSsuDebtLedger::GetInstance().Put("sp_pending", std::make_shared<const UbseSsuLedgerEntry>(
-        MakeAttachedEntry("sp_pending", UbseSsuAllocStrategy::NORMAL, {nodeId}))); // agent在途
-    UbseSsuDebtLedger::GetInstance().Put("sp_suspect", std::make_shared<const UbseSsuLedgerEntry>(
-        MakeAttachedEntry("sp_suspect", UbseSsuAllocStrategy::NORMAL, {nodeId}))); // agent SUSPECT
+    UbseSsuDebtLedger::GetInstance().Put(
+        "sp_remount", std::make_shared<const UbseSsuLedgerEntry>(
+                          MakeAttachedEntry("sp_remount", UbseSsuAllocStrategy::NORMAL, {nodeId}))); // 期望挂载无记录
+    UbseSsuDebtLedger::GetInstance().Put("sp_ok", std::make_shared<const UbseSsuLedgerEntry>(MakeAttachedEntry(
+                                                      "sp_ok", UbseSsuAllocStrategy::NORMAL, {nodeId}))); // 一致
+    UbseSsuDebtLedger::GetInstance().Put(
+        "sp_pending", std::make_shared<const UbseSsuLedgerEntry>(
+                          MakeAttachedEntry("sp_pending", UbseSsuAllocStrategy::NORMAL, {nodeId}))); // agent在途
+    UbseSsuDebtLedger::GetInstance().Put(
+        "sp_suspect", std::make_shared<const UbseSsuLedgerEntry>(
+                          MakeAttachedEntry("sp_suspect", UbseSsuAllocStrategy::NORMAL, {nodeId}))); // agent SUSPECT
     auto reportEntry = MakeAttachedEntry("sp_report", UbseSsuAllocStrategy::NORMAL, {"nodeB"});
-    UbseSsuDebtLedger::GetInstance().Put("sp_report", std::make_shared<const UbseSsuLedgerEntry>(
-        reportEntry)); // 节点∉attachNodes
+    UbseSsuDebtLedger::GetInstance().Put("sp_report",
+                                         std::make_shared<const UbseSsuLedgerEntry>(reportEntry)); // 节点∉attachNodes
     auto faultedEntry = MakeAttachedEntry("sp_faulted", UbseSsuAllocStrategy::NORMAL, {nodeId});
     faultedEntry.state = UbseSsuNsState::FAULTED;
-    UbseSsuDebtLedger::GetInstance().Put("sp_faulted", std::make_shared<const UbseSsuLedgerEntry>(
-        faultedEntry)); // FAULTED跳过
+    UbseSsuDebtLedger::GetInstance().Put("sp_faulted",
+                                         std::make_shared<const UbseSsuLedgerEntry>(faultedEntry)); // FAULTED跳过
     auto driftEntry = MakeAttachedEntry("sp_devdrift", UbseSsuAllocStrategy::LINEAR, {nodeId});
     driftEntry.devName = "dev_ledger";
-    UbseSsuDebtLedger::GetInstance().Put("sp_devdrift", std::make_shared<const UbseSsuLedgerEntry>(
-        driftEntry)); // 独占devName属性级漂移
+    UbseSsuDebtLedger::GetInstance().Put(
+        "sp_devdrift", std::make_shared<const UbseSsuLedgerEntry>(driftEntry)); // 独占devName属性级漂移
 
     // agent侧摘要（sp_cleanup不在账本=已free）
     UbseSsuMountSummaryResp summary;
@@ -1150,16 +1141,16 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileDiffRules)
     DiffNodeMountSummary(nodeId, summary, items);
     ASSERT_EQ(items.size(), 3U);
     // REMOUNT：账本期望挂载而agent记录缺失（轻量首发，NEED_FULL_INFO后master补齐重发）
-    auto *remountItem = FindReconcileItem(items, "sp_remount");
+    auto* remountItem = FindReconcileItem(items, "sp_remount");
     ASSERT_NE(remountItem, nullptr);
     EXPECT_EQ(remountItem->action, UbseSsuReconcileAction::REMOUNT);
     EXPECT_FALSE(remountItem->hasRecord);
     // REPORT：账本有但节点∉attachNodes而agent记录ATTACHED（非破坏性补报）
-    auto *reportItem = FindReconcileItem(items, "sp_report");
+    auto* reportItem = FindReconcileItem(items, "sp_report");
     ASSERT_NE(reportItem, nullptr);
     EXPECT_EQ(reportItem->action, UbseSsuReconcileAction::REPORT);
     // CLEANUP：agent有记录而账本无该空间（已free）
-    auto *cleanupItem = FindReconcileItem(items, "sp_cleanup");
+    auto* cleanupItem = FindReconcileItem(items, "sp_cleanup");
     ASSERT_NE(cleanupItem, nullptr);
     EXPECT_EQ(cleanupItem->action, UbseSsuReconcileAction::CLEANUP);
     // 其余（一致/PENDING/SUSPECT/FAULTED/devName漂移）不产生平账项
@@ -1216,12 +1207,10 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileDiffCompoundKeyMatch)
     // 不满足"真旧代已free"前提）
     auto trackedEntry1 = MakeAttachedEntry("sp_ck_tracked", UbseSsuAllocStrategy::NORMAL, {nodeId});
     trackedEntry1.allocResult.resourceUuid = uuidV1;
-    UbseSsuDebtLedger::GetInstance().Put("sp_ck_tracked",
-                                         std::make_shared<const UbseSsuLedgerEntry>(trackedEntry1));
+    UbseSsuDebtLedger::GetInstance().Put("sp_ck_tracked", std::make_shared<const UbseSsuLedgerEntry>(trackedEntry1));
     auto trackedEntry2 = MakeAttachedEntry("sp_ck_tracked", UbseSsuAllocStrategy::NORMAL, {"nodeB"});
     trackedEntry2.allocResult.resourceUuid = uuidV2;
-    UbseSsuDebtLedger::GetInstance().Put("sp_ck_tracked",
-                                         std::make_shared<const UbseSsuLedgerEntry>(trackedEntry2));
+    UbseSsuDebtLedger::GetInstance().Put("sp_ck_tracked", std::make_shared<const UbseSsuLedgerEntry>(trackedEntry2));
     // 前提保护：同上，双条目必须各自成条
     ASSERT_EQ(UbseSsuDebtLedger::GetInstance().GetByName("sp_ck_tracked").size(), 2U);
 
@@ -1239,13 +1228,13 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileDiffCompoundKeyMatch)
 
     EXPECT_EQ(FindReconcileItem(items, "sp_ck_same"), nullptr);
 
-    auto *staleItem = FindReconcileItem(items, "sp_ck_stale");
+    auto* staleItem = FindReconcileItem(items, "sp_ck_stale");
     ASSERT_NE(staleItem, nullptr);
     EXPECT_EQ(staleItem->action, UbseSsuReconcileAction::REMOUNT);
     EXPECT_EQ(staleItem->resourceUuid, uuidV2);
 
-    std::vector<const UbseSsuReconcileItem *> dupItems;
-    for (const auto &item : items) {
+    std::vector<const UbseSsuReconcileItem*> dupItems;
+    for (const auto& item : items) {
         if (item.name == "sp_ck_dup") {
             dupItems.push_back(&item);
         }
@@ -1253,7 +1242,7 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileDiffCompoundKeyMatch)
     ASSERT_EQ(dupItems.size(), 2U);
     bool foundRemountU1 = false;
     bool foundReportU2 = false;
-    for (const auto *item : dupItems) {
+    for (const auto* item : dupItems) {
         if (item->action == UbseSsuReconcileAction::REMOUNT && item->resourceUuid == uuidV1) {
             foundRemountU1 = true;
         }
@@ -1264,7 +1253,7 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileDiffCompoundKeyMatch)
     EXPECT_TRUE(foundRemountU1);
     EXPECT_TRUE(foundReportU2);
 
-    auto *freedItem = FindReconcileItem(items, "sp_ck_freed");
+    auto* freedItem = FindReconcileItem(items, "sp_ck_freed");
     ASSERT_NE(freedItem, nullptr);
     EXPECT_EQ(freedItem->action, UbseSsuReconcileAction::CLEANUP);
     EXPECT_EQ(freedItem->resourceUuid, uuidV1);
@@ -1298,8 +1287,7 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileDiffEmptyUuidCompat)
     // 方向3：账本uuid非空且不期望本节点 + 记录uuid为空 → REPORT兜底而非CLEANUP
     auto unexpEntry = MakeAttachedEntry("sp_upg_unexp", UbseSsuAllocStrategy::NORMAL, {"nodeB"});
     unexpEntry.allocResult.resourceUuid = uuidV2;
-    UbseSsuDebtLedger::GetInstance().Put("sp_upg_unexp",
-                                         std::make_shared<const UbseSsuLedgerEntry>(unexpEntry));
+    UbseSsuDebtLedger::GetInstance().Put("sp_upg_unexp", std::make_shared<const UbseSsuLedgerEntry>(unexpEntry));
 
     UbseSsuMountSummaryResp summary;
     summary.items.push_back(MakeSummaryItem("sp_upg_hit", UbseSsuAttachRecordState::ATTACHED, ""));
@@ -1313,13 +1301,13 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileDiffEmptyUuidCompat)
     EXPECT_EQ(FindReconcileItem(items, "sp_upg_hit"), nullptr);
 
     // 方向2：空uuid账本条目与记录非空uuid不强配，REMOUNT且项uuid为空（与账本一致）
-    auto *revItem = FindReconcileItem(items, "sp_upg_rev");
+    auto* revItem = FindReconcileItem(items, "sp_upg_rev");
     ASSERT_NE(revItem, nullptr);
     EXPECT_EQ(revItem->action, UbseSsuReconcileAction::REMOUNT);
     EXPECT_TRUE(revItem->resourceUuid.empty());
 
     // 方向3：空uuid记录走REPORT非破坏性补报，不触发旧代兜底CLEANUP
-    auto *unexpItem = FindReconcileItem(items, "sp_upg_unexp");
+    auto* unexpItem = FindReconcileItem(items, "sp_upg_unexp");
     ASSERT_NE(unexpItem, nullptr);
     EXPECT_EQ(unexpItem->action, UbseSsuReconcileAction::REPORT);
     EXPECT_EQ(unexpItem->resourceUuid, uuidV2);
@@ -1329,9 +1317,8 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileDiffEmptyUuidCompat)
 // （verify信息从缓存NS回填，独占策略补默认块设备选项）；缓存缺失返回false（下轮重试）
 TEST_F(TestUbseSsuServiceImpRecover, MountReconcileBuildRecordFromLedger)
 {
-    auto cacheNs = MakeNsForCache("eid_build_00001", "nqn.build.recover", 1, 4096,
-                                  std::string(GUID_SIZE, '\xCD'), std::string(UUID_SIZE, '\xCD'),
-                                  100, "test_user", "nqn.build.default");
+    auto cacheNs = MakeNsForCache("eid_build_00001", "nqn.build.recover", 1, 4096, std::string(GUID_SIZE, '\xCD'),
+                                  std::string(UUID_SIZE, '\xCD'), 100, "test_user", "nqn.build.default");
     AddNsToCollectorCache(cacheNs);
     auto entry = MakeAttachedEntry("sp_build", UbseSsuAllocStrategy::LINEAR, {"master_node_1"});
     entry.devName = "agg_build";
@@ -1376,12 +1363,11 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileSelfFreesLedgerGoneResidue)
 {
     const std::string devPath = "/tmp/ubse_ssut_reconcile_residue_dev";
     unlink(devPath.c_str());
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_residue", devPath)),
-              UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_residue", devPath)), UBSE_OK);
     // 不放账本条目 = space已被free
 
     service_.ReconcileSelfLocalMounts("master_node_1");
-    EXPECT_EQ(GetRecords().size(), 0U); // 残留记录删除
+    EXPECT_EQ(GetRecords().size(), 0U);     // 残留记录删除
     EXPECT_EQ(g_detachCallCount.load(), 1); // 本地NS清理
 }
 
@@ -1391,17 +1377,16 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileSelfReportsLedgerWithoutSelf)
 {
     const std::string devPath = "/tmp/ubse_ssut_reconcile_report_dev";
     unlink(devPath.c_str());
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_report_self", devPath)),
-              UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_report_self", devPath)), UBSE_OK);
     PutRebuiltLedgerEntry("sp_report_self", UbseSsuAllocStrategy::NORMAL); // CREATED、attachNodes空
 
     service_.ReconcileSelfLocalMounts("master_node_1");
-    const auto *entry = UbseSsuDebtLedger::GetInstance().Get("sp_report_self").get();
+    const auto* entry = UbseSsuDebtLedger::GetInstance().Get("sp_report_self").get();
     ASSERT_NE(entry, nullptr);
     EXPECT_EQ(entry->state, UbseSsuNsState::ATTACHED);
-    EXPECT_EQ(entry->attachNodes.count("master_node_1"), 1U); // 直报收敛
+    EXPECT_EQ(entry->attachNodes.count("master_node_1"), 1U);     // 直报收敛
     EXPECT_TRUE(FindRecoverRecord("sp_report_self").has_value()); // 记录保留
-    EXPECT_EQ(g_attachCallCount.load(), 0); // 不重挂（非漂移场景）
+    EXPECT_EQ(g_attachCallCount.load(), 0);                       // 不重挂（非漂移场景）
     EXPECT_EQ(g_detachCallCount.load(), 0);
 }
 
@@ -1411,13 +1396,12 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileSelfRemountsDriftedMount)
 {
     const std::string devPath = "/tmp/ubse_ssut_reconcile_drift_dev";
     unlink(devPath.c_str()); // 探测缺失
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_drift", devPath)),
-              UBSE_OK);
-    UbseSsuDebtLedger::GetInstance().Put("sp_drift", std::make_shared<const UbseSsuLedgerEntry>(
-        MakeAttachedEntry("sp_drift", UbseSsuAllocStrategy::NORMAL, {"master_node_1"})));
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_drift", devPath)), UBSE_OK);
+    UbseSsuDebtLedger::GetInstance().Put("sp_drift", std::make_shared<const UbseSsuLedgerEntry>(MakeAttachedEntry(
+                                                         "sp_drift", UbseSsuAllocStrategy::NORMAL, {"master_node_1"})));
 
     service_.ReconcileSelfLocalMounts("master_node_1");
-    EXPECT_EQ(g_attachCallCount.load(), 1); // 幂等重挂
+    EXPECT_EQ(g_attachCallCount.load(), 1);                 // 幂等重挂
     EXPECT_TRUE(FindRecoverRecord("sp_drift").has_value()); // 记录保留
 }
 
@@ -1430,8 +1414,9 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileSelfSuspectRecordSkipped)
     ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
                   MakeRecoverRecord("sp_suspect_self", devPath, false, UbseSsuAttachRecordState::SUSPECT)),
               UBSE_OK);
-    UbseSsuDebtLedger::GetInstance().Put("sp_suspect_self", std::make_shared<const UbseSsuLedgerEntry>(
-        MakeAttachedEntry("sp_suspect_self", UbseSsuAllocStrategy::NORMAL, {"master_node_1"})));
+    UbseSsuDebtLedger::GetInstance().Put(
+        "sp_suspect_self", std::make_shared<const UbseSsuLedgerEntry>(
+                               MakeAttachedEntry("sp_suspect_self", UbseSsuAllocStrategy::NORMAL, {"master_node_1"})));
 
     service_.ReconcileSelfLocalMounts("master_node_1");
     EXPECT_EQ(g_attachCallCount.load(), 0); // 不自动重挂
@@ -1448,15 +1433,15 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileSelfSuspectedExclusiveSkips)
     // 正向：本地ATTACHED独占记录探测漂移，但空间在疑似集合
     ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_suspected", devPath, true)),
               UBSE_OK);
-    UbseSsuDebtLedger::GetInstance().Put("sp_suspected", std::make_shared<const UbseSsuLedgerEntry>(
-        MakeAttachedEntry("sp_suspected", UbseSsuAllocStrategy::LINEAR, {"master_node_1"})));
+    UbseSsuDebtLedger::GetInstance().Put(
+        "sp_suspected", std::make_shared<const UbseSsuLedgerEntry>(
+                            MakeAttachedEntry("sp_suspected", UbseSsuAllocStrategy::LINEAR, {"master_node_1"})));
     // 反向：账本期望本机挂载但本地记录缺失（记录文件损坏/误删），空间在疑似集合
     auto backEntry = MakeAttachedEntry("sp_suspected_back", UbseSsuAllocStrategy::LINEAR, {"master_node_1"});
     auto cacheNs = MakeNsForCache("eid_suspect_back1", "nqn.suspect.back", 1);
     backEntry.allocResult.nameSpaceList.push_back(MakeNameSpaceInfo(cacheNs));
     AddNsToCollectorCache(cacheNs);
-    UbseSsuDebtLedger::GetInstance().Put("sp_suspected_back",
-                                         std::make_shared<const UbseSsuLedgerEntry>(backEntry));
+    UbseSsuDebtLedger::GetInstance().Put("sp_suspected_back", std::make_shared<const UbseSsuLedgerEntry>(backEntry));
 
     // 记入疑似集合（模拟BuildSuspectedLocalMounts反查命中）
     {
@@ -1466,9 +1451,9 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileSelfSuspectedExclusiveSkips)
     }
 
     service_.ReconcileSelfLocalMounts("master_node_1");
-    EXPECT_EQ(g_attachCallCount.load(), 0); // 正向不自动重挂
-    EXPECT_EQ(g_probeCallCount.load(), 0);  // 反向不自动补挂
-    EXPECT_TRUE(FindRecoverRecord("sp_suspected").has_value()); // 记录保留
+    EXPECT_EQ(g_attachCallCount.load(), 0);                           // 正向不自动重挂
+    EXPECT_EQ(g_probeCallCount.load(), 0);                            // 反向不自动补挂
+    EXPECT_TRUE(FindRecoverRecord("sp_suspected").has_value());       // 记录保留
     EXPECT_FALSE(FindRecoverRecord("sp_suspected_back").has_value()); // 不补建记录
 }
 
@@ -1499,8 +1484,7 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileRunSkipsWhenLedgerNotReady)
 {
     const std::string devPath = "/tmp/ubse_ssut_reconcile_notready_dev";
     unlink(devPath.c_str());
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_notready", devPath)),
-              UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_notready", devPath)), UBSE_OK);
     UbseSsuDebtLedger::GetInstance().SetReady(false);
 
     service_.RunMountReconcile();
@@ -1524,8 +1508,7 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileRunSkipsInRecoveryWindow)
 
     const std::string devPath = "/tmp/ubse_ssut_reconcile_window_dev";
     unlink(devPath.c_str());
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_in_window", devPath)),
-              UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_in_window", devPath)), UBSE_OK);
     // 账本无该空间（Rebuild仅含硬件恢复条目）= 已free残留；窗口内不得清理
 
     service_.RunMountReconcile();
@@ -1539,8 +1522,7 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileRunExecutesSelfReconcile)
 {
     const std::string devPath = "/tmp/ubse_ssut_reconcile_run_dev";
     unlink(devPath.c_str());
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_run", devPath)),
-              UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_run", devPath)), UBSE_OK);
     ASSERT_FALSE(UbseSsuDebtLedger::GetInstance().IsInReconcileWindow()); // 无窗口
 
     service_.RunMountReconcile();
@@ -1556,7 +1538,7 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileTimerStartStopIdempotent)
     EXPECT_TRUE(service_.mountReconcileFlags_.started_.load());
     service_.StopMountReconcileTimer();
     EXPECT_FALSE(service_.mountReconcileFlags_.started_.load());
-    service_.StopMountReconcileTimer(); // 未启动Stop为no-op
+    service_.StopMountReconcileTimer();                      // 未启动Stop为no-op
     EXPECT_EQ(service_.StartMountReconcileTimer(), UBSE_OK); // 可重启
     service_.StopMountReconcileTimer();
 }
@@ -1571,7 +1553,7 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileTimerStartStopIdempotent)
 namespace {
 
 // 守卫用例NS信息（挂载入口策略匹配所需；size统一4096适配条带化一致性校验）
-UbseSsuNameSpaceInfo MakeGuardNsInfo(const std::string &eid, uint32_t nsId)
+UbseSsuNameSpaceInfo MakeGuardNsInfo(const std::string& eid, uint32_t nsId)
 {
     UbseSsuNameSpaceInfo ns{};
     ns.tgtEid = eid; // 16字符，满足BuildNamespaceInfoForBasic长度校验
@@ -1583,7 +1565,7 @@ UbseSsuNameSpaceInfo MakeGuardNsInfo(const std::string &eid, uint32_t nsId)
     return ns;
 }
 
-void PutGuardEntry(const std::string &name, UbseSsuAllocStrategy strategy, UbseSsuNsState state,
+void PutGuardEntry(const std::string& name, UbseSsuAllocStrategy strategy, UbseSsuNsState state,
                    bool restoredFromHardware = false, size_t nsCount = 0, bool syncNsToCache = false)
 {
     UbseSsuLedgerEntry entry{};
@@ -1788,8 +1770,7 @@ TEST_F(TestUbseSsuServiceImpRecover, LocalReconcileRemountsAttachedDriftAndRepor
 {
     const std::string devPath = "/tmp/ubse_ssut_lrec_drift_dev";
     unlink(devPath.c_str());
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_lrec_drift", devPath)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_lrec_drift", devPath)), UBSE_OK);
 
     SetupAgentRoleAndRpcSuccess();
     SetupReportCollector();
@@ -1815,8 +1796,7 @@ TEST_F(TestUbseSsuServiceImpRecover, LocalReconcileFailCountReachesSuspect)
 {
     const std::string devPath = "/tmp/ubse_ssut_lrec_fail_dev";
     unlink(devPath.c_str());
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_lrec_fail", devPath)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_lrec_fail", devPath)), UBSE_OK);
 
     SetupAgentRoleAndRpcSuccess();
     SetupReportCollector();
@@ -1876,20 +1856,20 @@ TEST_F(TestUbseSsuServiceImpRecover, LocalReconcileSkipsAssemblyWhenNsNodeNotVis
 {
     const std::string devPath = "/tmp/ubse_ssut_lrec_nsv_dev";
     unlink(devPath.c_str()); // NS设备节点缺失：attach原语mock成功但不创建文件
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_lrec_nsv", devPath, true)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_lrec_nsv", devPath, true)),
+              UBSE_OK);
 
     SetupAgentRoleAndRpcSuccess();
     SetupReportCollector();
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::ProbeBlockDevice).stubs().will(invoke(CountProbe));
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::AssembleBlockDevice).stubs().will(invoke(CountAssemble));
 
     service_.RunLocalMountReconcile();
-    EXPECT_EQ(g_attachCallCount.load(), 1); // NS缺失触发重挂（attach原语成功）
-    EXPECT_EQ(g_probeCallCount.load(), 0); // NS节点未出现：不进入聚合组装决策
+    EXPECT_EQ(g_attachCallCount.load(), 1);   // NS缺失触发重挂（attach原语成功）
+    EXPECT_EQ(g_probeCallCount.load(), 0);    // NS节点未出现：不进入聚合组装决策
     EXPECT_EQ(g_assembleCallCount.load(), 0); // 不对部分在位硬件发起组装
-    EXPECT_TRUE(g_reportedNames.empty()); // 重挂未成功不上报
+    EXPECT_TRUE(g_reportedNames.empty());     // 重挂未成功不上报
     auto records = GetRecords();
     ASSERT_EQ(records.size(), 1u);
     EXPECT_EQ(records[0].recordState, UbseSsuAttachRecordState::ATTACHED); // 1/3次失败未达阈值
@@ -1901,8 +1881,7 @@ TEST_F(TestUbseSsuServiceImpRecover, LocalReconcileMasterPathUpdatesLedger)
 {
     const std::string devPath = "/tmp/ubse_ssut_lrec_master_dev";
     unlink(devPath.c_str());
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_lrec_master", devPath)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_lrec_master", devPath)), UBSE_OK);
     PutRebuiltLedgerEntry("space_lrec_master", UbseSsuAllocStrategy::NORMAL);
 
     // fixture默认master角色+账本就绪
@@ -1923,21 +1902,21 @@ TEST_F(TestUbseSsuServiceImpRecover, LocalReconcileReentrancyGuard)
 {
     const std::string devPath = "/tmp/ubse_ssut_lrec_reenter_dev";
     unlink(devPath.c_str());
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_lrec_reenter", devPath)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_lrec_reenter", devPath)),
+              UBSE_OK);
 
     SetupAgentRoleAndRpcSuccess();
     SetupReportCollector();
     g_localReenterCount.store(0);
-    g_onStatusReport = [this](const std::string &name) {
+    g_onStatusReport = [this](const std::string& name) {
         (void)name;
         g_localReenterCount.fetch_add(1);
         service_.RunLocalMountReconcile(); // 再入：应被CAS防重入直接跳过
     };
 
     service_.RunLocalMountReconcile();
-    EXPECT_EQ(g_localReenterCount.load(), 1); // 钩子触发一次
-    EXPECT_EQ(g_attachCallCount.load(), 1);   // 再入未产生第二次重挂
+    EXPECT_EQ(g_localReenterCount.load(), 1);                                     // 钩子触发一次
+    EXPECT_EQ(g_attachCallCount.load(), 1);                                       // 再入未产生第二次重挂
     EXPECT_EQ(g_reportedNames, std::vector<std::string>({"space_lrec_reenter"})); // 外层上报正常完成
 }
 
@@ -1949,7 +1928,7 @@ TEST_F(TestUbseSsuServiceImpRecover, LocalMountReconcileTimerStartStopIdempotent
     EXPECT_TRUE(service_.localMountReconcileFlags_.started_.load());
     service_.StopLocalMountReconcileTimer();
     EXPECT_FALSE(service_.localMountReconcileFlags_.started_.load());
-    service_.StopLocalMountReconcileTimer(); // 未启动Stop为no-op
+    service_.StopLocalMountReconcileTimer();                      // 未启动Stop为no-op
     EXPECT_EQ(service_.StartLocalMountReconcileTimer(), UBSE_OK); // 可重启
     service_.StopLocalMountReconcileTimer();
 }
@@ -1962,29 +1941,28 @@ TEST_F(TestUbseSsuServiceImpRecover, MasterLedgerReconcileAttacherConflictKeepsH
 {
     const std::string devPath = "/tmp/ubse_ssut_recover_conflict_dev";
     TouchFile(devPath); // NS设备在位：确保阶段1重挂成功，阶段2对账真正执行（否则用例空转）
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_conflict", devPath, true)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_conflict", devPath, true)),
+              UBSE_OK);
     // B重报先到后的账本快照：LINEAR、attachNodes={B}、devName为归属方值
     auto entry = MakeAttachedEntry("space_conflict", UbseSsuAllocStrategy::LINEAR, {"node_agent_b"});
     entry.devName = "agg_dev_holder_b";
-    UbseSsuDebtLedger::GetInstance().Put("space_conflict",
-                                         std::make_shared<const UbseSsuLedgerEntry>(entry));
+    UbseSsuDebtLedger::GetInstance().Put("space_conflict", std::make_shared<const UbseSsuLedgerEntry>(entry));
     UbseSsuDebtLedger::GetInstance().SetReady(true);
 
     // 聚合设备缺失走重挂路径：mock Probe/Assemble避免真实LVM/mdadm命令
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::ProbeBlockDevice).stubs().will(invoke(CountProbe));
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::AssembleBlockDevice).stubs().will(invoke(CountAssemble));
 
     EXPECT_EQ(service_.RecoverLocalAttachments(), UBSE_OK);
-    const auto *after = UbseSsuDebtLedger::GetInstance().Get("space_conflict").get();
+    const auto* after = UbseSsuDebtLedger::GetInstance().Get("space_conflict").get();
     ASSERT_NE(after, nullptr);
     EXPECT_EQ(after->attachNodes.size(), 1u); // 未形成双attacher
     EXPECT_EQ(after->attachNodes.count("node_agent_b"), 1u);
     EXPECT_EQ(after->attachNodes.count("master_node_1"), 0u); // 自身未抢占
-    EXPECT_EQ(after->state, UbseSsuNsState::ATTACHED); // 归属方状态保留
-    EXPECT_EQ(after->devName, "agg_dev_holder_b"); // devName不被自身记录覆盖
-    EXPECT_EQ(GetRecords().size(), 1u); // 记录保留，不误触自愈清理
+    EXPECT_EQ(after->state, UbseSsuNsState::ATTACHED);        // 归属方状态保留
+    EXPECT_EQ(after->devName, "agg_dev_holder_b");            // devName不被自身记录覆盖
+    EXPECT_EQ(GetRecords().size(), 1u);                       // 记录保留，不误触自愈清理
     unlink(devPath.c_str());
 }
 
@@ -1995,24 +1973,23 @@ TEST_F(TestUbseSsuServiceImpRecover, MasterLedgerReconcileSkipsFaultedSpace)
 {
     const std::string devPath = "/tmp/ubse_ssut_recover_faulted_dev";
     TouchFile(devPath); // NS设备在位：确保阶段1重挂成功，阶段2对账真正执行（否则用例空转）
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_recon_faulted", devPath, true)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_recon_faulted", devPath, true)),
+              UBSE_OK);
     auto entry = MakeAttachedEntry("space_recon_faulted", UbseSsuAllocStrategy::LINEAR, {});
     entry.state = UbseSsuNsState::FAULTED;
-    UbseSsuDebtLedger::GetInstance().Put("space_recon_faulted",
-                                          std::make_shared<const UbseSsuLedgerEntry>(entry));
+    UbseSsuDebtLedger::GetInstance().Put("space_recon_faulted", std::make_shared<const UbseSsuLedgerEntry>(entry));
     UbseSsuDebtLedger::GetInstance().SetReady(true);
 
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::ProbeBlockDevice).stubs().will(invoke(CountProbe));
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::AssembleBlockDevice).stubs().will(invoke(CountAssemble));
 
     EXPECT_EQ(service_.RecoverLocalAttachments(), UBSE_OK);
-    const auto *after = UbseSsuDebtLedger::GetInstance().Get("space_recon_faulted").get();
+    const auto* after = UbseSsuDebtLedger::GetInstance().Get("space_recon_faulted").get();
     ASSERT_NE(after, nullptr);
     EXPECT_EQ(after->state, UbseSsuNsState::FAULTED); // 故障状态未被覆盖
-    EXPECT_TRUE(after->attachNodes.empty()); // 未insert自身
-    EXPECT_EQ(GetRecords().size(), 1u); // 记录保留
+    EXPECT_TRUE(after->attachNodes.empty());          // 未insert自身
+    EXPECT_EQ(GetRecords().size(), 1u);               // 记录保留
     unlink(devPath.c_str());
 }
 
@@ -2023,20 +2000,19 @@ TEST_F(TestUbseSsuServiceImpRecover, MasterLedgerReconcileIdempotentWhenSelfHold
 {
     const std::string devPath = "/tmp/ubse_ssut_recover_selfhold_dev";
     TouchFile(devPath); // NS设备在位：确保阶段1重挂成功，阶段2对账真正执行（否则用例空转）
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_selfhold", devPath, true)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_selfhold", devPath, true)),
+              UBSE_OK);
     // 自身先对账的账本快照：LINEAR、attachNodes={master_node_1}、devName待回填
     auto entry = MakeAttachedEntry("space_selfhold", UbseSsuAllocStrategy::LINEAR, {"master_node_1"});
-    UbseSsuDebtLedger::GetInstance().Put("space_selfhold",
-                                         std::make_shared<const UbseSsuLedgerEntry>(entry));
+    UbseSsuDebtLedger::GetInstance().Put("space_selfhold", std::make_shared<const UbseSsuLedgerEntry>(entry));
     UbseSsuDebtLedger::GetInstance().SetReady(true);
 
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::ProbeBlockDevice).stubs().will(invoke(CountProbe));
     MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::AssembleBlockDevice).stubs().will(invoke(CountAssemble));
 
     EXPECT_EQ(service_.RecoverLocalAttachments(), UBSE_OK);
-    const auto *after = UbseSsuDebtLedger::GetInstance().Get("space_selfhold").get();
+    const auto* after = UbseSsuDebtLedger::GetInstance().Get("space_selfhold").get();
     ASSERT_NE(after, nullptr);
     EXPECT_EQ(after->attachNodes.size(), 1u); // 不重复扩张
     EXPECT_EQ(after->attachNodes.count("master_node_1"), 1u);
@@ -2052,23 +2028,22 @@ TEST_F(TestUbseSsuServiceImpRecover, MasterLedgerReconcileIdempotentWhenSelfHold
 TEST_F(TestUbseSsuServiceImpRecover, MountReconcileSelfReportAttacherConflictSkipped)
 {
     const std::string devPath = "/tmp/ubse_ssut_reconcile_conflict_dev";
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("sp_report_conflict", devPath)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("sp_report_conflict", devPath)),
+              UBSE_OK);
     auto entry = MakeAttachedEntry("sp_report_conflict", UbseSsuAllocStrategy::LINEAR, {"node_agent_b"});
     entry.devName = "agg_dev_holder_b";
-    UbseSsuDebtLedger::GetInstance().Put("sp_report_conflict",
-                                          std::make_shared<const UbseSsuLedgerEntry>(entry));
+    UbseSsuDebtLedger::GetInstance().Put("sp_report_conflict", std::make_shared<const UbseSsuLedgerEntry>(entry));
 
     service_.ReconcileSelfLocalMounts("master_node_1");
-    const auto *after = UbseSsuDebtLedger::GetInstance().Get("sp_report_conflict").get();
+    const auto* after = UbseSsuDebtLedger::GetInstance().Get("sp_report_conflict").get();
     ASSERT_NE(after, nullptr);
     EXPECT_EQ(after->attachNodes.size(), 1u); // 未形成双attacher
     EXPECT_EQ(after->attachNodes.count("node_agent_b"), 1u);
     EXPECT_EQ(after->attachNodes.count("master_node_1"), 0u);
     EXPECT_EQ(after->state, UbseSsuNsState::ATTACHED);
-    EXPECT_EQ(after->devName, "agg_dev_holder_b"); // 归属方devName不被覆盖
+    EXPECT_EQ(after->devName, "agg_dev_holder_b");                    // 归属方devName不被覆盖
     EXPECT_TRUE(FindRecoverRecord("sp_report_conflict").has_value()); // 记录保留
-    EXPECT_EQ(g_attachCallCount.load(), 0); // REPORT分支零挂载原语
+    EXPECT_EQ(g_attachCallCount.load(), 0);                           // REPORT分支零挂载原语
     EXPECT_EQ(g_detachCallCount.load(), 0);
 }
 
@@ -2079,19 +2054,18 @@ TEST_F(TestUbseSsuServiceImpRecover, LocalReconcileMasterPathAttacherConflictSki
 {
     const std::string devPath = "/tmp/ubse_ssut_lrec_conflict_dev";
     unlink(devPath.c_str());
-    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(
-                  MakeRecoverRecord("space_lrec_conflict", devPath)), UBSE_OK);
+    ASSERT_EQ(UbseSsuAttachRecordStore::GetInstance().Upsert(MakeRecoverRecord("space_lrec_conflict", devPath)),
+              UBSE_OK);
     auto entry = MakeAttachedEntry("space_lrec_conflict", UbseSsuAllocStrategy::LINEAR, {"node_agent_b"});
     entry.devName = "agg_dev_holder_b";
-    UbseSsuDebtLedger::GetInstance().Put("space_lrec_conflict",
-                                          std::make_shared<const UbseSsuLedgerEntry>(entry));
+    UbseSsuDebtLedger::GetInstance().Put("space_lrec_conflict", std::make_shared<const UbseSsuLedgerEntry>(entry));
 
     SetupReportCollector(); // master本地Modify不经RPC，收集器应保持空
     service_.RunLocalMountReconcile();
 
     EXPECT_EQ(g_attachCallCount.load(), 1); // 漂移重挂仍执行（数据面恢复与账本归属解耦）
     EXPECT_TRUE(g_reportedNames.empty());
-    const auto *after = UbseSsuDebtLedger::GetInstance().Get("space_lrec_conflict").get();
+    const auto* after = UbseSsuDebtLedger::GetInstance().Get("space_lrec_conflict").get();
     ASSERT_NE(after, nullptr);
     EXPECT_EQ(after->attachNodes.size(), 1u);
     EXPECT_EQ(after->attachNodes.count("node_agent_b"), 1u);
@@ -2105,11 +2079,10 @@ namespace {
 
 // 构造带customData身份（name+resourceUuid+nsNum）的NS：devList扫描与账本构造同源，
 // uuid字节各NS须不同（默认MakeNsForCache所有NS同uuid，集合去重后会误判NS缺失）
-UbseSsuDevNameSpace MakeNsWithIdentity(const std::string &eid, uint32_t nsId, const std::string &spaceName,
-                                       const std::string &resourceUuid, uint8_t nsNum, uint8_t uuidByte)
+UbseSsuDevNameSpace MakeNsWithIdentity(const std::string& eid, uint32_t nsId, const std::string& spaceName,
+                                       const std::string& resourceUuid, uint8_t nsNum, uint8_t uuidByte)
 {
-    auto ns = UbseSsuServiceImpTestBase::MakeNsForCache(eid, "nqn.identity", nsId, 4096,
-                                                        std::string(GUID_SIZE, '\xAB'),
+    auto ns = UbseSsuServiceImpTestBase::MakeNsForCache(eid, "nqn.identity", nsId, 4096, std::string(GUID_SIZE, '\xAB'),
                                                         std::string(UUID_SIZE, static_cast<char>(uuidByte)));
     std::strncpy(ns.customData.name, spaceName.c_str(), sizeof(ns.customData.name) - 1);
     ns.customData.name[sizeof(ns.customData.name) - 1] = '\0';
@@ -2123,10 +2096,10 @@ UbseSsuDevNameSpace MakeNsWithIdentity(const std::string &eid, uint32_t nsId, co
 }
 
 // 每NS独立设备（对齐一NS一盘的分配约束）
-std::vector<UbseSsuDevInfo> MakeIdentityDevList(const std::vector<UbseSsuDevNameSpace> &nss)
+std::vector<UbseSsuDevInfo> MakeIdentityDevList(const std::vector<UbseSsuDevNameSpace>& nss)
 {
     std::vector<UbseSsuDevInfo> devList;
-    for (const auto &ns : nss) {
+    for (const auto& ns : nss) {
         UbseSsuDevInfo dev{};
         dev.subSystem = ns.subSystem;
         dev.nameSpaces.push_back(ns);
@@ -2137,13 +2110,13 @@ std::vector<UbseSsuDevInfo> MakeIdentityDevList(const std::vector<UbseSsuDevName
 
 // 账本托管条目：与硬件NS同源构造（allocResult.nsUuid经MakeNameSpaceInfo/StrToUuid，
 // 与扫描侧集合口径一致）
-UbseSsuLedgerEntry MakeIdentityEntry(const std::string &spaceName, const std::string &resourceUuid,
-                                     const std::vector<UbseSsuDevNameSpace> &nss)
+UbseSsuLedgerEntry MakeIdentityEntry(const std::string& spaceName, const std::string& resourceUuid,
+                                     const std::vector<UbseSsuDevNameSpace>& nss)
 {
     auto entry = MakeExclusiveEntry(spaceName, false);
     entry.allocReq.nsNum = static_cast<uint32_t>(nss.size());
     entry.allocResult.resourceUuid = resourceUuid;
-    for (const auto &ns : nss) {
+    for (const auto& ns : nss) {
         entry.allocResult.nameSpaceList.push_back(UbseSsuServiceImpTestBase::MakeNameSpaceInfo(ns));
     }
     return entry;
@@ -2159,10 +2132,9 @@ TEST_F(TestUbseSsuServiceImpRecover, UuidDriftDebounceMarksFaulted)
     const std::string uuidA = "11111111-1111-1111-1111-111111111111";
     const std::string uuidB = "22222222-2222-2222-2222-222222222222";
     auto nsLedger = MakeNsWithIdentity("eid_drift_a_0001", 1, "space_drift_a", uuidA, 1, 0x11);
-    UbseSsuDebtLedger::GetInstance().Put(
-        "space_drift_a",
-        std::make_shared<const UbseSsuLedgerEntry>(MakeIdentityEntry("space_drift_a", uuidA, {nsLedger})));
-    auto &ledger = UbseSsuDebtLedger::GetInstance();
+    UbseSsuDebtLedger::GetInstance().Put("space_drift_a", std::make_shared<const UbseSsuLedgerEntry>(
+                                                              MakeIdentityEntry("space_drift_a", uuidA, {nsLedger})));
+    auto& ledger = UbseSsuDebtLedger::GetInstance();
 
     // 硬件同名但uuid换成B（漂移态）
     auto drifted = MakeIdentityDevList({MakeNsWithIdentity("eid_drift_a_0002", 1, "space_drift_a", uuidB, 1, 0x22)});
@@ -2187,10 +2159,9 @@ TEST_F(TestUbseSsuServiceImpRecover, NsMissingDebounceAndRecover)
     const std::string uuid = "33333333-3333-3333-3333-333333333333";
     auto ns1 = MakeNsWithIdentity("eid_miss_a_0001", 1, "space_miss_a", uuid, 2, 0x11);
     auto ns2 = MakeNsWithIdentity("eid_miss_a_0002", 2, "space_miss_a", uuid, 2, 0x22);
-    UbseSsuDebtLedger::GetInstance().Put(
-        "space_miss_a",
-        std::make_shared<const UbseSsuLedgerEntry>(MakeIdentityEntry("space_miss_a", uuid, {ns1, ns2})));
-    auto &ledger = UbseSsuDebtLedger::GetInstance();
+    UbseSsuDebtLedger::GetInstance().Put("space_miss_a", std::make_shared<const UbseSsuLedgerEntry>(
+                                                             MakeIdentityEntry("space_miss_a", uuid, {ns1, ns2})));
+    auto& ledger = UbseSsuDebtLedger::GetInstance();
 
     auto partial = MakeIdentityDevList({ns1});
     service_.ReconcileLedgerResource(partial);
@@ -2228,21 +2199,18 @@ TEST_F(TestUbseSsuServiceImpRecover, OrphanGroupsAlarmButLedgerUntouched)
     const std::string uuidHold = "55555555-5555-5555-5555-555555555555";
     const std::string uuidOrphan = "66666666-6666-6666-6666-666666666666";
     auto nsHold = MakeNsWithIdentity("eid_orphan_a_0001", 1, "space_orphan_a", uuidHold, 1, 0x11);
-    UbseSsuDebtLedger::GetInstance().Put(
-        "space_orphan_a",
-        std::make_shared<const UbseSsuLedgerEntry>(MakeIdentityEntry("space_orphan_a", uuidHold, {nsHold})));
+    UbseSsuDebtLedger::GetInstance().Put("space_orphan_a", std::make_shared<const UbseSsuLedgerEntry>(MakeIdentityEntry(
+                                                               "space_orphan_a", uuidHold, {nsHold})));
 
-    auto devList = MakeIdentityDevList({nsHold,
-                                        MakeNsWithIdentity("eid_orphan_a_0002", 1, "space_orphan_a", uuidOrphan, 1,
-                                                           0x22),
-                                        MakeNsWithIdentity("eid_orphan_b_0001", 1, "space_orphan_b", uuidOrphan, 1,
-                                                           0x22)});
+    auto devList =
+        MakeIdentityDevList({nsHold, MakeNsWithIdentity("eid_orphan_a_0002", 1, "space_orphan_a", uuidOrphan, 1, 0x22),
+                             MakeNsWithIdentity("eid_orphan_b_0001", 1, "space_orphan_b", uuidOrphan, 1, 0x22)});
     for (int i = 0; i < SSU_FAULT_DEBOUNCE_CYCLES; ++i) {
         service_.ReconcileLedgerResource(devList);
     }
-    auto &ledger = UbseSsuDebtLedger::GetInstance();
+    auto& ledger = UbseSsuDebtLedger::GetInstance();
     // 3a：属主条目保持CREATED、uuid不被孤儿组影响（自身组完整不误判漂移/缺失）
-    const auto *holder = ledger.Get("space_orphan_a").get();
+    const auto* holder = ledger.Get("space_orphan_a").get();
     ASSERT_NE(holder, nullptr);
     EXPECT_EQ(holder->state, UbseSsuNsState::CREATED);
     EXPECT_EQ(holder->allocResult.resourceUuid, uuidHold);
@@ -2277,7 +2245,7 @@ TEST_F(TestUbseSsuServiceImpRecover, IdentityReconcileDefersNameLevelAndNotReady
     auto ns1 = MakeNsWithIdentity("eid_defer_a_0001", 1, "space_defer_a", uuid, 1, 0x11);
     UbseSsuDebtLedger::GetInstance().Put(
         "space_defer_a", std::make_shared<const UbseSsuLedgerEntry>(MakeIdentityEntry("space_defer_a", uuid, {ns1})));
-    auto &ledger = UbseSsuDebtLedger::GetInstance();
+    auto& ledger = UbseSsuDebtLedger::GetInstance();
 
     const std::vector<UbseSsuDevInfo> emptyList{};
     for (int i = 0; i < SSU_FAULT_DEBOUNCE_CYCLES + 1; ++i) {
@@ -2300,11 +2268,11 @@ TEST_F(TestUbseSsuServiceImpRecover, DiffRebuildSkipsWhenInventoryUnchanged)
     auto ns1 = MakeNsWithIdentity("eid_diff_a_0001", 1, "space_diff_a", uuidA, 1, 0x11);
     AddNsToCollectorCache(ns1);
     service_.RebuildLedgerFromDevList();
-    auto &ledger = UbseSsuDebtLedger::GetInstance();
+    auto& ledger = UbseSsuDebtLedger::GetInstance();
     ASSERT_NE(ledger.Get("space_diff_a"), nullptr);
 
     // 模拟agent重报收敛后的挂载视图
-    ledger.Modify("space_diff_a", uuidA, [](UbseSsuLedgerEntry &e) {
+    ledger.Modify("space_diff_a", uuidA, [](UbseSsuLedgerEntry& e) {
         e.state = UbseSsuNsState::ATTACHED;
         e.attachNodes.insert("node_a");
     });
@@ -2345,7 +2313,7 @@ TEST_F(TestUbseSsuServiceImpRecover, NameLevelReconcileKeepsIdentityFaulted)
     auto nsLedger = MakeNsWithIdentity("eid_idt_0001", 1, "space_idt", uuidA, 1, 0x33);
     AddNsToCollectorCache(nsLedger);
     service_.RebuildLedgerFromDevList();
-    auto &ledger = UbseSsuDebtLedger::GetInstance();
+    auto& ledger = UbseSsuDebtLedger::GetInstance();
     ASSERT_NE(ledger.Get("space_idt"), nullptr);
 
     // 硬件切换为同名不同uuid组（漂移），防抖计满置FAULTED

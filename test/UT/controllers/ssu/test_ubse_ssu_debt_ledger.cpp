@@ -26,15 +26,15 @@ const std::vector<std::string> g_testEntryNames = {
     "test-entry", "test-entry-2", "test-entry-3", "rebuild-entry", "rebuild-entry-2",
 };
 
-constexpr const char *TEST_UUID_A = "uuid-aaaa";
-constexpr const char *TEST_UUID_B = "uuid-bbbb";
+constexpr const char* TEST_UUID_A = "uuid-aaaa";
+constexpr const char* TEST_UUID_B = "uuid-bbbb";
 } // namespace
 
 void TestUbseSsuDebtLedger::SetUp()
 {
     Test::SetUp();
     // 每个用例开始前清空账本，确保隔离
-    for (const auto &name : g_testEntryNames) {
+    for (const auto& name : g_testEntryNames) {
         UbseSsuDebtLedger::GetInstance().RemoveByName(name);
     }
 }
@@ -42,7 +42,7 @@ void TestUbseSsuDebtLedger::SetUp()
 void TestUbseSsuDebtLedger::TearDown()
 {
     // 清理所有用例可能遗留的条目
-    for (const auto &name : g_testEntryNames) {
+    for (const auto& name : g_testEntryNames) {
         UbseSsuDebtLedger::GetInstance().RemoveByName(name);
     }
     Test::TearDown();
@@ -297,7 +297,8 @@ TEST_F(TestUbseSsuDebtLedger, ModifyOnlyAffectsSpecifiedUuid)
     ledger.Put("test-entry", TEST_UUID_A, MakeEntry("test-entry", UbseSsuNsState::CREATED, TEST_UUID_A));
     ledger.Put("test-entry", TEST_UUID_B, MakeEntry("test-entry", UbseSsuNsState::CREATED, TEST_UUID_B));
 
-    bool ok = ledger.Modify("test-entry", TEST_UUID_A, [](UbseSsuLedgerEntry& e) { e.state = UbseSsuNsState::ATTACHED; });
+    bool ok =
+        ledger.Modify("test-entry", TEST_UUID_A, [](UbseSsuLedgerEntry& e) { e.state = UbseSsuNsState::ATTACHED; });
 
     EXPECT_TRUE(ok);
     auto gotA = ledger.Get("test-entry", TEST_UUID_A);
@@ -318,8 +319,8 @@ TEST_F(TestUbseSsuDebtLedger, ModifyOnlyAffectsSpecifiedUuid)
 TEST_F(TestUbseSsuDebtLedger, ModifyNotExist)
 {
     auto& ledger = UbseSsuDebtLedger::GetInstance();
-    bool ok = ledger.Modify("non-existent", TEST_UUID_A,
-                            [](UbseSsuLedgerEntry& e) { e.state = UbseSsuNsState::ATTACHED; });
+    bool ok =
+        ledger.Modify("non-existent", TEST_UUID_A, [](UbseSsuLedgerEntry& e) { e.state = UbseSsuNsState::ATTACHED; });
     EXPECT_FALSE(ok);
 }
 

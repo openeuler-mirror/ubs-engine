@@ -23,7 +23,7 @@ using namespace ubse::ssu::utils;
 
 UBSE_DEFINE_THIS_MODULE("ubse");
 
-UbseSsuDebtLedger &UbseSsuDebtLedger::GetInstance()
+UbseSsuDebtLedger& UbseSsuDebtLedger::GetInstance()
 {
     static UbseSsuDebtLedger instance;
     return instance;
@@ -31,30 +31,30 @@ UbseSsuDebtLedger &UbseSsuDebtLedger::GetInstance()
 
 // 复合键拼接：'\x1f'（ASCII单元分隔符）不会出现在name合法字符集[A-Za-z0-9_-]与
 // UUID格式[0-9a-f-]中，分隔无歧义；空resourceUuid（遗留数据）与name直接拼接
-std::string ComposeResourceKey(const std::string &name, const std::string &resourceUuid)
+std::string ComposeResourceKey(const std::string& name, const std::string& resourceUuid)
 {
     return name + '\x1f' + resourceUuid;
 }
 
-std::string ExtractNameFromResourceKey(const std::string &key)
+std::string ExtractNameFromResourceKey(const std::string& key)
 {
     const auto pos = key.find('\x1f');
     return pos == std::string::npos ? key : key.substr(0, pos);
 }
 
-std::string ExtractUuidFromResourceKey(const std::string &key)
+std::string ExtractUuidFromResourceKey(const std::string& key)
 {
     const auto pos = key.find('\x1f');
     return pos == std::string::npos ? std::string() : key.substr(pos + 1);
 }
 
 // 从NS customData读取resourceUuid（遗留数据尾部补零读出为空串）
-static std::string ReadCustomDataResourceUuid(const UbseSsuDevNameSpaceCustomData &customData)
+static std::string ReadCustomDataResourceUuid(const UbseSsuDevNameSpaceCustomData& customData)
 {
     return std::string(customData.resourceUuid, strnlen(customData.resourceUuid, sizeof(customData.resourceUuid)));
 }
 
-bool UbseSsuDebtLedger::Put(const std::string &name, const std::string &resourceUuid,
+bool UbseSsuDebtLedger::Put(const std::string& name, const std::string& resourceUuid,
                             std::shared_ptr<const UbseSsuLedgerEntry> entry)
 {
     if (!entry) {
@@ -74,7 +74,7 @@ bool UbseSsuDebtLedger::Put(const std::string &name, const std::string &resource
     return true;
 }
 
-bool UbseSsuDebtLedger::Upsert(const std::string &name, const std::string &resourceUuid,
+bool UbseSsuDebtLedger::Upsert(const std::string& name, const std::string& resourceUuid,
                                std::shared_ptr<const UbseSsuLedgerEntry> entry)
 {
     if (!entry) {
@@ -85,24 +85,23 @@ bool UbseSsuDebtLedger::Upsert(const std::string &name, const std::string &resou
     std::unique_lock<std::shared_mutex> lock(mtx_);
     bool replaced = ledger_.find(key) != ledger_.end();
     ledger_[key] = std::move(entry);
-    UBSE_LOG_INFO << "Ledger upsert: name=" << name << ", resourceUuid=" << resourceUuid
-                  << ", replaced=" << replaced;
+    UBSE_LOG_INFO << "Ledger upsert: name=" << name << ", resourceUuid=" << resourceUuid << ", replaced=" << replaced;
     return replaced;
 }
 
-std::shared_ptr<const UbseSsuLedgerEntry> UbseSsuDebtLedger::Get(const std::string &name,
-                                                                 const std::string &resourceUuid) const
+std::shared_ptr<const UbseSsuLedgerEntry> UbseSsuDebtLedger::Get(const std::string& name,
+                                                                 const std::string& resourceUuid) const
 {
     std::shared_lock<std::shared_mutex> lock(mtx_);
     auto it = ledger_.find(ComposeResourceKey(name, resourceUuid));
     return it != ledger_.end() ? it->second : nullptr;
 }
 
-std::vector<std::shared_ptr<const UbseSsuLedgerEntry>> UbseSsuDebtLedger::GetByName(const std::string &name) const
+std::vector<std::shared_ptr<const UbseSsuLedgerEntry>> UbseSsuDebtLedger::GetByName(const std::string& name) const
 {
     std::vector<std::shared_ptr<const UbseSsuLedgerEntry>> entries;
     std::shared_lock<std::shared_mutex> lock(mtx_);
-    for (const auto &[key, entry] : ledger_) {
+    for (const auto& [key, entry] : ledger_) {
         // 复合键以name为前缀（'\x1f'分隔），前缀匹配即属于该name
         if (key.size() > name.size() && key.compare(0, name.size(), name) == 0 && key[name.size()] == '\x1f') {
             entries.push_back(entry);
@@ -111,8 +110,8 @@ std::vector<std::shared_ptr<const UbseSsuLedgerEntry>> UbseSsuDebtLedger::GetByN
     return entries;
 }
 
-bool UbseSsuDebtLedger::Modify(const std::string &name, const std::string &resourceUuid,
-                               std::function<void(UbseSsuLedgerEntry &)> modify)
+bool UbseSsuDebtLedger::Modify(const std::string& name, const std::string& resourceUuid,
+                               std::function<void(UbseSsuLedgerEntry&)> modify)
 {
     auto key = ComposeResourceKey(name, resourceUuid);
     std::unique_lock<std::shared_mutex> lock(mtx_);
@@ -128,7 +127,7 @@ bool UbseSsuDebtLedger::Modify(const std::string &name, const std::string &resou
     return true;
 }
 
-bool UbseSsuDebtLedger::Remove(const std::string &name, const std::string &resourceUuid)
+bool UbseSsuDebtLedger::Remove(const std::string& name, const std::string& resourceUuid)
 {
     std::unique_lock<std::shared_mutex> lock(mtx_);
     auto erased = ledger_.erase(ComposeResourceKey(name, resourceUuid));
@@ -140,7 +139,7 @@ bool UbseSsuDebtLedger::Remove(const std::string &name, const std::string &resou
     return false;
 }
 
-bool UbseSsuDebtLedger::RemoveByName(const std::string &name)
+bool UbseSsuDebtLedger::RemoveByName(const std::string& name)
 {
     std::unique_lock<std::shared_mutex> lock(mtx_);
     bool erasedAny = false;
@@ -166,7 +165,7 @@ std::vector<std::shared_ptr<const UbseSsuLedgerEntry>> UbseSsuDebtLedger::GetAll
     std::shared_lock<std::shared_mutex> lock(mtx_);
     std::vector<std::shared_ptr<const UbseSsuLedgerEntry>> entries;
     entries.reserve(ledger_.size());
-    for (const auto &[_, entry] : ledger_) {
+    for (const auto& [_, entry] : ledger_) {
         entries.push_back(entry);
     }
     return entries;
@@ -174,23 +173,23 @@ std::vector<std::shared_ptr<const UbseSsuLedgerEntry>> UbseSsuDebtLedger::GetAll
 
 // ---- name维度便捷重载：测试与name唯一场景的便利入口，生产路径应优先复合键接口 ----
 
-std::shared_ptr<const UbseSsuLedgerEntry> UbseSsuDebtLedger::Get(const std::string &name) const
+std::shared_ptr<const UbseSsuLedgerEntry> UbseSsuDebtLedger::Get(const std::string& name) const
 {
     auto entries = GetByName(name);
     return entries.size() == 1 ? entries[0] : nullptr;
 }
 
-bool UbseSsuDebtLedger::Put(const std::string &name, std::shared_ptr<const UbseSsuLedgerEntry> entry)
+bool UbseSsuDebtLedger::Put(const std::string& name, std::shared_ptr<const UbseSsuLedgerEntry> entry)
 {
     if (!entry) {
         return false;
     }
     // 先取uuid再move：实参求值顺序不确定，move后entry为空，再解引用会段错误
-    const std::string &resourceUuid = entry->allocResult.resourceUuid;
+    const std::string& resourceUuid = entry->allocResult.resourceUuid;
     return Put(name, resourceUuid, std::move(entry));
 }
 
-bool UbseSsuDebtLedger::Modify(const std::string &name, std::function<void(UbseSsuLedgerEntry &)> modify)
+bool UbseSsuDebtLedger::Modify(const std::string& name, std::function<void(UbseSsuLedgerEntry&)> modify)
 {
     auto entries = GetByName(name);
     if (entries.size() != 1 || entries[0] == nullptr) {
@@ -199,20 +198,20 @@ bool UbseSsuDebtLedger::Modify(const std::string &name, std::function<void(UbseS
     return Modify(name, entries[0]->allocResult.resourceUuid, std::move(modify));
 }
 
-bool UbseSsuDebtLedger::Remove(const std::string &name)
+bool UbseSsuDebtLedger::Remove(const std::string& name)
 {
     return RemoveByName(name);
 }
 
-static void RebuildEntry(const std::string &name, const std::string &resourceUuid,
-                         const std::vector<const UbseSsuDevNameSpace *> &nsList,
-                         UbseSsuDebtLedger &ledger, const std::string &tenant, bool overwrite = true)
+static void RebuildEntry(const std::string& name, const std::string& resourceUuid,
+                         const std::vector<const UbseSsuDevNameSpace*>& nsList, UbseSsuDebtLedger& ledger,
+                         const std::string& tenant, bool overwrite = true)
 {
     if (nsList.empty()) {
         UBSE_LOG_ERROR << "Rebuild entry: nsList is empty: name=" << name;
         return;
     }
-    const auto &first = *(nsList[0]);
+    const auto& first = *(nsList[0]);
     // 校验所有NS的customData关键字段一致性
     for (size_t i = 1; i < nsList.size(); i++) {
         if (nsList[i]->customData.nsNum != first.customData.nsNum ||
@@ -245,7 +244,7 @@ static void RebuildEntry(const std::string &name, const std::string &resourceUui
     allocResult.name = name;
     allocResult.resourceUuid = resourceUuid;
     allocResult.strategy = req.strategy;
-    for (const auto *ns : nsList) {
+    for (const auto* ns : nsList) {
         UbseSsuNameSpaceInfo info;
         info.tgtEid = ns->subSystem.eid;
         info.tgtNqn = ns->subSystem.subNqn;
@@ -284,7 +283,8 @@ static void RebuildEntry(const std::string &name, const std::string &resourceUui
     // 增量收编（overwrite=false）走Put只插不覆盖：账本已有同键条目（如分配流程ledger-first
     // 刚Put的CREATING在途条目）不可被硬件扫描重置
     if (overwrite) {
-        const bool replaced = ledger.Upsert(entry.name, resourceUuid, std::make_shared<const UbseSsuLedgerEntry>(entry));
+        const bool replaced =
+            ledger.Upsert(entry.name, resourceUuid, std::make_shared<const UbseSsuLedgerEntry>(entry));
         if (replaced) {
             UBSE_LOG_INFO << "Rebuild entry: replaced stale entry from previous tenure: name=" << name
                           << ", resourceUuid=" << resourceUuid;
@@ -298,12 +298,12 @@ static void RebuildEntry(const std::string &name, const std::string &resourceUui
 // 硬件设备按(customData.name, customData.resourceUuid)二级分组（value为NS指针列表）。
 // 同name不同resourceUuid（脑裂合并遗留）各自成组；resourceUuid为空（遗留数据）同name归并。
 // Rebuild与AbsorbHardwareGroups共用此分组口径
-static std::unordered_map<std::string, std::unordered_map<std::string, std::vector<const UbseSsuDevNameSpace *>>>
-GroupHardwareDevices(const std::vector<UbseSsuDevInfo> &devices)
+static std::unordered_map<std::string, std::unordered_map<std::string, std::vector<const UbseSsuDevNameSpace*>>>
+GroupHardwareDevices(const std::vector<UbseSsuDevInfo>& devices)
 {
-    std::unordered_map<std::string, std::unordered_map<std::string, std::vector<const UbseSsuDevNameSpace *>>> groups;
-    for (const auto &dev : devices) {
-        for (const auto &ns : dev.nameSpaces) {
+    std::unordered_map<std::string, std::unordered_map<std::string, std::vector<const UbseSsuDevNameSpace*>>> groups;
+    for (const auto& dev : devices) {
+        for (const auto& ns : dev.nameSpaces) {
             if (ns.customData.name[0] == '\0') {
                 continue;
             }
@@ -317,18 +317,18 @@ GroupHardwareDevices(const std::vector<UbseSsuDevInfo> &devices)
     return groups;
 }
 
-void UbseSsuDebtLedger::Rebuild(const std::vector<UbseSsuDevInfo> &devices)
+void UbseSsuDebtLedger::Rebuild(const std::vector<UbseSsuDevInfo>& devices)
 {
     // 重建期间置未就绪：主备回切再次触发Rebuild时，上一任期的就绪态仍残留，
     // 不清位则verify/attach/对账可并发消费半新半旧的混合账本（对账窗口判定用旧rebuildTime_
     // 早已超窗）；置位后统一走MASTER_NOT_READY/跳过本轮/继续等待的保守路径，完成后置回
     SetReady(false);
-    auto &ledger = *this;
+    auto& ledger = *this;
     auto groups = GroupHardwareDevices(devices);
     size_t entryCount = 0;
 
-    for (const auto &[name, uuidGroups] : groups) {
-        for (const auto &[resourceUuid, nsList] : uuidGroups) {
+    for (const auto& [name, uuidGroups] : groups) {
+        for (const auto& [resourceUuid, nsList] : uuidGroups) {
             if (nsList.empty()) {
                 UBSE_LOG_WARN << "Rebuild debt ledger entry: nsList is empty: name=" << name
                               << ", resourceUuid=" << resourceUuid;
@@ -345,20 +345,21 @@ void UbseSsuDebtLedger::Rebuild(const std::vector<UbseSsuDevInfo> &devices)
     // 同名多份（脑裂合并遗留的典型特征）：入账后显式告警并列出各组uuid与NS数，
     // 供运维直接取uuid执行detach/free消歧，无需再查alloc_detail。对账3a不覆盖此场景
     // （两批均为合法账本条目，硬件无孤儿），此处是感知脑裂同名冲突的唯一时机
-    for (const auto &[name, uuidGroups] : groups) {
+    for (const auto& [name, uuidGroups] : groups) {
         if (uuidGroups.size() <= 1) {
             continue;
         }
         std::string uuidList;
-        for (const auto &[resourceUuid, nsList] : uuidGroups) {
+        for (const auto& [resourceUuid, nsList] : uuidGroups) {
             if (!uuidList.empty()) {
                 uuidList += ",";
             }
             uuidList += resourceUuid + "(" + std::to_string(nsList.size()) + "ns)";
         }
         UBSE_LOG_WARN << "Ledger rebuild: duplicated name with multiple resourceUuid (suspected split-brain "
-                         "residue), name=" << name << ", count=" << uuidGroups.size()
-                      << ", groups=[" << uuidList << "], hint: detach/free with resourceUuid to disambiguate";
+                         "residue), name="
+                      << name << ", count=" << uuidGroups.size() << ", groups=[" << uuidList
+                      << "], hint: detach/free with resourceUuid to disambiguate";
     }
 
     // Rebuild完成即视为账本就绪（空账本也是真实状态：硬件上确实无已分配空间）
@@ -381,21 +382,21 @@ void UbseSsuDebtLedger::Rebuild(const std::vector<UbseSsuDevInfo> &devices)
 // - 真孤儿（同名无任何账本条目，疑free部分失败残留）与脑裂对端新分配的组在硬件面不可区分，
 //   统一收编（脑裂资源agent重报需命中条目），真孤儿额外打LedgerOrphanAbsorbedAlarm留痕转人工
 // 返回本次新收编的条目个数（0表示无新增，供调用方记日志）
-size_t UbseSsuDebtLedger::AbsorbHardwareGroups(const std::vector<UbseSsuDevInfo> &devices)
+size_t UbseSsuDebtLedger::AbsorbHardwareGroups(const std::vector<UbseSsuDevInfo>& devices)
 {
     // 收编窗口账本置未就绪（模式与Rebuild一致）
     SetReady(false);
     auto groups = GroupHardwareDevices(devices);
     size_t absorbedCount = 0;
-    for (const auto &[name, uuidGroups] : groups) {
-        for (const auto &[resourceUuid, nsList] : uuidGroups) {
+    for (const auto& [name, uuidGroups] : groups) {
+        for (const auto& [resourceUuid, nsList] : uuidGroups) {
             if (nsList.empty()) {
                 continue;
             }
             // 同名条目一次查出：既有键判定与真孤儿判定共用
             const auto sameNameEntries = GetByName(name);
             bool tracked = false;
-            for (const auto &entry : sameNameEntries) {
+            for (const auto& entry : sameNameEntries) {
                 if (entry->allocResult.resourceUuid == resourceUuid) {
                     tracked = true;
                     break;
@@ -413,8 +414,8 @@ size_t UbseSsuDebtLedger::AbsorbHardwareGroups(const std::vector<UbseSsuDevInfo>
                 // 同名无任何账本条目=真孤儿特征（疑free部分失败残留），与脑裂对端新分配的组
                 // 在硬件面不可区分，统一收编但留痕转人工
                 UBSE_LOG_WARN << "LedgerOrphanAbsorbedAlarm: hardware group without any same-name ledger entry "
-                              << "absorbed, possible free partial-failure residue, manual check required, name="
-                              << name << ", resourceUuid=" << resourceUuid << ", nsCount=" << nsList.size();
+                              << "absorbed, possible free partial-failure residue, manual check required, name=" << name
+                              << ", resourceUuid=" << resourceUuid << ", nsCount=" << nsList.size();
             }
             UBSE_LOG_INFO << "Absorb entry: hardware group without ledger entry absorbed, name=" << name
                           << ", resourceUuid=" << resourceUuid << ", nsCount=" << nsList.size();
@@ -439,8 +440,8 @@ bool UbseSsuDebtLedger::IsInReconcileWindow() const
     if (rebuildTime.time_since_epoch().count() == 0) {
         return false;
     }
-    auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
-        std::chrono::steady_clock::now() - rebuildTime).count();
+    auto elapsed =
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - rebuildTime).count();
     return elapsed < SSU_RECONCILE_WINDOW_SECONDS;
 }
 

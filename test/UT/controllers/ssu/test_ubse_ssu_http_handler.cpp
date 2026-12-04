@@ -4,8 +4,8 @@
  */
 
 #include <gtest/gtest.h>
-#include <mockcpp/mockcpp.hpp>
 #include <memory>
+#include <mockcpp/mockcpp.hpp>
 #include <string>
 
 #include "ubse_error.h"
@@ -20,23 +20,23 @@ namespace ubse::ut::ssu {
 using namespace ubse::http;
 using namespace ubse::common::def;
 using namespace ubse::ssu::http_handler;
-using ubse::ssu::service::UbseSsuServiceImp;
-using ubse::plugin::service::ssu::UbseSsuService;
-using ubse::plugin::service::ssu::UbseSsuAllocSpaceReq;
 using ubse::plugin::service::ssu::UbseSsuAllocIdentityInfo;
 using ubse::plugin::service::ssu::UbseSsuAllocResult;
-using ubse::plugin::service::ssu::UbseSsuNameSpaceInfo;
-using ubse::plugin::service::ssu::UbseSsuLBAFormat;
+using ubse::plugin::service::ssu::UbseSsuAllocSpaceReq;
 using ubse::plugin::service::ssu::UbseSsuAllocStrategy;
+using ubse::plugin::service::ssu::UbseSsuLBAFormat;
+using ubse::plugin::service::ssu::UbseSsuNameSpaceInfo;
+using ubse::plugin::service::ssu::UbseSsuService;
 using ubse::service::UbseServiceRegistry;
+using ubse::ssu::service::UbseSsuServiceImp;
 
 namespace {
-constexpr const char *SSU_SPACES_URL = "/ubse/v1/ssu/spaces";
-constexpr const char *SSU_SPACES_PREFIX_URL = "/ubse/v1/ssu/spaces/";
+constexpr const char* SSU_SPACES_URL = "/ubse/v1/ssu/spaces";
+constexpr const char* SSU_SPACES_PREFIX_URL = "/ubse/v1/ssu/spaces/";
 
 // 构造带有效mTLS身份的请求
-UbseHttpRequest MakeAuthedRequest(const std::string &path, const std::string &body, const std::string &cn = "user-01",
-                                  const std::string &ou = "1000")
+UbseHttpRequest MakeAuthedRequest(const std::string& path, const std::string& body, const std::string& cn = "user-01",
+                                  const std::string& ou = "1000")
 {
     UbseHttpRequest req;
     req.method = "POST";
@@ -49,13 +49,12 @@ UbseHttpRequest MakeAuthedRequest(const std::string &path, const std::string &bo
 }
 
 // 有效的AllocSpace请求体
-const char *VALID_ALLOC_BODY =
-    R"({"name":"space1","nsSize":1073741824,"nsNum":2,"lbaFormat":4096,"strategy":0})";
+const char* VALID_ALLOC_BODY = R"({"name":"space1","nsSize":1073741824,"nsNum":2,"lbaFormat":4096,"strategy":0})";
 
 // 向服务注册表注册SSU服务单例（用空deleter避免释放单例），返回shared_ptr用于注册
 std::shared_ptr<UbseSsuService> InstallSsuService()
 {
-    auto svc = std::shared_ptr<UbseSsuService>(&UbseSsuServiceImp::GetInstance(), [](UbseSsuService *) {});
+    auto svc = std::shared_ptr<UbseSsuService>(&UbseSsuServiceImp::GetInstance(), [](UbseSsuService*) {});
     UbseServiceRegistry::GetInstance().RegisterService<UbseSsuService>(svc);
     return svc;
 }

@@ -23,23 +23,24 @@ using namespace ubse::serial;
 
 UBSE_DEFINE_THIS_MODULE("ubse");
 
-UbseSsuFreeReqMsg::UbseSsuFreeReqMsg(const std::string &requestId, const std::string &requestNodeId,
-    const std::string &name, const std::string &resourceUuid, const UbseSsuAllocIdentityInfo &identity)
+UbseSsuFreeReqMsg::UbseSsuFreeReqMsg(const std::string& requestId, const std::string& requestNodeId,
+                                     const std::string& name, const std::string& resourceUuid,
+                                     const UbseSsuAllocIdentityInfo& identity)
     : req_{requestId, requestNodeId, name, resourceUuid, identity}
 {
 }
 
-const UbseSsuFreeReq &UbseSsuFreeReqMsg::GetSsuFreeRequest() const
+const UbseSsuFreeReq& UbseSsuFreeReqMsg::GetSsuFreeRequest() const
 {
     return req_;
 }
 
-const UbseSsuFreeResp &UbseSsuFreeRespMsg::GetSsuFreeResponse() const
+const UbseSsuFreeResp& UbseSsuFreeRespMsg::GetSsuFreeResponse() const
 {
     return resp_;
 }
 
-uint32_t UbseSsuFreeReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuFreeReqMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << req_.requestId << req_.requestNodeId << req_.name << req_.identityInfo.uid << req_.identityInfo.userName;
@@ -55,7 +56,7 @@ uint32_t UbseSsuFreeReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32
     return UBSE_OK;
 }
 
-uint32_t UbseSsuFreeReqMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuFreeReqMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> req_.requestId >> req_.requestNodeId >> req_.name >> req_.identityInfo.uid >> req_.identityInfo.userName;
@@ -68,11 +69,9 @@ uint32_t UbseSsuFreeReqMsg::Deserialize(const uint8_t *data, uint32_t size)
     return UBSE_OK;
 }
 
-UbseSsuFreeRespMsg::UbseSsuFreeRespMsg(const UbseSsuFreeResp &resp) : resp_(resp)
-{
-}
+UbseSsuFreeRespMsg::UbseSsuFreeRespMsg(const UbseSsuFreeResp& resp) : resp_(resp) {}
 
-uint32_t UbseSsuFreeRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuFreeRespMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << resp_.requestId << resp_.errorCode;
@@ -85,7 +84,7 @@ uint32_t UbseSsuFreeRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint3
     return UBSE_OK;
 }
 
-uint32_t UbseSsuFreeRespMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuFreeRespMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> resp_.requestId >> resp_.errorCode;

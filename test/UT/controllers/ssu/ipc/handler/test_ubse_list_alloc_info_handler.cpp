@@ -5,9 +5,9 @@
 
 #include <cstring>
 
-#include "test_ubse_ssu_ipc_helper.h"
 #include "ubse_list_alloc_info_handler.h"
 #include "ubse_service_registry.h"
+#include "test_ubse_ssu_ipc_helper.h"
 
 namespace ubse::ssu::ipc::ut {
 

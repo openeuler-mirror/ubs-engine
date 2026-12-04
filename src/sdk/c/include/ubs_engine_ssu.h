@@ -21,30 +21,33 @@
 extern "C" {
 #endif
 
-#define UBS_SSU_MAX_NAME_LENGTH 48          // 请求标识最大48个字符, 含结尾字符'\0'
-#define UBS_SSU_MAX_TENANT_LENGTH 17        // 请求方UPI(租户隔离标识)最大长度, 含结尾字符'\0'
-#define UBS_SSU_MAX_NQN_LENGTH 69           // NVMe NQN最大长度69个字符, 含结尾字符'\0'
-#define UBS_SSU_MAX_EID_LENGTH 17           // EID最大长度, 含结尾字符'\0'
-#define UBS_SSU_MAX_UUID_LENGTH 37          // UUID标准长度37个字符, 含结尾字符'\0'
-#define UBS_SSU_MAX_DEV_PATH_LENGTH 63      // 设备路径最大长度, 含结尾字符'\0'
-#define UBS_SSU_MAX_DEV_NAME_LENGTH 33      // 聚合块设备名称最大长度, 含结尾字符'\0'
-#define UBS_SSU_RAID5_MIN_MEMBER_NUM 3      // RAID5最少成员设备数
-#define UBS_SSU_GUID_LENGTH 32          // GUID字节数组大小(定长, 非字符串)
+#define UBS_SSU_MAX_NAME_LENGTH 48     // 请求标识最大48个字符, 含结尾字符'\0'
+#define UBS_SSU_MAX_TENANT_LENGTH 17   // 请求方UPI(租户隔离标识)最大长度, 含结尾字符'\0'
+#define UBS_SSU_MAX_NQN_LENGTH 69      // NVMe NQN最大长度69个字符, 含结尾字符'\0'
+#define UBS_SSU_MAX_EID_LENGTH 17      // EID最大长度, 含结尾字符'\0'
+#define UBS_SSU_MAX_UUID_LENGTH 37     // UUID标准长度37个字符, 含结尾字符'\0'
+#define UBS_SSU_MAX_DEV_PATH_LENGTH 63 // 设备路径最大长度, 含结尾字符'\0'
+#define UBS_SSU_MAX_DEV_NAME_LENGTH 33 // 聚合块设备名称最大长度, 含结尾字符'\0'
+#define UBS_SSU_RAID5_MIN_MEMBER_NUM 3 // RAID5最少成员设备数
+#define UBS_SSU_GUID_LENGTH 32         // GUID字节数组大小(定长, 非字符串)
 
 // LBA格式, 值为对应字节数
-typedef enum {
+typedef enum
+{
     UBS_SSU_LBA_FORMAT_512 = 512, // 512B
     UBS_SSU_LBA_FORMAT_4K = 4096, // 4K
 } ubs_ssu_lba_format_t;
 
 // 聚合RAID级别
-typedef enum {
+typedef enum
+{
     UBS_SSU_RAID0 = 0, // RAID0条带化
     UBS_SSU_RAID5 = 5, // RAID5条带化带校验
 } ubs_ssu_raid_level_t;
 
 // 条带化chunk大小, 值为对应KB数, 需满足ubs_ssu_lba_format_t的整数倍
-typedef enum {
+typedef enum
+{
     UBS_SSU_CHUNK_SIZE_4K = 4,     // 4KB
     UBS_SSU_CHUNK_SIZE_16K = 16,   // 16KB
     UBS_SSU_CHUNK_SIZE_32K = 32,   // 32KB
@@ -55,7 +58,8 @@ typedef enum {
 } ubs_ssu_chunk_size_t;
 
 // 分配策略
-typedef enum {
+typedef enum
+{
     UBS_SSU_ALLOC_STRATEGY_STRIPED = 0, // 分布式策略, 尽量从多个设备均等分配, 适用于条带化编址使用场景
     UBS_SSU_ALLOC_STRATEGY_LINEAR = 1, // 顺序策略, 尽量从单个设备分配, 适用于线性编址使用场景
     UBS_SSU_ALLOC_STRATEGY_NORMAL = 2, // 普通策略, 挂载时只挂载nvme裸设备, 不聚合块设备, 该值为推荐值
@@ -89,9 +93,9 @@ typedef struct {
     char name[UBS_SSU_MAX_NAME_LENGTH]; // 请求标识, 最大48个字符
     ubs_ssu_alloc_strategy_t strategy;  // 分配策略
     uint32_t namespace_cnt;             // 命名空间信息数量
-    ubs_ssu_namespace_info_t *namespaces; // 命名空间信息列表, 由SDK内部动态分配, 需通过释放接口回收
+    ubs_ssu_namespace_info_t* namespaces; // 命名空间信息列表, 由SDK内部动态分配, 需通过释放接口回收
     char resource_uuid[UBS_SSU_MAX_UUID_LENGTH]; // 分配唯一标识, 每次分配生成一次, 供精确释放等场景使用;
-                                                 // 置于结构体末尾: 新增字段不改变既有成员偏移, 保持ABI兼容
+        // 置于结构体末尾: 新增字段不改变既有成员偏移, 保持ABI兼容
 } ubs_ssu_alloc_result_t;
 
 // 挂载|卸载存储空间请求参数
@@ -121,24 +125,24 @@ typedef struct {
 
 // 虚拟功能单元(VFE)信息
 typedef struct {
-    uint8_t slot_id;  // 槽位ID
-    uint8_t chip_id;  // 芯片ID
-    uint8_t die_id;   // Die ID
-    uint16_t pfe_id;  // 物理功能单元ID
-    uint16_t vfe_id;  // 虚拟功能单元ID
+    uint8_t slot_id;                                     // 槽位ID
+    uint8_t chip_id;                                     // 芯片ID
+    uint8_t die_id;                                      // Die ID
+    uint16_t pfe_id;                                     // 物理功能单元ID
+    uint16_t vfe_id;                                     // 虚拟功能单元ID
     uint8_t vfe_guid[UBS_SSU_GUID_LENGTH];               // vfe GUID
     uint8_t bind_bus_instance_guid[UBS_SSU_GUID_LENGTH]; // 绑定的总线实例GUID
 } ubs_ub_vfe_t;
 
 // 功能单元(FE)信息, 包含所属PFE及其下的VFE列表
 typedef struct {
-    uint8_t slot_id;        // 槽位ID
-    uint8_t chip_id;        // 芯片ID
-    uint8_t die_id;         // Die ID
-    uint16_t pfe_id;        // 物理功能单元ID
+    uint8_t slot_id;                       // 槽位ID
+    uint8_t chip_id;                       // 芯片ID
+    uint8_t die_id;                        // Die ID
+    uint16_t pfe_id;                       // 物理功能单元ID
     uint8_t pfe_guid[UBS_SSU_GUID_LENGTH]; // pfe GUID
-    uint32_t vfe_cnt;        // VFE数量
-    ubs_ub_vfe_t *vfe_list; // VFE列表, 由SDK内部动态分配, 需通过释放接口回收
+    uint32_t vfe_cnt;                      // VFE数量
+    ubs_ub_vfe_t* vfe_list;                // VFE列表, 由SDK内部动态分配, 需通过释放接口回收
 } ubs_ub_fe_t;
 
 // 存储空间连接信息
@@ -174,7 +178,7 @@ typedef struct {
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
  */
-int32_t ubs_ssu_alloc_info_list(ubs_ssu_alloc_result_t **results, uint32_t *result_cnt);
+int32_t ubs_ssu_alloc_info_list(ubs_ssu_alloc_result_t** results, uint32_t* result_cnt);
 
 /**
  * @brief 释放ubs_ssu_alloc_info_list返回的存储空间信息列表
@@ -182,7 +186,7 @@ int32_t ubs_ssu_alloc_info_list(ubs_ssu_alloc_result_t **results, uint32_t *resu
  * @param results [IN] ubs_ssu_alloc_info_list返回的列表指针
  * @param result_cnt [IN] 列表元素数量, 与ubs_ssu_alloc_info_list输出的result_cnt一致
  */
-void ubs_ssu_alloc_info_list_free(ubs_ssu_alloc_result_t **results, uint32_t result_cnt);
+void ubs_ssu_alloc_info_list_free(ubs_ssu_alloc_result_t** results, uint32_t result_cnt);
 
 /**
  * @brief 释放命名空间设备路径列表
@@ -190,7 +194,7 @@ void ubs_ssu_alloc_info_list_free(ubs_ssu_alloc_result_t **results, uint32_t res
  * @param ns_dev_paths 命名空间设备路径列表指针
  * @param ns_dev_path_cnt 命名空间设备路径数量
  */
-void ubs_ssu_ns_dev_paths_free(char ***ns_dev_paths, uint32_t ns_dev_path_cnt);
+void ubs_ssu_ns_dev_paths_free(char*** ns_dev_paths, uint32_t ns_dev_path_cnt);
 
 /**
  * @brief 获取存储空间的命名空间统计信息
@@ -209,14 +213,14 @@ void ubs_ssu_ns_dev_paths_free(char ***ns_dev_paths, uint32_t ns_dev_path_cnt);
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
  */
-int32_t ubs_ssu_ns_stats_get(const char *name, ubs_ssu_ns_stats_t **ns_stats_list, uint32_t *ns_stats_cnt);
+int32_t ubs_ssu_ns_stats_get(const char* name, ubs_ssu_ns_stats_t** ns_stats_list, uint32_t* ns_stats_cnt);
 
 /**
  * @brief 释放ubs_ssu_ns_stats_get返回的命名空间统计信息列表
  *
  * @param ns_stats_list [IN] ubs_ssu_ns_stats_get返回的列表指针
  */
-void ubs_ssu_ns_stats_free(ubs_ssu_ns_stats_t **ns_stats_list);
+void ubs_ssu_ns_stats_free(ubs_ssu_ns_stats_t** ns_stats_list);
 
 /**
  * @brief 获取存储空间的连接信息
@@ -236,15 +240,15 @@ void ubs_ssu_ns_stats_free(ubs_ssu_ns_stats_t **ns_stats_list);
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
  */
-int32_t ubs_ssu_connect_info_get(const char *name, ubs_ub_vfe_t *vfe, ubs_ssu_connect_info_t **connect_info_list,
-                                 uint32_t *connect_info_cnt);
+int32_t ubs_ssu_connect_info_get(const char* name, ubs_ub_vfe_t* vfe, ubs_ssu_connect_info_t** connect_info_list,
+                                 uint32_t* connect_info_cnt);
 
 /**
  * @brief 释放ubs_ssu_connect_info_get返回的连接信息列表
  *
  * @param connect_info_list [IN] ubs_ssu_connect_info_get返回的列表指针
  */
-void ubs_ssu_connect_info_free(ubs_ssu_connect_info_t **connect_info_list);
+void ubs_ssu_connect_info_free(ubs_ssu_connect_info_t** connect_info_list);
 
 /**
  * @brief 分配SSU存储空间
@@ -268,7 +272,7 @@ void ubs_ssu_connect_info_free(ubs_ssu_connect_info_t **connect_info_list);
  * @note 当ns_num为1时, strategy不能为UBS_SSU_ALLOC_STRATEGY_STRIPED, 仅支持LINEAR或NORMAL
  * @note 空间已分配时重复分配将报错, 不再幂等返回成功
  */
-int32_t ubs_ssu_space_alloc(const ubs_ssu_alloc_space_req_t *req, ubs_ssu_alloc_result_t **result);
+int32_t ubs_ssu_space_alloc(const ubs_ssu_alloc_space_req_t* req, ubs_ssu_alloc_result_t** result);
 /**
  * @brief 释放ubs_ssu_space_alloc返回的分配结果
  *
@@ -277,7 +281,7 @@ int32_t ubs_ssu_space_alloc(const ubs_ssu_alloc_space_req_t *req, ubs_ssu_alloc_
  *
  * @param result [IN/OUT] 指向 ubs_ssu_alloc_result_t* 的指针,可为 nullptr
  */
-void ubs_ssu_alloc_info_free(ubs_ssu_alloc_result_t **result);
+void ubs_ssu_alloc_info_free(ubs_ssu_alloc_result_t** result);
 /**
  * @brief 释放已分配的存储空间
  *
@@ -295,7 +299,7 @@ void ubs_ssu_alloc_info_free(ubs_ssu_alloc_result_t **result);
  *
  * @note 释放操作不再幂等, 释放不存在的空间将报错(UBS_ENGINE_ERR_NO_NEED_FREE)
  */
-int32_t ubs_ssu_space_free(const char *name);
+int32_t ubs_ssu_space_free(const char* name);
 
 /**
  * @brief 按resourceUuid精确释放已分配的存储空间
@@ -315,7 +319,7 @@ int32_t ubs_ssu_space_free(const char *name);
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
  */
-int32_t ubs_ssu_space_free_by_resource_uuid(const char *name, const char *resource_uuid);
+int32_t ubs_ssu_space_free_by_resource_uuid(const char* name, const char* resource_uuid);
 
 /**
  * @brief 添加存储空间访问权限
@@ -337,7 +341,7 @@ int32_t ubs_ssu_space_free_by_resource_uuid(const char *name, const char *resour
  * @note 重复添加同一Host的访问权限是否成功取决于底层适配器实现(适配器不幂等时重复添加可能报错),
  *       调用方不应依赖幂等性保证进行重试
  */
-int32_t ubs_ssu_access_permission_add(const char *name, const char *nqn);
+int32_t ubs_ssu_access_permission_add(const char* name, const char* nqn);
 
 /**
  * @brief 移除存储空间访问权限
@@ -360,7 +364,7 @@ int32_t ubs_ssu_access_permission_add(const char *name, const char *nqn);
  *       重复移除访问权限是否成功取决于底层适配器实现
  * @note 移除权限前应确保该Host已断开与对应命名空间的连接
  */
-int32_t ubs_ssu_access_permission_remove(const char *name, const char *nqn);
+int32_t ubs_ssu_access_permission_remove(const char* name, const char* nqn);
 
 /**
  * @brief 挂载已分配的存储空间
@@ -383,8 +387,7 @@ int32_t ubs_ssu_access_permission_remove(const char *name, const char *nqn);
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
  */
-int32_t ubs_ssu_space_attach(const ubs_ssu_space_req_t *req, char ***ns_dev_paths,
-                             uint32_t *ns_dev_path_cnt);
+int32_t ubs_ssu_space_attach(const ubs_ssu_space_req_t* req, char*** ns_dev_paths, uint32_t* ns_dev_path_cnt);
 
 /**
  * @brief 卸载已分配的存储空间
@@ -407,7 +410,7 @@ int32_t ubs_ssu_space_attach(const ubs_ssu_space_req_t *req, char ***ns_dev_path
  *
  * @note 卸载前需确保没有进程正在使用该存储空间
  */
-int32_t ubs_ssu_space_detach(const ubs_ssu_space_req_t *req);
+int32_t ubs_ssu_space_detach(const ubs_ssu_space_req_t* req);
 
 /**
  * @brief 按resourceUuid精确卸载存储空间
@@ -419,7 +422,7 @@ int32_t ubs_ssu_space_detach(const ubs_ssu_space_req_t *req);
  * @param resource_uuid [IN] 分配唯一标识, 由ubs_ssu_space_alloc返回的resource_uuid
  * @return 返回值同ubs_ssu_space_detach
  */
-int32_t ubs_ssu_space_detach_by_resource_uuid(const ubs_ssu_space_req_t *req, const char *resource_uuid);
+int32_t ubs_ssu_space_detach_by_resource_uuid(const ubs_ssu_space_req_t* req, const char* resource_uuid);
 
 /**
  * @brief 挂载线性编址的存储空间
@@ -446,9 +449,8 @@ int32_t ubs_ssu_space_detach_by_resource_uuid(const ubs_ssu_space_req_t *req, co
  *
  * @note 线性编址模式下, 数据按顺序填充各成员设备
  */
-int32_t ubs_ssu_linear_space_attach(const ubs_ssu_linear_space_req_t *req,
-                                    char ***ns_dev_paths, uint32_t *ns_dev_path_cnt,
-                                    char dev_path[UBS_SSU_MAX_DEV_PATH_LENGTH]);
+int32_t ubs_ssu_linear_space_attach(const ubs_ssu_linear_space_req_t* req, char*** ns_dev_paths,
+                                    uint32_t* ns_dev_path_cnt, char dev_path[UBS_SSU_MAX_DEV_PATH_LENGTH]);
 
 /**
  * @brief 卸载线性编址的存储空间
@@ -470,7 +472,7 @@ int32_t ubs_ssu_linear_space_attach(const ubs_ssu_linear_space_req_t *req,
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
  */
-int32_t ubs_ssu_linear_space_detach(const ubs_ssu_linear_space_req_t *req);
+int32_t ubs_ssu_linear_space_detach(const ubs_ssu_linear_space_req_t* req);
 
 /**
  * @brief 按resourceUuid精确卸载线性编址的存储空间
@@ -482,8 +484,7 @@ int32_t ubs_ssu_linear_space_detach(const ubs_ssu_linear_space_req_t *req);
  * @param resource_uuid [IN] 分配唯一标识, 由ubs_ssu_space_alloc返回的resource_uuid
  * @return 返回值同ubs_ssu_linear_space_detach
  */
-int32_t ubs_ssu_linear_space_detach_by_resource_uuid(const ubs_ssu_linear_space_req_t *req,
-                                                     const char *resource_uuid);
+int32_t ubs_ssu_linear_space_detach_by_resource_uuid(const ubs_ssu_linear_space_req_t* req, const char* resource_uuid);
 
 /**
  * @brief 挂载条带化编址的存储空间
@@ -512,9 +513,8 @@ int32_t ubs_ssu_linear_space_detach_by_resource_uuid(const ubs_ssu_linear_space_
  *
  * @note RAID5至少需要3个成员设备(UBS_SSU_RAID5_MIN_MEMBER_NUM)
  */
-int32_t ubs_ssu_striped_space_attach(const ubs_ssu_striped_space_req_t *req,
-                                     char ***ns_dev_paths, uint32_t *ns_dev_path_cnt,
-                                     char dev_path[UBS_SSU_MAX_DEV_PATH_LENGTH]);
+int32_t ubs_ssu_striped_space_attach(const ubs_ssu_striped_space_req_t* req, char*** ns_dev_paths,
+                                     uint32_t* ns_dev_path_cnt, char dev_path[UBS_SSU_MAX_DEV_PATH_LENGTH]);
 
 /**
  * @brief 卸载条带化编址的存储空间
@@ -536,7 +536,7 @@ int32_t ubs_ssu_striped_space_attach(const ubs_ssu_striped_space_req_t *req,
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
  */
-int32_t ubs_ssu_striped_space_detach(const ubs_ssu_striped_space_req_t *req);
+int32_t ubs_ssu_striped_space_detach(const ubs_ssu_striped_space_req_t* req);
 
 /**
  * @brief 按resourceUuid精确卸载条带化编址的存储空间
@@ -548,8 +548,8 @@ int32_t ubs_ssu_striped_space_detach(const ubs_ssu_striped_space_req_t *req);
  * @param resource_uuid [IN] 分配唯一标识, 由ubs_ssu_space_alloc返回的resource_uuid
  * @return 返回值同ubs_ssu_striped_space_detach
  */
-int32_t ubs_ssu_striped_space_detach_by_resource_uuid(const ubs_ssu_striped_space_req_t *req,
-                                                      const char *resource_uuid);
+int32_t ubs_ssu_striped_space_detach_by_resource_uuid(const ubs_ssu_striped_space_req_t* req,
+                                                      const char* resource_uuid);
 
 /**
  * @brief 获取功能单元设备列表
@@ -566,7 +566,7 @@ int32_t ubs_ssu_striped_space_detach_by_resource_uuid(const ubs_ssu_striped_spac
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
  */
-int32_t ubs_ssu_fe_device_list(ubs_ub_fe_t **fe_list, uint32_t *fe_cnt);
+int32_t ubs_ssu_fe_device_list(ubs_ub_fe_t** fe_list, uint32_t* fe_cnt);
 
 /**
  * @brief 释放ubs_ssu_fe_device_list返回的FE设备列表
@@ -574,7 +574,7 @@ int32_t ubs_ssu_fe_device_list(ubs_ub_fe_t **fe_list, uint32_t *fe_cnt);
  * @param fe_list [IN] ubs_ssu_fe_device_list返回的列表指针
  * @param fe_cnt [IN] 列表元素数量, 与ubs_ssu_fe_device_list输出的fe_cnt一致
  */
-void ubs_ssu_fe_device_list_free(ubs_ub_fe_t **fe_list, uint32_t fe_cnt);
+void ubs_ssu_fe_device_list_free(ubs_ub_fe_t** fe_list, uint32_t fe_cnt);
 
 /**
  * @brief 将VFE绑定到虚拟机
@@ -598,7 +598,7 @@ void ubs_ssu_fe_device_list_free(ubs_ub_fe_t **fe_list, uint32_t fe_cnt);
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
  */
-int32_t ubs_ssu_fe_device_alloc(uint32_t upi, const ubs_ub_vfe_t *vfe, uint8_t *bus_instance_guid);
+int32_t ubs_ssu_fe_device_alloc(uint32_t upi, const ubs_ub_vfe_t* vfe, uint8_t* bus_instance_guid);
 
 /**
  * @brief 释放VFE设备
@@ -615,7 +615,7 @@ int32_t ubs_ssu_fe_device_alloc(uint32_t upi, const ubs_ub_vfe_t *vfe, uint8_t *
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
  */
-int32_t ubs_ssu_fe_device_free(uint32_t upi, const ubs_ub_vfe_t *vfe);
+int32_t ubs_ssu_fe_device_free(uint32_t upi, const ubs_ub_vfe_t* vfe);
 
 #ifdef __cplusplus
 }

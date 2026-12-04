@@ -30,14 +30,14 @@ using ubse::ssu::persist::MAX_ATTACH_RECORDS;
 UBSE_DEFINE_THIS_MODULE("ubse");
 
 // 既有serde声明（定义在ubse_ssu_alloc_msg.cpp / ubse_ssu_attach_detach_verify_msg.cpp）
-UbseSerialization &operator<<(UbseSerialization &serializer, const UbseSsuNameSpaceInfo &info);
-UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuNameSpaceInfo &info);
-UbseSerialization &operator<<(UbseSerialization &serializer, const UbseSsuNsVerifyInfo &info);
-UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuNsVerifyInfo &info);
+UbseSerialization& operator<<(UbseSerialization& serializer, const UbseSsuNameSpaceInfo& info);
+UbseDeSerialization& operator>>(UbseDeSerialization& deserializer, UbseSsuNameSpaceInfo& info);
+UbseSerialization& operator<<(UbseSerialization& serializer, const UbseSsuNsVerifyInfo& info);
+UbseDeSerialization& operator>>(UbseDeSerialization& deserializer, UbseSsuNsVerifyInfo& info);
 
 // 挂载记录RPC序列化
 // 与JSON持久化格式（ubse_ssu_attach_record.cpp）相互独立，仅走master-agent内部通道
-UbseSerialization &operator<<(UbseSerialization &serializer, const UbseSsuAttachRecord &record)
+UbseSerialization& operator<<(UbseSerialization& serializer, const UbseSsuAttachRecord& record)
 {
     // serde框架对右值operator<<按需删除，枚举经具名局部变量序列化（同alloc msg惯例）
     const uint32_t strategy = static_cast<uint32_t>(record.strategy);
@@ -53,24 +53,24 @@ UbseSerialization &operator<<(UbseSerialization &serializer, const UbseSsuAttach
     }
     const auto nsCnt = static_cast<uint32_t>(record.nsList.size());
     serializer << nsCnt;
-    for (const auto &ns : record.nsList) {
+    for (const auto& ns : record.nsList) {
         serializer << ns;
     }
     const auto verifyCnt = static_cast<uint32_t>(record.nsVerifyList.size());
     serializer << verifyCnt;
-    for (const auto &verify : record.nsVerifyList) {
+    for (const auto& verify : record.nsVerifyList) {
         serializer << verify;
     }
     serializer << record.attachedAt << record.resourceUuid;
     return serializer;
 }
 
-UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuAttachRecord &record)
+UbseDeSerialization& operator>>(UbseDeSerialization& deserializer, UbseSsuAttachRecord& record)
 {
     uint32_t strategy = 0;
     uint32_t recordState = 0;
-    deserializer >> record.name >> strategy >> recordState >> record.devName >> record.nqn
-        >> record.identity.uid >> record.identity.userName;
+    deserializer >> record.name >> strategy >> recordState >> record.devName >> record.nqn >> record.identity.uid >>
+        record.identity.userName;
     if (strategy > static_cast<uint32_t>(UbseSsuAllocStrategy::NORMAL)) {
         UBSE_LOG_ERROR << "Attach record rpc serde: invalid strategy=" << strategy;
         deserializer.SetFail();
@@ -140,14 +140,14 @@ UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuAttach
 }
 
 // 摘要项序列化
-UbseSerialization &operator<<(UbseSerialization &serializer, const UbseSsuMountSummaryItem &item)
+UbseSerialization& operator<<(UbseSerialization& serializer, const UbseSsuMountSummaryItem& item)
 {
     const uint32_t recordState = static_cast<uint32_t>(item.recordState);
     serializer << item.name << recordState << item.devName << item.resourceUuid;
     return serializer;
 }
 
-UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuMountSummaryItem &item)
+UbseDeSerialization& operator>>(UbseDeSerialization& deserializer, UbseSsuMountSummaryItem& item)
 {
     uint32_t recordState = 0;
     deserializer >> item.name >> recordState >> item.devName >> item.resourceUuid;
@@ -161,7 +161,7 @@ UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuMountS
 }
 
 // 平账指令项序列化
-UbseSerialization &operator<<(UbseSerialization &serializer, const UbseSsuReconcileItem &item)
+UbseSerialization& operator<<(UbseSerialization& serializer, const UbseSsuReconcileItem& item)
 {
     const uint32_t action = static_cast<uint32_t>(item.action);
     const uint32_t hasRecord = static_cast<uint32_t>(item.hasRecord);
@@ -173,7 +173,7 @@ UbseSerialization &operator<<(UbseSerialization &serializer, const UbseSsuReconc
     return serializer;
 }
 
-UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuReconcileItem &item)
+UbseDeSerialization& operator>>(UbseDeSerialization& deserializer, UbseSsuReconcileItem& item)
 {
     uint32_t action = 0;
     uint32_t hasRecord = 0;
@@ -192,7 +192,7 @@ UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuReconc
     return deserializer;
 }
 
-uint32_t UbseSsuMountSummaryReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuMountSummaryReqMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     // 空请求体：序列化仅输出长度占位（保持与框架序列化协议一致的空报文）
     UbseSerialization out;
@@ -207,29 +207,27 @@ uint32_t UbseSsuMountSummaryReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer
     return UBSE_OK;
 }
 
-uint32_t UbseSsuMountSummaryReqMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuMountSummaryReqMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     (void)data;
     (void)size;
     return UBSE_OK;
 }
 
-UbseSsuMountSummaryRespMsg::UbseSsuMountSummaryRespMsg(const UbseSsuMountSummaryResp &resp) : resp_(resp)
-{
-}
+UbseSsuMountSummaryRespMsg::UbseSsuMountSummaryRespMsg(const UbseSsuMountSummaryResp& resp) : resp_(resp) {}
 
-const UbseSsuMountSummaryResp &UbseSsuMountSummaryRespMsg::GetMountSummaryResp() const
+const UbseSsuMountSummaryResp& UbseSsuMountSummaryRespMsg::GetMountSummaryResp() const
 {
     return resp_;
 }
 
-uint32_t UbseSsuMountSummaryRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuMountSummaryRespMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << resp_.errorCode;
     const auto cnt = static_cast<uint32_t>(resp_.items.size());
     out << cnt;
-    for (const auto &item : resp_.items) {
+    for (const auto& item : resp_.items) {
         out << item;
     }
     if (!out.Check()) {
@@ -241,7 +239,7 @@ uint32_t UbseSsuMountSummaryRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffe
     return UBSE_OK;
 }
 
-uint32_t UbseSsuMountSummaryRespMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuMountSummaryRespMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> resp_.errorCode;
@@ -269,21 +267,19 @@ uint32_t UbseSsuMountSummaryRespMsg::Deserialize(const uint8_t *data, uint32_t s
     return UBSE_OK;
 }
 
-UbseSsuReconcileReqMsg::UbseSsuReconcileReqMsg(const UbseSsuReconcileReq &req) : req_(req)
-{
-}
+UbseSsuReconcileReqMsg::UbseSsuReconcileReqMsg(const UbseSsuReconcileReq& req) : req_(req) {}
 
-const UbseSsuReconcileReq &UbseSsuReconcileReqMsg::GetReconcileReq() const
+const UbseSsuReconcileReq& UbseSsuReconcileReqMsg::GetReconcileReq() const
 {
     return req_;
 }
 
-uint32_t UbseSsuReconcileReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuReconcileReqMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     const auto cnt = static_cast<uint32_t>(req_.items.size());
     out << cnt;
-    for (const auto &item : req_.items) {
+    for (const auto& item : req_.items) {
         out << item;
     }
     if (!out.Check()) {
@@ -295,7 +291,7 @@ uint32_t UbseSsuReconcileReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, u
     return UBSE_OK;
 }
 
-uint32_t UbseSsuReconcileReqMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuReconcileReqMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     uint32_t cnt = 0;
@@ -322,22 +318,20 @@ uint32_t UbseSsuReconcileReqMsg::Deserialize(const uint8_t *data, uint32_t size)
     return UBSE_OK;
 }
 
-UbseSsuReconcileRespMsg::UbseSsuReconcileRespMsg(const UbseSsuReconcileResp &resp) : resp_(resp)
-{
-}
+UbseSsuReconcileRespMsg::UbseSsuReconcileRespMsg(const UbseSsuReconcileResp& resp) : resp_(resp) {}
 
-const UbseSsuReconcileResp &UbseSsuReconcileRespMsg::GetReconcileResp() const
+const UbseSsuReconcileResp& UbseSsuReconcileRespMsg::GetReconcileResp() const
 {
     return resp_;
 }
 
-uint32_t UbseSsuReconcileRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuReconcileRespMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << resp_.errorCode;
     const auto cnt = static_cast<uint32_t>(resp_.items.size());
     out << cnt;
-    for (const auto &item : resp_.items) {
+    for (const auto& item : resp_.items) {
         out << item;
     }
     if (!out.Check()) {
@@ -349,7 +343,7 @@ uint32_t UbseSsuReconcileRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, 
     return UBSE_OK;
 }
 
-uint32_t UbseSsuReconcileRespMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuReconcileRespMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> resp_.errorCode;

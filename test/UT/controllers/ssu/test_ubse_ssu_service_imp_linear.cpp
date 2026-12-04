@@ -10,7 +10,6 @@
  * See the Mulan PSL v2 for more details.
  */
 
-
 #include <atomic>
 #include <cstring>
 #include <string>
@@ -45,9 +44,9 @@ void TestUbseSsuServiceImpLinear::TearDown()
     UbseSsuServiceImpTestBase::TearDown();
 }
 
-UbseSsuLinearSpaceReq TestUbseSsuServiceImpLinear::MakeLinearReq(const std::string &name, const std::string &devName,
-                                                                 const std::string &nqn,
-                                                                 const UbseSsuAllocIdentityInfo &identity)
+UbseSsuLinearSpaceReq TestUbseSsuServiceImpLinear::MakeLinearReq(const std::string& name, const std::string& devName,
+                                                                 const std::string& nqn,
+                                                                 const UbseSsuAllocIdentityInfo& identity)
 {
     UbseSsuLinearSpaceReq req;
     req.name = name;
@@ -58,7 +57,7 @@ UbseSsuLinearSpaceReq TestUbseSsuServiceImpLinear::MakeLinearReq(const std::stri
     return req;
 }
 
-UbseSsuNameSpaceInfo TestUbseSsuServiceImpLinear::MakeNsInfo(const UbseSsuDevNameSpace &ns, uint64_t nsSize)
+UbseSsuNameSpaceInfo TestUbseSsuServiceImpLinear::MakeNsInfo(const UbseSsuDevNameSpace& ns, uint64_t nsSize)
 {
     UbseSsuNameSpaceInfo info;
     info.tgtEid = ns.subSystem.eid;
@@ -71,21 +70,21 @@ UbseSsuNameSpaceInfo TestUbseSsuServiceImpLinear::MakeNsInfo(const UbseSsuDevNam
     return info;
 }
 
-void TestUbseSsuServiceImpLinear::SetupLedgerForAttach(const std::string &name, UbseSsuNsState state,
-                                                       const std::vector<UbseSsuDevNameSpace> &nsList,
+void TestUbseSsuServiceImpLinear::SetupLedgerForAttach(const std::string& name, UbseSsuNsState state,
+                                                       const std::vector<UbseSsuDevNameSpace>& nsList,
                                                        UbseSsuAllocStrategy strategy)
 {
     UbseSsuAllocResult result;
     result.name = name;
     result.strategy = strategy;
-    for (const auto &ns : nsList) {
+    for (const auto& ns : nsList) {
         result.nameSpaceList.push_back(MakeNsInfo(ns));
     }
     // ATTACHED条目需记录attacher（与夹具MockGetCurrentNodeInfo_Master返回的nodeId一致），
     // 独占策略attach/detach会强校验本机节点为attacher
-    const std::unordered_set<std::string> attachNodes =
-        state == UbseSsuNsState::ATTACHED ? std::unordered_set<std::string>{"master_node_1"} :
-                                            std::unordered_set<std::string>{};
+    const std::unordered_set<std::string> attachNodes = state == UbseSsuNsState::ATTACHED ?
+                                                            std::unordered_set<std::string>{"master_node_1"} :
+                                                            std::unordered_set<std::string>{};
     PutLedgerEntry(name, state, result, attachNodes);
 }
 
@@ -394,8 +393,8 @@ TEST_F(TestUbseSsuServiceImpLinear, DetachLinear_Master_DevNameMismatch)
     UbseSsuDebtLedger::GetInstance().Put(entry->name, entry);
 
     auto identity = MakeIdentity();
-    auto ret = service_.DetachLinearSpace(MakeLinearReq("test_detach_linear_master_devname_mismatch", "md_other", "",
-                                                        identity));
+    auto ret = service_.DetachLinearSpace(
+        MakeLinearReq("test_detach_linear_master_devname_mismatch", "md_other", "", identity));
 
     EXPECT_EQ(ret, UBSE_ERR_INVALID_ARG);
     auto entryAfter = UbseSsuDebtLedger::GetInstance().Get("test_detach_linear_master_devname_mismatch");
@@ -463,7 +462,8 @@ TEST_F(TestUbseSsuServiceImpLinear, DetachLinear_Master_Success)
 
     MockCreateBlockDeviceSuccess();
 
-    auto ret = service_.DetachLinearSpace(MakeLinearReq("test_detach_linear_master_success", "md_linear", "", identity));
+    auto ret =
+        service_.DetachLinearSpace(MakeLinearReq("test_detach_linear_master_success", "md_linear", "", identity));
 
     EXPECT_EQ(ret, UBSE_OK);
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_detach_linear_master_success");
@@ -506,8 +506,8 @@ TEST_F(TestUbseSsuServiceImpLinear, AttachLinear_Agent_CreateBlockDevFail)
 
     std::vector<std::string> nsDevPaths;
     std::string devPath;
-    auto ret = service_.AttachLinearSpace(MakeLinearReq("test_linear_agent_blockdev_fail", "md_linear"),
-                                          nsDevPaths, devPath);
+    auto ret =
+        service_.AttachLinearSpace(MakeLinearReq("test_linear_agent_blockdev_fail", "md_linear"), nsDevPaths, devPath);
 
     // CreateBlockDevice will fail in test environment (no real LVM)
     EXPECT_NE(ret, UBSE_OK);
@@ -624,8 +624,8 @@ TEST_F(TestUbseSsuServiceImpLinear, AttachLinear_Agent_SingleNsSuccess)
 
     std::vector<std::string> nsDevPaths;
     std::string devPath;
-    auto ret = service_.AttachLinearSpace(MakeLinearReq("test_linear_agent_single_success", "md_linear"),
-                                          nsDevPaths, devPath);
+    auto ret =
+        service_.AttachLinearSpace(MakeLinearReq("test_linear_agent_single_success", "md_linear"), nsDevPaths, devPath);
 
     EXPECT_EQ(ret, UBSE_OK);
     ASSERT_EQ(nsDevPaths.size(), 1u);
@@ -647,8 +647,8 @@ TEST_F(TestUbseSsuServiceImpLinear, AttachLinear_Agent_MultiNsSuccess)
 
     std::vector<std::string> nsDevPaths;
     std::string devPath;
-    auto ret = service_.AttachLinearSpace(MakeLinearReq("test_linear_agent_multi_success", "md_linear"),
-                                          nsDevPaths, devPath);
+    auto ret =
+        service_.AttachLinearSpace(MakeLinearReq("test_linear_agent_multi_success", "md_linear"), nsDevPaths, devPath);
 
     EXPECT_EQ(ret, UBSE_OK);
     ASSERT_EQ(nsDevPaths.size(), 2u);

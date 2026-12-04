@@ -24,16 +24,14 @@ UBSE_DEFINE_THIS_MODULE("ubse");
 
 using namespace ubse::serial;
 
-UbseSsuSyncRespMsg::UbseSsuSyncRespMsg(uint32_t errCode) : errorCode(errCode)
-{
-}
+UbseSsuSyncRespMsg::UbseSsuSyncRespMsg(uint32_t errCode) : errorCode(errCode) {}
 
 uint32_t UbseSsuSyncRespMsg::GetErrorCode() const
 {
     return errorCode;
 }
 
-uint32_t UbseSsuSyncRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuSyncRespMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << errorCode;
@@ -46,7 +44,7 @@ uint32_t UbseSsuSyncRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint3
     return UBSE_OK;
 }
 
-uint32_t UbseSsuSyncRespMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuSyncRespMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> errorCode;

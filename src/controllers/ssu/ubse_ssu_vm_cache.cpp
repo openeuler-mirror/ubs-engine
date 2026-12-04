@@ -192,7 +192,8 @@ static bool EnsureCacheDirExist(const std::string& filePath)
         return true; // 相对路径或根目录
     }
     const std::string dir = filePath.substr(0, sep);
-    struct stat st{};
+    struct stat st {
+    };
     if (stat(dir.c_str(), &st) == 0) {
         if (S_ISDIR(st.st_mode)) {
             return true;
@@ -223,8 +224,7 @@ bool UbseSsuVmCache::IsAllocResultPersistable(const UbseSsuAllocResult& allocRes
     if (allocResult.name.empty()) {
         return false;
     }
-    if (allocResult.strategy != UbseSsuAllocStrategy::STRIPED &&
-        allocResult.strategy != UbseSsuAllocStrategy::LINEAR &&
+    if (allocResult.strategy != UbseSsuAllocStrategy::STRIPED && allocResult.strategy != UbseSsuAllocStrategy::LINEAR &&
         allocResult.strategy != UbseSsuAllocStrategy::NORMAL) {
         return false;
     }
@@ -332,7 +332,8 @@ bool UbseSsuVmCache::IsAttached(const std::string& name)
 bool UbseSsuVmCache::LoadFromDisk()
 {
     std::lock_guard<std::mutex> lock(flushMutex_);
-    struct stat st{};
+    struct stat st {
+    };
     if (stat(cacheFilePath_.c_str(), &st) != 0) {
         if (errno == ENOENT) {
             UBSE_LOG_INFO << "vm cache file not exist, waiting for full sync: " << cacheFilePath_;

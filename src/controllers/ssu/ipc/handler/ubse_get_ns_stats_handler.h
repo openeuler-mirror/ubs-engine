@@ -18,10 +18,12 @@ class UbseGetNsStatsHandler : public UbseSsuHandler {
 public:
     UbseGetNsStatsHandler() = default;
     ~UbseGetNsStatsHandler() override = default;
+
 protected:
     common::def::UbseResult Unpack() override;
     common::def::UbseResult Handle() override;
-    common::def::UbseResult Pack(api::server::UbseIpcMessage &response) override;
+    common::def::UbseResult Pack(api::server::UbseIpcMessage& response) override;
+
 private:
     void LogRequest();
     void LogResponse();
@@ -30,6 +32,6 @@ private:
     std::vector<plugin::service::ssu::UbseSsuNsStats> statsList;
 };
 
-}
+} // namespace ubse::ssu::ipc
 
 #endif //UBS_ENGINE_UBSE_GET_NS_STATS_HANDLER_H

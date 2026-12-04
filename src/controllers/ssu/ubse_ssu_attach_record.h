@@ -17,10 +17,10 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "ubse_ssu_def.h"
 #include "message/ubse_ssu_attach_detach_verify_msg.h"
 #include "plugin_services/ssu/ubse_ssu_service.h"
 #include "rapidjson/document.h"
-#include "ubse_ssu_def.h"
 
 namespace ubse::ssu::persist {
 
@@ -39,7 +39,8 @@ inline constexpr uint32_t MAX_ATTACH_RECORDS = 4096;
 // 崩溃窗口内残留的 PENDING 由恢复期探测收敛（已挂则补 ATTACHED，未挂则删记录）；
 // 重挂连续失败达阈值转 SUSPECT 并告警（不停止重挂，对账定时器持续重试直到挂上），
 // 探测命中/重挂成功后收敛回 ATTACHED
-enum class UbseSsuAttachRecordState : uint8_t {
+enum class UbseSsuAttachRecordState : uint8_t
+{
     PENDING = 0,  // 本地挂载执行中
     ATTACHED = 1, // 本地挂载成功
     SUSPECT = 2,  // 重挂连续失败疑似故障
@@ -53,26 +54,26 @@ struct UbseSsuAttachRecord {
     std::string resourceUuid; // 空间资源uuid（master账本allocResult.resourceUuid），状态上报按复合键精确归属；
     UbseSsuAllocStrategy strategy{UbseSsuAllocStrategy::NORMAL};
     UbseSsuAttachRecordState recordState{UbseSsuAttachRecordState::PENDING};
-    std::string devName;      // 聚合块设备名（NORMAL 为空）
-    std::string nqn;          // attach 时实际使用的 nqn（ResolveNqn 后的最终值）
+    std::string devName;               // 聚合块设备名（NORMAL 为空）
+    std::string nqn;                   // attach 时实际使用的 nqn（ResolveNqn 后的最终值）
     UbseSsuAllocIdentityInfo identity; // uid + userName，重挂时用于 NS customData 身份匹配
     std::optional<UbseCreateBlockDeviceOptions> blockDeviceOptions; // NORMAL 无聚合设备
-    std::vector<UbseSsuNameSpaceInfo> nsList;      // 命名空间列表
+    std::vector<UbseSsuNameSpaceInfo> nsList;                       // 命名空间列表
     std::vector<UbseSsuNsVerifyInfo> nsVerifyList; // 与 nsList 一一对应，AgentAttachNs 回放所需
-    int64_t attachedAt{0};    // 记录落盘时间戳（秒）
+    int64_t attachedAt{0};                         // 记录落盘时间戳（秒）
 };
 
 // 单条记录序列化为 JSON 对象（文件级 version/nodeId 外壳由 AttachRecordStore 负责）
-void SerializeRecord(const UbseSsuAttachRecord &record, rapidjson::Value &value,
-                     rapidjson::Document::AllocatorType &allocator);
+void SerializeRecord(const UbseSsuAttachRecord& record, rapidjson::Value& value,
+                     rapidjson::Document::AllocatorType& allocator);
 
 // 从 JSON 对象反序列化并做字段级校验
 // 单条非法返回 false，由调用方仅丢弃该条；整体外壳（version/nodeId/count cap）由 store 校验
-bool DeserializeRecord(const rapidjson::Value &value, UbseSsuAttachRecord &record);
+bool DeserializeRecord(const rapidjson::Value& value, UbseSsuAttachRecord& record);
 
 // 记录字段级校验（name长度/devName白名单/nqn/nsDevPath前缀白名单/枚举范围/NS条目完整性等）。
 // JSON持久化与RPC反序列化两条路径共用，单条非法返回 false
-bool IsRecordFieldsValid(const UbseSsuAttachRecord &record);
+bool IsRecordFieldsValid(const UbseSsuAttachRecord& record);
 
 } // namespace ubse::ssu::persist
 

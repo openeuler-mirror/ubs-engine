@@ -3,8 +3,8 @@
  * ubs-engine is licensed under Mulan PSL v2.
  */
 
-#include "test_ubse_ssu_ipc_helper.h"
 #include "ubse_detach_striped_space_handler.h"
+#include "test_ubse_ssu_ipc_helper.h"
 
 namespace ubse::ssu::ipc::ut {
 
@@ -29,8 +29,7 @@ TEST_F(IpcTestFixture, DetachStripedSpace_NormalFlow)
 
 TEST_F(IpcTestFixture, DetachStripedSpace_HandleFailed)
 {
-    RequestGuard req(MakeStripedSpaceReq("sd_fail", "dev",
-                                         static_cast<uint8_t>(UbseSsuAggregationRaidLevel::RAID0),
+    RequestGuard req(MakeStripedSpaceReq("sd_fail", "dev", static_cast<uint8_t>(UbseSsuAggregationRaidLevel::RAID0),
                                          static_cast<uint32_t>(UbseSsuChunkSize::CHUNK_SIZE_4K)));
     auto ctx = MakeContext();
     HandlerAccessor<UbseDetachStripedSpaceHandler> handler;

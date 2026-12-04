@@ -26,57 +26,60 @@ using namespace ubse::filter_chain;
 
 struct UbseSsuAllocRequest {
     uint64_t allocSize = 0; // 请求分配大小（字节）
-    uint32_t nsNum = 0; // 分配设备（namespace）数量，分配不了这数量将返回失败
-    uint32_t lbaSize = 0; // 扇区大小（字节)
+    uint32_t nsNum = 0;     // 分配设备（namespace）数量，分配不了这数量将返回失败
+    uint32_t lbaSize = 0;   // 扇区大小（字节)
     UbseSsuAllocStrategy strategy = UbseSsuAllocStrategy::LINEAR; // 分配策略：NORMAL允许同设备多NS，STRIPED均分
-    std::string tenant; // 请求方租户（租户隔离标识）
+    std::string tenant;                                           // 请求方租户（租户隔离标识）
 };
 
-enum class UbseSsuAllocRetCode : uint32_t {
-    OK = 0,                // 分配成功
-    INVALID_PARAM = 1,     // 参数不合法
+enum class UbseSsuAllocRetCode : uint32_t
+{
+    OK = 0,                 // 分配成功
+    INVALID_PARAM = 1,      // 参数不合法
     INSUFFICIENT_SPACE = 2, // 可分配空间不足
-    INTERNAL_ERROR = 3,    // 内部错误
+    INTERNAL_ERROR = 3,     // 内部错误
 };
 
 struct UbseSsuAllocationResult {
     UbseSsuAllocRetCode ret = UbseSsuAllocRetCode::INTERNAL_ERROR; // 分配结果错误码
-    std::string msg; // 分配结果消息
-    uint32_t nsNum = 0; // 分配设备（namespace）数量
-    uint64_t sectorSize = 0; // 扇区大小（字节）
-    std::vector<std::pair<std::string, uint64_t>> eidNsSizeList = {}; // 每个设备的要分配的命名空间大小,条带化时元素大小一致
+    std::string msg;                                               // 分配结果消息
+    uint32_t nsNum = 0;                                            // 分配设备（namespace）数量
+    uint64_t sectorSize = 0;                                       // 扇区大小（字节）
+    std::vector<std::pair<std::string, uint64_t>> eidNsSizeList =
+        {}; // 每个设备的要分配的命名空间大小,条带化时元素大小一致
 };
 
 // 责任链各节点输出中间结果
 struct UbseSsuFilterDev {
-    std::string eid; // 设备EID
-    uint64_t freeBytes = 0; // 设备可用空间（字节）
+    std::string eid;          // 设备EID
+    uint64_t freeBytes = 0;   // 设备可用空间（字节）
     uint64_t sectorBytes = 0; // 扇区大小（字节）
-    uint32_t nsCount = 0; // 设备已有的namespace数量
+    uint32_t nsCount = 0;     // 设备已有的namespace数量
     std::string tenant; // 设备租户归属：租户专用设备；空表示干净设备（无NS）或非租户专用设备）
 };
 
 class UbseSsuAllocationContext {
 public:
     const std::vector<UbseSsuDevInfo> devices; // 原始输入设备列表（只读）
-    const UbseSsuAllocRequest &request;
+    const UbseSsuAllocRequest& request;
     UbseSsuAllocationResult result;
     std::vector<UbseSsuFilterDev> selectedDevs; // filter过滤后，符合条件的设备
 
-    UbseSsuAllocationContext(const std::vector<UbseSsuDevInfo> &devs, const UbseSsuAllocRequest &req)
-        : devices(devs), request(req)
+    UbseSsuAllocationContext(const std::vector<UbseSsuDevInfo>& devs, const UbseSsuAllocRequest& req)
+        : devices(devs),
+          request(req)
     {
     }
 };
 
 class PreCheckHandler : public UbseFilter<UbseSsuAllocationContext> {
 public:
-    bool Handle(UbseSsuAllocationContext &ctx) override;
+    bool Handle(UbseSsuAllocationContext& ctx) override;
 };
 
 class UbseSsuTenantIsolationFilter : public UbseFilter<UbseSsuAllocationContext> {
 public:
-    bool Handle(UbseSsuAllocationContext &ctx) override;
+    bool Handle(UbseSsuAllocationContext& ctx) override;
 };
 
 // 租户设备配额过滤：限制单租户可圈占的在线设备数占比，防止单租户通过负载均衡
@@ -92,7 +95,7 @@ public:
     // 无法通过配置项控制配额）
     explicit UbseSsuTenantQuotaFilter(uint32_t perTenantPct);
 
-    bool Handle(UbseSsuAllocationContext &ctx) override;
+    bool Handle(UbseSsuAllocationContext& ctx) override;
 
 private:
     uint32_t perTenantPct_;
@@ -101,10 +104,11 @@ private:
 // 默认实现：考虑分配均衡，将优先使用容量大的设备为第一优先级，namespace数量少的设备为第二优先级。
 class UbseSsuAllocateAlgorithmHandler : public UbseFilter<UbseSsuAllocationContext> {
 public:
-    bool Handle(UbseSsuAllocationContext &ctx) override;
+    bool Handle(UbseSsuAllocationContext& ctx) override;
 };
 
-enum class UbseSsuFilterGroupId : uint32_t {
+enum class UbseSsuFilterGroupId : uint32_t
+{
     PRE_CHECK = 0,
     ALGORITHM = 1,
     POST_CHECK = 2,
@@ -117,10 +121,11 @@ public:
     UbseSsuScheduler();
 
     // group 顺序来执行，同一个group按照vector顺序
-    UbseSsuAllocRetCode Execute(UbseSsuAllocationContext &ctx);
+    UbseSsuAllocRetCode Execute(UbseSsuAllocationContext& ctx);
 
     // 指定group添加filter
     void AddFilter(UbseSsuFilterGroupId groupId, std::shared_ptr<UbseFilter<UbseSsuAllocationContext>> filter);
+
 private:
     UbseFilterChain<UbseSsuAllocationContext> chain_;
 };

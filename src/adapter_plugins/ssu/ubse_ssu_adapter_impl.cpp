@@ -11,23 +11,23 @@
  */
 
 #include "ubse_ssu_adapter_impl.h"
-#include <algorithm>
-#include <cstring>
-#include <memory>
-#include <securec.h>
-#include <sstream>
-#include <cerrno>
-#include <array>
-#include <cstdio>
-#include <chrono>
-#include <thread>
 #include <dirent.h>
 #include <glib.h>
-#include <climits>
+#include <securec.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <chrono>
+#include <climits>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <sstream>
+#include <thread>
 #include "ubse_conf.h"
 #include "ubse_security_module.h"
 #include "src/framework/misc/ubse_env_util.h"
@@ -73,7 +73,7 @@ uint32_t MapSsuErrToUbseErr(int ssuRet, uint32_t defaultErr)
     }
 }
 
-std::string MaskNqn(const std::string &nqn)
+std::string MaskNqn(const std::string& nqn)
 {
     if (nqn.size() <= NQN_MASK_SUFFIX_LEN) {
         return "****";
@@ -82,7 +82,7 @@ std::string MaskNqn(const std::string &nqn)
 }
 
 // guid/uuid 是 16 字节二进制数据，直接 << 输出会显示乱码，转成十六进制字符串便于日志阅读
-std::string BytesToHex(const std::string &bytes)
+std::string BytesToHex(const std::string& bytes)
 {
     static const char hex[] = "0123456789abcdef";
     std::string out;
@@ -94,7 +94,7 @@ std::string BytesToHex(const std::string &bytes)
     return out;
 }
 
-uint32_t GetAdminNqn(std::string &adminNqn)
+uint32_t GetAdminNqn(std::string& adminNqn)
 {
     if (ubse::config::UbseGetStr("ubse.ssu", "ssu.adminNqn", adminNqn) != UBSE_OK || adminNqn.empty()) {
         UBSE_LOG_ERROR << "Failed to get ssu.adminNqn from config";
@@ -106,7 +106,7 @@ uint32_t GetAdminNqn(std::string &adminNqn)
 // /dev 下的 ssu 子目录，所有由 SSU 创建的块设备符号链接都集中在此目录下，
 // 避免直接散落在 /dev/{vgName}/ 或 /dev/md/ 等路径中。目录属主固定为 root:root，
 // 与目录内符号链接的属主保持一致，避免 ubse 用户可篡改链接指向。
-constexpr const char *SSU_DEV_DIR = "/dev/ssu";
+constexpr const char* SSU_DEV_DIR = "/dev/ssu";
 
 // root 用户/组的 id（Linux 恒为 0）
 constexpr uid_t SSU_LINK_ROOT_UID = 0;
@@ -116,16 +116,16 @@ constexpr gid_t SSU_LINK_ROOT_GID = 0;
 // 历史版本创建的 ubse 属主目录会被纠正为 root）。
 uint32_t EnsureSsuDevDir()
 {
-    struct stat st{};
-    if (stat(SSU_DEV_DIR, &st) == 0 && S_ISDIR(st.st_mode) &&
-        st.st_uid == SSU_LINK_ROOT_UID && st.st_gid == SSU_LINK_ROOT_GID) {
+    struct stat st {
+    };
+    if (stat(SSU_DEV_DIR, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == SSU_LINK_ROOT_UID &&
+        st.st_gid == SSU_LINK_ROOT_GID) {
         return UBSE_OK;
     }
     std::vector<__u32> caps = {CAP_DAC_OVERRIDE, CAP_CHOWN};
     uint32_t capRet = UbseSecurityModule::ModifyEffectiveCapabilities(caps, true);
     if (capRet != UBSE_OK) {
-        UBSE_LOG_ERROR << "Failed to add CAP_DAC_OVERRIDE/CAP_CHOWN for " << SSU_DEV_DIR
-                       << ", ret=" << capRet;
+        UBSE_LOG_ERROR << "Failed to add CAP_DAC_OVERRIDE/CAP_CHOWN for " << SSU_DEV_DIR << ", ret=" << capRet;
         return capRet;
     }
     if (mkdir(SSU_DEV_DIR, 0755) != 0 && errno != EEXIST) {
@@ -159,7 +159,7 @@ struct BlockDevicePresence {
     }
 };
 
-BlockDevicePresence GetBlockDevicePresence(const std::string &deviceName)
+BlockDevicePresence GetBlockDevicePresence(const std::string& deviceName)
 {
     BlockDevicePresence p;
     p.ssuLinkPath = std::string(SSU_DEV_DIR) + "/" + deviceName;
@@ -176,8 +176,7 @@ BlockDevicePresence GetBlockDevicePresence(const std::string &deviceName)
 
 // 在 /dev/ssu/{deviceName} 创建指向 targetPath 的符号链接，linkPath 输出最终的链接路径。
 // 符号链接属主/属组为 root:root
-uint32_t CreateSsuDevSymlink(const std::string &deviceName, const std::string &targetPath,
-                             std::string &linkPath)
+uint32_t CreateSsuDevSymlink(const std::string& deviceName, const std::string& targetPath, std::string& linkPath)
 {
     uint32_t ret = EnsureSsuDevDir();
     if (ret != UBSE_OK) {
@@ -189,16 +188,14 @@ uint32_t CreateSsuDevSymlink(const std::string &deviceName, const std::string &t
     if (capRet != UBSE_OK) {
         // 透传安全模块错误码（UBSE_ERROR/UBSE_ERROR_INVAL），区分"能力不在 permitted 集合"等
         // 部署配置问题与真正的文件系统 I/O 错误
-        UBSE_LOG_ERROR << "Failed to add CAP_DAC_OVERRIDE/CAP_CHOWN for symlink " << linkPath
-                       << ", ret=" << capRet;
+        UBSE_LOG_ERROR << "Failed to add CAP_DAC_OVERRIDE/CAP_CHOWN for symlink " << linkPath << ", ret=" << capRet;
         return capRet;
     }
     // 移除已存在的符号链接以保证幂等性
     unlink(linkPath.c_str());
     if (symlink(targetPath.c_str(), linkPath.c_str()) != 0) {
         int err = errno;
-        UBSE_LOG_ERROR << "Failed to create symlink " << linkPath << " -> " << targetPath
-                       << ", errno=" << err;
+        UBSE_LOG_ERROR << "Failed to create symlink " << linkPath << " -> " << targetPath << ", errno=" << err;
         UbseSecurityModule::ModifyEffectiveCapabilities(caps, false);
         return UBSE_ERROR_IO;
     }
@@ -214,7 +211,7 @@ uint32_t CreateSsuDevSymlink(const std::string &deviceName, const std::string &t
 }
 
 // 移除 /dev/ssu/{deviceName} 符号链接（幂等，不存在时视为成功）。
-void RemoveSsuDevSymlink(const std::string &deviceName)
+void RemoveSsuDevSymlink(const std::string& deviceName)
 {
     std::string linkPath = std::string(SSU_DEV_DIR) + "/" + deviceName;
     std::vector<__u32> caps = {CAP_DAC_OVERRIDE};
@@ -235,14 +232,13 @@ constexpr size_t CMD_OUT_BUF_SIZE = 4096;
 
 // 校验设备名仅包含安全字符 [A-Za-z0-9_-]，防止外部输入经由 ExecWithSudo 拼入
 // shell 字符串时引发命令注入（deviceName 来源于 RPC 请求，属用户可控输入）。
-bool IsSafeDeviceName(const std::string &name)
+bool IsSafeDeviceName(const std::string& name)
 {
     if (name.empty()) {
         return false;
     }
     for (char c : name) {
-        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                  (c >= '0' && c <= '9') || c == '_' || c == '-';
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
         if (!ok) {
             return false;
         }
@@ -251,14 +247,14 @@ bool IsSafeDeviceName(const std::string &name)
 }
 
 // 校验路径仅包含安全字符 [A-Za-z0-9_./-]，阻止 shell 元字符（;|&`$ 等）进入命令行。
-bool IsSafePath(const std::string &path)
+bool IsSafePath(const std::string& path)
 {
     if (path.empty()) {
         return false;
     }
     for (char c : path) {
-        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                  (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '/' || c == '-';
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' ||
+                  c == '/' || c == '-';
         if (!ok) {
             return false;
         }
@@ -280,7 +276,7 @@ std::string TrimTrailingWhitespace(std::string s)
     return s;
 }
 
-uint32_t ExecWithSudo(const std::string &cmd, std::string &output)
+uint32_t ExecWithSudo(const std::string& cmd, std::string& output)
 {
     // mdadm/LVM 等特权命令经 sudo 在 root 子进程内执行，特权通道由 ubs-engine-ssu 子包
     // 携带的两个 drop-in 构成：/etc/sudoers.d/ubse-ssu（免密命令白名单）+
@@ -311,13 +307,12 @@ uint32_t ExecWithSudo(const std::string &cmd, std::string &output)
 
 // 回滚：对已创建的物理卷逐个执行 pvremove -ff 并记录失败警告。
 // scenario 用于区分各回滚场景的日志上下文。
-void RollbackCreatedPVs(const std::vector<std::string> &createdPVs, const std::string &scenario)
+void RollbackCreatedPVs(const std::vector<std::string>& createdPVs, const std::string& scenario)
 {
-    for (const auto &pvPath : createdPVs) {
+    for (const auto& pvPath : createdPVs) {
         std::string pvOut;
         if (ExecWithSudo("pvremove -ff " + pvPath, pvOut) != UBSE_OK) {
-            UBSE_LOG_WARN << "Failed to pvremove on " << pvPath
-                          << " during " << scenario << ", output=" << pvOut;
+            UBSE_LOG_WARN << "Failed to pvremove on " << pvPath << " during " << scenario << ", output=" << pvOut;
         }
     }
 }
@@ -326,14 +321,14 @@ void RollbackCreatedPVs(const std::vector<std::string> &createdPVs, const std::s
 // 场景：DetachStripedSpace 后 re-attach 前，udev/systemd 可能基于残留 superblock
 // 自动 assemble 出 /dev/mdN 的幽灵阵列占用成员盘，导致后续 mdadm --assemble 报 "is busy"。
 // 先调用本函数释放幽灵阵列，再执行 mdadm --assemble。
-void StopMdHoldersOnMembers(const std::vector<std::string> &devicePathList)
+void StopMdHoldersOnMembers(const std::vector<std::string>& devicePathList)
 {
-    for (const auto &devPath : devicePathList) {
+    for (const auto& devPath : devicePathList) {
         if (devPath.empty()) {
             continue;
         }
         // 解析 by-id 符号链接到真实设备路径（/dev/nvme0n1）
-        char *realBuf = static_cast<char *>(malloc(PATH_MAX));
+        char* realBuf = static_cast<char*>(malloc(PATH_MAX));
         if (realBuf == nullptr) {
             UBSE_LOG_WARN << "StopMdHoldersOnMembers: malloc failed for " << devPath;
             continue;
@@ -347,21 +342,27 @@ void StopMdHoldersOnMembers(const std::vector<std::string> &devicePathList)
         std::string realPath(realBuf, strnlen(realBuf, PATH_MAX));
         free(realBuf);
         const std::string devPrefix = "/dev/";
-        if (realPath.size() <= devPrefix.size() ||
-            realPath.compare(0, devPrefix.size(), devPrefix) != 0) {
+        if (realPath.size() <= devPrefix.size() || realPath.compare(0, devPrefix.size(), devPrefix) != 0) {
             UBSE_LOG_WARN << "StopMdHoldersOnMembers: realPath not under /dev/, path=" << realPath;
             continue;
         }
         std::string baseName = realPath.substr(devPrefix.size());
         // 检查 /sys/block/<baseName>/holders/ 下的 md 持有者
         std::string holdersDir = "/sys/block/" + baseName + "/holders";
-        struct DirCloser { void operator()(DIR* d) const { if (d != nullptr) { closedir(d); } } };
+        struct DirCloser {
+            void operator()(DIR* d) const
+            {
+                if (d != nullptr) {
+                    closedir(d);
+                }
+            }
+        };
         std::unique_ptr<DIR, DirCloser> dir(opendir(holdersDir.c_str()));
         if (dir == nullptr) {
             // holders 目录不存在说明该盘未被任何块设备占用，正常情况
             continue;
         }
-        struct dirent *entry = nullptr;
+        struct dirent* entry = nullptr;
         while ((entry = readdir(dir.get())) != nullptr) {
             std::string holderName = entry->d_name;
             if (holderName == "." || holderName == "..") {
@@ -375,13 +376,11 @@ void StopMdHoldersOnMembers(const std::vector<std::string> &devicePathList)
                 UBSE_LOG_WARN << "StopMdHoldersOnMembers: unsafe holder path: " << mdDevPath;
                 continue;
             }
-            UBSE_LOG_INFO << "StopMdHoldersOnMembers: member " << devPath
-                          << " is held by active array " << mdDevPath
+            UBSE_LOG_INFO << "StopMdHoldersOnMembers: member " << devPath << " is held by active array " << mdDevPath
                           << ", stopping it to free member for assemble";
             std::string stopOut;
             if (ExecWithSudo("mdadm --stop " + mdDevPath, stopOut) != UBSE_OK) {
-                UBSE_LOG_WARN << "StopMdHoldersOnMembers: mdadm --stop " << mdDevPath
-                              << " failed, output=" << stopOut;
+                UBSE_LOG_WARN << "StopMdHoldersOnMembers: mdadm --stop " << mdDevPath << " failed, output=" << stopOut;
             }
         }
     }
@@ -390,7 +389,7 @@ void StopMdHoldersOnMembers(const std::vector<std::string> &devicePathList)
 // 解析 SSU_NVME_SERVER_IP_LIST 的单条条目（格式: IP:PORT/EID）。
 // 成功返回 true 并输出 ip/port/eid；失败返回 false 并已记录日志。
 // 用 rfind(':') 分离 IP 和 PORT，兼容 IPv6 地址。
-bool ParseSsuIpEntry(const std::string &entry, std::string &ip, uint32_t &port, std::string &eid)
+bool ParseSsuIpEntry(const std::string& entry, std::string& ip, uint32_t& port, std::string& eid)
 {
     GStrvGuard parts(g_strsplit(entry.c_str(), "/", 2));
     if (!parts || !*parts || !*(parts.get() + 1)) {
@@ -419,7 +418,7 @@ bool ParseSsuIpEntry(const std::string &entry, std::string &ip, uint32_t &port, 
             return false;
         }
         port = static_cast<uint32_t>(portVal);
-    } catch (const std::exception &e) {
+    } catch (const std::exception& e) {
         UBSE_LOG_ERROR << "Invalid SSU_NVME_SERVER_IP_LIST entry, PORT not numeric: " << entry
                        << ", error: " << e.what();
         return false;
@@ -431,13 +430,13 @@ bool ParseSsuIpEntry(const std::string &entry, std::string &ip, uint32_t &port, 
     return true;
 }
 
-}
+} // namespace
 
 UbseSsuAdapterImpl::UbseSsuAdapterImpl() : dlManager_(SSU_PATH) {}
 
 UbseSsuAdapterImpl::~UbseSsuAdapterImpl() = default;
 
-UbseSsuAdapterImpl &UbseSsuAdapterImpl::GetInstance()
+UbseSsuAdapterImpl& UbseSsuAdapterImpl::GetInstance()
 {
     static UbseSsuAdapterImpl instance;
     return instance;
@@ -456,7 +455,7 @@ UbseResult UbseSsuAdapterImpl::DlOpenLib()
         return ret;
     }
 
-    auto loadFunc = [this](auto &funcPtr, const char *symbol) -> UbseResult {
+    auto loadFunc = [this](auto& funcPtr, const char* symbol) -> UbseResult {
         UbseResult r = dlManager_.GetFunction(funcPtr, symbol);
         if (r != UBSE_OK) {
             dlManager_.Close();
@@ -465,29 +464,47 @@ UbseResult UbseSsuAdapterImpl::DlOpenLib()
     };
 
     ret = loadFunc(acquireDevInfo_, "acquire_dev_info");
-    if (ret != UBSE_OK) { return ret; }
+    if (ret != UBSE_OK) {
+        return ret;
+    }
     ret = loadFunc(createNamespace_, "create_namespace");
-    if (ret != UBSE_OK) { return ret; }
+    if (ret != UBSE_OK) {
+        return ret;
+    }
     ret = loadFunc(deleteNamespace_, "delete_namespace");
-    if (ret != UBSE_OK) { return ret; }
+    if (ret != UBSE_OK) {
+        return ret;
+    }
     ret = loadFunc(attachNamespace_, "attach_namespace");
-    if (ret != UBSE_OK) { return ret; }
+    if (ret != UBSE_OK) {
+        return ret;
+    }
     ret = loadFunc(detachNamespace_, "detach_namespace");
-    if (ret != UBSE_OK) { return ret; }
+    if (ret != UBSE_OK) {
+        return ret;
+    }
     ret = loadFunc(addNamespaceAllowHost_, "add_namespace_allow_host");
-    if (ret != UBSE_OK) { return ret; }
+    if (ret != UBSE_OK) {
+        return ret;
+    }
     ret = loadFunc(removeNamespaceAllowHost_, "remove_namespace_allow_host");
-    if (ret != UBSE_OK) { return ret; }
+    if (ret != UBSE_OK) {
+        return ret;
+    }
     ret = loadFunc(getNamespaceAllowHosts_, "get_namespace_allow_hosts");
-    if (ret != UBSE_OK) { return ret; }
+    if (ret != UBSE_OK) {
+        return ret;
+    }
     ret = loadFunc(freeAllowHostsMem_, "free_allow_hosts_mem");
-    if (ret != UBSE_OK) { return ret; }
+    if (ret != UBSE_OK) {
+        return ret;
+    }
 
     UBSE_LOG_INFO << "Successfully loaded libssu.so";
     return UBSE_OK;
 }
 
-uint32_t UbseSsuAdapterImpl::GetSrcEid(DevEidT &srcEid)
+uint32_t UbseSsuAdapterImpl::GetSrcEid(DevEidT& srcEid)
 {
     memset_s(srcEid.raw, EID_SIZE, 0, EID_SIZE);
     // 从ubse.service环境变量SSU_SRC_EID读取源端EID
@@ -663,8 +680,7 @@ void UbseSsuAdapterImpl::ConvertDevInfo(const DevInfoT& devInfo, UbseSsuDevInfo&
         nsInfo.namespaceId = ns.namespaceId;
         nsInfo.subSystem.eid = info.subSystem.eid;
         // 回写ns级subNqn， attach/detach 需用它连接对应 subsystem；为空时回退设备级 subNqn
-        nsInfo.subSystem.subNqn = (ns.devAddr.subNqn[0] != 0) ? std::string(ns.devAddr.subNqn)
-                                                              : info.subSystem.subNqn;
+        nsInfo.subSystem.subNqn = (ns.devAddr.subNqn[0] != 0) ? std::string(ns.devAddr.subNqn) : info.subSystem.subNqn;
         nsInfo.guid = std::string(reinterpret_cast<const char*>(ns.guid), GUID_SIZE);
         nsInfo.uuid = std::string(reinterpret_cast<const char*>(ns.uuid), UUID_SIZE);
         nsInfo.nsDevPath = std::string(ns.devPath);
@@ -672,19 +688,19 @@ void UbseSsuAdapterImpl::ConvertDevInfo(const DevInfoT& devInfo, UbseSsuDevInfo&
         nsInfo.ncap = ns.baseAttr.ncap;
         // nuse按NVMe规范为LBA数量，ns.usedBytes为字节，需除以LBA Size
         nsInfo.nuse = ns.usedBytes / GetLbaSize(ns.baseAttr.flbas);
-        
+
         // 填充nsOptions
         nsInfo.nsOptions.flbas = ns.baseAttr.flbas;
         nsInfo.nsOptions.dps = ns.baseAttr.dps;
         nsInfo.nsOptions.anagrpid = ns.baseAttr.anagrpid;
         nsInfo.nsOptions.nvmsetid = ns.baseAttr.nvmsetid;
         nsInfo.nsOptions.nmic = ns.baseAttr.nmic ? 1 : 0;
-        
+
         // 填充customData
         memset_s(&nsInfo.customData, sizeof(nsInfo.customData), 0, sizeof(nsInfo.customData));
-        memcpy_s(&nsInfo.customData, sizeof(nsInfo.customData),
-                 ns.userData, std::min(sizeof(nsInfo.customData), sizeof(ns.userData)));
-        
+        memcpy_s(&nsInfo.customData, sizeof(nsInfo.customData), ns.userData,
+                 std::min(sizeof(nsInfo.customData), sizeof(ns.userData)));
+
         info.nameSpaces.push_back(nsInfo);
     }
 
@@ -698,7 +714,7 @@ void UbseSsuAdapterImpl::ConvertDevInfo(const DevInfoT& devInfo, UbseSsuDevInfo&
  * @param ssuInfoList [inout] 输入SSU物理设备的eid信息，返回的设备信息列表
  * @return 0表示成功，非0表示失败
  */
-uint32_t UbseSsuAdapterImpl::GetDevList(std::vector<UbseSsuDevInfo> &ssuInfoList)
+uint32_t UbseSsuAdapterImpl::GetDevList(std::vector<UbseSsuDevInfo>& ssuInfoList)
 {
     if (DlOpenLib() != UBSE_OK) {
         return UBSE_ERROR_MODULE_LOAD_FAILED;
@@ -719,8 +735,8 @@ uint32_t UbseSsuAdapterImpl::GetDevList(std::vector<UbseSsuDevInfo> &ssuInfoList
 
     // devInfoList大小需与devList一致（环境变量分支下可能与ssuInfoList大小不同）
     std::vector<DevInfoT> devInfoList(devList.size());
-    int acqRet = acquireDevInfo_(adminNqn.c_str(), devList.data(), static_cast<int>(devList.size()),
-                                 devInfoList.data());
+    int acqRet =
+        acquireDevInfo_(adminNqn.c_str(), devList.data(), static_cast<int>(devList.size()), devInfoList.data());
     if (acqRet != 0) {
         UBSE_LOG_ERROR << "acquire_dev_info failed, adminNqn=" << MaskNqn(adminNqn) << ", ret=" << acqRet;
         return UBSE_SSU_ERROR_ACQUIRE_DEV_INFO_FAILED;
@@ -740,7 +756,7 @@ uint32_t UbseSsuAdapterImpl::BuildNamespaceInfoForCreate(const UbseSsuDevNameSpa
                                                          DevNamespaceInfoT& nsInfo)
 {
     memset_s(&nsInfo, sizeof(nsInfo), 0, sizeof(nsInfo));
-    
+
     // EID必须是固定长度
     if (nameSpace.subSystem.eid.size() != EID_SIZE) {
         UBSE_LOG_ERROR << "Invalid EID length: " << nameSpace.subSystem.eid.size() << ", expected " << EID_SIZE;
@@ -769,8 +785,7 @@ uint32_t UbseSsuAdapterImpl::BuildNamespaceInfoForCreate(const UbseSsuDevNameSpa
         return UBSE_ERROR_INVAL;
     }
     memset_s(&nsInfo.devAddr.tgtEid.raw, EID_SIZE, 0, EID_SIZE);
-    memcpy_s(nsInfo.devAddr.tgtEid.raw, EID_SIZE,
-             nameSpace.subSystem.eid.c_str(), EID_SIZE);
+    memcpy_s(nsInfo.devAddr.tgtEid.raw, EID_SIZE, nameSpace.subSystem.eid.c_str(), EID_SIZE);
     // 按EID从环境变量SSU_NVME_SERVER_IP_LIST一次性查找IP和PORT（attach场景必需；
     // 查不到保持nullptr/0，由底层库处理）
     memset_s(nsInfo.devAddr.devIp, DEV_IP_SIZE, 0, DEV_IP_SIZE);
@@ -783,8 +798,8 @@ uint32_t UbseSsuAdapterImpl::BuildNamespaceInfoForCreate(const UbseSsuDevNameSpa
     }
     nsInfo.devAddr.useUb = false;
     memset_s(&nsInfo.devAddr.subNqn, SUBNQN_SIZE, 0, SUBNQN_SIZE);
-    strncpy_s(nsInfo.devAddr.subNqn, SUBNQN_SIZE,
-              nameSpace.subSystem.subNqn.c_str(), nameSpace.subSystem.subNqn.size());
+    strncpy_s(nsInfo.devAddr.subNqn, SUBNQN_SIZE, nameSpace.subSystem.subNqn.c_str(),
+              nameSpace.subSystem.subNqn.size());
 
     // 设置基础属性
     nsInfo.baseAttr.ncap = nameSpace.ncap;
@@ -796,15 +811,14 @@ uint32_t UbseSsuAdapterImpl::BuildNamespaceInfoForCreate(const UbseSsuDevNameSpa
     nsInfo.baseAttr.nmic = (nameSpace.nsOptions.nmic != 0);
 
     // 设置自定义数据
-    memcpy_s(nsInfo.userData, sizeof(nsInfo.userData),
-             &nameSpace.customData, sizeof(nameSpace.customData));
+    memcpy_s(nsInfo.userData, sizeof(nsInfo.userData), &nameSpace.customData, sizeof(nameSpace.customData));
     return UBSE_OK;
 }
 
 uint32_t UbseSsuAdapterImpl::BuildNamespaceInfoForBasic(const UbseSsuDevNameSpace& nameSpace, DevNamespaceInfoT& nsInfo)
 {
     memset_s(&nsInfo, sizeof(nsInfo), 0, sizeof(nsInfo));
-    
+
     // EID必须是固定长度
     if (nameSpace.subSystem.eid.size() != EID_SIZE) {
         UBSE_LOG_ERROR << "Invalid EID length: " << nameSpace.subSystem.eid.size() << ", expected " << EID_SIZE;
@@ -823,8 +837,7 @@ uint32_t UbseSsuAdapterImpl::BuildNamespaceInfoForBasic(const UbseSsuDevNameSpac
         return UBSE_ERROR_INVAL;
     }
     memset_s(&nsInfo.devAddr.tgtEid.raw, EID_SIZE, 0, EID_SIZE);
-    memcpy_s(nsInfo.devAddr.tgtEid.raw, EID_SIZE,
-             nameSpace.subSystem.eid.c_str(), EID_SIZE);
+    memcpy_s(nsInfo.devAddr.tgtEid.raw, EID_SIZE, nameSpace.subSystem.eid.c_str(), EID_SIZE);
     // 按EID从环境变量SSU_NVME_SERVER_IP_LIST一次性查找IP和PORT（attach场景必需；
     // 查不到保持空字符串/0，由底层库处理）
     memset_s(nsInfo.devAddr.devIp, DEV_IP_SIZE, 0, DEV_IP_SIZE);
@@ -838,8 +851,8 @@ uint32_t UbseSsuAdapterImpl::BuildNamespaceInfoForBasic(const UbseSsuDevNameSpac
     nsInfo.devAddr.useUb = false;
     // subNqn在attach/detach场景必需：attach用其执行nvme connect，detach用其查找本地nvme设备
     memset_s(&nsInfo.devAddr.subNqn, SUBNQN_SIZE, 0, SUBNQN_SIZE);
-    strncpy_s(nsInfo.devAddr.subNqn, SUBNQN_SIZE,
-              nameSpace.subSystem.subNqn.c_str(), nameSpace.subSystem.subNqn.size());
+    strncpy_s(nsInfo.devAddr.subNqn, SUBNQN_SIZE, nameSpace.subSystem.subNqn.c_str(),
+              nameSpace.subSystem.subNqn.size());
 
     // 设置namespaceId
     nsInfo.namespaceId = nameSpace.namespaceId;
@@ -881,10 +894,8 @@ uint32_t UbseSsuAdapterImpl::VerifyNamespaceUuid(const UbseSsuDevNameSpace& name
                 if (ns.uuid == nameSpace.uuid) {
                     return UBSE_OK;
                 }
-                UBSE_LOG_ERROR << "VerifyNamespaceUuid: UUID mismatch for namespaceId="
-                               << nameSpace.namespaceId
-                               << ", expected=" << BytesToHex(nameSpace.uuid)
-                               << ", actual=" << BytesToHex(ns.uuid);
+                UBSE_LOG_ERROR << "VerifyNamespaceUuid: UUID mismatch for namespaceId=" << nameSpace.namespaceId
+                               << ", expected=" << BytesToHex(nameSpace.uuid) << ", actual=" << BytesToHex(ns.uuid);
                 return UBSE_SSU_ERROR_NS_UUID_MISMATCH;
             }
         }
@@ -904,7 +915,7 @@ uint32_t UbseSsuAdapterImpl::VerifyNamespaceUuid(const UbseSsuDevNameSpace& name
  * @param nameSpace [inout] eid，guid，uuid，nsze，ncap，nsOptions，customData必填，返回namespaceId等信息
  * @return 0表示成功，非0表示失败
  */
-uint32_t UbseSsuAdapterImpl::CreateDevNameSpace(UbseSsuDevNameSpace &nameSpace)
+uint32_t UbseSsuAdapterImpl::CreateDevNameSpace(UbseSsuDevNameSpace& nameSpace)
 {
     if (DlOpenLib() != UBSE_OK) {
         return UBSE_ERROR_MODULE_LOAD_FAILED;
@@ -951,7 +962,7 @@ uint32_t UbseSsuAdapterImpl::CreateDevNameSpace(UbseSsuDevNameSpace &nameSpace)
  * @param nameSpace 要删除的命名空间信息，uuid用于防误删验证
  * @return 0表示成功，非0表示失败
  */
-uint32_t UbseSsuAdapterImpl::DeleteDevNameSpace(const UbseSsuDevNameSpace &nameSpace)
+uint32_t UbseSsuAdapterImpl::DeleteDevNameSpace(const UbseSsuDevNameSpace& nameSpace)
 {
     if (DlOpenLib() != UBSE_OK) {
         return UBSE_ERROR_MODULE_LOAD_FAILED;
@@ -996,7 +1007,7 @@ uint32_t UbseSsuAdapterImpl::DeleteDevNameSpace(const UbseSsuDevNameSpace &nameS
  * @param nameSpace 要attach的命名空间，uuid用于验证
  * @return 0表示成功，非0表示失败
  */
-uint32_t UbseSsuAdapterImpl::AttachDevNameSpace(const std::string &hostNqn, const UbseSsuDevNameSpace &nameSpace)
+uint32_t UbseSsuAdapterImpl::AttachDevNameSpace(const std::string& hostNqn, const UbseSsuDevNameSpace& nameSpace)
 {
     if (hostNqn.empty()) {
         UBSE_LOG_ERROR << "AttachDevNameSpace: hostNqn is empty";
@@ -1021,8 +1032,7 @@ uint32_t UbseSsuAdapterImpl::AttachDevNameSpace(const std::string &hostNqn, cons
 
     // VerifyNamespaceUuid需要调用GetDevList来验证，但agent侧不支持GetDevList，所以这里先不调用
 
-    UBSE_LOG_INFO << "Successfully attached namespace " << nameSpace.namespaceId
-                  << ", hostNqn=" << MaskNqn(hostNqn);
+    UBSE_LOG_INFO << "Successfully attached namespace " << nameSpace.namespaceId << ", hostNqn=" << MaskNqn(hostNqn);
     return UBSE_OK;
 }
 
@@ -1033,7 +1043,7 @@ uint32_t UbseSsuAdapterImpl::AttachDevNameSpace(const std::string &hostNqn, cons
  * @param nameSpace 要detach的命名空间
  * @return 0表示成功，非0表示失败
  */
-uint32_t UbseSsuAdapterImpl::DetachDevNameSpace(const std::string &hostNqn, const UbseSsuDevNameSpace &nameSpace)
+uint32_t UbseSsuAdapterImpl::DetachDevNameSpace(const std::string& hostNqn, const UbseSsuDevNameSpace& nameSpace)
 {
     if (hostNqn.empty()) {
         UBSE_LOG_ERROR << "DetachDevNameSpace: hostNqn is empty";
@@ -1056,13 +1066,11 @@ uint32_t UbseSsuAdapterImpl::DetachDevNameSpace(const std::string &hostNqn, cons
         return MapSsuErrToUbseErr(detachRet, UBSE_SSU_ERROR_DETACH_FAILED);
     }
 
-    UBSE_LOG_INFO << "Successfully detached namespace " << nameSpace.namespaceId
-                  << ", hostNqn=" << MaskNqn(hostNqn);
+    UBSE_LOG_INFO << "Successfully detached namespace " << nameSpace.namespaceId << ", hostNqn=" << MaskNqn(hostNqn);
     return UBSE_OK;
 }
 
-uint32_t UbseSsuAdapterImpl::AddNameSpaceAllowHost(const UbseSsuDevNameSpace &nameSpace,
-                                                   const std::string &hostNqn)
+uint32_t UbseSsuAdapterImpl::AddNameSpaceAllowHost(const UbseSsuDevNameSpace& nameSpace, const std::string& hostNqn)
 {
     if (hostNqn.empty()) {
         UBSE_LOG_ERROR << "AddNameSpaceAllowHost: hostNqn is empty";
@@ -1096,8 +1104,7 @@ uint32_t UbseSsuAdapterImpl::AddNameSpaceAllowHost(const UbseSsuDevNameSpace &na
     return UBSE_OK;
 }
 
-uint32_t UbseSsuAdapterImpl::RemoveNameSpaceAllowHost(const UbseSsuDevNameSpace &nameSpace,
-                                                      const std::string &hostNqn)
+uint32_t UbseSsuAdapterImpl::RemoveNameSpaceAllowHost(const UbseSsuDevNameSpace& nameSpace, const std::string& hostNqn)
 {
     if (hostNqn.empty()) {
         UBSE_LOG_ERROR << "RemoveNameSpaceAllowHost: hostNqn is empty";
@@ -1131,8 +1138,8 @@ uint32_t UbseSsuAdapterImpl::RemoveNameSpaceAllowHost(const UbseSsuDevNameSpace 
     return UBSE_OK;
 }
 
-uint32_t UbseSsuAdapterImpl::GetNameSpaceAllowHostList(const UbseSsuDevNameSpace &nameSpace,
-                                                       std::vector<std::string> &allowHostList)
+uint32_t UbseSsuAdapterImpl::GetNameSpaceAllowHostList(const UbseSsuDevNameSpace& nameSpace,
+                                                       std::vector<std::string>& allowHostList)
 {
     if (DlOpenLib() != UBSE_OK) {
         return UBSE_ERROR_MODULE_LOAD_FAILED;
@@ -1240,8 +1247,7 @@ uint32_t UbseSsuAdapterImpl::CreateLinearBlockDevice(const std::string& deviceNa
         }
         std::string vgOut;
         if (ExecWithSudo("vgremove -f " + vgName, vgOut) != UBSE_OK) {
-            UBSE_LOG_WARN << "Failed to vgremove " << vgName
-                          << " during LV create rollback, output=" << vgOut;
+            UBSE_LOG_WARN << "Failed to vgremove " << vgName << " during LV create rollback, output=" << vgOut;
         }
         RollbackCreatedPVs(createdPVs, "LV create rollback");
         return UBSE_SSU_ERROR_LV_CREATE_FAILED;
@@ -1250,8 +1256,7 @@ uint32_t UbseSsuAdapterImpl::CreateLinearBlockDevice(const std::string& deviceNa
     // 实际设备路径为 /dev/{vgName}/{deviceName}，在 /dev/ssu/ 下创建符号链接统一管理
     std::string actualPath = "/dev/" + vgName + "/" + deviceName;
     if (CreateSsuDevSymlink(deviceName, actualPath, devicePath) != UBSE_OK) {
-        UBSE_LOG_WARN << "Failed to create symlink for " << deviceName
-                      << ", rolling back LVM (vg=" << vgName << ")";
+        UBSE_LOG_WARN << "Failed to create symlink for " << deviceName << ", rolling back LVM (vg=" << vgName << ")";
         std::string lvOut;
         if (ExecWithSudo("lvremove -f " + vgName + "/" + deviceName, lvOut) != UBSE_OK) {
             UBSE_LOG_WARN << "Failed to lvremove " << vgName << "/" << deviceName
@@ -1259,8 +1264,7 @@ uint32_t UbseSsuAdapterImpl::CreateLinearBlockDevice(const std::string& deviceNa
         }
         std::string vgOut;
         if (ExecWithSudo("vgremove -f " + vgName, vgOut) != UBSE_OK) {
-            UBSE_LOG_WARN << "Failed to vgremove " << vgName
-                          << " during symlink rollback, output=" << vgOut;
+            UBSE_LOG_WARN << "Failed to vgremove " << vgName << " during symlink rollback, output=" << vgOut;
         }
         RollbackCreatedPVs(createdPVs, "symlink rollback");
         return UBSE_ERROR_IO;
@@ -1311,8 +1315,7 @@ uint32_t UbseSsuAdapterImpl::CreateStripedBlockDevice(const std::string& deviceN
 
     // 实际设备路径为 /dev/md/{deviceName}，在 /dev/ssu/ 下创建符号链接统一管理
     if (CreateSsuDevSymlink(deviceName, mdPath, devicePath) != UBSE_OK) {
-        UBSE_LOG_WARN << "Failed to create symlink for " << deviceName
-                      << ", rolling back mdadm device at " << mdPath;
+        UBSE_LOG_WARN << "Failed to create symlink for " << deviceName << ", rolling back mdadm device at " << mdPath;
         if (ExecWithSudo("mdadm --stop --force " + mdPath, output) != UBSE_OK) {
             UBSE_LOG_WARN << "Failed to stop md device " << mdPath << " during rollback, output=" << output;
         }
@@ -1340,10 +1343,9 @@ uint32_t UbseSsuAdapterImpl::CreateStripedBlockDevice(const std::string& deviceN
  * @param devicePath 输出参数，创建后的块设备路径
  * @return 0表示成功，非0表示失败
  */
-uint32_t UbseSsuAdapterImpl::CreateBlockDevice(const std::string &deviceName,
-                                               const std::vector<std::string> &devicePathList,
-                                               const UbseCreateBlockDeviceOptions &options,
-                                               std::string &devicePath)
+uint32_t UbseSsuAdapterImpl::CreateBlockDevice(const std::string& deviceName,
+                                               const std::vector<std::string>& devicePathList,
+                                               const UbseCreateBlockDeviceOptions& options, std::string& devicePath)
 {
     // deviceName 来源于 RPC 请求，属用户可控输入，会拼入 ExecWithSudo 的 shell 命令，
     // 必须先做白名单校验以防命令注入。
@@ -1379,7 +1381,7 @@ uint32_t UbseSsuAdapterImpl::CreateBlockDevice(const std::string &deviceName,
  * @param deviceName 要删除的块设备名称
  * @return 0表示成功，非0表示失败
  */
-uint32_t UbseSsuAdapterImpl::DeleteBlockDevice(const std::string &deviceName)
+uint32_t UbseSsuAdapterImpl::DeleteBlockDevice(const std::string& deviceName)
 {
     // deviceName 来源于 RPC 请求，会拼入 ExecWithSudo 的 shell 命令，先做白名单校验以防命令注入。
     if (!IsSafeDeviceName(deviceName)) {
@@ -1408,7 +1410,7 @@ uint32_t UbseSsuAdapterImpl::DeleteBlockDevice(const std::string &deviceName)
     return UBSE_OK;
 }
 
-uint32_t UbseSsuAdapterImpl::DeleteLvmBlockDevice(const std::string &deviceName, const std::string &vgName)
+uint32_t UbseSsuAdapterImpl::DeleteLvmBlockDevice(const std::string& deviceName, const std::string& vgName)
 {
     // 删除前先查询 VG 的成员盘列表。vgremove/lvremove 不会清除成员盘上的 PV 元数据，
     // 必须显式 pvremove，否则成员盘残留 LVM label/metadata，重启后 pvscan 可能重组 VG，
@@ -1447,8 +1449,7 @@ uint32_t UbseSsuAdapterImpl::DeleteLvmBlockDevice(const std::string &deviceName,
         // vgremove 失败说明 VG 仍存在（如残留 LV、metadata 损坏等）。此时不再执行
         // pvremove，否则会把 VG 变成无成员盘的"空壳 VG"，形成更难排查的不一致状态。
         // 返回错误让调用方知晓删除未完全成功，符号链接一并清理。
-        UBSE_LOG_ERROR << "Failed to vgremove " << vgName
-                       << " during delete, output=" << vgOut
+        UBSE_LOG_ERROR << "Failed to vgremove " << vgName << " during delete, output=" << vgOut
                        << ", LV already removed but VG metadata may remain";
         RemoveSsuDevSymlink(deviceName);
         return UBSE_SSU_ERROR_VG_REMOVE_FAILED;
@@ -1456,8 +1457,7 @@ uint32_t UbseSsuAdapterImpl::DeleteLvmBlockDevice(const std::string &deviceName,
     for (const auto& pv : memberPVs) {
         std::string pvOut;
         if (ExecWithSudo("pvremove -ff " + pv, pvOut) != UBSE_OK) {
-            UBSE_LOG_WARN << "Failed to pvremove on " << pv
-                          << " during delete, output=" << pvOut;
+            UBSE_LOG_WARN << "Failed to pvremove on " << pv << " during delete, output=" << pvOut;
         }
     }
     RemoveSsuDevSymlink(deviceName);
@@ -1465,7 +1465,7 @@ uint32_t UbseSsuAdapterImpl::DeleteLvmBlockDevice(const std::string &deviceName,
     return UBSE_OK;
 }
 
-uint32_t UbseSsuAdapterImpl::DeleteMdBlockDevice(const std::string &deviceName, const std::string &mdDevicePath)
+uint32_t UbseSsuAdapterImpl::DeleteMdBlockDevice(const std::string& deviceName, const std::string& mdDevicePath)
 {
     // stop 之前先用 --detail 查询成员盘列表，stop 后 --detail 不可用。
     // 成员盘路径来自 mdadm 输出（非 RPC 输入），但拼入 ExecWithSudo 前仍走 IsSafePath
@@ -1498,9 +1498,8 @@ uint32_t UbseSsuAdapterImpl::DeleteMdBlockDevice(const std::string &deviceName, 
     if (ExecWithSudo("mdadm --stop --force " + mdDevicePath, output) != UBSE_OK) {
         // stop 失败说明阵列仍在运行（成员盘仍在阵列中，zero-superblock 无意义），
         // 补充说明成员盘 superblock 尚未清理，便于运维判断残留状态。
-        UBSE_LOG_ERROR << "Failed to stop mdadm device " << mdDevicePath
-                       << ", member superblocks not cleaned (" << memberDevs.size()
-                       << " devices pending), output=" << output;
+        UBSE_LOG_ERROR << "Failed to stop mdadm device " << mdDevicePath << ", member superblocks not cleaned ("
+                       << memberDevs.size() << " devices pending), output=" << output;
         return UBSE_SSU_ERROR_MD_STOP_FAILED;
     }
     // stop 仅卸载阵列运行态，成员盘 superblock 仍残留，必须 zero-superblock 彻底清理，
@@ -1508,8 +1507,7 @@ uint32_t UbseSsuAdapterImpl::DeleteMdBlockDevice(const std::string &deviceName, 
     for (const auto& dev : memberDevs) {
         std::string zeroOut;
         if (ExecWithSudo("mdadm --zero-superblock " + dev, zeroOut) != UBSE_OK) {
-            UBSE_LOG_WARN << "Failed to zero superblock on " << dev
-                          << " during delete, output=" << zeroOut;
+            UBSE_LOG_WARN << "Failed to zero superblock on " << dev << " during delete, output=" << zeroOut;
         }
     }
     RemoveSsuDevSymlink(deviceName);
@@ -1547,8 +1545,7 @@ int UbseSsuAdapterImpl::LvmMetadataResidual(const std::string& vgName)
     }
     std::string pvsOutput;
     if (ExecWithSudo("pvs --noheadings -o pv_name -S vg_name=" + vgName, pvsOutput) != UBSE_OK) {
-        UBSE_LOG_ERROR << "LvmMetadataResidual: pvs query failed, vg=" << vgName
-                       << ", output=" << pvsOutput;
+        UBSE_LOG_ERROR << "LvmMetadataResidual: pvs query failed, vg=" << vgName << ", output=" << pvsOutput;
         return -1; // 探测失败：上层应返回错误并允许重试，禁止降级 Create
     }
     // 输出非空（至少一行非空白）说明有 PV 关联到该 VG
@@ -1557,8 +1554,7 @@ int UbseSsuAdapterImpl::LvmMetadataResidual(const std::string& vgName)
     while (std::getline(iss, line)) {
         if (line.find_first_not_of(" \t\r\n") != std::string::npos) {
             // 找到非空白行说明有 PV 关联到该 VG
-            UBSE_LOG_INFO << "LvmMetadataResidual: PV metadata residual found, dev=" << line
-                          << ", vg=" << vgName;
+            UBSE_LOG_INFO << "LvmMetadataResidual: PV metadata residual found, dev=" << line << ", vg=" << vgName;
             return 1;
         }
     }
@@ -1574,8 +1570,7 @@ int UbseSsuAdapterImpl::MdMetadataResidual(const std::string& deviceName)
     std::string output;
     // --scan 扫描所有块设备的 md superblock；--verbose 输出每阵列的详细信息含 name 字段
     if (ExecWithSudo("mdadm --examine --scan --verbose", output) != UBSE_OK) {
-        UBSE_LOG_ERROR << "MdMetadataResidual: mdadm --examine failed, dev=" << deviceName
-                       << ", output=" << output;
+        UBSE_LOG_ERROR << "MdMetadataResidual: mdadm --examine failed, dev=" << deviceName << ", output=" << output;
         return -1; // 探测失败：上层应返回错误并允许重试，禁止降级 Create
     }
     // mdadm --examine --scan --verbose 输出格式：
@@ -1656,8 +1651,7 @@ uint32_t UbseSsuAdapterImpl::AssembleLvmBlockDevice(const std::string& deviceNam
         // 兜底尝试 /dev/mapper 路径，仍不存在则视为激活异常，不创建断链
         lvPath = "/dev/mapper/" + vgName + "-" + deviceName;
         if (!g_file_test(lvPath.c_str(), G_FILE_TEST_EXISTS)) {
-            UBSE_LOG_ERROR << "AssembleLvmBlockDevice: LV device node missing after vgchange -ay, dev="
-                           << deviceName;
+            UBSE_LOG_ERROR << "AssembleLvmBlockDevice: LV device node missing after vgchange -ay, dev=" << deviceName;
             return UBSE_SSU_ERROR_BLOCK_DEVICE_ASSEMBLE_FAILED;
         }
     }
@@ -1725,11 +1719,10 @@ uint32_t UbseSsuAdapterImpl::AssembleMdBlockDevice(const std::string& deviceName
         // 幂等收敛：阵列已 active（可能是 udev 自动 assemble 或上次 Assemble 成功后未清理链接）。
         // mdadm 输出 "is already active" 或 "already in use" 时退出码非 0，但目标状态已达成，
         // 只要目标 /dev/md/{name} 存在即视为成功。
-        if (output.find("already active") != std::string::npos ||
-            output.find("already in use") != std::string::npos) {
+        if (output.find("already active") != std::string::npos || output.find("already in use") != std::string::npos) {
             if (g_file_test(mdDevicePath.c_str(), G_FILE_TEST_EXISTS)) {
-                UBSE_LOG_INFO << "AssembleMdBlockDevice: array already active, treat as success, dev="
-                              << deviceName << ", output=" << output;
+                UBSE_LOG_INFO << "AssembleMdBlockDevice: array already active, treat as success, dev=" << deviceName
+                              << ", output=" << output;
                 assembled = true;
                 break;
             }
@@ -1744,8 +1737,7 @@ uint32_t UbseSsuAdapterImpl::AssembleMdBlockDevice(const std::string& deviceName
         std::string scanCmd = "mdadm --assemble --scan " + mdDevicePath;
         if (ExecWithSudo(scanCmd, scanOut) != UBSE_OK) {
             UBSE_LOG_ERROR << "AssembleMdBlockDevice: mdadm --assemble failed after " << maxAssembleRetries
-                           << " retries, dev=" << deviceName
-                           << ", output=" << output << ", scanOut=" << scanOut;
+                           << " retries, dev=" << deviceName << ", output=" << output << ", scanOut=" << scanOut;
             return UBSE_SSU_ERROR_BLOCK_DEVICE_ASSEMBLE_FAILED;
         }
     }
@@ -1799,8 +1791,7 @@ int UbseSsuAdapterImpl::ProbeBlockDevice(const std::string& deviceName, UbseSsuA
 
 uint32_t UbseSsuAdapterImpl::AssembleBlockDevice(const std::string& deviceName,
                                                  const std::vector<std::string>& devicePathList,
-                                                 std::string& devicePath,
-                                                 UbseSsuAddressingType addressingType)
+                                                 std::string& devicePath, UbseSsuAddressingType addressingType)
 {
     if (!IsSafeDeviceName(deviceName)) {
         UBSE_LOG_ERROR << "AssembleBlockDevice: invalid deviceName: " << deviceName;

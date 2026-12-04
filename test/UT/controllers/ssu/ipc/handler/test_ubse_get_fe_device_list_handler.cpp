@@ -5,8 +5,8 @@
 
 #include <cstring>
 
-#include "test_ubse_ssu_ipc_helper.h"
 #include "ubse_get_fe_device_list_handler.h"
+#include "test_ubse_ssu_ipc_helper.h"
 
 namespace ubse::ssu::ipc::ut {
 
@@ -19,7 +19,10 @@ TEST_F(IpcTestFixture, GetFeDeviceList_NormalFlow)
     auto ctx = MakeContext();
     HandlerAccessor<UbseGetFeDeviceListHandler> handler;
     UbseSsuFe fe;
-    fe.slotId = 1; fe.chipId = 2; fe.dieId = 3; fe.pfeId = 4;
+    fe.slotId = 1;
+    fe.chipId = 2;
+    fe.dieId = 3;
+    fe.pfeId = 4;
     fe.pfeGuid = std::string(UBS_SSU_GUID_LENGTH, 'g');
     fe.vfeList = {};
     mockService->feList = {fe};

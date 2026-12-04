@@ -13,10 +13,8 @@
 #include "ubse_ssu_mount_ops.h"
 
 #include <unistd.h>
-#include <ctime>
 #include <cstring>
-#include "message/ubse_ssu_status_update_msg.h"
-#include "message/ubse_ssu_sync_resp_msg.h"
+#include <ctime>
 #include "ubse_com.h"
 #include "ubse_com_op_code.h"
 #include "ubse_election.h"
@@ -24,6 +22,8 @@
 #include "ubse_logger.h"
 #include "ubse_ssu_adapter_interface.h"
 #include "ubse_ssu_utils.h"
+#include "message/ubse_ssu_status_update_msg.h"
+#include "message/ubse_ssu_sync_resp_msg.h"
 
 namespace ubse::ssu::service {
 
@@ -38,8 +38,8 @@ using namespace ubse::com;
 UBSE_DEFINE_THIS_MODULE("ubse");
 
 // 查找设备中的命名空间，仅按 uuid 匹配
-const UbseSsuDevNameSpace *FindNsInDevice(const std::unordered_map<std::string, UbseSsuDevInfoPtr> &devMap,
-                                         const std::string &eid, const std::string &uuidStr)
+const UbseSsuDevNameSpace* FindNsInDevice(const std::unordered_map<std::string, UbseSsuDevInfoPtr>& devMap,
+                                          const std::string& eid, const std::string& uuidStr)
 {
     if (uuidStr.empty()) {
         return nullptr;
@@ -48,7 +48,7 @@ const UbseSsuDevNameSpace *FindNsInDevice(const std::unordered_map<std::string, 
     if (devIt == devMap.end()) {
         return nullptr;
     }
-    for (const auto &ns : devIt->second->nameSpaces) {
+    for (const auto& ns : devIt->second->nameSpaces) {
         // 缓存中 uuid 为 16 字节二进制，转换为标准格式（36字符带连字符）后与账本记录比对
         if (StrToUuid(ns.uuid) == uuidStr) {
             return &ns;
@@ -57,7 +57,7 @@ const UbseSsuDevNameSpace *FindNsInDevice(const std::unordered_map<std::string, 
     return nullptr;
 }
 
-std::string ResolveNqn(const std::string &nqn, const char *defaultNqn)
+std::string ResolveNqn(const std::string& nqn, const char* defaultNqn)
 {
     if (!nqn.empty()) {
         return nqn;
@@ -70,8 +70,8 @@ std::string ResolveNqn(const std::string &nqn, const char *defaultNqn)
 }
 
 // agent端attach/detach单个命名空间：使用master验证后返回的字段构造UbseSsuDevNameSpace并调用相应adapter接口
-static uint32_t AgentAttachDetachNs(bool isAttach, const UbseSsuNameSpaceInfo &nsInfo,
-                                    const UbseSsuNsVerifyInfo &verifyInfo, const std::string &nqn)
+static uint32_t AgentAttachDetachNs(bool isAttach, const UbseSsuNameSpaceInfo& nsInfo,
+                                    const UbseSsuNsVerifyInfo& verifyInfo, const std::string& nqn)
 {
     UbseSsuDevNameSpace nameSpace{};
     nameSpace.namespaceId = nsInfo.namespaceId;
@@ -95,26 +95,27 @@ static uint32_t AgentAttachDetachNs(bool isAttach, const UbseSsuNameSpaceInfo &n
 }
 
 // agent端attach单个命名空间
-uint32_t AgentAttachNs(const UbseSsuNameSpaceInfo &nsInfo, const UbseSsuNsVerifyInfo &verifyInfo,
-                       const std::string &nqn)
+uint32_t AgentAttachNs(const UbseSsuNameSpaceInfo& nsInfo, const UbseSsuNsVerifyInfo& verifyInfo,
+                       const std::string& nqn)
 {
     return AgentAttachDetachNs(true, nsInfo, verifyInfo, nqn);
 }
 
 // agent端detach单个命名空间
-uint32_t AgentDetachNs(const UbseSsuNameSpaceInfo &nsInfo, const UbseSsuNsVerifyInfo &verifyInfo,
-                       const std::string &nqn)
+uint32_t AgentDetachNs(const UbseSsuNameSpaceInfo& nsInfo, const UbseSsuNsVerifyInfo& verifyInfo,
+                       const std::string& nqn)
 {
     return AgentAttachDetachNs(false, nsInfo, verifyInfo, nqn);
 }
 
-uint32_t SetupBlockDeviceWithProbe(const std::string &tag, const std::string &reqDevName,
-                                   const std::string &ledgerDevName, const std::vector<std::string> &nsDevPaths,
-                                   const UbseCreateBlockDeviceOptions &options, std::string &devPath)
+uint32_t SetupBlockDeviceWithProbe(const std::string& tag, const std::string& reqDevName,
+                                   const std::string& ledgerDevName, const std::vector<std::string>& nsDevPaths,
+                                   const UbseCreateBlockDeviceOptions& options, std::string& devPath)
 {
     // 首次挂载（账本无记录）：直接 Create，无需 Probe
     if (ledgerDevName.empty()) {
-        uint32_t ret = UbseSsuAdapterInterface::GetInstance().CreateBlockDevice(reqDevName, nsDevPaths, options, devPath);
+        uint32_t ret =
+            UbseSsuAdapterInterface::GetInstance().CreateBlockDevice(reqDevName, nsDevPaths, options, devPath);
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << tag << ": CreateBlockDevice failed, devName=" << reqDevName << ", ret=" << ret;
             if (!reqDevName.empty()) {
@@ -129,15 +130,15 @@ uint32_t SetupBlockDeviceWithProbe(const std::string &tag, const std::string &re
     int probeResult = UbseSsuAdapterInterface::GetInstance().ProbeBlockDevice(ledgerDevName, options.addressingType);
     if (probeResult < 0) {
         // 探测失败（命令执行异常），fail-closed：禁止降级 Create，避免破坏保留元数据
-        UBSE_LOG_ERROR << tag << ": ProbeBlockDevice failed, dev=" << ledgerDevName
-                       << ", probeResult=" << probeResult;
+        UBSE_LOG_ERROR << tag << ": ProbeBlockDevice failed, dev=" << ledgerDevName << ", probeResult=" << probeResult;
         return UBSE_SSU_ERROR_BLOCK_DEVICE_PROBE_FAILED;
     }
     if (probeResult == 0) {
         // 账本有记录但元数据已无残留：降级 Create（打 WARN，此场景数据已不可恢复）
         UBSE_LOG_WARN << tag << ": ledgerDevName=" << ledgerDevName
                       << " set but no metadata residual, fallback to CreateBlockDevice";
-        uint32_t ret = UbseSsuAdapterInterface::GetInstance().CreateBlockDevice(reqDevName, nsDevPaths, options, devPath);
+        uint32_t ret =
+            UbseSsuAdapterInterface::GetInstance().CreateBlockDevice(reqDevName, nsDevPaths, options, devPath);
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << tag << ": CreateBlockDevice failed, devName=" << reqDevName << ", ret=" << ret;
             if (!reqDevName.empty()) {
@@ -149,20 +150,19 @@ uint32_t SetupBlockDeviceWithProbe(const std::string &tag, const std::string &re
     }
     // probeResult == 1：元数据残留，走 Assemble 复用
     if (reqDevName != ledgerDevName) {
-        UBSE_LOG_ERROR << tag << ": devName mismatch, reqDevName=" << reqDevName
-                       << ", ledgerDevName=" << ledgerDevName;
+        UBSE_LOG_ERROR << tag << ": devName mismatch, reqDevName=" << reqDevName << ", ledgerDevName=" << ledgerDevName;
         return UBSE_ERR_INVALID_ARG;
     }
     return UbseSsuAdapterInterface::GetInstance().AssembleBlockDevice(ledgerDevName, nsDevPaths, devPath,
-                                                                     options.addressingType);
+                                                                      options.addressingType);
 }
 
 // ============ 重启恢复/对账原语 ============
 
 // 探测本地挂载是否全部就绪：所有 nsDevPath 存在，且（如有聚合块设备）/dev/ssu/{devName} 存在
-bool ProbeLocalMountReady(const UbseSsuAttachRecord &record)
+bool ProbeLocalMountReady(const UbseSsuAttachRecord& record)
 {
-    for (const auto &ns : record.nsList) {
+    for (const auto& ns : record.nsList) {
         if (access(ns.nsDevPath.c_str(), F_OK) != 0) {
             return false;
         }
@@ -178,7 +178,7 @@ bool ProbeLocalMountReady(const UbseSsuAttachRecord &record)
 // 幂等重挂：仅用本地记录字段回放底层原语，不经过verify RPC（账本可能尚未恢复，
 // 且alreadyAttached分支会短路导致不重挂）
 // 已存在的NS/聚合设备跳过；聚合设备经Probe决策Create/Assemble（委托SetupBlockDeviceWithProbe）
-uint32_t RemountLocal(const UbseSsuAttachRecord &record)
+uint32_t RemountLocal(const UbseSsuAttachRecord& record)
 {
     if (record.nsList.size() != record.nsVerifyList.size()) {
         UBSE_LOG_ERROR << "RemountLocal: nsList/nsVerifyList size mismatch, name=" << record.name;
@@ -187,7 +187,7 @@ uint32_t RemountLocal(const UbseSsuAttachRecord &record)
     std::vector<std::string> nsDevPaths;
     nsDevPaths.reserve(record.nsList.size());
     for (size_t i = 0; i < record.nsList.size(); ++i) {
-        const auto &ns = record.nsList[i];
+        const auto& ns = record.nsList[i];
         if (access(ns.nsDevPath.c_str(), F_OK) == 0) {
             // NS已挂载（进程重启、OS未重启场景），跳过
             nsDevPaths.push_back(ns.nsDevPath);
@@ -195,8 +195,8 @@ uint32_t RemountLocal(const UbseSsuAttachRecord &record)
         }
         auto ret = AgentAttachNs(ns, record.nsVerifyList[i], record.nqn);
         if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "RemountLocal: attach ns failed, name=" << record.name
-                           << ", nsId=" << ns.namespaceId << ", ret=" << ret;
+            UBSE_LOG_ERROR << "RemountLocal: attach ns failed, name=" << record.name << ", nsId=" << ns.namespaceId
+                           << ", ret=" << ret;
             return ret;
         }
         nsDevPaths.push_back(ns.nsDevPath);
@@ -208,10 +208,10 @@ uint32_t RemountLocal(const UbseSsuAttachRecord &record)
         // 组装前核验：全部NS设备节点必须在位才允许组装聚合设备。attach返回OK但设备节点
         // 尚未出现（udev竞态窗口）时对部分在位硬件发起组装（mdadm/LVM）有元数据互踩风险，
         // 本轮返回失败等下轮重试，不做部分组装
-        for (const auto &nsPath : nsDevPaths) {
+        for (const auto& nsPath : nsDevPaths) {
             if (access(nsPath.c_str(), F_OK) != 0) {
                 UBSE_LOG_WARN << "RemountLocal: ns dev node not visible yet, defer aggregate assembly, name="
-                               << record.name << ", nsPath=" << nsPath;
+                              << record.name << ", nsPath=" << nsPath;
                 return UBSE_SSU_ERROR_BLOCK_DEVICE_PROBE_FAILED;
             }
         }
@@ -224,7 +224,7 @@ uint32_t RemountLocal(const UbseSsuAttachRecord &record)
 
 // 自愈清理（RemountLocal反向）：master确认space已被free后清理本地残留挂载。
 // 单步失败仅记录日志不中断（DetachDevNameSpace/StopBlockDevice幂等，下次事件重试收敛）
-void CleanupLocalMount(const UbseSsuAttachRecord &record)
+void CleanupLocalMount(const UbseSsuAttachRecord& record)
 {
     if (record.nsList.size() != record.nsVerifyList.size()) {
         UBSE_LOG_ERROR << "CleanupLocalMount: nsList/nsVerifyList size mismatch, name=" << record.name;
@@ -247,9 +247,8 @@ void CleanupLocalMount(const UbseSsuAttachRecord &record)
 }
 
 // agent端发送SSU状态更新RPC请求到master节点
-uint32_t SendStatusUpdate(const std::string &requestName, UbseSsuNsState state,
-                          const std::string &devName, const std::string &nodeId,
-                          const std::string &resourceUuid)
+uint32_t SendStatusUpdate(const std::string& requestName, UbseSsuNsState state, const std::string& devName,
+                          const std::string& nodeId, const std::string& resourceUuid)
 {
     UbseRoleInfo masterInfo{};
     auto res = UbseGetMasterInfo(masterInfo);
@@ -281,9 +280,9 @@ uint32_t SendStatusUpdate(const std::string &requestName, UbseSsuNsState state,
 }
 
 // master以账本allocResult+collector缓存补齐完整挂载记录
-bool BuildRecordFromLedger(const UbseSsuLedgerEntry &entry,
-                           const std::unordered_map<std::string, UbseSsuDevInfoPtr> &devMap,
-                           UbseSsuAttachRecord &record)
+bool BuildRecordFromLedger(const UbseSsuLedgerEntry& entry,
+                           const std::unordered_map<std::string, UbseSsuDevInfoPtr>& devMap,
+                           UbseSsuAttachRecord& record)
 {
     record = UbseSsuAttachRecord{};
     record.name = entry.name;
@@ -293,22 +292,22 @@ bool BuildRecordFromLedger(const UbseSsuLedgerEntry &entry,
     record.devName = entry.devName;
     record.nsList = entry.allocResult.nameSpaceList;
     record.nsVerifyList.reserve(record.nsList.size());
-    for (const auto &ns : record.nsList) {
-        const auto *targetNs = FindNsInDevice(devMap, ns.tgtEid, ns.nsUuid);
+    for (const auto& ns : record.nsList) {
+        const auto* targetNs = FindNsInDevice(devMap, ns.tgtEid, ns.nsUuid);
         if (targetNs == nullptr) {
             UBSE_LOG_WARN << "BuildRecordFromLedger: ns not found in dev cache, name=" << entry.name
                           << ", eid=" << ns.tgtEid;
             return false; // 缓存缺失（采集抖动）：放弃本条，下轮重试
         }
         UbseSsuNsVerifyInfo verify;
-        verify.defaultNqn = std::string(
-            targetNs->customData.defaultNqn, strnlen(targetNs->customData.defaultNqn, UBSE_SSU_MAX_NQN_LENGTH));
+        verify.defaultNqn = std::string(targetNs->customData.defaultNqn,
+                                        strnlen(targetNs->customData.defaultNqn, UBSE_SSU_MAX_NQN_LENGTH));
         verify.jettyId = targetNs->subSystem.jettyId;
         verify.guid = targetNs->guid;
         record.nsVerifyList.emplace_back(std::move(verify));
         // identity从NS customData恢复（分配时写入，同空间NS一致）：
-        std::string userName(
-            targetNs->customData.userName, strnlen(targetNs->customData.userName, UBSE_SSU_MAX_USER_NAME_LENGTH));
+        std::string userName(targetNs->customData.userName,
+                             strnlen(targetNs->customData.userName, UBSE_SSU_MAX_USER_NAME_LENGTH));
         if (record.identity.userName.empty()) {
             record.identity.uid = targetNs->customData.uid;
             record.identity.userName = std::move(userName);
@@ -320,8 +319,8 @@ bool BuildRecordFromLedger(const UbseSsuLedgerEntry &entry,
     }
     if (record.strategy != UbseSsuAllocStrategy::NORMAL) {
         UbseCreateBlockDeviceOptions options;
-        options.addressingType = (record.strategy == UbseSsuAllocStrategy::STRIPED) ?
-                                     UbseSsuAddressingType::STRIPED : UbseSsuAddressingType::LINEAR;
+        options.addressingType = (record.strategy == UbseSsuAllocStrategy::STRIPED) ? UbseSsuAddressingType::STRIPED :
+                                                                                      UbseSsuAddressingType::LINEAR;
         record.blockDeviceOptions = options;
     }
     record.attachedAt = static_cast<int64_t>(time(nullptr));
@@ -334,24 +333,24 @@ bool BuildRecordFromLedger(const UbseSsuLedgerEntry &entry,
 }
 
 // 双向diff（以账本为准）生成单节点平账清单
-void DiffNodeMountSummary(const std::string &nodeId, const UbseSsuMountSummaryResp &summary,
-                          std::vector<UbseSsuReconcileItem> &items)
+void DiffNodeMountSummary(const std::string& nodeId, const UbseSsuMountSummaryResp& summary,
+                          std::vector<UbseSsuReconcileItem>& items)
 {
-    auto &ledger = UbseSsuDebtLedger::GetInstance();
-    std::unordered_map<std::string, std::vector<const UbseSsuMountSummaryItem *>> agentRecords;
-    for (const auto &item : summary.items) {
+    auto& ledger = UbseSsuDebtLedger::GetInstance();
+    std::unordered_map<std::string, std::vector<const UbseSsuMountSummaryItem*>> agentRecords;
+    for (const auto& item : summary.items) {
         agentRecords[item.name].push_back(&item);
     }
     // 复合键匹配agent记录：resourceUuid精确命中优先；兼容旧记录无uuid，
     // 仅在同名唯一记录时兜底；同名多uuid且有记录uuid不匹配视为无该条目的记录
-    auto findAgentRecord = [&agentRecords](const std::string &name,
-                                           const std::string &resourceUuid) -> const UbseSsuMountSummaryItem * {
+    auto findAgentRecord = [&agentRecords](const std::string& name,
+                                           const std::string& resourceUuid) -> const UbseSsuMountSummaryItem* {
         auto it = agentRecords.find(name);
         if (it == agentRecords.end()) {
             return nullptr;
         }
-        const auto &records = it->second;
-        for (const auto *rec : records) {
+        const auto& records = it->second;
+        for (const auto* rec : records) {
             if (rec->resourceUuid == resourceUuid) {
                 return rec;
             }
@@ -361,12 +360,12 @@ void DiffNodeMountSummary(const std::string &nodeId, const UbseSsuMountSummaryRe
         }
         return nullptr;
     };
-    for (const auto &entry : ledger.GetAll()) {
+    for (const auto& entry : ledger.GetAll()) {
         if (entry->state == UbseSsuNsState::FAULTED) {
             continue;
         }
         const bool expected = entry->attachNodes.count(nodeId) > 0;
-        const auto *agentItem = findAgentRecord(entry->name, entry->allocResult.resourceUuid);
+        const auto* agentItem = findAgentRecord(entry->name, entry->allocResult.resourceUuid);
         if (expected) {
             if (agentItem == nullptr) {
                 // 账本有、agent记录缺失/uuid不匹配（旧代残留）/未挂载：REMOUNT
@@ -405,8 +404,7 @@ void DiffNodeMountSummary(const std::string &nodeId, const UbseSsuMountSummaryRe
                 // stale残留（或已发生的双挂异常），REPORT会被attacher校验拒收形成死循环、
                 // 残留永不收敛——直接发CLEANUP让agent自愈清理（复用SPACE_NOT_FOUND清理语义）
                 UBSE_LOG_WARN << "MountReconcile: exclusive space owned by other node, cleanup stale mount, name="
-                              << entry->name << ", nodeId=" << nodeId
-                              << ", attacher=" << *entry->attachNodes.begin();
+                              << entry->name << ", nodeId=" << nodeId << ", attacher=" << *entry->attachNodes.begin();
                 item.action = UbseSsuReconcileAction::CLEANUP;
             } else {
                 // NORMAL多节点 或 独占但attachNodes为空（归属未知，存在attach完成到上报
@@ -424,13 +422,12 @@ void DiffNodeMountSummary(const std::string &nodeId, const UbseSsuMountSummaryRe
         // 仅uuid不属于账本任何条目（真旧代已free）才告警人工介入
         auto it = agentRecords.find(entry->name);
         if (it == agentRecords.end() || it->second.size() != 1 ||
-            it->second[0]->recordState != UbseSsuAttachRecordState::ATTACHED ||
-            it->second[0]->resourceUuid.empty() ||
+            it->second[0]->recordState != UbseSsuAttachRecordState::ATTACHED || it->second[0]->resourceUuid.empty() ||
             it->second[0]->resourceUuid == entry->allocResult.resourceUuid) {
             continue;
         }
         bool uuidTracked = false;
-        for (const auto &sameNameEntry : ledger.GetByName(entry->name)) {
+        for (const auto& sameNameEntry : ledger.GetByName(entry->name)) {
             if (sameNameEntry->allocResult.resourceUuid == it->second[0]->resourceUuid) {
                 uuidTracked = true;
                 break;
@@ -444,8 +441,8 @@ void DiffNodeMountSummary(const std::string &nodeId, const UbseSsuMountSummaryRe
                        << ", ledgerUuid=" << entry->allocResult.resourceUuid;
     }
     // agent有记录而账本无该空间（已free）：CLEANUP
-    for (const auto &[name, records] : agentRecords) {
-        for (const auto *agentItem : records) {
+    for (const auto& [name, records] : agentRecords) {
+        for (const auto* agentItem : records) {
             if (agentItem->recordState == UbseSsuAttachRecordState::PENDING) {
                 continue;
             }

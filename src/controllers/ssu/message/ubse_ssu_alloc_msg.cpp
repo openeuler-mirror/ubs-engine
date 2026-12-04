@@ -23,44 +23,42 @@ using namespace ubse::serial;
 
 UBSE_DEFINE_THIS_MODULE("ubse");
 
-UbseSsuAllocReqMsg::UbseSsuAllocReqMsg(const std::string &requestId, const std::string &requestNodeId,
-    const UbseSsuAllocIdentityInfo &identity, const UbseSsuAllocSpaceReq &req)
+UbseSsuAllocReqMsg::UbseSsuAllocReqMsg(const std::string& requestId, const std::string& requestNodeId,
+                                       const UbseSsuAllocIdentityInfo& identity, const UbseSsuAllocSpaceReq& req)
     : req_{requestId, requestNodeId, identity, req}
 {
 }
 
-const UbseSsuAllocReq &UbseSsuAllocReqMsg::GetAllocRequest() const
+const UbseSsuAllocReq& UbseSsuAllocReqMsg::GetAllocRequest() const
 {
     return req_;
 }
 
-const UbseSsuAllocResp &UbseSsuAllocRespMsg::GetSsuAllocResp() const
+const UbseSsuAllocResp& UbseSsuAllocRespMsg::GetSsuAllocResp() const
 {
     return resp_;
 }
 
-UbseSerialization &operator<<(UbseSerialization &serializer, const UbseSsuNameSpaceInfo &info)
+UbseSerialization& operator<<(UbseSerialization& serializer, const UbseSsuNameSpaceInfo& info)
 {
-    serializer << info.tgtEid << info.tgtNqn << info.nsUuid << info.namespaceId
-               << info.nsDevPath << info.nsSize << enum_v(info.lbaFormat)
-               << info.allowHostNqnList;
+    serializer << info.tgtEid << info.tgtNqn << info.nsUuid << info.namespaceId << info.nsDevPath << info.nsSize
+               << enum_v(info.lbaFormat) << info.allowHostNqnList;
     return serializer;
 }
 
-UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuNameSpaceInfo &info)
+UbseDeSerialization& operator>>(UbseDeSerialization& deserializer, UbseSsuNameSpaceInfo& info)
 {
-    deserializer >> info.tgtEid >> info.tgtNqn >> info.nsUuid >> info.namespaceId
-                 >> info.nsDevPath >> info.nsSize >> enum_v(info.lbaFormat)
-                 >> info.allowHostNqnList;
+    deserializer >> info.tgtEid >> info.tgtNqn >> info.nsUuid >> info.namespaceId >> info.nsDevPath >> info.nsSize >>
+        enum_v(info.lbaFormat) >> info.allowHostNqnList;
     return deserializer;
 }
 
-UbseSerialization &operator<<(UbseSerialization &serializer, const UbseSsuAllocResult &result)
+UbseSerialization& operator<<(UbseSerialization& serializer, const UbseSsuAllocResult& result)
 {
     serializer << result.name;
     uint32_t size = result.nameSpaceList.size();
     serializer << size << enum_v(result.strategy);
-    for (const auto &ns : result.nameSpaceList) {
+    for (const auto& ns : result.nameSpaceList) {
         serializer << ns;
     }
     // 尾部追加字段（现有惯例）：分配唯一标识，脑裂合并后区分同名多次分配
@@ -68,7 +66,7 @@ UbseSerialization &operator<<(UbseSerialization &serializer, const UbseSsuAllocR
     return serializer;
 }
 
-UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuAllocResult &result)
+UbseDeSerialization& operator>>(UbseDeSerialization& deserializer, UbseSsuAllocResult& result)
 {
     deserializer >> result.name;
     uint32_t size = 0;
@@ -96,7 +94,7 @@ UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuAllocR
     return deserializer;
 }
 
-uint32_t UbseSsuAllocReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuAllocReqMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << req_.requestId << req_.requestNodeId;
@@ -114,7 +112,7 @@ uint32_t UbseSsuAllocReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint3
     return UBSE_OK;
 }
 
-uint32_t UbseSsuAllocReqMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuAllocReqMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> req_.requestId >> req_.requestNodeId;
@@ -130,11 +128,9 @@ uint32_t UbseSsuAllocReqMsg::Deserialize(const uint8_t *data, uint32_t size)
     return UBSE_OK;
 }
 
-UbseSsuAllocRespMsg::UbseSsuAllocRespMsg(const UbseSsuAllocResp &resp) : resp_(resp)
-{
-}
+UbseSsuAllocRespMsg::UbseSsuAllocRespMsg(const UbseSsuAllocResp& resp) : resp_(resp) {}
 
-uint32_t UbseSsuAllocRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuAllocRespMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << resp_.requestId;
@@ -150,7 +146,7 @@ uint32_t UbseSsuAllocRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint
     return UBSE_OK;
 }
 
-uint32_t UbseSsuAllocRespMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuAllocRespMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> resp_.requestId >> resp_.errorCode;

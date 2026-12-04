@@ -13,18 +13,6 @@
 #include "ubse_ssu_rpc_processor.h"
 
 #include <string>
-#include "debt/ubse_ssu_debt_ledger.h"
-#include "framework/misc/ubse_future_mgr.h"
-#include "message/ubse_ssu_alloc_msg.h"
-#include "message/ubse_ssu_attach_detach_verify_msg.h"
-#include "message/ubse_ssu_free_msg.h"
-#include "message/ubse_ssu_mount_reconcile_msg.h"
-#include "message/ubse_ssu_perm_msg.h"
-#include "message/ubse_ssu_query_verify_msg.h"
-#include "message/ubse_ssu_status_update_msg.h"
-#include "message/ubse_ssu_sync_resp_msg.h"
-#include "framework/misc/ubse_logging_lock_guard.h"
-#include "trace_context.h"
 #include "ubse_com.h"
 #include "ubse_com_op_code.h"
 #include "ubse_election.h"
@@ -35,6 +23,18 @@
 #include "ubse_ssu_reconcile_state.h"
 #include "ubse_ssu_service_imp.h"
 #include "ubse_ssu_utils.h"
+#include "debt/ubse_ssu_debt_ledger.h"
+#include "framework/misc/ubse_future_mgr.h"
+#include "framework/misc/ubse_logging_lock_guard.h"
+#include "message/ubse_ssu_alloc_msg.h"
+#include "message/ubse_ssu_attach_detach_verify_msg.h"
+#include "message/ubse_ssu_free_msg.h"
+#include "message/ubse_ssu_mount_reconcile_msg.h"
+#include "message/ubse_ssu_perm_msg.h"
+#include "message/ubse_ssu_query_verify_msg.h"
+#include "message/ubse_ssu_status_update_msg.h"
+#include "message/ubse_ssu_sync_resp_msg.h"
+#include "trace_context.h"
 
 namespace ubse::ssu::controller {
 
@@ -50,7 +50,7 @@ using namespace ubse::ssu::debt;
 UBSE_DEFINE_THIS_MODULE("ubse");
 
 // 向agent端发送SSU分配响应
-static void SendSsuAllocRespToAgent(const std::string &agentNodeId, const UbseSsuAllocResp &resp)
+static void SendSsuAllocRespToAgent(const std::string& agentNodeId, const UbseSsuAllocResp& resp)
 {
     auto endpoint = UbseRpcEndpointFactory::GetRpcEndpoint(static_cast<uint16_t>(UbseModuleCode::UBSE_SSU),
                                                            static_cast<uint16_t>(UbseSsuOpCode::UBSE_SSU_ALLOC_RESP));
@@ -67,7 +67,7 @@ static void SendSsuAllocRespToAgent(const std::string &agentNodeId, const UbseSs
 }
 
 // 构建SSU分配失败响应
-static UbseSsuAllocResp BuildErrorResp(const std::string &requestId, uint32_t errorCode)
+static UbseSsuAllocResp BuildErrorResp(const std::string& requestId, uint32_t errorCode)
 {
     UbseSsuAllocResp resp;
     resp.requestId = requestId;
@@ -77,14 +77,14 @@ static UbseSsuAllocResp BuildErrorResp(const std::string &requestId, uint32_t er
 }
 
 // 为同步RPC构造回复，防止sender端框架层阻塞等待
-static void SetReplySyncResp(std::unique_ptr<UbseRpcMessage> &resp, uint32_t errorCode = UBSE_OK)
+static void SetReplySyncResp(std::unique_ptr<UbseRpcMessage>& resp, uint32_t errorCode = UBSE_OK)
 {
     auto respMsg = std::make_unique<ubse::ssu::message::UbseSsuSyncRespMsg>(errorCode);
     resp = std::move(respMsg);
 }
 
 // handler: master端处理来自agent端的SSU分配请求
-static void HandleAllocReqReceiver(const uint8_t *reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleAllocReqReceiver(const uint8_t* reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage>& resp)
 {
     UbseSsuAllocReqMsg request;
     if (request.Deserialize(reqData, reqSize) != UBSE_OK) {
@@ -123,7 +123,7 @@ static void HandleAllocReqReceiver(const uint8_t *reqData, uint32_t reqSize, std
     {
         // per-name锁保证查重+预置入账的原子性：复合键下不同uuid的Put不再互斥，须显式查重
         ubse::utils::UbseLoggingLockGuard nameLock(entry.name);
-        auto &ledger = UbseSsuDebtLedger::GetInstance();
+        auto& ledger = UbseSsuDebtLedger::GetInstance();
         if (!ledger.GetByName(entry.name).empty()) {
             UBSE_LOG_ERROR << "AllocReq: ledger entry already exists, reject duplicate alloc: name="
                            << allocRpcReq.allocReq.name;
@@ -145,16 +145,16 @@ static void HandleAllocReqReceiver(const uint8_t *reqData, uint32_t reqSize, std
                        requestNodeId = std::move(requestNodeId), traceId = std::move(traceId),
                        resourceUuid = std::move(resourceUuid)]() {
         TraceContext::SetTraceId(traceId);
-        auto &controller = UbseSsuServiceImp::GetInstance();
+        auto& controller = UbseSsuServiceImp::GetInstance();
         UbseSsuAllocResult result;
         auto ret = controller.AllocSpace(allocRpcReq.allocReq, allocRpcReq.identityInfo, result);
         UbseSsuAllocResp respData;
         if (ret == UBSE_OK) {
             if (!UbseSsuDebtLedger::GetInstance().Modify(allocRpcReq.allocReq.name, resourceUuid,
-                                                         [&result](UbseSsuLedgerEntry &e) {
-                    e.state = UbseSsuNsState::CREATED;
-                    e.allocResult = result;
-                })) {
+                                                         [&result](UbseSsuLedgerEntry& e) {
+                                                             e.state = UbseSsuNsState::CREATED;
+                                                             e.allocResult = result;
+                                                         })) {
                 UBSE_LOG_ERROR << "AllocReq: ledger entry not found after alloc success: name="
                                << allocRpcReq.allocReq.name;
             }
@@ -177,7 +177,7 @@ static void HandleAllocReqReceiver(const uint8_t *reqData, uint32_t reqSize, std
 }
 
 // handler: agent端处理SSU分配响应
-static void HandleAllocRespReceiver(const uint8_t *reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleAllocRespReceiver(const uint8_t* reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage>& resp)
 {
     UbseSsuAllocRespMsg response;
     if (response.Deserialize(reqData, reqSize) != UBSE_OK) {
@@ -223,7 +223,7 @@ static bool IsStatusTransitionValid(UbseSsuNsState from, UbseSsuNsState to)
 
 // NORMAL策略多节点共挂：对账式处理节点级上报。
 // 返回true表示已消化该上报（账本被修改）；false表示拒收（nodeId缺失/状态非法/不支持的上报类型）
-static bool ApplyPerNodeReconcile(UbseSsuLedgerEntry &e, const UbseSsuStatusUpdateReq &statusReq)
+static bool ApplyPerNodeReconcile(UbseSsuLedgerEntry& e, const UbseSsuStatusUpdateReq& statusReq)
 {
     if (statusReq.nodeId.empty()) {
         // nodeId是per-node对账的主键，缺失时拒收（agent端必传，属防御）
@@ -254,15 +254,15 @@ static bool ApplyPerNodeReconcile(UbseSsuLedgerEntry &e, const UbseSsuStatusUpda
             e.state = UbseSsuNsState::CREATED;
         }
     } else {
-        UBSE_LOG_WARN << "StatusUpdate: unsupported state for per-node reconcile, name="
-                      << statusReq.requestName << ", state=" << static_cast<int>(statusReq.state);
+        UBSE_LOG_WARN << "StatusUpdate: unsupported state for per-node reconcile, name=" << statusReq.requestName
+                      << ", state=" << static_cast<int>(statusReq.state);
         return false;
     }
     return true;
 }
 
 // handler: master端处理来自agent端的SSU状态更新请求，更新账本
-static void HandleStatusReceiver(const uint8_t *reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleStatusReceiver(const uint8_t* reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage>& resp)
 {
     UbseSsuStatusReqMsg request;
     if (request.Deserialize(reqData, reqSize) != UBSE_OK) {
@@ -297,59 +297,60 @@ static void HandleStatusReceiver(const uint8_t *reqData, uint32_t reqSize, std::
         }
         resourceUuid = entries.empty() || entries[0] == nullptr ? "" : entries[0]->allocResult.resourceUuid;
     }
-    if (!UbseSsuDebtLedger::GetInstance().Modify(statusReq.requestName, resourceUuid,
-        [&statusReq, &modified, &fromState, &rejectCode](UbseSsuLedgerEntry &e) {
-            fromState = e.state;
-            // 设备故障拦截：FAULTED空间的状态上报一律拒收，
-            // 防止故障期间的上报覆盖FAULTED状态掩盖告警；设备恢复由collector对账回正后
-            // 重报再收敛（agent侧有重试/运营对账兜底）
-            if (e.state == UbseSsuNsState::FAULTED) {
-                UBSE_LOG_WARN << "StatusUpdate: space faulted, report rejected, name=" << statusReq.requestName
-                              << ", reporter=" << statusReq.nodeId;
-                rejectCode = UBSE_SSU_ERROR_SPACE_FAULTED;
-                return;
-            }
-            // NORMAL多节点共挂 ：对账式处理节点级上报。
-            if (e.allocReq.strategy == UbseSsuAllocStrategy::NORMAL) {
-                modified = ApplyPerNodeReconcile(e, statusReq);
-                return;
-            }
-            // LINEAR/STRIPED独占挂载：保持原有空间级状态机，并按上报nodeId维护attachNodes（attacher记录，至多1个元素），
-            // 供verify强校验当前节点是否为attacher
-            // 重报污染防护：ATTACHED上报时attachNodes已含其他节点
-            // → 拒收（恢复窗口双重挂载的最后防线），维持attacher单节点不变式
-            if (statusReq.state == UbseSsuNsState::ATTACHED && !e.attachNodes.empty()
-                && e.attachNodes.count(statusReq.nodeId) == 0) {
-                UBSE_LOG_WARN << "StatusUpdate: attacher mismatch report rejected, name=" << statusReq.requestName
-                              << ", reporter=" << statusReq.nodeId
-                              << ", attacher=" << *e.attachNodes.begin();
-                rejectCode = UBSE_SSU_ERROR_ATTACHER_MISMATCH;
-                return;
-            }
-            if (!IsStatusTransitionValid(e.state, statusReq.state)) {
-                UBSE_LOG_WARN << "StatusUpdate: invalid state transition, name=" << statusReq.requestName
-                              << ", from=" << static_cast<int>(e.state) << ", to=" << static_cast<int>(statusReq.state);
-                return;
-            }
-            e.state = statusReq.state;
-            if (statusReq.state == UbseSsuNsState::ATTACHED) {
-                e.attachNodes.insert(statusReq.nodeId);
-            } else if (statusReq.state == UbseSsuNsState::CREATED) {
-                e.attachNodes.erase(statusReq.nodeId);
-            }
-            // 同步上报的聚合块设备名（attach成功时由agent携带，非空才覆盖）。
-            // 上报值会拼接为/dev/ssu/{devName}路径，需过白名单校验防路径穿越（agent为可信节点，属纵深防御）。
-            // detach（state==CREATED）后聚合块设备仅 Stop 保留元数据，devName 不再清空，
-            // 供 re-attach 时 Probe + Assemble 复用；attach 失败回退时 devName 为空保持不变。
-            if (statusReq.state == UbseSsuNsState::ATTACHED) {
-                if (!statusReq.devName.empty() && ubse::ssu::utils::IsValidDevName(statusReq.devName)) {
-                    e.devName = statusReq.devName;
-                } else if (!statusReq.devName.empty()) {
-                    UBSE_LOG_WARN << "StatusUpdate: invalid devName ignored, name=" << statusReq.requestName;
+    if (!UbseSsuDebtLedger::GetInstance().Modify(
+            statusReq.requestName, resourceUuid,
+            [&statusReq, &modified, &fromState, &rejectCode](UbseSsuLedgerEntry& e) {
+                fromState = e.state;
+                // 设备故障拦截：FAULTED空间的状态上报一律拒收，
+                // 防止故障期间的上报覆盖FAULTED状态掩盖告警；设备恢复由collector对账回正后
+                // 重报再收敛（agent侧有重试/运营对账兜底）
+                if (e.state == UbseSsuNsState::FAULTED) {
+                    UBSE_LOG_WARN << "StatusUpdate: space faulted, report rejected, name=" << statusReq.requestName
+                                  << ", reporter=" << statusReq.nodeId;
+                    rejectCode = UBSE_SSU_ERROR_SPACE_FAULTED;
+                    return;
                 }
-            }
-            modified = true;
-        })) {
+                // NORMAL多节点共挂 ：对账式处理节点级上报。
+                if (e.allocReq.strategy == UbseSsuAllocStrategy::NORMAL) {
+                    modified = ApplyPerNodeReconcile(e, statusReq);
+                    return;
+                }
+                // LINEAR/STRIPED独占挂载：保持原有空间级状态机，并按上报nodeId维护attachNodes（attacher记录，至多1个元素），
+                // 供verify强校验当前节点是否为attacher
+                // 重报污染防护：ATTACHED上报时attachNodes已含其他节点
+                // → 拒收（恢复窗口双重挂载的最后防线），维持attacher单节点不变式
+                if (statusReq.state == UbseSsuNsState::ATTACHED && !e.attachNodes.empty() &&
+                    e.attachNodes.count(statusReq.nodeId) == 0) {
+                    UBSE_LOG_WARN << "StatusUpdate: attacher mismatch report rejected, name=" << statusReq.requestName
+                                  << ", reporter=" << statusReq.nodeId << ", attacher=" << *e.attachNodes.begin();
+                    rejectCode = UBSE_SSU_ERROR_ATTACHER_MISMATCH;
+                    return;
+                }
+                if (!IsStatusTransitionValid(e.state, statusReq.state)) {
+                    UBSE_LOG_WARN << "StatusUpdate: invalid state transition, name=" << statusReq.requestName
+                                  << ", from=" << static_cast<int>(e.state)
+                                  << ", to=" << static_cast<int>(statusReq.state);
+                    return;
+                }
+                e.state = statusReq.state;
+                if (statusReq.state == UbseSsuNsState::ATTACHED) {
+                    e.attachNodes.insert(statusReq.nodeId);
+                } else if (statusReq.state == UbseSsuNsState::CREATED) {
+                    e.attachNodes.erase(statusReq.nodeId);
+                }
+                // 同步上报的聚合块设备名（attach成功时由agent携带，非空才覆盖）。
+                // 上报值会拼接为/dev/ssu/{devName}路径，需过白名单校验防路径穿越（agent为可信节点，属纵深防御）。
+                // detach（state==CREATED）后聚合块设备仅 Stop 保留元数据，devName 不再清空，
+                // 供 re-attach 时 Probe + Assemble 复用；attach 失败回退时 devName 为空保持不变。
+                if (statusReq.state == UbseSsuNsState::ATTACHED) {
+                    if (!statusReq.devName.empty() && ubse::ssu::utils::IsValidDevName(statusReq.devName)) {
+                        e.devName = statusReq.devName;
+                    } else if (!statusReq.devName.empty()) {
+                        UBSE_LOG_WARN << "StatusUpdate: invalid devName ignored, name=" << statusReq.requestName;
+                    }
+                }
+                modified = true;
+            })) {
         UBSE_LOG_WARN << "StatusUpdate: ledger entry not found: name=" << statusReq.requestName;
         SetReplySyncResp(resp, UBSE_SSU_ERROR_SPACE_NOT_FOUND);
         return;
@@ -365,7 +366,7 @@ static void HandleStatusReceiver(const uint8_t *reqData, uint32_t reqSize, std::
 }
 
 // 构建SSU释放成功响应
-static UbseSsuFreeResp BuildFreeResp(const std::string &requestId, uint32_t errorCode)
+static UbseSsuFreeResp BuildFreeResp(const std::string& requestId, uint32_t errorCode)
 {
     UbseSsuFreeResp resp;
     resp.requestId = requestId;
@@ -374,7 +375,7 @@ static UbseSsuFreeResp BuildFreeResp(const std::string &requestId, uint32_t erro
 }
 
 // 发送SSU释放响应
-static void SendSsuFreeRespToAgent(const std::string &agentNodeId, const UbseSsuFreeResp &resp)
+static void SendSsuFreeRespToAgent(const std::string& agentNodeId, const UbseSsuFreeResp& resp)
 {
     auto endpoint = UbseRpcEndpointFactory::GetRpcEndpoint(static_cast<uint16_t>(UbseModuleCode::UBSE_SSU),
                                                            static_cast<uint16_t>(UbseSsuOpCode::UBSE_SSU_FREE_RESP));
@@ -391,7 +392,7 @@ static void SendSsuFreeRespToAgent(const std::string &agentNodeId, const UbseSsu
 }
 
 // handler: master端处理来自agent端的SSU释放请求
-static void HandleFreeReqReceiver(const uint8_t *reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleFreeReqReceiver(const uint8_t* reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage>& resp)
 {
     UbseSsuFreeReqMsg request;
     if (request.Deserialize(reqData, reqSize) != UBSE_OK) {
@@ -413,7 +414,7 @@ static void HandleFreeReqReceiver(const uint8_t *reqData, uint32_t reqSize, std:
 
     executor->Execute([freeRpcReq = std::move(freeRpcReq), traceId = std::move(traceId)]() {
         TraceContext::SetTraceId(traceId);
-        auto &controller = UbseSsuServiceImp::GetInstance();
+        auto& controller = UbseSsuServiceImp::GetInstance();
         auto ret = controller.FreeSpace(freeRpcReq.name, freeRpcReq.resourceUuid, freeRpcReq.identityInfo);
         if (ret != UBSE_OK) {
             SendSsuFreeRespToAgent(freeRpcReq.requestNodeId, BuildFreeResp(freeRpcReq.requestId, ret));
@@ -428,7 +429,7 @@ static void HandleFreeReqReceiver(const uint8_t *reqData, uint32_t reqSize, std:
 }
 
 // handler: agent端处理SSU释放响应
-static void HandleFreeRespReceiver(const uint8_t *reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleFreeRespReceiver(const uint8_t* reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage>& resp)
 {
     UbseSsuFreeRespMsg response;
     if (response.Deserialize(reqData, reqSize) != UBSE_OK) {
@@ -451,8 +452,8 @@ static void HandleFreeRespReceiver(const uint8_t *reqData, uint32_t reqSize, std
 // 并返回构造AttachDevNameSpace所需字段。
 // 查询耗时较短（纯内存账本+设备缓存读取），直接在handler线程同步执行，通过sync resp直接返回nsVerifyList，
 // agent端无需future等待
-static void HandleAttachDetachVerifyReqReceiver(const uint8_t *reqData, uint32_t reqSize,
-                                                std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleAttachDetachVerifyReqReceiver(const uint8_t* reqData, uint32_t reqSize,
+                                                std::unique_ptr<UbseRpcMessage>& resp)
 {
     UbseSsuAttachDetachVerifyReqMsg request;
     if (request.Deserialize(reqData, reqSize) != UBSE_OK) {
@@ -469,10 +470,9 @@ static void HandleAttachDetachVerifyReqReceiver(const uint8_t *reqData, uint32_t
 
     UbseSsuAttachDetachVerifyResp respData;
     respData.requestId = verifyReq.requestId;
-    auto ret = UbseSsuServiceImp::GetInstance().VerifyAttachDetachPrecondition(verifyReq.name, verifyReq.identityInfo,
-                                                                               verifyReq.requestNodeId,
-                                                                               verifyReq.option, respData,
-                                                                               verifyReq.resourceUuid);
+    auto ret = UbseSsuServiceImp::GetInstance().VerifyAttachDetachPrecondition(
+        verifyReq.name, verifyReq.identityInfo, verifyReq.requestNodeId, verifyReq.option, respData,
+        verifyReq.resourceUuid);
     respData.errorCode = ret;
     if (ret == UBSE_OK) {
         // agent无本地账本，一并返回namespace列表供agent端attach/detach使用；
@@ -500,7 +500,7 @@ static void HandleAttachDetachVerifyReqReceiver(const uint8_t *reqData, uint32_t
 }
 
 // 构建SSU访问权限响应
-static UbseSsuPermResp BuildPermResp(const std::string &requestId, uint32_t errorCode)
+static UbseSsuPermResp BuildPermResp(const std::string& requestId, uint32_t errorCode)
 {
     UbseSsuPermResp resp;
     resp.requestId = requestId;
@@ -509,7 +509,7 @@ static UbseSsuPermResp BuildPermResp(const std::string &requestId, uint32_t erro
 }
 
 // 发送SSU访问权限响应（添加/移除共用，通过respOpCode区分）
-static void SendSsuPermRespToAgent(const std::string &agentNodeId, const UbseSsuPermResp &resp, uint16_t respOpCode)
+static void SendSsuPermRespToAgent(const std::string& agentNodeId, const UbseSsuPermResp& resp, uint16_t respOpCode)
 {
     auto endpoint = UbseRpcEndpointFactory::GetRpcEndpoint(static_cast<uint16_t>(UbseModuleCode::UBSE_SSU), respOpCode);
     if (endpoint == nullptr) {
@@ -525,7 +525,7 @@ static void SendSsuPermRespToAgent(const std::string &agentNodeId, const UbseSsu
 }
 
 // master端处理来自agent端的SSU访问权限请求（添加/移除共用，通过isAdd区分）
-static void HandlePermReqReceiver(const uint8_t *reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage> &resp,
+static void HandlePermReqReceiver(const uint8_t* reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage>& resp,
                                   uint16_t respOpCode, bool isAdd)
 {
     UbseSsuPermReqMsg request;
@@ -548,7 +548,7 @@ static void HandlePermReqReceiver(const uint8_t *reqData, uint32_t reqSize, std:
 
     executor->Execute([permRpcReq = std::move(permRpcReq), traceId = std::move(traceId), respOpCode, isAdd]() {
         TraceContext::SetTraceId(traceId);
-        auto &controller = UbseSsuServiceImp::GetInstance();
+        auto& controller = UbseSsuServiceImp::GetInstance();
         uint32_t ret;
         if (isAdd) {
             ret = controller.AddAccessPermission(permRpcReq.name, permRpcReq.nqn, permRpcReq.identityInfo);
@@ -565,21 +565,21 @@ static void HandlePermReqReceiver(const uint8_t *reqData, uint32_t reqSize, std:
 }
 
 // handler: master端处理来自agent端的SSU访问权限添加请求
-static void HandleAddPermReqReceiver(const uint8_t *reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleAddPermReqReceiver(const uint8_t* reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage>& resp)
 {
     HandlePermReqReceiver(reqData, reqSize, resp,
                           static_cast<uint16_t>(UbseSsuOpCode::UBSE_SSU_ADD_ACCESS_PERMISSION_RESP), true);
 }
 
 // handler: master端处理来自agent端的SSU访问权限移除请求
-static void HandleRemovePermReqReceiver(const uint8_t *reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleRemovePermReqReceiver(const uint8_t* reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage>& resp)
 {
     HandlePermReqReceiver(reqData, reqSize, resp,
                           static_cast<uint16_t>(UbseSsuOpCode::UBSE_SSU_REMOVE_ACCESS_PERMISSION_RESP), false);
 }
 
 // handler: agent端处理SSU访问权限响应（添加/移除共用）
-static void HandlePermRespReceiver(const uint8_t *reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage> &resp)
+static void HandlePermRespReceiver(const uint8_t* reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage>& resp)
 {
     UbseSsuPermRespMsg response;
     if (response.Deserialize(reqData, reqSize) != UBSE_OK) {
@@ -601,7 +601,7 @@ static void HandlePermRespReceiver(const uint8_t *reqData, uint32_t reqSize, std
 
 // master端处理GetNsStats查询请求：查询耗时较短，直接在handler线程同步执行，
 // 通过sync resp直接返回statsList，agent端无需future等待
-static void HandleGetNsStatsReqReceiver(const uint8_t *reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleGetNsStatsReqReceiver(const uint8_t* reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage>& resp)
 {
     UbseSsuGetNsStatsReqMsg request;
     if (request.Deserialize(reqData, reqSize) != UBSE_OK) {
@@ -648,8 +648,8 @@ uint32_t UbseSsuRpcProcessor::RegisterAllocHandlers()
 
 // master端处理ListAllocInfo查询请求：查询耗时较短，直接在handler线程同步执行，
 // 通过sync resp直接返回完整分配结果列表，agent无需本地账本
-static void HandleListAllocInfoReqReceiver(const uint8_t *reqData, uint32_t reqSize,
-                                           std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleListAllocInfoReqReceiver(const uint8_t* reqData, uint32_t reqSize,
+                                           std::unique_ptr<UbseRpcMessage>& resp)
 {
     UbseSsuListAllocInfoReqMsg request;
     if (request.Deserialize(reqData, reqSize) != UBSE_OK) {
@@ -677,8 +677,8 @@ static void HandleListAllocInfoReqReceiver(const uint8_t *reqData, uint32_t reqS
 
 // master端处理GetAllocInfoByName查询请求：查询耗时较短，直接在handler线程同步执行，
 // 通过sync resp直接返回完整的分配结果，agent无需本地账本
-static void HandleGetAllocInfoReqReceiver(const uint8_t *reqData, uint32_t reqSize,
-                                          std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleGetAllocInfoReqReceiver(const uint8_t* reqData, uint32_t reqSize,
+                                          std::unique_ptr<UbseRpcMessage>& resp)
 {
     UbseSsuGetAllocInfoReqMsg request;
     if (request.Deserialize(reqData, reqSize) != UBSE_OK) {
@@ -707,8 +707,8 @@ static void HandleGetAllocInfoReqReceiver(const uint8_t *reqData, uint32_t reqSi
 
 // master端处理GetConnectInfo查询请求：查询耗时较短，直接在handler线程同步执行，
 // 通过sync resp直接返回connectInfoList，agent端无需future等待
-static void HandleGetConnectInfoReqReceiver(const uint8_t *reqData, uint32_t reqSize,
-                                            std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleGetConnectInfoReqReceiver(const uint8_t* reqData, uint32_t reqSize,
+                                            std::unique_ptr<UbseRpcMessage>& resp)
 {
     UbseSsuGetConnectInfoReqMsg request;
     if (request.Deserialize(reqData, reqSize) != UBSE_OK) {
@@ -725,7 +725,7 @@ static void HandleGetConnectInfoReqReceiver(const uint8_t *reqData, uint32_t req
 
     UbseSsuGetConnectInfoResp respData;
     respData.requestId = req.requestId;
-    const UbseSsuVfe *vfePtr = req.hasVfe ? &req.vfe : nullptr;
+    const UbseSsuVfe* vfePtr = req.hasVfe ? &req.vfe : nullptr;
     respData.errorCode =
         UbseSsuServiceImp::GetInstance().GetConnectInfo(req.name, vfePtr, respData.connectInfoList, req.identityInfo);
     if (respData.errorCode != UBSE_OK) {
@@ -742,7 +742,7 @@ static void HandleGetConnectInfoReqReceiver(const uint8_t *reqData, uint32_t req
 //         首发携带的完整记录（hasRecord=true，master下发前已经BuildRecordFromLedger补齐）
 // CLEANUP：复用SPACE_NOT_FOUND清理语义（CleanupLocalMount+删记录，幂等）
 // REPORT：经SendStatusUpdate补报，master按幂等语义收敛；SPACE_NOT_FOUND→残留自愈清理
-static uint32_t ExecuteReconcileItem(UbseSsuReconcileItem &item)
+static uint32_t ExecuteReconcileItem(UbseSsuReconcileItem& item)
 {
     std::string selfNodeId;
     auto nodeIdRet = election::UbseGetCurrentNodeId(selfNodeId);
@@ -754,7 +754,7 @@ static uint32_t ExecuteReconcileItem(UbseSsuReconcileItem &item)
     auto resourceLock = ubse::utils::UbseLoggingLockGuard(item.name);
     // 本地记录快照（per-name锁内读取，与SDK attach/detach主流程互斥，无TOCTOU）
     std::optional<UbseSsuAttachRecord> localRecord;
-    for (const auto &record : ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance().GetAll()) {
+    for (const auto& record : ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance().GetAll()) {
         if (record.name == item.name) {
             localRecord = record;
             break;
@@ -802,8 +802,8 @@ static uint32_t ExecuteReconcileItem(UbseSsuReconcileItem &item)
             ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance().Upsert(record);
             // 执行结果经SendStatusUpdate回报
             const std::string devName = record.blockDeviceOptions.has_value() ? record.devName : "";
-            auto reportRet = SendStatusUpdate(item.name, UbseSsuNsState::ATTACHED, devName, selfNodeId,
-                                              record.resourceUuid);
+            auto reportRet =
+                SendStatusUpdate(item.name, UbseSsuNsState::ATTACHED, devName, selfNodeId, record.resourceUuid);
             if (reportRet != UBSE_OK) {
                 UBSE_LOG_WARN << "ReconcileItem: report after remount failed, name=" << item.name
                               << ", ret=" << FormatRetCode(reportRet);
@@ -831,14 +831,14 @@ static uint32_t ExecuteReconcileItem(UbseSsuReconcileItem &item)
                 return UBSE_OK;
             }
             if (localRecord->recordState != UbseSsuAttachRecordState::ATTACHED) {
-                UBSE_LOG_WARN << "ReconcileItem: report skip, recordState=" << static_cast<uint32_t>(
-                    localRecord->recordState) << ", name=" << item.name;
+                UBSE_LOG_WARN << "ReconcileItem: report skip, recordState="
+                              << static_cast<uint32_t>(localRecord->recordState) << ", name=" << item.name;
                 return UBSE_OK; // PENDING在途/SUSPECT人工介入，下轮再收敛
             }
             const std::string devName = localRecord->blockDeviceOptions.has_value() ? localRecord->devName : "";
             // 本地记录uuid优先（记录随空间落盘）；升级前旧记录为空时用master下发的uuid兜底
-            const std::string &reportUuid = !localRecord->resourceUuid.empty() ? localRecord->resourceUuid
-                                                                               : item.resourceUuid;
+            const std::string& reportUuid = !localRecord->resourceUuid.empty() ? localRecord->resourceUuid :
+                                                                                 item.resourceUuid;
             auto ret = SendStatusUpdate(item.name, UbseSsuNsState::ATTACHED, devName, selfNodeId, reportUuid);
             if (ret == UBSE_SSU_ERROR_SPACE_NOT_FOUND) {
                 // master账本无该空间（diff后又被free）：残留自愈清理
@@ -861,8 +861,8 @@ static uint32_t ExecuteReconcileItem(UbseSsuReconcileItem &item)
 // agent端：运营对账挂载摘要请求。
 // agent/standby均可响应，返回本机AttachRecordStore全量摘要（{name, recordState, devName}，
 // 不含nsList明细，报文轻量），经sync resp直接返回
-static void HandleMountSummaryReqReceiver(const uint8_t *reqData, uint32_t reqSize,
-                                          std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleMountSummaryReqReceiver(const uint8_t* reqData, uint32_t reqSize,
+                                          std::unique_ptr<UbseRpcMessage>& resp)
 {
     UbseSsuMountSummaryReqMsg request;
     if (request.Deserialize(reqData, reqSize) != UBSE_OK) {
@@ -873,7 +873,7 @@ static void HandleMountSummaryReqReceiver(const uint8_t *reqData, uint32_t reqSi
         return;
     }
     UbseSsuMountSummaryResp respData;
-    for (const auto &record : ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance().GetAll()) {
+    for (const auto& record : ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance().GetAll()) {
         UbseSsuMountSummaryItem item;
         item.name = record.name;
         item.recordState = record.recordState;
@@ -895,7 +895,7 @@ static UbseSsuReconcileBatchGuard g_reconcileBatchGuard;
 // 最终状态经SendStatusUpdate异步回报由master收敛
 static void ExecuteReconcileBatch(std::vector<UbseSsuReconcileItem> items)
 {
-    for (auto &item : items) {
+    for (auto& item : items) {
         auto ret = ExecuteReconcileItem(item);
         if (ret != UBSE_OK) {
             UBSE_LOG_WARN << "ReconcileBatch: execute item failed, name=" << item.name
@@ -910,8 +910,7 @@ static void ExecuteReconcileBatch(std::vector<UbseSsuReconcileItem> items)
 // 单条重挂含nvme connect与mdadm/LVM组装（秒级），若在RPC引擎分发线程内串行执行，
 // 会长时间占用与attach/detach用户面请求共用的引擎线程。逐项result=UBSE_OK表示已受理，
 // 实际执行结果经SendStatusUpdate异步回报由master收敛
-static void HandleReconcileReqReceiver(const uint8_t *reqData, uint32_t reqSize,
-                                       std::unique_ptr<UbseRpcMessage> &resp)
+static void HandleReconcileReqReceiver(const uint8_t* reqData, uint32_t reqSize, std::unique_ptr<UbseRpcMessage>& resp)
 {
     UbseSsuReconcileReqMsg request;
     if (request.Deserialize(reqData, reqSize) != UBSE_OK) {
@@ -942,7 +941,7 @@ static void HandleReconcileReqReceiver(const uint8_t *reqData, uint32_t reqSize,
     // 受理即回：逐项result=UBSE_OK，批量项整批单任务提交executor串行执行
     UbseSsuReconcileResp respData;
     respData.items = req.items;
-    for (auto &item : respData.items) {
+    for (auto& item : respData.items) {
         item.result = UBSE_OK; // 已受理，执行结果经SendStatusUpdate异步回报
     }
     resp = std::make_unique<UbseSsuReconcileRespMsg>(respData);
@@ -1096,9 +1095,9 @@ uint32_t UbseSsuRpcProcessor::RegisterMountReconcileHandlers()
         UBSE_LOG_ERROR << "Unable to register mount summary req receiver";
         return UBSE_SSU_ERROR_ENDPOINT_REGISTER_FAILED;
     }
-    auto reconcileEndpoint = UbseRpcEndpointFactory::Build(
-        static_cast<uint16_t>(UbseModuleCode::UBSE_SSU),
-        static_cast<uint16_t>(UbseSsuOpCode::UBSE_SSU_RECONCILE_REQ), HandleReconcileReqReceiver);
+    auto reconcileEndpoint = UbseRpcEndpointFactory::Build(static_cast<uint16_t>(UbseModuleCode::UBSE_SSU),
+                                                           static_cast<uint16_t>(UbseSsuOpCode::UBSE_SSU_RECONCILE_REQ),
+                                                           HandleReconcileReqReceiver);
     if (reconcileEndpoint == nullptr) {
         UBSE_LOG_ERROR << "Unable to register reconcile req receiver";
         return UBSE_SSU_ERROR_ENDPOINT_REGISTER_FAILED;

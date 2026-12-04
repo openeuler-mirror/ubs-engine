@@ -12,10 +12,10 @@
 
 #include "ubse_ssu_attach_detach_verify_msg.h"
 
-#include "ubse_ssu_alloc_msg.h"
 #include "ubse_error.h"
 #include "ubse_logger_module.h"
 #include "ubse_serial_util.h"
+#include "ubse_ssu_alloc_msg.h"
 
 namespace ubse::ssu::message {
 
@@ -24,39 +24,39 @@ using namespace ubse::serial;
 
 UBSE_DEFINE_THIS_MODULE("ubse");
 
-UbseSsuAttachDetachVerifyReqMsg::UbseSsuAttachDetachVerifyReqMsg(const std::string &requestId,
-                                                                 const std::string &requestNodeId,
-                                                                 const std::string &name,
-                                                                 const UbseSsuAllocIdentityInfo &identity,
-                                                                 const UbseSsuAttachDetachVerifyOption &option,
-                                                                 const std::string &resourceUuid)
+UbseSsuAttachDetachVerifyReqMsg::UbseSsuAttachDetachVerifyReqMsg(const std::string& requestId,
+                                                                 const std::string& requestNodeId,
+                                                                 const std::string& name,
+                                                                 const UbseSsuAllocIdentityInfo& identity,
+                                                                 const UbseSsuAttachDetachVerifyOption& option,
+                                                                 const std::string& resourceUuid)
     : req_{requestId, requestNodeId, name, resourceUuid, identity, option}
 {
 }
 
-const UbseSsuAttachDetachVerifyReq &UbseSsuAttachDetachVerifyReqMsg::GetAttachDetachVerifyReq() const
+const UbseSsuAttachDetachVerifyReq& UbseSsuAttachDetachVerifyReqMsg::GetAttachDetachVerifyReq() const
 {
     return req_;
 }
 
-const UbseSsuAttachDetachVerifyResp &UbseSsuAttachDetachVerifyRespMsg::GetAttachDetachVerifyResp() const
+const UbseSsuAttachDetachVerifyResp& UbseSsuAttachDetachVerifyRespMsg::GetAttachDetachVerifyResp() const
 {
     return resp_;
 }
 
-UbseSerialization &operator<<(UbseSerialization &serializer, const UbseSsuNsVerifyInfo &info)
+UbseSerialization& operator<<(UbseSerialization& serializer, const UbseSsuNsVerifyInfo& info)
 {
     serializer << info.defaultNqn << info.jettyId << info.guid;
     return serializer;
 }
 
-UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuNsVerifyInfo &info)
+UbseDeSerialization& operator>>(UbseDeSerialization& deserializer, UbseSsuNsVerifyInfo& info)
 {
     deserializer >> info.defaultNqn >> info.jettyId >> info.guid;
     return deserializer;
 }
 
-uint32_t UbseSsuAttachDetachVerifyReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuAttachDetachVerifyReqMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << req_.requestId << req_.requestNodeId << req_.name;
@@ -76,7 +76,7 @@ uint32_t UbseSsuAttachDetachVerifyReqMsg::Serialize(std::unique_ptr<uint8_t[]> &
     return UBSE_OK;
 }
 
-uint32_t UbseSsuAttachDetachVerifyReqMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuAttachDetachVerifyReqMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> req_.requestId >> req_.requestNodeId >> req_.name;
@@ -100,12 +100,12 @@ uint32_t UbseSsuAttachDetachVerifyReqMsg::Deserialize(const uint8_t *data, uint3
     return UBSE_OK;
 }
 
-UbseSsuAttachDetachVerifyRespMsg::UbseSsuAttachDetachVerifyRespMsg(const UbseSsuAttachDetachVerifyResp &resp)
+UbseSsuAttachDetachVerifyRespMsg::UbseSsuAttachDetachVerifyRespMsg(const UbseSsuAttachDetachVerifyResp& resp)
     : resp_(resp)
 {
 }
 
-uint32_t UbseSsuAttachDetachVerifyRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuAttachDetachVerifyRespMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << resp_.requestId << resp_.errorCode;
@@ -114,12 +114,12 @@ uint32_t UbseSsuAttachDetachVerifyRespMsg::Serialize(std::unique_ptr<uint8_t[]> 
     out << alreadyAttached << alreadyDetached;
     uint32_t nsCnt = resp_.nsVerifyList.size();
     out << nsCnt;
-    for (const auto &ns : resp_.nsVerifyList) {
+    for (const auto& ns : resp_.nsVerifyList) {
         out << ns;
     }
     uint32_t infoCnt = resp_.nameSpaceList.size();
     out << infoCnt;
-    for (const auto &nsInfo : resp_.nameSpaceList) {
+    for (const auto& nsInfo : resp_.nameSpaceList) {
         out << nsInfo;
     }
     out << resp_.devName << resp_.resourceUuid;
@@ -132,7 +132,7 @@ uint32_t UbseSsuAttachDetachVerifyRespMsg::Serialize(std::unique_ptr<uint8_t[]> 
     return UBSE_OK;
 }
 
-uint32_t UbseSsuAttachDetachVerifyRespMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuAttachDetachVerifyRespMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> resp_.requestId >> resp_.errorCode;

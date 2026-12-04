@@ -31,7 +31,7 @@ std::atomic<int> g_addPermCallCount{0};
 std::atomic<int> g_removePermFailAfter{-1};
 std::atomic<int> g_removePermCallCount{0};
 
-static int PermMockAddNamespaceAllowHost(const char *adminNqn, DevNamespaceInfoT *nsInfo, const char *hostNqn)
+static int PermMockAddNamespaceAllowHost(const char* adminNqn, DevNamespaceInfoT* nsInfo, const char* hostNqn)
 {
     (void)adminNqn;
     (void)nsInfo;
@@ -41,7 +41,7 @@ static int PermMockAddNamespaceAllowHost(const char *adminNqn, DevNamespaceInfoT
     return (failAfter >= 0 && call >= failAfter) ? -1 : 0;
 }
 
-static int PermMockRemoveNamespaceAllowHost(const char *adminNqn, DevNamespaceInfoT *nsInfo, const char *hostNqn)
+static int PermMockRemoveNamespaceAllowHost(const char* adminNqn, DevNamespaceInfoT* nsInfo, const char* hostNqn)
 {
     (void)adminNqn;
     (void)nsInfo;
@@ -62,7 +62,7 @@ void ResetPermMockState()
 void SetupPermAdapterFuncs()
 {
     SetupAdapterFuncs();
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     impl.addNamespaceAllowHost_ = PermMockAddNamespaceAllowHost;
     impl.removeNamespaceAllowHost_ = PermMockRemoveNamespaceAllowHost;
 }
@@ -89,25 +89,25 @@ void TestUbseSsuServiceImpPerm::TearDown()
     UbseSsuServiceImpTestBase::TearDown();
 }
 
-void TestUbseSsuServiceImpPerm::SetupPermLedger(const std::string &name, UbseSsuNsState state,
-                                                const std::vector<UbseSsuDevNameSpace> &nsList)
+void TestUbseSsuServiceImpPerm::SetupPermLedger(const std::string& name, UbseSsuNsState state,
+                                                const std::vector<UbseSsuDevNameSpace>& nsList)
 {
     UbseSsuAllocResult result;
     result.name = name;
     result.strategy = UbseSsuAllocStrategy::LINEAR;
-    for (const auto &ns : nsList) {
+    for (const auto& ns : nsList) {
         result.nameSpaceList.push_back(MakeNameSpaceInfo(ns));
     }
     PutLedgerEntry(name, state, result);
 }
 
-void TestUbseSsuServiceImpPerm::SetupStatsLedger(const std::string &name,
-                                                 const std::vector<UbseSsuDevNameSpace> &nsList)
+void TestUbseSsuServiceImpPerm::SetupStatsLedger(const std::string& name,
+                                                 const std::vector<UbseSsuDevNameSpace>& nsList)
 {
     UbseSsuAllocResult result;
     result.name = name;
     result.strategy = UbseSsuAllocStrategy::LINEAR;
-    for (const auto &ns : nsList) {
+    for (const auto& ns : nsList) {
         result.nameSpaceList.push_back(MakeNameSpaceInfo(ns, ns.nsze * 512));
     }
     PutLedgerEntry(name, UbseSsuNsState::CREATED, result);
@@ -499,8 +499,8 @@ TEST_F(TestUbseSsuServiceImpPerm, VerifyAttachDetachPrecondition_Success)
     ubse::ssu::message::UbseSsuAttachDetachVerifyOption option;
     option.expectedStrategy = UbseSsuAllocStrategy::LINEAR;
     ubse::ssu::message::UbseSsuAttachDetachVerifyResp verifyResp;
-    auto ret = service_.VerifyAttachDetachPrecondition("test_verify_success", MakeIdentity(), "agent_node_1",
-                                                       option, verifyResp);
+    auto ret = service_.VerifyAttachDetachPrecondition("test_verify_success", MakeIdentity(), "agent_node_1", option,
+                                                       verifyResp);
 
     EXPECT_EQ(ret, UBSE_OK);
     ASSERT_EQ(verifyResp.nsVerifyList.size(), 2u);
@@ -520,9 +520,9 @@ TEST_F(TestUbseSsuServiceImpPerm, VerifyAttachDetachPrecondition_NotFound)
 {
     ubse::ssu::message::UbseSsuAttachDetachVerifyOption option;
     ubse::ssu::message::UbseSsuAttachDetachVerifyResp verifyResp;
-    EXPECT_EQ(service_.VerifyAttachDetachPrecondition("test_not_found", MakeIdentity(), "agent_node_1", option,
-                                                      verifyResp),
-              UBSE_SSU_ERROR_SPACE_NOT_FOUND);
+    EXPECT_EQ(
+        service_.VerifyAttachDetachPrecondition("test_not_found", MakeIdentity(), "agent_node_1", option, verifyResp),
+        UBSE_SSU_ERROR_SPACE_NOT_FOUND);
 }
 
 /*

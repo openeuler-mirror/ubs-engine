@@ -28,8 +28,7 @@ public:
     void TearDown() override;
 
     // Helper: 构造测试用设备信息
-    static UbseSsuDevInfo MakeDevInfo(const std::string &eid,
-                                      uint64_t totalBytes = 1099511627776ULL,
+    static UbseSsuDevInfo MakeDevInfo(const std::string& eid, uint64_t totalBytes = 1099511627776ULL,
                                       uint64_t usedBytes = 0);
 };
 

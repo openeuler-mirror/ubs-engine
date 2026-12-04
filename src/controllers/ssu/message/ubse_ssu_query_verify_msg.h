@@ -42,13 +42,13 @@ class UbseSsuGetNsStatsReqMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuGetNsStatsReqMsg() = default;
 
-    UbseSsuGetNsStatsReqMsg(const std::string &requestId, const std::string &requestNodeId,
-                            const std::string &name, const UbseSsuAllocIdentityInfo &identity);
+    UbseSsuGetNsStatsReqMsg(const std::string& requestId, const std::string& requestNodeId, const std::string& name,
+                            const UbseSsuAllocIdentityInfo& identity);
 
-    const UbseSsuGetNsStatsReq &GetGetNsStatsReq() const;
+    const UbseSsuGetNsStatsReq& GetGetNsStatsReq() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuGetNsStatsReq req_{};
@@ -58,11 +58,11 @@ class UbseSsuGetNsStatsRespMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuGetNsStatsRespMsg() = default;
 
-    explicit UbseSsuGetNsStatsRespMsg(const UbseSsuGetNsStatsResp &resp);
-    const UbseSsuGetNsStatsResp &GetGetNsStatsResp() const;
+    explicit UbseSsuGetNsStatsRespMsg(const UbseSsuGetNsStatsResp& resp);
+    const UbseSsuGetNsStatsResp& GetGetNsStatsResp() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuGetNsStatsResp resp_{};
@@ -85,13 +85,13 @@ class UbseSsuListAllocInfoReqMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuListAllocInfoReqMsg() = default;
 
-    UbseSsuListAllocInfoReqMsg(const std::string &requestId, const std::string &requestNodeId,
-                               const UbseSsuAllocIdentityInfo &identity);
+    UbseSsuListAllocInfoReqMsg(const std::string& requestId, const std::string& requestNodeId,
+                               const UbseSsuAllocIdentityInfo& identity);
 
-    const UbseSsuListAllocInfoReq &GetListAllocInfoReq() const;
+    const UbseSsuListAllocInfoReq& GetListAllocInfoReq() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuListAllocInfoReq req_{};
@@ -101,11 +101,11 @@ class UbseSsuListAllocInfoRespMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuListAllocInfoRespMsg() = default;
 
-    explicit UbseSsuListAllocInfoRespMsg(const UbseSsuListAllocInfoResp &resp);
-    const UbseSsuListAllocInfoResp &GetListAllocInfoResp() const;
+    explicit UbseSsuListAllocInfoRespMsg(const UbseSsuListAllocInfoResp& resp);
+    const UbseSsuListAllocInfoResp& GetListAllocInfoResp() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuListAllocInfoResp resp_{};
@@ -130,13 +130,13 @@ class UbseSsuGetAllocInfoReqMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuGetAllocInfoReqMsg() = default;
 
-    UbseSsuGetAllocInfoReqMsg(const std::string &requestId, const std::string &requestNodeId, const std::string &name,
-                              const UbseSsuAllocIdentityInfo &identity);
+    UbseSsuGetAllocInfoReqMsg(const std::string& requestId, const std::string& requestNodeId, const std::string& name,
+                              const UbseSsuAllocIdentityInfo& identity);
 
-    const UbseSsuGetAllocInfoReq &GetGetAllocInfoReq() const;
+    const UbseSsuGetAllocInfoReq& GetGetAllocInfoReq() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuGetAllocInfoReq req_{};
@@ -146,11 +146,11 @@ class UbseSsuGetAllocInfoRespMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuGetAllocInfoRespMsg() = default;
 
-    explicit UbseSsuGetAllocInfoRespMsg(const UbseSsuGetAllocInfoResp &resp);
-    const UbseSsuGetAllocInfoResp &GetGetAllocInfoResp() const;
+    explicit UbseSsuGetAllocInfoRespMsg(const UbseSsuGetAllocInfoResp& resp);
+    const UbseSsuGetAllocInfoResp& GetGetAllocInfoResp() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuGetAllocInfoResp resp_{};
@@ -173,22 +173,22 @@ struct UbseSsuGetConnectInfoResp {
 };
 
 // UbseSsuConnectInfo 序列化/反序列化算子声明,供 vsock 推送 handler 复用
-ubse::serial::UbseSerialization &operator<<(ubse::serial::UbseSerialization &serializer,
-                                             const UbseSsuConnectInfo &info);
-ubse::serial::UbseDeSerialization &operator>>(ubse::serial::UbseDeSerialization &deserializer,
-                                               UbseSsuConnectInfo &info);
+ubse::serial::UbseSerialization& operator<<(ubse::serial::UbseSerialization& serializer,
+                                            const UbseSsuConnectInfo& info);
+ubse::serial::UbseDeSerialization& operator>>(ubse::serial::UbseDeSerialization& deserializer,
+                                              UbseSsuConnectInfo& info);
 
 class UbseSsuGetConnectInfoReqMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuGetConnectInfoReqMsg() = default;
 
-    UbseSsuGetConnectInfoReqMsg(const std::string &requestId, const std::string &requestNodeId, const std::string &name,
-                                const UbseSsuAllocIdentityInfo &identity, const UbseSsuVfe *vfe);
+    UbseSsuGetConnectInfoReqMsg(const std::string& requestId, const std::string& requestNodeId, const std::string& name,
+                                const UbseSsuAllocIdentityInfo& identity, const UbseSsuVfe* vfe);
 
-    const UbseSsuGetConnectInfoReq &GetGetConnectInfoReq() const;
+    const UbseSsuGetConnectInfoReq& GetGetConnectInfoReq() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuGetConnectInfoReq req_{};
@@ -198,11 +198,11 @@ class UbseSsuGetConnectInfoRespMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuGetConnectInfoRespMsg() = default;
 
-    explicit UbseSsuGetConnectInfoRespMsg(const UbseSsuGetConnectInfoResp &resp);
-    const UbseSsuGetConnectInfoResp &GetGetConnectInfoResp() const;
+    explicit UbseSsuGetConnectInfoRespMsg(const UbseSsuGetConnectInfoResp& resp);
+    const UbseSsuGetConnectInfoResp& GetGetConnectInfoResp() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuGetConnectInfoResp resp_{};

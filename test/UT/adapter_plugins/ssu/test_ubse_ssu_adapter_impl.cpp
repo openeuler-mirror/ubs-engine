@@ -12,9 +12,9 @@
 
 #include "test_ubse_ssu_adapter_impl.h"
 
+#include <securec.h>
 #include <cstdlib>
 #include <cstring>
-#include <securec.h>
 
 #include "ubse_common_def.h"
 #include "ubse_error.h"
@@ -28,7 +28,7 @@ std::string TestUbseSsuAdapterImpl::MakeEid(char c)
     return std::string(EID_SIZE, c);
 }
 
-UbseSsuDevInfo TestUbseSsuAdapterImpl::MakeDevInfo(const std::string &eid, const std::string &subNqn)
+UbseSsuDevInfo TestUbseSsuAdapterImpl::MakeDevInfo(const std::string& eid, const std::string& subNqn)
 {
     UbseSsuDevInfo info;
     info.subSystem.eid = eid;
@@ -36,10 +36,8 @@ UbseSsuDevInfo TestUbseSsuAdapterImpl::MakeDevInfo(const std::string &eid, const
     return info;
 }
 
-UbseSsuDevNameSpace TestUbseSsuAdapterImpl::MakeNameSpaceForCreate(const std::string &eid,
-                                                                    const std::string &subNqn,
-                                                                    uint64_t nsze,
-                                                                    uint64_t ncap)
+UbseSsuDevNameSpace TestUbseSsuAdapterImpl::MakeNameSpaceForCreate(const std::string& eid, const std::string& subNqn,
+                                                                   uint64_t nsze, uint64_t ncap)
 {
     UbseSsuDevNameSpace ns;
     ns.subSystem.eid = eid;
@@ -49,10 +47,8 @@ UbseSsuDevNameSpace TestUbseSsuAdapterImpl::MakeNameSpaceForCreate(const std::st
     return ns;
 }
 
-UbseSsuDevNameSpace TestUbseSsuAdapterImpl::MakeNameSpaceForBasic(const std::string &eid,
-                                                                   const std::string &subNqn,
-                                                                   uint32_t namespaceId,
-                                                                   const std::string &guid)
+UbseSsuDevNameSpace TestUbseSsuAdapterImpl::MakeNameSpaceForBasic(const std::string& eid, const std::string& subNqn,
+                                                                  uint32_t namespaceId, const std::string& guid)
 {
     UbseSsuDevNameSpace ns;
     ns.subSystem.eid = eid;
@@ -62,8 +58,8 @@ UbseSsuDevNameSpace TestUbseSsuAdapterImpl::MakeNameSpaceForBasic(const std::str
     return ns;
 }
 
-DevInfoT TestUbseSsuAdapterImpl::MakeDevInfoT(const std::string &eid, const std::string &subNqn,
-                                               DevStatusT state, uint32_t nsCount)
+DevInfoT TestUbseSsuAdapterImpl::MakeDevInfoT(const std::string& eid, const std::string& subNqn, DevStatusT state,
+                                              uint32_t nsCount)
 {
     DevInfoT devInfo{};
     devInfo.state = state;
@@ -100,7 +96,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_EmptyList)
 {
     // 空列表时 BuildDevAddrList 会从环境变量 SSU_NVME_SERVER_IP_LIST 读取；
     // 测试环境未设置该环境变量，因此应返回失败。
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<UbseSsuDevInfo> ssuInfoList;
     std::vector<DevAddrT> devList;
     uint32_t ret = impl.BuildDevAddrList(ssuInfoList, devList);
@@ -110,7 +106,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_EmptyList)
 TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_EmptyListReadsFromEnv)
 {
     // 空列表时从环境变量 SSU_NVME_SERVER_IP_LIST 读取并构建 devList
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid1 = MakeEid('A');
     std::string eid2 = MakeEid('B');
     std::string entry = "192.168.1.10:8080/" + eid1 + ",192.168.1.11:9090/" + eid2;
@@ -132,7 +128,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_EmptyListReadsFromEnv)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_SingleValidDev)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('A');
     std::vector<UbseSsuDevInfo> ssuInfoList = {MakeDevInfo(eid, "nqn.test")};
     std::vector<DevAddrT> devList;
@@ -148,7 +144,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_SingleValidDev)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_MultipleValidDevs)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid1 = MakeEid('A');
     std::string eid2 = MakeEid('B');
     std::vector<UbseSsuDevInfo> ssuInfoList = {
@@ -166,7 +162,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_MultipleValidDevs)
 TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_ShortEidCopiedSafely)
 {
     // eid.size() < EID_SIZE 时按实际长度拷贝，剩余字节保持 0（不越界读取 eid 缓冲区）
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string shortEid = "short_eid"; // 9 字节 < EID_SIZE(16)
     std::vector<UbseSsuDevInfo> ssuInfoList = {MakeDevInfo(shortEid, "nqn.test")};
     std::vector<DevAddrT> devList;
@@ -187,7 +183,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_ShortEidCopiedSafely)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_ValidInput)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('C');
     auto ns = MakeNameSpaceForCreate(eid, "nqn.create", 1024, 512);
     ns.nsOptions.flbas = 1;
@@ -214,7 +210,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_ValidInput)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_InvalidEidLength)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     auto ns = MakeNameSpaceForCreate("short", "nqn.create", 1024, 512);
     DevNamespaceInfoT nsInfo{};
     uint32_t ret = impl.BuildNamespaceInfoForCreate(ns, nsInfo);
@@ -223,7 +219,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_InvalidEidLength)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_EmptySubNqn)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('C');
     auto ns = MakeNameSpaceForCreate(eid, "", 1024, 512);
     DevNamespaceInfoT nsInfo{};
@@ -233,7 +229,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_EmptySubNqn)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_ZeroNsze)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('C');
     auto ns = MakeNameSpaceForCreate(eid, "nqn.create", 0, 512);
     DevNamespaceInfoT nsInfo{};
@@ -243,7 +239,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_ZeroNsze)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_ZeroNcap)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('C');
     auto ns = MakeNameSpaceForCreate(eid, "nqn.create", 1024, 0);
     DevNamespaceInfoT nsInfo{};
@@ -253,7 +249,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_ZeroNcap)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_EidTooLong)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid(EID_SIZE + 5, 'X');
     auto ns = MakeNameSpaceForCreate(eid, "nqn.create", 1024, 512);
     DevNamespaceInfoT nsInfo{};
@@ -265,7 +261,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_JettyIdSet)
 {
     // jettyId 现在按 EID 从环境变量 SSU_NVME_SERVER_IP_LIST 查找得到，
     // 不再从 ns.subSystem.jettyId 取值。设置环境变量以验证查找逻辑。
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('C');
     std::string entry = "192.168.1.100:42/" + eid;
     setenv("SSU_NVME_SERVER_IP_LIST", entry.c_str(), 1);
@@ -282,7 +278,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_JettyIdSet)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_ValidInput)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('D');
     std::string guid(GUID_SIZE, 'G');
     auto ns = MakeNameSpaceForBasic(eid, "nqn.basic", 1, guid);
@@ -298,7 +294,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_ValidInput)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_InvalidEidLength)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     auto ns = MakeNameSpaceForBasic("short", "nqn.basic", 1, "guid");
     DevNamespaceInfoT nsInfo{};
     uint32_t ret = impl.BuildNamespaceInfoForBasic(ns, nsInfo);
@@ -307,7 +303,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_InvalidEidLength)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_ZeroNamespaceId)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('D');
     auto ns = MakeNameSpaceForBasic(eid, "nqn.basic", 0, "guid");
     DevNamespaceInfoT nsInfo{};
@@ -317,7 +313,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_ZeroNamespaceId)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_EidTooLong)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid(EID_SIZE + 5, 'X');
     auto ns = MakeNameSpaceForBasic(eid, "nqn.basic", 1, "guid");
     DevNamespaceInfoT nsInfo{};
@@ -327,7 +323,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_EidTooLong)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_WithGuid)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('D');
     std::string guid(GUID_SIZE, 'G');
     auto ns = MakeNameSpaceForBasic(eid, "nqn.basic", 5, guid);
@@ -339,7 +335,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_WithGuid)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_EmptyGuid)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('D');
     auto ns = MakeNameSpaceForBasic(eid, "nqn.basic", 5, "");
     DevNamespaceInfoT nsInfo{};
@@ -351,7 +347,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_JettyIdSet)
 {
     // jettyId 现在按 EID 从环境变量 SSU_NVME_SERVER_IP_LIST 查找得到，
     // 不再从 ns.subSystem.jettyId 取值。设置环境变量以验证查找逻辑。
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('D');
     std::string entry = "192.168.2.200:99/" + eid;
     setenv("SSU_NVME_SERVER_IP_LIST", entry.c_str(), 1);
@@ -368,7 +364,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_JettyIdSet)
 
 TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_OnlineDevice)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('E');
     DevInfoT devInfo = MakeDevInfoT(eid, "nqn.convert", DevStatusT::DEV_ONLINE, 0);
     UbseSsuDevInfo info;
@@ -388,7 +384,7 @@ TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_OnlineDevice)
 
 TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_OfflineDevice)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('E');
     DevInfoT devInfo = MakeDevInfoT(eid, "nqn.convert", DevStatusT::DEV_CONNECT_ERROR, 0);
     UbseSsuDevInfo info;
@@ -398,7 +394,7 @@ TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_OfflineDevice)
 
 TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_DiscoverError)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('E');
     DevInfoT devInfo = MakeDevInfoT(eid, "nqn.convert", DevStatusT::DEV_DISCOVER_ERROR, 0);
     UbseSsuDevInfo info;
@@ -408,7 +404,7 @@ TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_DiscoverError)
 
 TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_IdentifyError)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('E');
     DevInfoT devInfo = MakeDevInfoT(eid, "nqn.convert", DevStatusT::DEV_IDENTIFY_ERROR, 0);
     UbseSsuDevInfo info;
@@ -418,11 +414,11 @@ TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_IdentifyError)
 
 TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_WithNamespaces)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('E');
     DevInfoT devInfo = MakeDevInfoT(eid, "nqn.convert", DevStatusT::DEV_ONLINE, 2);
 
-    auto &ns0 = devInfo.namespaces[0];
+    auto& ns0 = devInfo.namespaces[0];
     ns0.namespaceId = 1;
     ns0.baseAttr.nsze = 100;
     ns0.baseAttr.ncap = 80;
@@ -437,7 +433,7 @@ TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_WithNamespaces)
     ns0.baseAttr.nvmsetid = 4;
     ns0.baseAttr.nmic = true;
 
-    auto &ns1 = devInfo.namespaces[1];
+    auto& ns1 = devInfo.namespaces[1];
     ns1.namespaceId = 2;
     ns1.baseAttr.nsze = 200;
     ns1.baseAttr.ncap = 160;
@@ -474,7 +470,7 @@ TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_WithNamespaces)
 
 TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_ZeroNamespaces)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('E');
     DevInfoT devInfo = MakeDevInfoT(eid, "nqn.convert", DevStatusT::DEV_ONLINE, 0);
     UbseSsuDevInfo info;
@@ -484,10 +480,10 @@ TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_ZeroNamespaces)
 
 TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_NamespaceGuidUuid)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('E');
     DevInfoT devInfo = MakeDevInfoT(eid, "nqn.guidtest", DevStatusT::DEV_ONLINE, 1);
-    auto &ns0 = devInfo.namespaces[0];
+    auto& ns0 = devInfo.namespaces[0];
     ns0.namespaceId = 5;
     ns0.baseAttr.nsze = 200;
     ns0.baseAttr.ncap = 150;
@@ -508,7 +504,7 @@ TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_NamespaceGuidUuid)
 
 TEST_F(TestUbseSsuAdapterImpl, GetSrcEid_Success)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     DevEidT srcEid{};
     memset_s(srcEid.raw, EID_SIZE, 0xFF, EID_SIZE);
     uint32_t ret = impl.GetSrcEid(srcEid);
@@ -521,7 +517,7 @@ TEST_F(TestUbseSsuAdapterImpl, GetSrcEid_Success)
 TEST_F(TestUbseSsuAdapterImpl, GetSrcEid_WithEnvVar)
 {
     // 设置 SSU_SRC_EID 时应将其内容拷贝到 srcEid.raw
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string srcEidStr = MakeEid('Z');
     setenv("SSU_SRC_EID", srcEidStr.c_str(), 1);
     DevEidT srcEid{};
@@ -535,7 +531,7 @@ TEST_F(TestUbseSsuAdapterImpl, GetSrcEid_WithEnvVar)
 TEST_F(TestUbseSsuAdapterImpl, GetSrcEid_TruncatedWhenTooLong)
 {
     // SSU_SRC_EID 超过 EID_SIZE 时应按 EID_SIZE 截断拷贝
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string longEid(EID_SIZE + 10, 'Z');
     setenv("SSU_SRC_EID", longEid.c_str(), 1);
     DevEidT srcEid{};
@@ -550,7 +546,7 @@ TEST_F(TestUbseSsuAdapterImpl, GetSrcEid_TruncatedWhenTooLong)
 
 TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_Success)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('A');
     std::string entry = "192.168.1.10:8080/" + eid;
     setenv("SSU_NVME_SERVER_IP_LIST", entry.c_str(), 1);
@@ -565,7 +561,7 @@ TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_Success)
 
 TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_EnvNotSet)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     unsetenv("SSU_NVME_SERVER_IP_LIST");
     std::string eid = MakeEid('A');
     char devIp[DEV_IP_SIZE] = {0};
@@ -579,7 +575,7 @@ TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_EnvNotSet)
 
 TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_EidNotFound)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid1 = MakeEid('A');
     std::string eid2 = MakeEid('B');
     std::string entry = "192.168.1.10:8080/" + eid1;
@@ -593,7 +589,7 @@ TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_EidNotFound)
 
 TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_MultipleEntriesMatchSecond)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid1 = MakeEid('A');
     std::string eid2 = MakeEid('B');
     std::string entry = "10.0.0.1:1/" + eid1 + ",10.0.0.2:2/" + eid2;
@@ -610,7 +606,7 @@ TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_MultipleEntriesMatchSecond)
 TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_SkipsMalformedEntries)
 {
     // 单条格式错误应被跳过继续查找：第一条畸形（无 /EID），第二条匹配目标 EID，应成功
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('A');
     std::string entry = "bad_entry,10.0.0.2:2/" + eid;
     setenv("SSU_NVME_SERVER_IP_LIST", entry.c_str(), 1);
@@ -626,7 +622,7 @@ TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_SkipsMalformedEntries)
 TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_InvalidEntryMissingSlash)
 {
     // 条目缺少 /EID 分隔符，ParseSsuIpEntry 失败被跳过；列表中无匹配 EID，返回失败
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('A');
     setenv("SSU_NVME_SERVER_IP_LIST", "192.168.1.10:8080", 1);
     char devIp[DEV_IP_SIZE] = {0};
@@ -639,7 +635,7 @@ TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_InvalidEntryMissingSlash)
 TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_Ipv6Address)
 {
     // IPv6 地址用 rfind(':') 分离 IP 与 PORT，应正确解析
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('A');
     std::string entry = "[2001:db8::1]:443/" + eid;
     setenv("SSU_NVME_SERVER_IP_LIST", entry.c_str(), 1);
@@ -655,7 +651,7 @@ TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_Ipv6Address)
 TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_IpTooLong)
 {
     // IP 长度 >= DEV_IP_SIZE 时应返回失败
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('A');
     std::string longIp(DEV_IP_SIZE + 5, 'x');
     std::string entry = longIp + ":8080/" + eid;
@@ -671,7 +667,7 @@ TEST_F(TestUbseSsuAdapterImpl, GetDevAddrByEid_IpTooLong)
 
 TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_ValidByPaths)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {
         "/dev/disk/by-id/nvme-uuid.00112233-4455-6666-7777-888888999999",
         "/dev/disk/by-id/nvme-uuid.aaaabbbb-cccc-dddd-eeee-ffff00001111",
@@ -682,7 +678,7 @@ TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_ValidByPaths)
 
 TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_SingleValidPath)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {"/dev/disk/by-id/nvme-uuid.00112233-4455-6666-7777-888888999999"};
     uint32_t ret = impl.ValidatePersistentPaths(paths);
     EXPECT_EQ(ret, UBSE_OK);
@@ -690,7 +686,7 @@ TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_SingleValidPath)
 
 TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_EmptyList)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths;
     uint32_t ret = impl.ValidatePersistentPaths(paths);
     EXPECT_EQ(ret, UBSE_OK);
@@ -698,7 +694,7 @@ TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_EmptyList)
 
 TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_InvalidPathDevNvme)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {"/dev/nvme0n1"};
     uint32_t ret = impl.ValidatePersistentPaths(paths);
     EXPECT_NE(ret, UBSE_OK);
@@ -706,7 +702,7 @@ TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_InvalidPathDevNvme)
 
 TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_MixedValidInvalid)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {
         "/dev/disk/by-id/nvme-uuid.00112233-4455-6666-7777-888888999999",
         "/dev/nvme0n1",
@@ -717,7 +713,7 @@ TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_MixedValidInvalid)
 
 TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_ByPathInsteadOfById)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {"/dev/disk/by-path/pci-0000:01:00.0-nvme-1"};
     uint32_t ret = impl.ValidatePersistentPaths(paths);
     EXPECT_NE(ret, UBSE_OK);
@@ -725,7 +721,7 @@ TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_ByPathInsteadOfById)
 
 TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_RelativePath)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {"relative/path"};
     uint32_t ret = impl.ValidatePersistentPaths(paths);
     EXPECT_NE(ret, UBSE_OK);
@@ -735,7 +731,7 @@ TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_RelativePath)
 
 TEST_F(TestUbseSsuAdapterImpl, DlOpenLib_FailWhenLibNotFound)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     impl.dlManager_.Close();
     impl.acquireDevInfo_ = nullptr;
     impl.createNamespace_ = nullptr;
@@ -747,9 +743,9 @@ TEST_F(TestUbseSsuAdapterImpl, DlOpenLib_FailWhenLibNotFound)
     impl.getNamespaceAllowHosts_ = nullptr;
     impl.freeAllowHostsMem_ = nullptr;
 
-    MOCKER_CPP(&dlopen).stubs().will(returnValue(static_cast<void *>(nullptr)));
- 	char dlerrorMsg[] = "mock dlopen failed";
- 	MOCKER_CPP(dlerror).stubs().will(returnValue(static_cast<char *>(dlerrorMsg)));
+    MOCKER_CPP(&dlopen).stubs().will(returnValue(static_cast<void*>(nullptr)));
+    char dlerrorMsg[] = "mock dlopen failed";
+    MOCKER_CPP(dlerror).stubs().will(returnValue(static_cast<char*>(dlerrorMsg)));
 
     UbseResult ret = impl.DlOpenLib();
     EXPECT_NE(ret, UBSE_OK);
@@ -759,7 +755,7 @@ TEST_F(TestUbseSsuAdapterImpl, DlOpenLib_FailWhenLibNotFound)
 
 TEST_F(TestUbseSsuAdapterImpl, GetDevList_EmptyInputList)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<UbseSsuDevInfo> ssuInfoList;
     uint32_t ret = impl.GetDevList(ssuInfoList);
     EXPECT_NE(ret, UBSE_OK);
@@ -769,7 +765,7 @@ TEST_F(TestUbseSsuAdapterImpl, GetDevList_EmptyInputList)
 
 TEST_F(TestUbseSsuAdapterImpl, AttachDevNameSpace_EmptyHostNqn)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('F');
     auto ns = MakeNameSpaceForBasic(eid, "nqn.attach", 1, "guid");
     uint32_t ret = impl.AttachDevNameSpace("", ns);
@@ -778,7 +774,7 @@ TEST_F(TestUbseSsuAdapterImpl, AttachDevNameSpace_EmptyHostNqn)
 
 TEST_F(TestUbseSsuAdapterImpl, AttachDevNameSpace_InvalidEid)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     auto ns = MakeNameSpaceForBasic("short", "nqn.attach", 1, "guid");
     uint32_t ret = impl.AttachDevNameSpace("hostNqn", ns);
     EXPECT_NE(ret, UBSE_OK);
@@ -788,7 +784,7 @@ TEST_F(TestUbseSsuAdapterImpl, AttachDevNameSpace_InvalidEid)
 
 TEST_F(TestUbseSsuAdapterImpl, DetachDevNameSpace_EmptyHostNqn)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('F');
     auto ns = MakeNameSpaceForBasic(eid, "nqn.detach", 1, "guid");
     uint32_t ret = impl.DetachDevNameSpace("", ns);
@@ -797,7 +793,7 @@ TEST_F(TestUbseSsuAdapterImpl, DetachDevNameSpace_EmptyHostNqn)
 
 TEST_F(TestUbseSsuAdapterImpl, DetachDevNameSpace_InvalidEid)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     auto ns = MakeNameSpaceForBasic("short", "nqn.detach", 1, "guid");
     uint32_t ret = impl.DetachDevNameSpace("hostNqn", ns);
     EXPECT_NE(ret, UBSE_OK);
@@ -807,7 +803,7 @@ TEST_F(TestUbseSsuAdapterImpl, DetachDevNameSpace_InvalidEid)
 
 TEST_F(TestUbseSsuAdapterImpl, AddNameSpaceAllowHost_EmptyHostNqn)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('F');
     auto ns = MakeNameSpaceForBasic(eid, "nqn.allow", 1, "guid");
     uint32_t ret = impl.AddNameSpaceAllowHost(ns, "");
@@ -816,7 +812,7 @@ TEST_F(TestUbseSsuAdapterImpl, AddNameSpaceAllowHost_EmptyHostNqn)
 
 TEST_F(TestUbseSsuAdapterImpl, AddNameSpaceAllowHost_InvalidEid)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     auto ns = MakeNameSpaceForBasic("short", "nqn.allow", 1, "guid");
     uint32_t ret = impl.AddNameSpaceAllowHost(ns, "hostNqn");
     EXPECT_NE(ret, UBSE_OK);
@@ -826,7 +822,7 @@ TEST_F(TestUbseSsuAdapterImpl, AddNameSpaceAllowHost_InvalidEid)
 
 TEST_F(TestUbseSsuAdapterImpl, RemoveNameSpaceAllowHost_EmptyHostNqn)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('F');
     auto ns = MakeNameSpaceForBasic(eid, "nqn.allow", 1, "guid");
     uint32_t ret = impl.RemoveNameSpaceAllowHost(ns, "");
@@ -835,7 +831,7 @@ TEST_F(TestUbseSsuAdapterImpl, RemoveNameSpaceAllowHost_EmptyHostNqn)
 
 TEST_F(TestUbseSsuAdapterImpl, RemoveNameSpaceAllowHost_InvalidEid)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     auto ns = MakeNameSpaceForBasic("short", "nqn.allow", 1, "guid");
     uint32_t ret = impl.RemoveNameSpaceAllowHost(ns, "hostNqn");
     EXPECT_NE(ret, UBSE_OK);
@@ -845,7 +841,7 @@ TEST_F(TestUbseSsuAdapterImpl, RemoveNameSpaceAllowHost_InvalidEid)
 
 TEST_F(TestUbseSsuAdapterImpl, GetNameSpaceAllowHostList_InvalidEid)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     auto ns = MakeNameSpaceForBasic("short", "nqn.allow", 1, "guid");
     std::vector<std::string> allowHostList;
     uint32_t ret = impl.GetNameSpaceAllowHostList(ns, allowHostList);
@@ -856,7 +852,7 @@ TEST_F(TestUbseSsuAdapterImpl, GetNameSpaceAllowHostList_InvalidEid)
 
 TEST_F(TestUbseSsuAdapterImpl, CreateBlockDevice_InvalidPathNotById)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {"/dev/nvme0n1"};
     UbseCreateBlockDeviceOptions opts;
     std::string devicePath;
@@ -866,7 +862,7 @@ TEST_F(TestUbseSsuAdapterImpl, CreateBlockDevice_InvalidPathNotById)
 
 TEST_F(TestUbseSsuAdapterImpl, CreateBlockDevice_LinearModeInvalidPath)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {"/dev/nvme0n1"};
     UbseCreateBlockDeviceOptions opts;
     opts.addressingType = UbseSsuAddressingType::LINEAR;
@@ -877,7 +873,7 @@ TEST_F(TestUbseSsuAdapterImpl, CreateBlockDevice_LinearModeInvalidPath)
 
 TEST_F(TestUbseSsuAdapterImpl, CreateBlockDevice_EmptyPathList)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths;
     UbseCreateBlockDeviceOptions opts;
     std::string devicePath;
@@ -887,7 +883,7 @@ TEST_F(TestUbseSsuAdapterImpl, CreateBlockDevice_EmptyPathList)
 
 TEST_F(TestUbseSsuAdapterImpl, CreateBlockDevice_StripedModeInvalidPath)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {"/dev/nvme0n1", "/dev/nvme0n2"};
     UbseCreateBlockDeviceOptions opts;
     opts.addressingType = UbseSsuAddressingType::STRIPED;
@@ -899,7 +895,7 @@ TEST_F(TestUbseSsuAdapterImpl, CreateBlockDevice_StripedModeInvalidPath)
 
 TEST_F(TestUbseSsuAdapterImpl, CreateBlockDevice_Raid5InvalidPath)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {"/dev/nvme0n1", "/dev/nvme0n2", "/dev/nvme0n3"};
     UbseCreateBlockDeviceOptions opts;
     opts.addressingType = UbseSsuAddressingType::STRIPED;
@@ -912,7 +908,7 @@ TEST_F(TestUbseSsuAdapterImpl, CreateBlockDevice_Raid5InvalidPath)
 TEST_F(TestUbseSsuAdapterImpl, CreateBlockDevice_InvalidDeviceNameRejected)
 {
     // deviceName 含 shell 元字符应被白名单校验拦截，防止命令注入
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {"/dev/disk/by-id/nvme-uuid.00112233-4455-6666-7777-888888999999"};
     UbseCreateBlockDeviceOptions opts;
     std::string devicePath;
@@ -924,7 +920,7 @@ TEST_F(TestUbseSsuAdapterImpl, CreateBlockDevice_InvalidDeviceNameRejected)
 
 TEST_F(TestUbseSsuAdapterImpl, DeleteBlockDevice_NonExistentDevice)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     uint32_t ret = impl.DeleteBlockDevice("nonexistent_device_12345");
     EXPECT_EQ(ret, UBSE_OK);
 }
@@ -932,7 +928,7 @@ TEST_F(TestUbseSsuAdapterImpl, DeleteBlockDevice_NonExistentDevice)
 TEST_F(TestUbseSsuAdapterImpl, DeleteBlockDevice_InvalidDeviceNameRejected)
 {
     // deviceName 含 shell 元字符应被白名单校验拦截，防止命令注入
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     uint32_t ret = impl.DeleteBlockDevice("test;rm -rf /");
     EXPECT_NE(ret, UBSE_OK);
 }
@@ -941,7 +937,7 @@ TEST_F(TestUbseSsuAdapterImpl, DeleteBlockDevice_InvalidDeviceNameRejected)
 
 TEST_F(TestUbseSsuAdapterImpl, VerifyNamespaceUuid_EmptyEid)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     UbseSsuDevNameSpace ns;
     ns.subSystem.eid = "";
     ns.uuid = "someuuid";
@@ -951,7 +947,7 @@ TEST_F(TestUbseSsuAdapterImpl, VerifyNamespaceUuid_EmptyEid)
 
 TEST_F(TestUbseSsuAdapterImpl, VerifyNamespaceUuid_EmptyUuid)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     UbseSsuDevNameSpace ns;
     ns.subSystem.eid = MakeEid('V');
     ns.uuid = "";
@@ -961,7 +957,7 @@ TEST_F(TestUbseSsuAdapterImpl, VerifyNamespaceUuid_EmptyUuid)
 
 TEST_F(TestUbseSsuAdapterImpl, VerifyNamespaceUuid_BothEidAndUuidEmpty)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     UbseSsuDevNameSpace ns;
     ns.subSystem.eid = "";
     ns.uuid = "";
@@ -973,7 +969,7 @@ TEST_F(TestUbseSsuAdapterImpl, VerifyNamespaceUuid_BothEidAndUuidEmpty)
 
 TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_EmptyEidInRaw)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     DevInfoT devInfo{};
     devInfo.state = DevStatusT::DEV_ONLINE;
     devInfo.nsCount = 0;
@@ -995,7 +991,7 @@ TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_EmptyEidInRaw)
 
 TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_LargeCapacity)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     DevInfoT devInfo{};
     devInfo.state = DevStatusT::DEV_ONLINE;
     devInfo.nsCount = 0;
@@ -1014,7 +1010,7 @@ TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_LargeCapacity)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_SubNqnAtMaxSize)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('M');
     std::string maxSubNqn(SUBNQN_SIZE - 1, 'n');
     std::vector<UbseSsuDevInfo> ssuInfoList = {MakeDevInfo(eid, maxSubNqn)};
@@ -1027,7 +1023,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_SubNqnAtMaxSize)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_SrcEidZeroed)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('S');
     std::vector<UbseSsuDevInfo> ssuInfoList = {MakeDevInfo(eid, "nqn.src")};
     std::vector<DevAddrT> devList;
@@ -1042,7 +1038,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildDevAddrList_SrcEidZeroed)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_SrcEidZeroed)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('C');
     auto ns = MakeNameSpaceForCreate(eid, "nqn.srccheck", 100, 50);
     DevNamespaceInfoT nsInfo{};
@@ -1055,7 +1051,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_SrcEidZeroed)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_NmicFalse)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('C');
     auto ns = MakeNameSpaceForCreate(eid, "nqn.nmic", 100, 50);
     ns.nsOptions.nmic = 0;
@@ -1067,7 +1063,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_NmicFalse)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_CustomDataCopied)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('C');
     auto ns = MakeNameSpaceForCreate(eid, "nqn.custom", 100, 50);
     memset(&ns.customData, 0xAB, sizeof(ns.customData));
@@ -1081,7 +1077,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_CustomDataCopied)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_SubNqnAtMaxSize)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('C');
     std::string maxSubNqn(SUBNQN_SIZE - 1, 'n');
     auto ns = MakeNameSpaceForCreate(eid, maxSubNqn, 100, 50);
@@ -1093,7 +1089,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_SubNqnAtMaxSize)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_NmicNonZero)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('C');
     auto ns = MakeNameSpaceForCreate(eid, "nqn.nmic", 100, 50);
     ns.nsOptions.nmic = 42;
@@ -1107,7 +1103,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForCreate_NmicNonZero)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_SrcEidZeroed)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('D');
     auto ns = MakeNameSpaceForBasic(eid, "nqn.srccheck", 3, "guid");
     DevNamespaceInfoT nsInfo{};
@@ -1120,7 +1116,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_SrcEidZeroed)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_GuidShorterThanMaxSize)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('D');
     std::string shortGuid = "short";
     auto ns = MakeNameSpaceForBasic(eid, "nqn.basic", 5, shortGuid);
@@ -1132,7 +1128,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_GuidShorterThanMaxSize
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_GuidLongerThanMaxSize)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('D');
     std::string longGuid(GUID_SIZE + 10, 'G');
     auto ns = MakeNameSpaceForBasic(eid, "nqn.basic", 5, longGuid);
@@ -1144,7 +1140,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_GuidLongerThanMaxSize)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_EmptySubNqn)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('D');
     auto ns = MakeNameSpaceForBasic(eid, "", 1, "guid");
     DevNamespaceInfoT nsInfo{};
@@ -1154,7 +1150,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_EmptySubNqn)
 
 TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_SubNqnAtMaxSize)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('D');
     std::string maxSubNqn(SUBNQN_SIZE - 1, 'n');
     auto ns = MakeNameSpaceForBasic(eid, maxSubNqn, 5, "guid");
@@ -1167,7 +1163,7 @@ TEST_F(TestUbseSsuAdapterImpl, BuildNamespaceInfoForBasic_SubNqnAtMaxSize)
 
 TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_EmptyString)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {""};
     uint32_t ret = impl.ValidatePersistentPaths(paths);
     EXPECT_NE(ret, UBSE_OK);
@@ -1175,7 +1171,7 @@ TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_EmptyString)
 
 TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_OnlyByIdPrefix)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {"/dev/disk/by-id/"};
     uint32_t ret = impl.ValidatePersistentPaths(paths);
     EXPECT_EQ(ret, UBSE_OK);
@@ -1184,7 +1180,7 @@ TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_OnlyByIdPrefix)
 TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_UnsafeCharsRejected)
 {
     // 前缀合法但含 shell 元字符（;）应被拒绝，防止命令注入
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::vector<std::string> paths = {"/dev/disk/by-id/nvme-eui.0011223344556677;rm -rf /"};
     uint32_t ret = impl.ValidatePersistentPaths(paths);
     EXPECT_NE(ret, UBSE_OK);
@@ -1194,10 +1190,10 @@ TEST_F(TestUbseSsuAdapterImpl, ValidatePersistentPaths_UnsafeCharsRejected)
 
 TEST_F(TestUbseSsuAdapterImpl, ConvertDevInfo_NamespaceUserDataCopied)
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     std::string eid = MakeEid('E');
     DevInfoT devInfo = MakeDevInfoT(eid, "nqn.userdata", DevStatusT::DEV_ONLINE, 1);
-    auto &ns0 = devInfo.namespaces[0];
+    auto& ns0 = devInfo.namespaces[0];
     ns0.namespaceId = 10;
     ns0.baseAttr.nsze = 50;
     ns0.baseAttr.ncap = 40;

@@ -22,7 +22,7 @@ namespace ubse::ssu::ipc::message {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::plugin::service::ssu;
 using namespace common::def;
-UbseResult StringPack(ubse::utils::UbsePackUtil &packUtil, const std::string &str, uint32_t maxLen)
+UbseResult StringPack(ubse::utils::UbsePackUtil& packUtil, const std::string& str, uint32_t maxLen)
 {
     if (str.length() > maxLen) {
         UBSE_LOG_ERROR << "string too long, len=" << str.length() << " maxLen=" << maxLen;
@@ -33,7 +33,7 @@ UbseResult StringPack(ubse::utils::UbsePackUtil &packUtil, const std::string &st
     }
     return UBSE_OK;
 }
-UbseResult StringUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, std::string &str, uint32_t maxLen)
+UbseResult StringUnpack(ubse::utils::UbseUnpackUtil& unpackUtil, std::string& str, uint32_t maxLen)
 {
     if (!unpackUtil.UnpackString(str, maxLen)) {
         return UBSE_ERROR_DESERIALIZE_FAILED;
@@ -41,7 +41,7 @@ UbseResult StringUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, std::string &st
     return UBSE_OK;
 }
 
-uint32_t StringCalcSize(const std::string &str, uint32_t maxLen)
+uint32_t StringCalcSize(const std::string& str, uint32_t maxLen)
 {
     auto len = str.length();
     if (len > maxLen) {
@@ -50,7 +50,7 @@ uint32_t StringCalcSize(const std::string &str, uint32_t maxLen)
     return sizeof(uint32_t) + len;
 }
 
-std::array<uint8_t, UBS_SSU_GUID_LENGTH> StringToArrayForGuid(const std::string &str)
+std::array<uint8_t, UBS_SSU_GUID_LENGTH> StringToArrayForGuid(const std::string& str)
 {
     std::array<uint8_t, UBS_SSU_GUID_LENGTH> arr{};
     size_t copySize = std::min(str.size(), arr.size());
@@ -58,7 +58,7 @@ std::array<uint8_t, UBS_SSU_GUID_LENGTH> StringToArrayForGuid(const std::string 
     return arr;
 }
 
-UbseResult GuidPack(ubse::utils::UbsePackUtil &packUtil, const std::string &guid)
+UbseResult GuidPack(ubse::utils::UbsePackUtil& packUtil, const std::string& guid)
 {
     for (auto id : StringToArrayForGuid(guid)) {
         if (!packUtil.UbsePackUint8(id)) {
@@ -68,7 +68,7 @@ UbseResult GuidPack(ubse::utils::UbsePackUtil &packUtil, const std::string &guid
     return UBSE_OK;
 }
 
-UbseResult GuidUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, std::string &guid)
+UbseResult GuidUnpack(ubse::utils::UbseUnpackUtil& unpackUtil, std::string& guid)
 {
     guid.clear();
     bool allZero = true;
@@ -90,7 +90,7 @@ UbseResult GuidUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, std::string &guid
     return UBSE_OK;
 }
 
-UbseResult VfePack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuVfe &vfe)
+UbseResult VfePack(ubse::utils::UbsePackUtil& packUtil, const UbseSsuVfe& vfe)
 {
     if (!packUtil.UbsePackUint8(vfe.slotId)) {
         return UBSE_ERROR_SERIALIZE_FAILED;
@@ -113,7 +113,7 @@ UbseResult VfePack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuVfe &vfe)
     return GuidPack(packUtil, vfe.bindBusInstanceGuid);
 }
 
-UbseResult VfeUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, UbseSsuVfe &vfe)
+UbseResult VfeUnpack(ubse::utils::UbseUnpackUtil& unpackUtil, UbseSsuVfe& vfe)
 {
     if (!unpackUtil.UnpackUint8(vfe.slotId)) {
         return UBSE_ERROR_DESERIALIZE_FAILED;
@@ -135,11 +135,11 @@ UbseResult VfeUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, UbseSsuVfe &vfe)
     }
     return GuidUnpack(unpackUtil, vfe.bindBusInstanceGuid);
 }
-uint32_t VfeCalcSize(const UbseSsuVfe &vfe)
+uint32_t VfeCalcSize(const UbseSsuVfe& vfe)
 {
     return sizeof(uint8_t) * 3 + sizeof(uint16_t) * 2 + UBS_SSU_GUID_LENGTH + UBS_SSU_GUID_LENGTH;
 }
-UbseResult NameSpaceInfoPack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuNameSpaceInfo &info)
+UbseResult NameSpaceInfoPack(ubse::utils::UbsePackUtil& packUtil, const UbseSsuNameSpaceInfo& info)
 {
     if (StringPack(packUtil, info.tgtEid, MAX_EID_LEN) != UBSE_OK) {
         return UBSE_ERROR_SERIALIZE_FAILED;
@@ -167,7 +167,7 @@ UbseResult NameSpaceInfoPack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuN
     if (!packUtil.UbsePackUint32(nqnCount)) {
         return UBSE_ERROR_SERIALIZE_FAILED;
     }
-    for (const auto &hostNqn : info.allowHostNqnList) {
+    for (const auto& hostNqn : info.allowHostNqnList) {
         if (StringPack(packUtil, hostNqn, MAX_NQN_LEN) != UBSE_OK) {
             return UBSE_ERROR_SERIALIZE_FAILED;
         }
@@ -175,7 +175,7 @@ UbseResult NameSpaceInfoPack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuN
     return UBSE_OK;
 }
 
-UbseResult NameSpaceInfoUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, UbseSsuNameSpaceInfo &info)
+UbseResult NameSpaceInfoUnpack(ubse::utils::UbseUnpackUtil& unpackUtil, UbseSsuNameSpaceInfo& info)
 {
     if (StringUnpack(unpackUtil, info.tgtEid, MAX_EID_LEN) != UBSE_OK) {
         return UBSE_ERROR_DESERIALIZE_FAILED;
@@ -204,7 +204,7 @@ UbseResult NameSpaceInfoUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, UbseSsuN
         return UBSE_ERROR_DESERIALIZE_FAILED;
     }
     info.lbaFormat = static_cast<UbseSsuLBAFormat>(lbaFormat);
-        uint32_t nqnCount = 0;
+    uint32_t nqnCount = 0;
     if (!unpackUtil.UnpackUint32(nqnCount)) {
         return UBSE_ERROR_DESERIALIZE_FAILED;
     }
@@ -219,21 +219,20 @@ UbseResult NameSpaceInfoUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, UbseSsuN
     return UBSE_OK;
 }
 
-uint32_t NameSpaceInfoCalcSize(const UbseSsuNameSpaceInfo &info)
+uint32_t NameSpaceInfoCalcSize(const UbseSsuNameSpaceInfo& info)
 {
     uint32_t size = StringCalcSize(info.tgtEid, MAX_EID_LEN) + StringCalcSize(info.tgtNqn, MAX_NQN_LEN) +
-           StringCalcSize(info.nsUuid, MAX_UUID_LEN) + sizeof(uint32_t) +
-           StringCalcSize(info.nsDevPath, MAX_DEV_PATH_LEN) + sizeof(uint64_t) + sizeof(uint32_t) +
-           sizeof(uint32_t); // nqnCount
-    for (const auto &hostNqn : info.allowHostNqnList) {
+                    StringCalcSize(info.nsUuid, MAX_UUID_LEN) + sizeof(uint32_t) +
+                    StringCalcSize(info.nsDevPath, MAX_DEV_PATH_LEN) + sizeof(uint64_t) + sizeof(uint32_t) +
+                    sizeof(uint32_t); // nqnCount
+    for (const auto& hostNqn : info.allowHostNqnList) {
         size += StringCalcSize(hostNqn, MAX_NQN_LEN);
     }
     return size;
 }
 
-UbseResult AllocResultPack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuAllocResult &result)
+UbseResult AllocResultPack(ubse::utils::UbsePackUtil& packUtil, const UbseSsuAllocResult& result)
 {
-
     if (StringPack(packUtil, result.name, MAX_NAME_LEN) != UBSE_OK) {
         return UBSE_ERROR_SERIALIZE_FAILED;
     }
@@ -245,7 +244,7 @@ UbseResult AllocResultPack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuAll
     if (!packUtil.UbsePackUint32(listSize)) {
         return UBSE_ERROR_SERIALIZE_FAILED;
     }
-    for (const auto &nsInfo : result.nameSpaceList) {
+    for (const auto& nsInfo : result.nameSpaceList) {
         if (NameSpaceInfoPack(packUtil, nsInfo) != UBSE_OK) {
             return UBSE_ERROR_SERIALIZE_FAILED;
         }
@@ -257,17 +256,17 @@ UbseResult AllocResultPack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuAll
     return UBSE_OK;
 }
 
-uint32_t AllocResultCalcSize(const UbseSsuAllocResult &result)
+uint32_t AllocResultCalcSize(const UbseSsuAllocResult& result)
 {
     uint32_t size = StringCalcSize(result.name, MAX_NAME_LEN) + sizeof(uint8_t) + sizeof(uint32_t);
-    for (const auto &nsInfo : result.nameSpaceList) {
+    for (const auto& nsInfo : result.nameSpaceList) {
         size += NameSpaceInfoCalcSize(nsInfo);
     }
     size += StringCalcSize(result.resourceUuid, MAX_UUID_LEN);
     return size;
 }
 
-UbseResult NsDevPathsPack(ubse::utils::UbsePackUtil &packUtil, const std::vector<std::string> &nsDevPaths)
+UbseResult NsDevPathsPack(ubse::utils::UbsePackUtil& packUtil, const std::vector<std::string>& nsDevPaths)
 {
     if (nsDevPaths.size() > UINT32_MAX) {
         UBSE_LOG_ERROR << "nsDevPaths size overflow, size=" << nsDevPaths.size();
@@ -277,7 +276,7 @@ UbseResult NsDevPathsPack(ubse::utils::UbsePackUtil &packUtil, const std::vector
     if (!packUtil.UbsePackUint32(listSize)) {
         return UBSE_ERROR_SERIALIZE_FAILED;
     }
-    for (const auto &nsDevPath : nsDevPaths) {
+    for (const auto& nsDevPath : nsDevPaths) {
         if (StringPack(packUtil, nsDevPath, MAX_DEV_PATH_LEN) != UBSE_OK) {
             return UBSE_ERROR_SERIALIZE_FAILED;
         }
@@ -285,16 +284,16 @@ UbseResult NsDevPathsPack(ubse::utils::UbsePackUtil &packUtil, const std::vector
     return UBSE_OK;
 }
 
-size_t NsDevPathsCalcSize(const std::vector<std::string> &nsDevPaths)
+size_t NsDevPathsCalcSize(const std::vector<std::string>& nsDevPaths)
 {
     size_t total = sizeof(uint32_t); // listSize
-    for (const auto &nsDevPath : nsDevPaths) {
+    for (const auto& nsDevPath : nsDevPaths) {
         total += StringCalcSize(nsDevPath, MAX_DEV_PATH_LEN);
     }
     return total;
 }
 
-UbseResult ConnectInfoPack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuConnectInfo &info)
+UbseResult ConnectInfoPack(ubse::utils::UbsePackUtil& packUtil, const UbseSsuConnectInfo& info)
 {
     if (StringPack(packUtil, info.srcEid, MAX_EID_LEN) != UBSE_OK) {
         return UBSE_ERROR_SERIALIZE_FAILED;
@@ -317,14 +316,14 @@ UbseResult ConnectInfoPack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuCon
     return UBSE_OK;
 }
 
-uint32_t ConnectInfoCalcSize(const UbseSsuConnectInfo &info)
+uint32_t ConnectInfoCalcSize(const UbseSsuConnectInfo& info)
 {
     return StringCalcSize(info.srcEid, MAX_EID_LEN) + StringCalcSize(info.tgtEid, MAX_EID_LEN) +
            StringCalcSize(info.tgtNqn, MAX_NQN_LEN) + StringCalcSize(info.hostNqn, MAX_NQN_LEN) +
            StringCalcSize(info.nsUuid, MAX_UUID_LEN) + sizeof(uint32_t);
 }
 
-UbseResult NsStatsPack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuNsStats &stats)
+UbseResult NsStatsPack(ubse::utils::UbsePackUtil& packUtil, const UbseSsuNsStats& stats)
 {
     if (StringPack(packUtil, stats.nsUuid, MAX_UUID_LEN) != UBSE_OK) {
         return UBSE_ERROR_SERIALIZE_FAILED;
@@ -341,12 +340,12 @@ UbseResult NsStatsPack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuNsStats
     return UBSE_OK;
 }
 
-uint32_t NsStatsCalcSize(const UbseSsuNsStats &stats)
+uint32_t NsStatsCalcSize(const UbseSsuNsStats& stats)
 {
     return StringCalcSize(stats.nsUuid, MAX_UUID_LEN) + sizeof(uint32_t) + sizeof(uint64_t) + sizeof(uint64_t);
 }
 
-UbseResult FePack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuFe &fe)
+UbseResult FePack(ubse::utils::UbsePackUtil& packUtil, const UbseSsuFe& fe)
 {
     if (!packUtil.UbsePackUint8(fe.slotId)) {
         return UBSE_ERROR_SERIALIZE_FAILED;
@@ -367,7 +366,7 @@ UbseResult FePack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuFe &fe)
     if (!packUtil.UbsePackUint32(vfeCount)) {
         return UBSE_ERROR_SERIALIZE_FAILED;
     }
-    for (const auto &vfe : fe.vfeList) {
+    for (const auto& vfe : fe.vfeList) {
         if (VfePack(packUtil, vfe) != UBSE_OK) {
             return UBSE_ERROR_SERIALIZE_FAILED;
         }
@@ -375,16 +374,16 @@ UbseResult FePack(ubse::utils::UbsePackUtil &packUtil, const UbseSsuFe &fe)
     return UBSE_OK;
 }
 
-uint32_t FeCalcSize(const UbseSsuFe &fe)
+uint32_t FeCalcSize(const UbseSsuFe& fe)
 {
     uint32_t size = sizeof(uint8_t) * 3 + sizeof(uint16_t) + sizeof(uint32_t) + UBS_SSU_GUID_LENGTH;
-    for (const auto &vfe : fe.vfeList) {
+    for (const auto& vfe : fe.vfeList) {
         size += VfeCalcSize(vfe);
     }
     return size;
 }
 
-UbseResult SpaceReqUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, UbseSsuSpaceReq &req)
+UbseResult SpaceReqUnpack(ubse::utils::UbseUnpackUtil& unpackUtil, UbseSsuSpaceReq& req)
 {
     if (StringUnpack(unpackUtil, req.name, MAX_NAME_LEN) != UBSE_OK) {
         return UBSE_ERROR_DESERIALIZE_FAILED;
@@ -395,7 +394,7 @@ UbseResult SpaceReqUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, UbseSsuSpaceR
     return StringUnpack(unpackUtil, req.srcEid, MAX_EID_LEN);
 }
 
-UbseResult LinearSpaceReqUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, UbseSsuLinearSpaceReq &req)
+UbseResult LinearSpaceReqUnpack(ubse::utils::UbseUnpackUtil& unpackUtil, UbseSsuLinearSpaceReq& req)
 {
     if (SpaceReqUnpack(unpackUtil, req) != UBSE_OK) {
         return UBSE_ERROR_DESERIALIZE_FAILED;
@@ -403,7 +402,7 @@ UbseResult LinearSpaceReqUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, UbseSsu
     return StringUnpack(unpackUtil, req.devName, MAX_DEV_NAME_LEN);
 }
 
-UbseResult StripedSpaceReqUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, UbseSsuStripedSpaceReq &req)
+UbseResult StripedSpaceReqUnpack(ubse::utils::UbseUnpackUtil& unpackUtil, UbseSsuStripedSpaceReq& req)
 {
     if (LinearSpaceReqUnpack(unpackUtil, req) != UBSE_OK) {
         return UBSE_ERROR_DESERIALIZE_FAILED;

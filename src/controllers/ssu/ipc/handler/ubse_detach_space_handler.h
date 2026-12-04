@@ -20,8 +20,9 @@ class UbseDetachSpaceHandler : public UbseSsuHandler {
 public:
     UbseDetachSpaceHandler() = default;
     ~UbseDetachSpaceHandler() override = default;
+
 protected:
-    common::def::UbseResult Pack(api::server::UbseIpcMessage &response) override;
+    common::def::UbseResult Pack(api::server::UbseIpcMessage& response) override;
     common::def::UbseResult Handle() override;
     common::def::UbseResult Unpack() override;
 

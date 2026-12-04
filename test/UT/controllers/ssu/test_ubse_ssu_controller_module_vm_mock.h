@@ -24,19 +24,19 @@
 #include <cstdint>
 #include <string>
 
-#include "config/ubse_conf.h"
-#include "mockcpp/mockcpp.hpp"
 #include "ubse_error.h"
 #include "ubse_ssu_controller_module.h" // UBSE_SSU_CONF_VM_MODE_KEY / UBSE_SSU_CONF_ENABLE_TLS_KEY
+#include "config/ubse_conf.h"
+#include "mockcpp/mockcpp.hpp"
 
 namespace ubse::ssu::controller::ut {
 
 // 测试用的配置模拟值(inline 变量,多 TU 共享单一实例)
-inline bool g_vmModeForTest = false;            // vm_mode key 返回值
-inline bool g_enableTlsForTest = false;         // enable_tls key 返回值
+inline bool g_vmModeForTest = false;                // vm_mode key 返回值
+inline bool g_enableTlsForTest = false;             // enable_tls key 返回值
 inline uint32_t g_vmModeConfigRetForTest = UBSE_OK; // 非 UBSE_OK 时模拟 vm_mode 读取失败
 
-inline uint32_t MockUbseGetBool(const std::string &section, const std::string &key, bool &val)
+inline uint32_t MockUbseGetBool(const std::string& section, const std::string& key, bool& val)
 {
     (void)section;
     if (key == std::string(UBSE_SSU_CONF_VM_MODE_KEY)) {
@@ -52,7 +52,7 @@ inline uint32_t MockUbseGetBool(const std::string &section, const std::string &k
     return UBSE_OK;
 }
 
-inline uint32_t MockUbseGetStr(const std::string &section, const std::string &key, std::string &val)
+inline uint32_t MockUbseGetStr(const std::string& section, const std::string& key, std::string& val)
 {
     (void)section;
     (void)key;
@@ -60,7 +60,7 @@ inline uint32_t MockUbseGetStr(const std::string &section, const std::string &ke
     return UBSE_OK;
 }
 
-inline uint32_t MockUbseGetUInt(const std::string &section, const std::string &key, uint32_t &val)
+inline uint32_t MockUbseGetUInt(const std::string& section, const std::string& key, uint32_t& val)
 {
     (void)section;
     (void)key;
@@ -72,16 +72,14 @@ inline uint32_t MockUbseGetUInt(const std::string &section, const std::string &k
 // 注:mockcpp 以精确函数指针类型匹配目标,需用 static_cast 从重载集中选定 UbseGetBool/GetStr/GetUInt 的具体签名
 inline void SetupVmConfigMocks()
 {
-    MOCKER_CPP(static_cast<uint32_t (*)(const std::string &, const std::string &, bool &)>(
-        &ubse::config::UbseGetBool))
+    MOCKER_CPP(static_cast<uint32_t (*)(const std::string&, const std::string&, bool&)>(&ubse::config::UbseGetBool))
         .stubs()
         .will(invoke(MockUbseGetBool));
-    MOCKER_CPP(static_cast<uint32_t (*)(const std::string &, const std::string &, std::string &)>(
-        &ubse::config::UbseGetStr))
+    MOCKER_CPP(
+        static_cast<uint32_t (*)(const std::string&, const std::string&, std::string&)>(&ubse::config::UbseGetStr))
         .stubs()
         .will(invoke(MockUbseGetStr));
-    MOCKER_CPP(static_cast<uint32_t (*)(const std::string &, const std::string &, uint32_t &)>(
-        &ubse::config::UbseGetUInt))
+    MOCKER_CPP(static_cast<uint32_t (*)(const std::string&, const std::string&, uint32_t&)>(&ubse::config::UbseGetUInt))
         .stubs()
         .will(invoke(MockUbseGetUInt));
 }

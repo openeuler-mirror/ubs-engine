@@ -19,11 +19,11 @@
 #include <string>
 #include <vector>
 
-#include "framework/misc/ubse_dl_manager.h"
 #include "ubse_common_def.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_ssu_adapter_interface.h"
+#include "framework/misc/ubse_dl_manager.h"
 
 namespace ubse::adapter_plugins::ssu::def {
 using namespace ubse::common::def;
@@ -32,7 +32,7 @@ using ubse::utils::UbseDlManager;
 constexpr int EID_SIZE = 16;
 constexpr int MAX_NAMESPACES_PER_CTRL = 64;
 constexpr uint32_t DEV_PATH_SIZE = 128;
-constexpr uint32_t DEV_IP_SIZE = 46;   // 同 INET6_ADDRSTRLEN，IPv6 文本最长 45 + NUL
+constexpr uint32_t DEV_IP_SIZE = 46; // 同 INET6_ADDRSTRLEN，IPv6 文本最长 45 + NUL
 constexpr uint32_t SUBNQN_SIZE = 69;
 constexpr uint32_t GUID_SIZE = 16;
 constexpr uint32_t UUID_SIZE = 16;
@@ -55,7 +55,8 @@ typedef struct {
     uint8_t raw[EID_SIZE];
 } DevEidT;
 
-enum class DevStatusT : int {
+enum class DevStatusT : int
+{
     DEV_ONLINE = 0,
     DEV_CONNECT_ERROR,
     DEV_DISCOVER_ERROR,
@@ -75,7 +76,7 @@ typedef struct {
     uint64_t ncap;
     uint64_t nsze;
     uint32_t flbas;
-    uint8_t  dps;
+    uint8_t dps;
     uint32_t anagrpid;
     uint16_t nvmsetid;
     bool nmic;
@@ -112,27 +113,25 @@ class UbseSsuAdapterImpl : public UbseSsuAdapterInterface {
 public:
     ~UbseSsuAdapterImpl();
 
-    uint32_t GetDevList(std::vector<UbseSsuDevInfo> &ssuInfoList) override;
+    uint32_t GetDevList(std::vector<UbseSsuDevInfo>& ssuInfoList) override;
 
-    uint32_t CreateDevNameSpace(UbseSsuDevNameSpace &nameSpace) override;
+    uint32_t CreateDevNameSpace(UbseSsuDevNameSpace& nameSpace) override;
 
-    uint32_t DeleteDevNameSpace(const UbseSsuDevNameSpace &nameSpace) override;
+    uint32_t DeleteDevNameSpace(const UbseSsuDevNameSpace& nameSpace) override;
 
-    uint32_t AttachDevNameSpace(const std::string &hostNqn, const UbseSsuDevNameSpace &nameSpace) override;
+    uint32_t AttachDevNameSpace(const std::string& hostNqn, const UbseSsuDevNameSpace& nameSpace) override;
 
-    uint32_t DetachDevNameSpace(const std::string &hostNqn, const UbseSsuDevNameSpace &nameSpace) override;
+    uint32_t DetachDevNameSpace(const std::string& hostNqn, const UbseSsuDevNameSpace& nameSpace) override;
 
-    uint32_t AddNameSpaceAllowHost(const UbseSsuDevNameSpace &nameSpace,
-                                   const std::string &hostNqn) override;
+    uint32_t AddNameSpaceAllowHost(const UbseSsuDevNameSpace& nameSpace, const std::string& hostNqn) override;
 
-    uint32_t RemoveNameSpaceAllowHost(const UbseSsuDevNameSpace &nameSpace,
-                                      const std::string &hostNqn) override;
+    uint32_t RemoveNameSpaceAllowHost(const UbseSsuDevNameSpace& nameSpace, const std::string& hostNqn) override;
 
-    uint32_t GetNameSpaceAllowHostList(const UbseSsuDevNameSpace &nameSpace,
-                                       std::vector<std::string> &allowHostList) override;
+    uint32_t GetNameSpaceAllowHostList(const UbseSsuDevNameSpace& nameSpace,
+                                       std::vector<std::string>& allowHostList) override;
 
-    uint32_t CreateBlockDevice(const std::string &deviceName, const std::vector<std::string> &devicePathList,
-                               const UbseCreateBlockDeviceOptions &options, std::string &devicePath) override;
+    uint32_t CreateBlockDevice(const std::string& deviceName, const std::vector<std::string>& devicePathList,
+                               const UbseCreateBlockDeviceOptions& options, std::string& devicePath) override;
 
     int ProbeBlockDevice(const std::string& deviceName, UbseSsuAddressingType addressingType) override;
 
@@ -143,12 +142,12 @@ public:
 
     uint32_t DeleteBlockDevice(const std::string& deviceName) override;
 
-    static UbseSsuAdapterImpl &GetInstance();
+    static UbseSsuAdapterImpl& GetInstance();
 
-    UbseSsuAdapterImpl(const UbseSsuAdapterImpl &other) = delete;
-    UbseSsuAdapterImpl(UbseSsuAdapterImpl &&other) = delete;
-    UbseSsuAdapterImpl &operator=(const UbseSsuAdapterImpl &other) = delete;
-    UbseSsuAdapterImpl &operator=(UbseSsuAdapterImpl &&other) noexcept = delete;
+    UbseSsuAdapterImpl(const UbseSsuAdapterImpl& other) = delete;
+    UbseSsuAdapterImpl(UbseSsuAdapterImpl&& other) = delete;
+    UbseSsuAdapterImpl& operator=(const UbseSsuAdapterImpl& other) = delete;
+    UbseSsuAdapterImpl& operator=(UbseSsuAdapterImpl&& other) noexcept = delete;
 
 private:
     using AcquireDevInfoFunc = int (*)(const char*, const DevAddrT*, const int, DevInfoT*);
@@ -171,7 +170,7 @@ private:
 
     void ConvertDevInfo(const DevInfoT& devInfo, UbseSsuDevInfo& info);
 
-    uint32_t GetSrcEid(DevEidT &srcEid);
+    uint32_t GetSrcEid(DevEidT& srcEid);
 
     // 按EID从环境变量SSU_NVME_SERVER_IP_LIST（格式: IP:PORT/EID）一次性查找对应的IP和PORT，
     // IP 通过 strncpy_s 写入 devIp[DEV_IP_SIZE]，PORT作为jettyId返回。
@@ -187,14 +186,11 @@ private:
 
     uint32_t ValidatePersistentPaths(const std::vector<std::string>& devicePathList);
 
-    uint32_t CreateLinearBlockDevice(const std::string& deviceName,
-                                     const std::vector<std::string>& devicePathList,
+    uint32_t CreateLinearBlockDevice(const std::string& deviceName, const std::vector<std::string>& devicePathList,
                                      std::string& devicePath);
 
-    uint32_t CreateStripedBlockDevice(const std::string& deviceName,
-                                      const std::vector<std::string>& devicePathList,
-                                      const UbseCreateBlockDeviceOptions& options,
-                                      std::string& devicePath);
+    uint32_t CreateStripedBlockDevice(const std::string& deviceName, const std::vector<std::string>& devicePathList,
+                                      const UbseCreateBlockDeviceOptions& options, std::string& devicePath);
 
     uint32_t DeleteLvmBlockDevice(const std::string& deviceName, const std::string& vgName);
 

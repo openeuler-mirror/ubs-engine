@@ -30,7 +30,7 @@ using UbseSsuAttachRecordState = ubse::ssu::persist::UbseSsuAttachRecordState;
 struct UbseSsuMountSummaryItem {
     std::string name;
     UbseSsuAttachRecordState recordState{UbseSsuAttachRecordState::PENDING};
-    std::string devName;      // 聚合块设备名（NORMAL为空）
+    std::string devName; // 聚合块设备名（NORMAL为空）
     std::string resourceUuid; // 复合键精确比对：master按(name, resourceUuid)匹配账本条目，序列化尾部追加
 };
 
@@ -44,7 +44,8 @@ struct UbseSsuMountSummaryResp {
 // REMOUNT=agent侧漂移（误删记录/误detach）→ per-name锁下幂等重挂（复用RemountLocal）
 // CLEANUP=账本无（已free）agent有残留 → 复用SPACE_NOT_FOUND清理语义（CleanupLocalMount+删记录）
 // REPORT=上报丢失 → agent经SendStatusUpdate补报，master按幂等语义收敛
-enum class UbseSsuReconcileAction : uint8_t {
+enum class UbseSsuReconcileAction : uint8_t
+{
     REMOUNT = 0,
     CLEANUP = 1,
     REPORT = 2,
@@ -56,8 +57,8 @@ enum class UbseSsuReconcileAction : uint8_t {
 struct UbseSsuReconcileItem {
     std::string name;
     UbseSsuReconcileAction action{UbseSsuReconcileAction::REMOUNT};
-    std::string resourceUuid;   // master下发时已知的账本resourceUuid，agent回报状态时按复合键精确上报
-    bool hasRecord{false};      // true时record携带master补齐的完整记录
+    std::string resourceUuid; // master下发时已知的账本resourceUuid，agent回报状态时按复合键精确上报
+    bool hasRecord{false};    // true时record携带master补齐的完整记录
     UbseSsuAttachRecord record{}; // hasRecord=false时为空壳
     uint32_t result{0};           // agent受理结果（响应方向有效）：UBSE_OK=已受理，
                                   // 实际执行结果经SendStatusUpdate异步回报由master收敛
@@ -79,8 +80,8 @@ class UbseSsuMountSummaryReqMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuMountSummaryReqMsg() = default;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 };
 
 // agent→master 挂载摘要响应（经sync resp返回）
@@ -88,11 +89,11 @@ class UbseSsuMountSummaryRespMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuMountSummaryRespMsg() = default;
 
-    explicit UbseSsuMountSummaryRespMsg(const UbseSsuMountSummaryResp &resp);
-    const UbseSsuMountSummaryResp &GetMountSummaryResp() const;
+    explicit UbseSsuMountSummaryRespMsg(const UbseSsuMountSummaryResp& resp);
+    const UbseSsuMountSummaryResp& GetMountSummaryResp() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuMountSummaryResp resp_{};
@@ -103,11 +104,11 @@ class UbseSsuReconcileReqMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuReconcileReqMsg() = default;
 
-    explicit UbseSsuReconcileReqMsg(const UbseSsuReconcileReq &req);
-    const UbseSsuReconcileReq &GetReconcileReq() const;
+    explicit UbseSsuReconcileReqMsg(const UbseSsuReconcileReq& req);
+    const UbseSsuReconcileReq& GetReconcileReq() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuReconcileReq req_{};
@@ -118,11 +119,11 @@ class UbseSsuReconcileRespMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuReconcileRespMsg() = default;
 
-    explicit UbseSsuReconcileRespMsg(const UbseSsuReconcileResp &resp);
-    const UbseSsuReconcileResp &GetReconcileResp() const;
+    explicit UbseSsuReconcileRespMsg(const UbseSsuReconcileResp& resp);
+    const UbseSsuReconcileResp& GetReconcileResp() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuReconcileResp resp_{};

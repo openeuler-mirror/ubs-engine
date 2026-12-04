@@ -11,16 +11,16 @@
 
 #include "ubse_error.h"
 #include "ubse_pack_util.h"
-#include "message/ubse_ssu_obj_message.h"
 #include "message/ubse_ssu_handler_message.h"
+#include "message/ubse_ssu_obj_message.h"
 
 namespace ubse::ssu::ipc::ut {
 
 using namespace ubse::ssu::ipc::message;
 using namespace ubse::plugin::service::ssu;
 using namespace ubse::utils;
-using common::def::UbseResult;
 using api::server::UbseIpcMessage;
+using common::def::UbseResult;
 
 // ===== 测试数据构造器 =====
 
@@ -32,8 +32,8 @@ UbseSsuVfe TestUbseSsuHandlerMessage::MakeVfe()
     vfe.dieId = 3;
     vfe.pfeId = 4;
     vfe.vfeId = 5;
-    vfe.vfeGuid = std::string(UBS_SSU_GUID_LENGTH, 'a');                // 定长 32 字节
-    vfe.bindBusInstanceGuid = std::string(UBS_SSU_GUID_LENGTH, 'b');    // 定长 32 字节
+    vfe.vfeGuid = std::string(UBS_SSU_GUID_LENGTH, 'a');             // 定长 32 字节
+    vfe.bindBusInstanceGuid = std::string(UBS_SSU_GUID_LENGTH, 'b'); // 定长 32 字节
     return vfe;
 }
 
@@ -674,8 +674,8 @@ TEST_F(TestUbseSsuHandlerMessage, SsuDetachStripedSpaceUnpack_RoundTrip)
     ASSERT_TRUE(packer.UbsePackString(src.nqn, MAX_NQN_LEN));
     ASSERT_TRUE(packer.UbsePackString(src.srcEid, MAX_EID_LEN));
     ASSERT_TRUE(packer.UbsePackString(src.devName, MAX_DEV_NAME_LEN));
-    ASSERT_TRUE(packer.UbsePackUint8(0));     // level：卸载不校验，CLI/SDK入口不暴露，可为0
-    ASSERT_TRUE(packer.UbsePackUint32(0));    // chunkSize：同上
+    ASSERT_TRUE(packer.UbsePackUint8(0));  // level：卸载不校验，CLI/SDK入口不暴露，可为0
+    ASSERT_TRUE(packer.UbsePackUint32(0)); // chunkSize：同上
     UbseIpcMessage req{reqBuf, sizeof(reqBuf)};
 
     UbseSsuStripedSpaceReq dst{};
@@ -692,10 +692,10 @@ TEST_F(TestUbseSsuHandlerMessage, SsuDetachStripedSpaceUnpack_MissingStripedFiel
 {
     uint8_t reqBuf[256] = {0};
     UbsePackUtil packer(reqBuf, sizeof(reqBuf));
-    ASSERT_TRUE(packer.UbsePackString("striped_detach", MAX_NAME_LEN));   // 4 + 14 = 18
-    ASSERT_TRUE(packer.UbsePackString("nqn.sd", MAX_NQN_LEN));            // 4 + 6  = 10
-    ASSERT_TRUE(packer.UbsePackString("eid_sd", MAX_EID_LEN));            // 4 + 6  = 10
-    ASSERT_TRUE(packer.UbsePackString("striped_dev", MAX_DEV_NAME_LEN));  // 4 + 11 = 15
+    ASSERT_TRUE(packer.UbsePackString("striped_detach", MAX_NAME_LEN));  // 4 + 14 = 18
+    ASSERT_TRUE(packer.UbsePackString("nqn.sd", MAX_NQN_LEN));           // 4 + 6  = 10
+    ASSERT_TRUE(packer.UbsePackString("eid_sd", MAX_EID_LEN));           // 4 + 6  = 10
+    ASSERT_TRUE(packer.UbsePackString("striped_dev", MAX_DEV_NAME_LEN)); // 4 + 11 = 15
     // 按实际打包长度截断（共53字节），尾部无 level/chunkSize
     UbseIpcMessage req{reqBuf, 18 + 10 + 10 + 15};
 

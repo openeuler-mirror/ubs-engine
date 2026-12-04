@@ -46,7 +46,7 @@ TEST_F(TestUbseSsuAttachDetachVerifyMsg, ReqRoundTrip)
     UbseSsuAttachDetachVerifyReqMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &req = deserialized.GetAttachDetachVerifyReq();
+    const auto& req = deserialized.GetAttachDetachVerifyReq();
     EXPECT_EQ("verify-req", req.requestId);
     EXPECT_EQ("node-9", req.requestNodeId);
     EXPECT_EQ("test_verify", req.name);
@@ -74,7 +74,7 @@ TEST_F(TestUbseSsuAttachDetachVerifyMsg, ReqRoundTripWithResourceUuid)
     UbseSsuAttachDetachVerifyReqMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &req = deserialized.GetAttachDetachVerifyReq();
+    const auto& req = deserialized.GetAttachDetachVerifyReq();
     EXPECT_EQ("verify-req", req.requestId);
     EXPECT_EQ("test_verify", req.name);
     EXPECT_EQ(resourceUuid, req.resourceUuid);
@@ -97,7 +97,7 @@ TEST_F(TestUbseSsuAttachDetachVerifyMsg, RespEmptyLists)
     UbseSsuAttachDetachVerifyRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetAttachDetachVerifyResp();
+    const auto& got = deserialized.GetAttachDetachVerifyResp();
     EXPECT_EQ("verify-resp", got.requestId);
     EXPECT_EQ(0, got.errorCode);
     EXPECT_TRUE(got.nsVerifyList.empty());
@@ -134,7 +134,7 @@ TEST_F(TestUbseSsuAttachDetachVerifyMsg, RespWithLists)
     UbseSsuAttachDetachVerifyRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetAttachDetachVerifyResp();
+    const auto& got = deserialized.GetAttachDetachVerifyResp();
     EXPECT_EQ("verify-resp-2", got.requestId);
     ASSERT_EQ(1, got.nsVerifyList.size());
     EXPECT_EQ("nqn.default", got.nsVerifyList[0].defaultNqn);

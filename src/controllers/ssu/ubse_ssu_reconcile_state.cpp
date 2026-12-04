@@ -14,44 +14,44 @@
 
 namespace ubse::ssu::service {
 
-bool UbseSsuSuspectedMountTable::Contains(const std::string &name) const
+bool UbseSsuSuspectedMountTable::Contains(const std::string& name) const
 {
     std::lock_guard<std::mutex> lock(mtx_);
     return suspected_.count(name) > 0;
 }
 
-void UbseSsuSuspectedMountTable::Swap(std::unordered_set<std::string> &&suspected)
+void UbseSsuSuspectedMountTable::Swap(std::unordered_set<std::string>&& suspected)
 {
     std::lock_guard<std::mutex> lock(mtx_);
     suspected_ = std::move(suspected);
 }
 
-void UbseSsuSuspectedMountTable::Erase(const std::string &name)
+void UbseSsuSuspectedMountTable::Erase(const std::string& name)
 {
     std::lock_guard<std::mutex> lock(mtx_);
     suspected_.erase(name);
 }
 
-uint32_t UbseSsuFaultDebouncer::Increment(const std::string &name)
+uint32_t UbseSsuFaultDebouncer::Increment(const std::string& name)
 {
     std::lock_guard<std::mutex> lock(mtx_);
     return ++counters_[name];
 }
 
-uint32_t UbseSsuFaultDebouncer::GetCount(const std::string &name) const
+uint32_t UbseSsuFaultDebouncer::GetCount(const std::string& name) const
 {
     std::lock_guard<std::mutex> lock(mtx_);
     auto it = counters_.find(name);
     return it != counters_.end() ? it->second : 0;
 }
 
-void UbseSsuFaultDebouncer::Reset(const std::string &name)
+void UbseSsuFaultDebouncer::Reset(const std::string& name)
 {
     std::lock_guard<std::mutex> lock(mtx_);
     counters_.erase(name);
 }
 
-void UbseSsuFaultDebouncer::PruneStale(const std::unordered_set<std::string> &managedNames)
+void UbseSsuFaultDebouncer::PruneStale(const std::unordered_set<std::string>& managedNames)
 {
     std::lock_guard<std::mutex> lock(mtx_);
     for (auto it = counters_.begin(); it != counters_.end();) {
@@ -63,25 +63,25 @@ void UbseSsuFaultDebouncer::PruneStale(const std::unordered_set<std::string> &ma
     }
 }
 
-uint32_t UbseSsuRemountFailCounter::Increment(const std::string &name)
+uint32_t UbseSsuRemountFailCounter::Increment(const std::string& name)
 {
     std::lock_guard<std::mutex> lock(mtx_);
     return ++counts_[name];
 }
 
-void UbseSsuRemountFailCounter::Reset(const std::string &name)
+void UbseSsuRemountFailCounter::Reset(const std::string& name)
 {
     std::lock_guard<std::mutex> lock(mtx_);
     counts_.erase(name);
 }
 
-void UbseSsuNodeOfflineTracker::OnDown(const std::string &nodeId)
+void UbseSsuNodeOfflineTracker::OnDown(const std::string& nodeId)
 {
     std::lock_guard<std::mutex> lock(mtx_);
     since_.try_emplace(nodeId, std::chrono::steady_clock::now());
 }
 
-void UbseSsuNodeOfflineTracker::OnUp(const std::string &nodeId)
+void UbseSsuNodeOfflineTracker::OnUp(const std::string& nodeId)
 {
     std::lock_guard<std::mutex> lock(mtx_);
     since_.erase(nodeId);
@@ -99,7 +99,7 @@ std::unordered_set<std::string> UbseSsuNodeOfflineTracker::TakeExpired(int64_t t
     std::unordered_set<std::string> expiredNodes;
     const auto now = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lock(mtx_);
-    for (const auto &[nodeId, since] : since_) {
+    for (const auto& [nodeId, since] : since_) {
         if (processed_.count(nodeId) > 0) {
             continue;
         }
@@ -108,7 +108,7 @@ std::unordered_set<std::string> UbseSsuNodeOfflineTracker::TakeExpired(int64_t t
             expiredNodes.insert(nodeId);
         }
     }
-    for (const auto &nodeId : expiredNodes) {
+    for (const auto& nodeId : expiredNodes) {
         processed_.insert(nodeId);
     }
     return expiredNodes;

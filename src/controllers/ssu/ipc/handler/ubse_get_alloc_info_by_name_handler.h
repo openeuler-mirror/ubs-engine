@@ -20,10 +20,11 @@ class UbseGetAllocInfoByNameHandler : public UbseSsuHandler {
 public:
     UbseGetAllocInfoByNameHandler() = default;
     ~UbseGetAllocInfoByNameHandler() override = default;
+
 protected:
     common::def::UbseResult Unpack() override;
     common::def::UbseResult Handle() override;
-    common::def::UbseResult Pack(api::server::UbseIpcMessage &response) override;
+    common::def::UbseResult Pack(api::server::UbseIpcMessage& response) override;
 
 private:
     void LogRequest();

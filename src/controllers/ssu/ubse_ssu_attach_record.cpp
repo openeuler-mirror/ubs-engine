@@ -40,21 +40,21 @@ constexpr uint32_t MAX_NS_PER_RECORD = 1024;
 constexpr uint32_t MAX_HOST_NQN_PER_NS = 128;
 
 // nsDevPath 前缀白名单：仅允许 NVMe 命名空间持久化路径，防篡改引入任意块设备（如 /dev/sda）
-constexpr std::array<const char *, 2> NS_DEV_PATH_PREFIX = {"/dev/disk/by-id/nvme-uuid.", "/dev/nvme"};
+constexpr std::array<const char*, 2> NS_DEV_PATH_PREFIX = {"/dev/disk/by-id/nvme-uuid.", "/dev/nvme"};
 
 // STRIPED chunkSize 合法值（单位KB，与 UbseSsuChunkSize 枚举一致）
-const std::set<uint32_t> &GetValidChunkSizes()
+const std::set<uint32_t>& GetValidChunkSizes()
 {
     static const std::set<uint32_t> valid = {4, 16, 32, 64, 128, 256, 512};
     return valid;
 }
 
-bool IsNsDevPathAllowed(const std::string &path)
+bool IsNsDevPathAllowed(const std::string& path)
 {
     if (path.find("..") != std::string::npos) { // 拒绝路径穿越序列（如 /dev/nvme../../etc/x）
         return false;
     }
-    for (const auto *prefix : NS_DEV_PATH_PREFIX) {
+    for (const auto* prefix : NS_DEV_PATH_PREFIX) {
         if (path.rfind(prefix, 0) == 0) {
             return true;
         }
@@ -70,7 +70,7 @@ bool IsLbaFormatValid(uint32_t lbaFormat)
 
 // resourceUuid系列白名单口径：非空、长度1~36、仅允许[0-9a-f-]，与服务端GenerateUuid输出格式
 // 及CLI/C/Go/Python SDK四端校验对齐；非法uuid不得参与(name, resourceUuid)复合键语义
-bool IsResourceUuidValid(const std::string &resourceUuid)
+bool IsResourceUuidValid(const std::string& resourceUuid)
 {
     if (resourceUuid.empty() || resourceUuid.size() > 36) {
         return false;
@@ -84,23 +84,21 @@ bool IsResourceUuidValid(const std::string &resourceUuid)
     return true;
 }
 
-bool IsBlockDeviceOptionsValid(const UbseSsuAttachRecord &record)
+bool IsBlockDeviceOptionsValid(const UbseSsuAttachRecord& record)
 {
     if (!record.blockDeviceOptions.has_value()) {
         return record.strategy == UbseSsuAllocStrategy::NORMAL; // NORMAL 无聚合设备
     }
-    const auto &opts = *record.blockDeviceOptions;
+    const auto& opts = *record.blockDeviceOptions;
     const auto addrType = static_cast<uint32_t>(opts.addressingType);
     if (addrType > static_cast<uint32_t>(UbseSsuAddressingType::LINEAR)) {
         return false;
     }
     // 编址类型须与分配策略一致：STRIPED→STRIPED，LINEAR→LINEAR
-    if (record.strategy == UbseSsuAllocStrategy::STRIPED &&
-        opts.addressingType != UbseSsuAddressingType::STRIPED) {
+    if (record.strategy == UbseSsuAllocStrategy::STRIPED && opts.addressingType != UbseSsuAddressingType::STRIPED) {
         return false;
     }
-    if (record.strategy == UbseSsuAllocStrategy::LINEAR &&
-        opts.addressingType != UbseSsuAddressingType::LINEAR) {
+    if (record.strategy == UbseSsuAllocStrategy::LINEAR && opts.addressingType != UbseSsuAddressingType::LINEAR) {
         return false;
     }
     const auto raidLevel = static_cast<uint32_t>(opts.raidLevel);
@@ -111,8 +109,8 @@ bool IsBlockDeviceOptionsValid(const UbseSsuAttachRecord &record)
     return GetValidChunkSizes().count(opts.chunkSize) > 0;
 }
 
-rapidjson::Value SerializeIdentity(const UbseSsuAllocIdentityInfo &identity,
-                                   rapidjson::Document::AllocatorType &allocator)
+rapidjson::Value SerializeIdentity(const UbseSsuAllocIdentityInfo& identity,
+                                   rapidjson::Document::AllocatorType& allocator)
 {
     rapidjson::Value value(rapidjson::kObjectType);
     value.AddMember("uid", identity.uid, allocator);
@@ -120,7 +118,7 @@ rapidjson::Value SerializeIdentity(const UbseSsuAllocIdentityInfo &identity,
     return value;
 }
 
-rapidjson::Value SerializeNs(const UbseSsuNameSpaceInfo &ns, rapidjson::Document::AllocatorType &allocator)
+rapidjson::Value SerializeNs(const UbseSsuNameSpaceInfo& ns, rapidjson::Document::AllocatorType& allocator)
 {
     rapidjson::Value value(rapidjson::kObjectType);
     value.AddMember("tgtEid", rapidjson::Value(ns.tgtEid.c_str(), allocator), allocator);
@@ -131,15 +129,14 @@ rapidjson::Value SerializeNs(const UbseSsuNameSpaceInfo &ns, rapidjson::Document
     value.AddMember("nsSize", ns.nsSize, allocator);
     value.AddMember("lbaFormat", static_cast<uint32_t>(ns.lbaFormat), allocator);
     rapidjson::Value hostNqnArr(rapidjson::kArrayType);
-    for (const auto &nqn : ns.allowHostNqnList) {
+    for (const auto& nqn : ns.allowHostNqnList) {
         hostNqnArr.PushBack(rapidjson::Value(nqn.c_str(), allocator), allocator);
     }
     value.AddMember("allowHostNqnList", hostNqnArr, allocator);
     return value;
 }
 
-rapidjson::Value SerializeNsVerify(const UbseSsuNsVerifyInfo &verify,
-                                   rapidjson::Document::AllocatorType &allocator)
+rapidjson::Value SerializeNsVerify(const UbseSsuNsVerifyInfo& verify, rapidjson::Document::AllocatorType& allocator)
 {
     rapidjson::Value value(rapidjson::kObjectType);
     value.AddMember("defaultNqn", rapidjson::Value(verify.defaultNqn.c_str(), allocator), allocator);
@@ -148,7 +145,7 @@ rapidjson::Value SerializeNsVerify(const UbseSsuNsVerifyInfo &verify,
     return value;
 }
 
-bool GetJsonString(const rapidjson::Value &parent, const char *key, std::string &value)
+bool GetJsonString(const rapidjson::Value& parent, const char* key, std::string& value)
 {
     if (!parent.IsObject() || !parent.HasMember(key) || !parent[key].IsString()) {
         return false;
@@ -158,7 +155,7 @@ bool GetJsonString(const rapidjson::Value &parent, const char *key, std::string 
 }
 
 template <typename T>
-bool GetJsonUint(const rapidjson::Value &parent, const char *key, T &value)
+bool GetJsonUint(const rapidjson::Value& parent, const char* key, T& value)
 {
     static_assert(std::is_unsigned_v<T>, "T must be unsigned");
     if (!parent.IsObject() || !parent.HasMember(key) || !parent[key].IsUint64()) {
@@ -172,7 +169,7 @@ bool GetJsonUint(const rapidjson::Value &parent, const char *key, T &value)
     return true;
 }
 
-bool DeserializeIdentity(const rapidjson::Value &value, UbseSsuAllocIdentityInfo &identity)
+bool DeserializeIdentity(const rapidjson::Value& value, UbseSsuAllocIdentityInfo& identity)
 {
     if (!value.IsObject() || !GetJsonUint(value, "uid", identity.uid) ||
         !GetJsonString(value, "userName", identity.userName)) {
@@ -181,8 +178,7 @@ bool DeserializeIdentity(const rapidjson::Value &value, UbseSsuAllocIdentityInfo
     return true;
 }
 
-bool DeserializeBlockDeviceOptions(const rapidjson::Value &value,
-                                   std::optional<UbseCreateBlockDeviceOptions> &options)
+bool DeserializeBlockDeviceOptions(const rapidjson::Value& value, std::optional<UbseCreateBlockDeviceOptions>& options)
 {
     if (value.IsNull()) { // null 表示 NORMAL 无聚合设备
         options.reset();
@@ -194,8 +190,8 @@ bool DeserializeBlockDeviceOptions(const rapidjson::Value &value,
     uint32_t addressingType = 0;
     uint32_t raidLevel = 0;
     UbseCreateBlockDeviceOptions opts{};
-    if (!GetJsonUint(value, "addressingType", addressingType) ||
-        !GetJsonUint(value, "raidLevel", raidLevel) || !GetJsonUint(value, "chunkSize", opts.chunkSize)) {
+    if (!GetJsonUint(value, "addressingType", addressingType) || !GetJsonUint(value, "raidLevel", raidLevel) ||
+        !GetJsonUint(value, "chunkSize", opts.chunkSize)) {
         return false;
     }
     opts.addressingType = static_cast<UbseSsuAddressingType>(addressingType);
@@ -204,12 +200,11 @@ bool DeserializeBlockDeviceOptions(const rapidjson::Value &value,
     return true;
 }
 
-bool DeserializeNs(const rapidjson::Value &value, UbseSsuNameSpaceInfo &ns)
+bool DeserializeNs(const rapidjson::Value& value, UbseSsuNameSpaceInfo& ns)
 {
     uint32_t lbaFormat = 0;
-    if (!value.IsObject() || !GetJsonString(value, "tgtEid", ns.tgtEid) ||
-        !GetJsonString(value, "tgtNqn", ns.tgtNqn) || !GetJsonString(value, "nsUuid", ns.nsUuid) ||
-        !GetJsonUint(value, "namespaceId", ns.namespaceId) ||
+    if (!value.IsObject() || !GetJsonString(value, "tgtEid", ns.tgtEid) || !GetJsonString(value, "tgtNqn", ns.tgtNqn) ||
+        !GetJsonString(value, "nsUuid", ns.nsUuid) || !GetJsonUint(value, "namespaceId", ns.namespaceId) ||
         !GetJsonString(value, "nsDevPath", ns.nsDevPath) || !GetJsonUint(value, "nsSize", ns.nsSize) ||
         !GetJsonUint(value, "lbaFormat", lbaFormat)) {
         return false;
@@ -218,7 +213,7 @@ bool DeserializeNs(const rapidjson::Value &value, UbseSsuNameSpaceInfo &ns)
     if (!value.HasMember("allowHostNqnList") || !value["allowHostNqnList"].IsArray()) {
         return false;
     }
-    const auto &hostNqnArr = value["allowHostNqnList"];
+    const auto& hostNqnArr = value["allowHostNqnList"];
     if (hostNqnArr.Size() > MAX_HOST_NQN_PER_NS) { // 先 cap 再 reserve，防内存耗尽
         return false;
     }
@@ -232,7 +227,7 @@ bool DeserializeNs(const rapidjson::Value &value, UbseSsuNameSpaceInfo &ns)
     return true;
 }
 
-bool DeserializeNsVerify(const rapidjson::Value &value, UbseSsuNsVerifyInfo &verify)
+bool DeserializeNsVerify(const rapidjson::Value& value, UbseSsuNsVerifyInfo& verify)
 {
     if (!value.IsObject() || !GetJsonString(value, "defaultNqn", verify.defaultNqn) ||
         !GetJsonUint(value, "jettyId", verify.jettyId) || !GetJsonString(value, "guid", verify.guid)) {
@@ -244,7 +239,7 @@ bool DeserializeNsVerify(const rapidjson::Value &value, UbseSsuNsVerifyInfo &ver
 } // namespace
 
 // 导出给RPC反序列化路径复用，与JSON持久化路径的防御深度对齐
-bool IsRecordFieldsValid(const UbseSsuAttachRecord &record)
+bool IsRecordFieldsValid(const UbseSsuAttachRecord& record)
 {
     if (record.name.empty() || record.name.size() >= UBSE_SSU_MAX_NAME_LENGTH) {
         return false;
@@ -268,8 +263,7 @@ bool IsRecordFieldsValid(const UbseSsuAttachRecord &record)
     if (!IsOptionalNqnValid(record.nqn)) { // 空串表示 defaultNqn，非空须为合法 HostNqn
         return false;
     }
-    if (record.identity.userName.empty() ||
-        record.identity.userName.size() >= UBSE_SSU_MAX_USER_NAME_LENGTH) {
+    if (record.identity.userName.empty() || record.identity.userName.size() >= UBSE_SSU_MAX_USER_NAME_LENGTH) {
         return false;
     }
     if (!IsBlockDeviceOptionsValid(record)) {
@@ -284,7 +278,7 @@ bool IsRecordFieldsValid(const UbseSsuAttachRecord &record)
     if (record.attachedAt < 0) {
         return false;
     }
-    for (const auto &ns : record.nsList) {
+    for (const auto& ns : record.nsList) {
         if (!IsNsDevPathAllowed(ns.nsDevPath)) {
             return false;
         }
@@ -298,7 +292,7 @@ bool IsRecordFieldsValid(const UbseSsuAttachRecord &record)
             return false;
         }
     }
-    for (const auto &verify : record.nsVerifyList) {
+    for (const auto& verify : record.nsVerifyList) {
         if (verify.guid.empty() || verify.defaultNqn.empty()) { // AgentAttachNs 回放必需
             return false;
         }
@@ -306,8 +300,8 @@ bool IsRecordFieldsValid(const UbseSsuAttachRecord &record)
     return true;
 }
 
-void SerializeRecord(const UbseSsuAttachRecord &record, rapidjson::Value &value,
-                     rapidjson::Document::AllocatorType &allocator)
+void SerializeRecord(const UbseSsuAttachRecord& record, rapidjson::Value& value,
+                     rapidjson::Document::AllocatorType& allocator)
 {
     value.SetObject();
     value.AddMember("name", rapidjson::Value(record.name.c_str(), allocator), allocator);
@@ -319,8 +313,7 @@ void SerializeRecord(const UbseSsuAttachRecord &record, rapidjson::Value &value,
     value.AddMember("identity", SerializeIdentity(record.identity, allocator), allocator);
     if (record.blockDeviceOptions.has_value()) {
         rapidjson::Value opts(rapidjson::kObjectType);
-        opts.AddMember("addressingType", static_cast<uint32_t>(record.blockDeviceOptions->addressingType),
-                       allocator);
+        opts.AddMember("addressingType", static_cast<uint32_t>(record.blockDeviceOptions->addressingType), allocator);
         opts.AddMember("raidLevel", static_cast<uint32_t>(record.blockDeviceOptions->raidLevel), allocator);
         opts.AddMember("chunkSize", record.blockDeviceOptions->chunkSize, allocator);
         value.AddMember("blockDeviceOptions", opts, allocator);
@@ -328,19 +321,19 @@ void SerializeRecord(const UbseSsuAttachRecord &record, rapidjson::Value &value,
         value.AddMember("blockDeviceOptions", rapidjson::Value(rapidjson::kNullType), allocator);
     }
     rapidjson::Value nsArr(rapidjson::kArrayType);
-    for (const auto &ns : record.nsList) {
+    for (const auto& ns : record.nsList) {
         nsArr.PushBack(SerializeNs(ns, allocator), allocator);
     }
     value.AddMember("nsList", nsArr, allocator);
     rapidjson::Value verifyArr(rapidjson::kArrayType);
-    for (const auto &verify : record.nsVerifyList) {
+    for (const auto& verify : record.nsVerifyList) {
         verifyArr.PushBack(SerializeNsVerify(verify, allocator), allocator);
     }
     value.AddMember("nsVerifyList", verifyArr, allocator);
     value.AddMember("attachedAt", record.attachedAt, allocator);
 }
 
-bool DeserializeRecord(const rapidjson::Value &value, UbseSsuAttachRecord &record)
+bool DeserializeRecord(const rapidjson::Value& value, UbseSsuAttachRecord& record)
 {
     if (!value.IsObject()) {
         return false;
@@ -348,10 +341,9 @@ bool DeserializeRecord(const rapidjson::Value &value, UbseSsuAttachRecord &recor
     uint32_t strategy = 0;
     uint32_t recordState = 0;
     if (!GetJsonString(value, "name", record.name) || !GetJsonUint(value, "strategy", strategy) ||
-        !GetJsonUint(value, "recordState", recordState) ||
-        !GetJsonString(value, "devName", record.devName) || !GetJsonString(value, "nqn", record.nqn) ||
-        !value.HasMember("identity") || !value.HasMember("blockDeviceOptions") ||
-        !value.HasMember("nsList") || !value["nsList"].IsArray() ||
+        !GetJsonUint(value, "recordState", recordState) || !GetJsonString(value, "devName", record.devName) ||
+        !GetJsonString(value, "nqn", record.nqn) || !value.HasMember("identity") ||
+        !value.HasMember("blockDeviceOptions") || !value.HasMember("nsList") || !value["nsList"].IsArray() ||
         !value.HasMember("nsVerifyList") || !value["nsVerifyList"].IsArray()) {
         return false;
     }
@@ -364,7 +356,7 @@ bool DeserializeRecord(const rapidjson::Value &value, UbseSsuAttachRecord &recor
     }
 
     // nsList（先查条目数上限再 reserve，防篡改 count 内存耗尽）
-    const auto &nsArr = value["nsList"];
+    const auto& nsArr = value["nsList"];
     if (nsArr.Size() > MAX_NS_PER_RECORD) {
         return false;
     }
@@ -379,7 +371,7 @@ bool DeserializeRecord(const rapidjson::Value &value, UbseSsuAttachRecord &recor
     }
 
     // nsVerifyList（与 nsList 一一对应）
-    const auto &verifyArr = value["nsVerifyList"];
+    const auto& verifyArr = value["nsVerifyList"];
     if (verifyArr.Size() != nsArr.Size()) {
         return false;
     }

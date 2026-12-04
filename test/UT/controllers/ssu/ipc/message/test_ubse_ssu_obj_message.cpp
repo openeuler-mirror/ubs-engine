@@ -29,8 +29,8 @@ UbseSsuVfe TestUbseSsuObjMessage::MakeVfe()
     vfe.dieId = 3;
     vfe.pfeId = 4;
     vfe.vfeId = 5;
-    vfe.vfeGuid = std::string(UBS_SSU_GUID_LENGTH, 'a');                // 定长 32 字节
-    vfe.bindBusInstanceGuid = std::string(UBS_SSU_GUID_LENGTH, 'b');    // 定长 32 字节
+    vfe.vfeGuid = std::string(UBS_SSU_GUID_LENGTH, 'a');             // 定长 32 字节
+    vfe.bindBusInstanceGuid = std::string(UBS_SSU_GUID_LENGTH, 'b'); // 定长 32 字节
     return vfe;
 }
 

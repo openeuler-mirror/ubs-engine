@@ -9,8 +9,8 @@
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
  */
-#include "ubse_error.h"
 #include "ubse_get_ns_stats_handler.h"
+#include "ubse_error.h"
 #include "ubse_logger.h"
 #include "../message/ubse_ssu_handler_message.h"
 namespace ubse::ssu::ipc {
@@ -18,7 +18,7 @@ UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::plugin::service::ssu;
 using namespace common::def;
 
-UbseResult UbseGetNsStatsHandler::Pack(api::server::UbseIpcMessage &response)
+UbseResult UbseGetNsStatsHandler::Pack(api::server::UbseIpcMessage& response)
 {
     return message::SsuGetNsStatsPack(statsList, response);
 }
@@ -42,15 +42,15 @@ UbseResult UbseGetNsStatsHandler::Handle()
 
 void UbseGetNsStatsHandler::LogRequest()
 {
-    UBSE_LOG_DEBUG << "GetNsStats req: name=" << name
-                   << ", identity.userName=" << identity_.userName << ", identity.uid=" << identity_.uid;
+    UBSE_LOG_DEBUG << "GetNsStats req: name=" << name << ", identity.userName=" << identity_.userName
+                   << ", identity.uid=" << identity_.uid;
 }
 
 void UbseGetNsStatsHandler::LogResponse()
 {
     UBSE_LOG_DEBUG << "GetNsStats resp: statsList.size=" << statsList.size();
     for (size_t i = 0; i < statsList.size(); i++) {
-        const auto &s = statsList[i];
+        const auto& s = statsList[i];
         UBSE_LOG_DEBUG << "  stats[" << i << "]: nsUuid=" << s.nsUuid << ", nsId=" << s.nsId
                        << ", totalSize=" << s.totalSize << ", usedSize=" << s.usedSize;
     }

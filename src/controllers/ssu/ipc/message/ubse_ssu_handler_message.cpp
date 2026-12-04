@@ -20,11 +20,11 @@ UBSE_DEFINE_THIS_MODULE("ubse");
 
 using namespace ubse::plugin::service::ssu;
 using namespace common::def;
-UbseResult SsuAllocResultListPack(const std::vector<UbseSsuAllocResult> &resultList,
-                                  api::server::UbseIpcMessage &response)
+UbseResult SsuAllocResultListPack(const std::vector<UbseSsuAllocResult>& resultList,
+                                  api::server::UbseIpcMessage& response)
 {
     size_t requiredLength = sizeof(uint32_t);
-    for (const auto &result : resultList) {
+    for (const auto& result : resultList) {
         requiredLength += AllocResultCalcSize(result);
     }
     if (requiredLength > UINT32_MAX) {
@@ -49,7 +49,7 @@ UbseResult SsuAllocResultListPack(const std::vector<UbseSsuAllocResult> &resultL
         return UBSE_ERROR_SERIALIZE_FAILED;
     }
 
-    for (const auto &result : resultList) {
+    for (const auto& result : resultList) {
         if (AllocResultPack(packUtil, result) != UBSE_OK) {
             delete[] response.buffer;
             response.buffer = nullptr;
@@ -60,7 +60,7 @@ UbseResult SsuAllocResultListPack(const std::vector<UbseSsuAllocResult> &resultL
     return UBSE_OK;
 }
 
-UbseResult SsuGetAllocInfoByNameUnpack(const api::server::UbseIpcMessage &buffer, std::string &name)
+UbseResult SsuGetAllocInfoByNameUnpack(const api::server::UbseIpcMessage& buffer, std::string& name)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -70,7 +70,7 @@ UbseResult SsuGetAllocInfoByNameUnpack(const api::server::UbseIpcMessage &buffer
     return StringUnpack(unpackUtil, name, MAX_NAME_LEN);
 }
 
-UbseResult SsuGetNsStatsUnpack(const api::server::UbseIpcMessage &buffer, std::string &name)
+UbseResult SsuGetNsStatsUnpack(const api::server::UbseIpcMessage& buffer, std::string& name)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -80,10 +80,10 @@ UbseResult SsuGetNsStatsUnpack(const api::server::UbseIpcMessage &buffer, std::s
     return StringUnpack(unpackUtil, name, MAX_NAME_LEN);
 }
 
-UbseResult SsuGetNsStatsPack(const std::vector<UbseSsuNsStats> &statsList, api::server::UbseIpcMessage &response)
+UbseResult SsuGetNsStatsPack(const std::vector<UbseSsuNsStats>& statsList, api::server::UbseIpcMessage& response)
 {
     size_t requiredLength = sizeof(uint32_t);
-    for (const auto &stats : statsList) {
+    for (const auto& stats : statsList) {
         requiredLength += NsStatsCalcSize(stats);
     }
     if (requiredLength > UINT32_MAX) {
@@ -108,7 +108,7 @@ UbseResult SsuGetNsStatsPack(const std::vector<UbseSsuNsStats> &statsList, api::
         return UBSE_ERROR_SERIALIZE_FAILED;
     }
 
-    for (const auto &stats : statsList) {
+    for (const auto& stats : statsList) {
         if (NsStatsPack(packUtil, stats) != UBSE_OK) {
             delete[] response.buffer;
             response.buffer = nullptr;
@@ -119,8 +119,8 @@ UbseResult SsuGetNsStatsPack(const std::vector<UbseSsuNsStats> &statsList, api::
     return UBSE_OK;
 }
 
-UbseResult SsuGetConnectInfoUnpack(const api::server::UbseIpcMessage &buffer, std::string &name,
-                                   std::optional<UbseSsuVfe> &vfe)
+UbseResult SsuGetConnectInfoUnpack(const api::server::UbseIpcMessage& buffer, std::string& name,
+                                   std::optional<UbseSsuVfe>& vfe)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -146,11 +146,11 @@ UbseResult SsuGetConnectInfoUnpack(const api::server::UbseIpcMessage &buffer, st
     return UBSE_OK;
 }
 
-UbseResult SsuGetConnectInfoPack(const std::vector<UbseSsuConnectInfo> &connectInfoList,
-                                 api::server::UbseIpcMessage &response)
+UbseResult SsuGetConnectInfoPack(const std::vector<UbseSsuConnectInfo>& connectInfoList,
+                                 api::server::UbseIpcMessage& response)
 {
     size_t requiredLength = sizeof(uint32_t);
-    for (const auto &info : connectInfoList) {
+    for (const auto& info : connectInfoList) {
         requiredLength += ConnectInfoCalcSize(info);
     }
     if (requiredLength > UINT32_MAX) {
@@ -175,7 +175,7 @@ UbseResult SsuGetConnectInfoPack(const std::vector<UbseSsuConnectInfo> &connectI
         return UBSE_ERROR_SERIALIZE_FAILED;
     }
 
-    for (const auto &info : connectInfoList) {
+    for (const auto& info : connectInfoList) {
         if (ConnectInfoPack(packUtil, info) != UBSE_OK) {
             delete[] response.buffer;
             response.buffer = nullptr;
@@ -186,7 +186,7 @@ UbseResult SsuGetConnectInfoPack(const std::vector<UbseSsuConnectInfo> &connectI
     return UBSE_OK;
 }
 
-UbseResult SsuAllocSpaceUnpack(const api::server::UbseIpcMessage &buffer, UbseSsuAllocSpaceReq &req)
+UbseResult SsuAllocSpaceUnpack(const api::server::UbseIpcMessage& buffer, UbseSsuAllocSpaceReq& req)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -223,7 +223,7 @@ UbseResult SsuAllocSpaceUnpack(const api::server::UbseIpcMessage &buffer, UbseSs
     return StringUnpack(unpackUtil, req.tenant, MAX_TENANT_LEN);
 }
 
-UbseResult SsuAllocSpacePack(const UbseSsuAllocResult &result, api::server::UbseIpcMessage &response)
+UbseResult SsuAllocSpacePack(const UbseSsuAllocResult& result, api::server::UbseIpcMessage& response)
 {
     const size_t requiredLength = AllocResultCalcSize(result);
     if (requiredLength > UINT32_MAX) {
@@ -249,7 +249,7 @@ UbseResult SsuAllocSpacePack(const UbseSsuAllocResult &result, api::server::Ubse
     return UBSE_OK;
 }
 
-UbseResult SsuFreeSpaceUnpack(const api::server::UbseIpcMessage &buffer, std::string &name, std::string &resourceUuid)
+UbseResult SsuFreeSpaceUnpack(const api::server::UbseIpcMessage& buffer, std::string& name, std::string& resourceUuid)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -267,7 +267,7 @@ UbseResult SsuFreeSpaceUnpack(const api::server::UbseIpcMessage &buffer, std::st
     return UBSE_OK;
 }
 
-UbseResult SsuAddAccessPermissionUnpack(const api::server::UbseIpcMessage &buffer, std::string &name, std::string &nqn)
+UbseResult SsuAddAccessPermissionUnpack(const api::server::UbseIpcMessage& buffer, std::string& name, std::string& nqn)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -280,8 +280,8 @@ UbseResult SsuAddAccessPermissionUnpack(const api::server::UbseIpcMessage &buffe
     return StringUnpack(unpackUtil, nqn, MAX_NQN_LEN);
 }
 
-UbseResult SsuRemoveAccessPermissionUnpack(const api::server::UbseIpcMessage &buffer, std::string &name,
-                                           std::string &nqn)
+UbseResult SsuRemoveAccessPermissionUnpack(const api::server::UbseIpcMessage& buffer, std::string& name,
+                                           std::string& nqn)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -294,7 +294,7 @@ UbseResult SsuRemoveAccessPermissionUnpack(const api::server::UbseIpcMessage &bu
     return StringUnpack(unpackUtil, nqn, MAX_NQN_LEN);
 }
 
-UbseResult SsuAttachSpaceUnpack(const api::server::UbseIpcMessage &buffer, UbseSsuSpaceReq &req)
+UbseResult SsuAttachSpaceUnpack(const api::server::UbseIpcMessage& buffer, UbseSsuSpaceReq& req)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -304,7 +304,7 @@ UbseResult SsuAttachSpaceUnpack(const api::server::UbseIpcMessage &buffer, UbseS
     return SpaceReqUnpack(unpackUtil, req);
 }
 
-UbseResult SsuAttachSpacePack(const std::vector<std::string> &nsDevPaths, api::server::UbseIpcMessage &response)
+UbseResult SsuAttachSpacePack(const std::vector<std::string>& nsDevPaths, api::server::UbseIpcMessage& response)
 {
     size_t requiredLength = NsDevPathsCalcSize(nsDevPaths);
     if (requiredLength > UINT32_MAX) {
@@ -330,7 +330,7 @@ UbseResult SsuAttachSpacePack(const std::vector<std::string> &nsDevPaths, api::s
     return UBSE_OK;
 }
 
-UbseResult SsuDetachSpaceUnpack(const api::server::UbseIpcMessage &buffer, UbseSsuSpaceReq &req)
+UbseResult SsuDetachSpaceUnpack(const api::server::UbseIpcMessage& buffer, UbseSsuSpaceReq& req)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -349,7 +349,7 @@ UbseResult SsuDetachSpaceUnpack(const api::server::UbseIpcMessage &buffer, UbseS
     return UBSE_OK;
 }
 
-UbseResult SsuAttachLinearSpaceUnpack(const api::server::UbseIpcMessage &buffer, UbseSsuLinearSpaceReq &req)
+UbseResult SsuAttachLinearSpaceUnpack(const api::server::UbseIpcMessage& buffer, UbseSsuLinearSpaceReq& req)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -359,8 +359,8 @@ UbseResult SsuAttachLinearSpaceUnpack(const api::server::UbseIpcMessage &buffer,
     return LinearSpaceReqUnpack(unpackUtil, req);
 }
 
-UbseResult SsuAttachLinearSpacePack(const std::vector<std::string> &nsDevPaths, const std::string &devPath,
-                                    api::server::UbseIpcMessage &response)
+UbseResult SsuAttachLinearSpacePack(const std::vector<std::string>& nsDevPaths, const std::string& devPath,
+                                    api::server::UbseIpcMessage& response)
 {
     size_t requiredLength = NsDevPathsCalcSize(nsDevPaths) + StringCalcSize(devPath, MAX_DEV_PATH_LEN);
     if (requiredLength > UINT32_MAX) {
@@ -393,7 +393,7 @@ UbseResult SsuAttachLinearSpacePack(const std::vector<std::string> &nsDevPaths, 
     return UBSE_OK;
 }
 
-UbseResult SsuDetachLinearSpaceUnpack(const api::server::UbseIpcMessage &buffer, UbseSsuLinearSpaceReq &req)
+UbseResult SsuDetachLinearSpaceUnpack(const api::server::UbseIpcMessage& buffer, UbseSsuLinearSpaceReq& req)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -412,7 +412,7 @@ UbseResult SsuDetachLinearSpaceUnpack(const api::server::UbseIpcMessage &buffer,
     return UBSE_OK;
 }
 
-UbseResult SsuAttachStripedSpaceUnpack(const api::server::UbseIpcMessage &buffer, UbseSsuStripedSpaceReq &req)
+UbseResult SsuAttachStripedSpaceUnpack(const api::server::UbseIpcMessage& buffer, UbseSsuStripedSpaceReq& req)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -422,8 +422,8 @@ UbseResult SsuAttachStripedSpaceUnpack(const api::server::UbseIpcMessage &buffer
     return StripedSpaceReqUnpack(unpackUtil, req);
 }
 
-UbseResult SsuAttachStripedSpacePack(const std::vector<std::string> &nsDevPaths, const std::string &devPath,
-                                     api::server::UbseIpcMessage &response)
+UbseResult SsuAttachStripedSpacePack(const std::vector<std::string>& nsDevPaths, const std::string& devPath,
+                                     api::server::UbseIpcMessage& response)
 {
     size_t requiredLength = NsDevPathsCalcSize(nsDevPaths) + StringCalcSize(devPath, MAX_DEV_PATH_LEN);
     if (requiredLength > UINT32_MAX) {
@@ -456,7 +456,7 @@ UbseResult SsuAttachStripedSpacePack(const std::vector<std::string> &nsDevPaths,
     return UBSE_OK;
 }
 
-UbseResult SsuDetachStripedSpaceUnpack(const api::server::UbseIpcMessage &buffer, UbseSsuStripedSpaceReq &req)
+UbseResult SsuDetachStripedSpaceUnpack(const api::server::UbseIpcMessage& buffer, UbseSsuStripedSpaceReq& req)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -485,10 +485,10 @@ UbseResult SsuDetachStripedSpaceUnpack(const api::server::UbseIpcMessage &buffer
     return UBSE_OK;
 }
 
-UbseResult SsuGetFeDeviceListPack(const std::vector<UbseSsuFe> &feList, api::server::UbseIpcMessage &response)
+UbseResult SsuGetFeDeviceListPack(const std::vector<UbseSsuFe>& feList, api::server::UbseIpcMessage& response)
 {
     size_t requiredLength = sizeof(uint32_t);
-    for (const auto &fe : feList) {
+    for (const auto& fe : feList) {
         requiredLength += FeCalcSize(fe);
     }
     if (requiredLength > UINT32_MAX) {
@@ -513,7 +513,7 @@ UbseResult SsuGetFeDeviceListPack(const std::vector<UbseSsuFe> &feList, api::ser
         return UBSE_ERROR_SERIALIZE_FAILED;
     }
 
-    for (const auto &fe : feList) {
+    for (const auto& fe : feList) {
         if (FePack(packUtil, fe) != UBSE_OK) {
             delete[] response.buffer;
             response.buffer = nullptr;
@@ -524,8 +524,8 @@ UbseResult SsuGetFeDeviceListPack(const std::vector<UbseSsuFe> &feList, api::ser
     return UBSE_OK;
 }
 
-UbseResult SsuFeDeviceAllocUnpack(const api::server::UbseIpcMessage &buffer, uint32_t &upi, UbseSsuVfe &vfe,
-                                  std::string &busInstanceGuid)
+UbseResult SsuFeDeviceAllocUnpack(const api::server::UbseIpcMessage& buffer, uint32_t& upi, UbseSsuVfe& vfe,
+                                  std::string& busInstanceGuid)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";
@@ -541,7 +541,7 @@ UbseResult SsuFeDeviceAllocUnpack(const api::server::UbseIpcMessage &buffer, uin
     return GuidUnpack(unpackUtil, busInstanceGuid);
 }
 
-UbseResult SsuFeDeviceAllocPack(const std::string &busInstanceGuid, api::server::UbseIpcMessage &response)
+UbseResult SsuFeDeviceAllocPack(const std::string& busInstanceGuid, api::server::UbseIpcMessage& response)
 {
     const size_t requiredLength = UBS_SSU_GUID_LENGTH;
 
@@ -563,7 +563,7 @@ UbseResult SsuFeDeviceAllocPack(const std::string &busInstanceGuid, api::server:
     return UBSE_OK;
 }
 
-UbseResult SsuFeDeviceFreeUnpack(const api::server::UbseIpcMessage &buffer, uint32_t &upi, UbseSsuVfe &vfe)
+UbseResult SsuFeDeviceFreeUnpack(const api::server::UbseIpcMessage& buffer, uint32_t& upi, UbseSsuVfe& vfe)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         UBSE_LOG_ERROR << "invalid buffer";

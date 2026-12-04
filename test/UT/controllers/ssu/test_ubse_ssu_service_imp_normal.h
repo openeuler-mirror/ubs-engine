@@ -10,7 +10,6 @@
  * See the Mulan PSL v2 for more details.
  */
 
-
 #ifndef TEST_UBSE_SSU_SERVICE_IMP_NORMAL_H
 #define TEST_UBSE_SSU_SERVICE_IMP_NORMAL_H
 

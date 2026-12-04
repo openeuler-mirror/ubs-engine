@@ -17,14 +17,14 @@ void TestUbseSsuDirectToVmManager::SetUp()
 {
     Test::SetUp();
     MOCKER_CPP(&nanosleep).stubs().will(returnValue(0));
-    auto &mgr = UbseSsuDirectToVmManager::GetInstance();
+    auto& mgr = UbseSsuDirectToVmManager::GetInstance();
     mgr.state_ = UbseSsuDirectToVmManager::SsuDirectToVmManagerState::AVAILABLE;
 }
 
 void TestUbseSsuDirectToVmManager::TearDown()
 {
     Test::TearDown();
-    auto &mgr = UbseSsuDirectToVmManager::GetInstance();
+    auto& mgr = UbseSsuDirectToVmManager::GetInstance();
     mgr.state_ = UbseSsuDirectToVmManager::SsuDirectToVmManagerState::AVAILABLE;
     GlobalMockObject::verify();
 }
@@ -61,14 +61,14 @@ UbseMtiIdevVfe TestUbseSsuDirectToVmManager::MakeVfe(uint8_t slotId, uint8_t chi
     return vfe;
 }
 
-UbseMtiBusInst TestUbseSsuDirectToVmManager::MakeVmBusInst(uint16_t upi, const UbseMtiGuid &guid,
-                                                           const std::vector<UbseMtiGuid> &subDeviceGuids)
+UbseMtiBusInst TestUbseSsuDirectToVmManager::MakeVmBusInst(uint16_t upi, const UbseMtiGuid& guid,
+                                                           const std::vector<UbseMtiGuid>& subDeviceGuids)
 {
     UbseMtiBusInst busInst;
     busInst.type = UbseMtiBusInstanceType::VM;
     busInst.upi = upi;
     busInst.guid = guid;
-    for (const auto &subGuid : subDeviceGuids) {
+    for (const auto& subGuid : subDeviceGuids) {
         busInst.subDevices.push_back({subGuid, {}});
     }
     return busInst;
@@ -84,7 +84,7 @@ TEST_F(TestUbseSsuDirectToVmManager, GetState_DefaultAvailable)
 
 TEST_F(TestUbseSsuDirectToVmManager, SetState_RunningAlloc)
 {
-    auto &mgr = UbseSsuDirectToVmManager::GetInstance();
+    auto& mgr = UbseSsuDirectToVmManager::GetInstance();
     mgr.SetState(UbseSsuDirectToVmManager::SsuDirectToVmManagerState::RUNNING_ALLOC);
     EXPECT_EQ(mgr.GetState(), UbseSsuDirectToVmManager::SsuDirectToVmManagerState::RUNNING_ALLOC);
     mgr.SetState(UbseSsuDirectToVmManager::SsuDirectToVmManagerState::AVAILABLE);

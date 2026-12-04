@@ -15,22 +15,22 @@
 
 #include <string>
 #include "ubse_com.h"
-#include "ubse_ssu_service.h"
 #include "ubse_serial_util.h"
+#include "ubse_ssu_service.h"
 
 namespace ubse::ssu::message {
 
 using namespace ubse::plugin::service::ssu;
 
 // 序列化/反序列化操作符声明，供其他消息模块复用
-ubse::serial::UbseSerialization &operator<<(ubse::serial::UbseSerialization &serializer,
-                                             const UbseSsuNameSpaceInfo &info);
-ubse::serial::UbseDeSerialization &operator>>(ubse::serial::UbseDeSerialization &deserializer,
-                                               UbseSsuNameSpaceInfo &info);
-ubse::serial::UbseSerialization &operator<<(ubse::serial::UbseSerialization &serializer,
-                                             const UbseSsuAllocResult &result);
-ubse::serial::UbseDeSerialization &operator>>(ubse::serial::UbseDeSerialization &deserializer,
-                                               UbseSsuAllocResult &result);
+ubse::serial::UbseSerialization& operator<<(ubse::serial::UbseSerialization& serializer,
+                                            const UbseSsuNameSpaceInfo& info);
+ubse::serial::UbseDeSerialization& operator>>(ubse::serial::UbseDeSerialization& deserializer,
+                                              UbseSsuNameSpaceInfo& info);
+ubse::serial::UbseSerialization& operator<<(ubse::serial::UbseSerialization& serializer,
+                                            const UbseSsuAllocResult& result);
+ubse::serial::UbseDeSerialization& operator>>(ubse::serial::UbseDeSerialization& deserializer,
+                                              UbseSsuAllocResult& result);
 
 struct UbseSsuAllocReq {
     std::string requestId;
@@ -50,13 +50,13 @@ class UbseSsuAllocReqMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuAllocReqMsg() = default;
 
-    UbseSsuAllocReqMsg(const std::string &requestId, const std::string &requestNodeId,
-                       const UbseSsuAllocIdentityInfo &identity, const UbseSsuAllocSpaceReq &req);
+    UbseSsuAllocReqMsg(const std::string& requestId, const std::string& requestNodeId,
+                       const UbseSsuAllocIdentityInfo& identity, const UbseSsuAllocSpaceReq& req);
 
-    const UbseSsuAllocReq &GetAllocRequest() const;
+    const UbseSsuAllocReq& GetAllocRequest() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuAllocReq req_{};
@@ -66,11 +66,11 @@ class UbseSsuAllocRespMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuAllocRespMsg() = default;
 
-    explicit UbseSsuAllocRespMsg(const UbseSsuAllocResp &resp);
-    const UbseSsuAllocResp &GetSsuAllocResp() const;
+    explicit UbseSsuAllocRespMsg(const UbseSsuAllocResp& resp);
+    const UbseSsuAllocResp& GetSsuAllocResp() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuAllocResp resp_{};
