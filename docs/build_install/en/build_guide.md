@@ -94,7 +94,12 @@ Before installation, verify that the version of `ubs-comm-devel` available in th
 - **Option 2: Install dependencies manually with YUM**
 
     ```shell
-    yum install -y libboundscheck libxml2-devel numactl-libs openssl-devel rapidjson-devel patch libvirt-devel kernel-devel 'cpp-httplib-devel >= 0.40.0' 'ubs-comm-devel >= 1.0.3-3' ...
+    # Full list of dependency packages; for version requirements, see BuildRequires in ubs-engine.spec
+    yum install -y cmake make gcc gcc-c++ glibc-devel libstdc++-devel systemd-devel \
+        libboundscheck libxml2-devel openssl-devel rapidjson-devel numactl-libs \
+        ninja-build libvirt-devel kernel-devel python3-setuptools \
+        bash bc coreutils sudo util-linux-user patch \
+        'cpp-httplib-devel >= 0.40.0' 'ubs-comm-devel >= 1.0.3-3'
     ```
 
 > If the version in the repository does not meet the requirement, or the package is unavailable (the official SP3/SP4 repositories do not provide this version yet), go to [3.1.2 Installing Dependencies for Other openEuler Versions](#312-installing-dependencies-for-other-openeuler-versions).
@@ -136,7 +141,7 @@ Build `ubs-comm-devel` and `ubs-comm-lib` from source.
 
     ```shell
     cp /tmp/src/ubs-comm/ubs-comm.spec ~/rpmbuild/SPECS/
-    cp -rf /tmp/src/ubs-comm/ubs-comm-*.tar.gz ~/rpmbuild/SOURCES/
+    cp -rf /tmp/src/ubs-comm/ubs-comm*.tar.gz ~/rpmbuild/SOURCES/
     ```
 
 5. Install the build dependencies listed in `ubs-comm.spec` under `BuildRequires`.
