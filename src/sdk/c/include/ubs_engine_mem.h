@@ -32,6 +32,7 @@ extern "C" {
 #define UBS_MEM_FLAG_NO_WR_DELAY 0x1   // 非写接力
 #define UBS_MEM_FLAG_SHM_ANONYMOUS 0x2 // 共享内存没有使用方时, 后台对账时自动清理提供方
 #define UBS_MEM_FLAG_CACHEABLE 0x4     // 设置cacheableFlag为1
+#define UBS_MEM_FLAG_SO 0x8            // 开启 UB 强保序，默认关闭
 #define UBS_MEM_MAX_DESC_LIST 2000
 
 typedef enum
@@ -406,7 +407,7 @@ typedef struct {
  * @param name [IN] 借用标识, name最大长度64字节, 不含结尾字符\0; name仅可包括大小写字母、数字、"."、":"、"-"以及"_"; name全局保持唯一性
  * @param size [IN] 借用大小, 单位Byte, 取值范围大于等于4*1024*1024
  * @param usr_info [IN] 调用方私有数据(当前有NC/CC信息), UBSE只负责保存，get时原样返回
- * @param flag [IN] 额外的内存借用属性，目前支持写接力
+ * @param flag [IN] 共享内存借用属性，可按位组合 UBS_MEM_FLAG_*；UB 强保序默认关闭
  * @param region [IN] 后续使用共享内存的节点范围, region内的节点必须能通过公共节点直连, 可选参数, NULL表示取集群中全量节点
  * @param provider [IN] 资源提供方节点范围, null表示不指定, 非null表示指定
  * @return UBS_SUCCESS:操作成功;
@@ -431,7 +432,7 @@ int32_t ubs_mem_shm_create(const char* name, uint64_t size, uint8_t usr_info[32]
  * @param size [IN] 借用大小, 单位Byte, 取值范围大于等于4*1024*1024
  * @param affinity_socket_id [IN] 亲和的cpu socket_id
  * @param usr_info [IN] 调用方私有数据(当前有NC/CC信息), UBSE只负责保存，get时原样返回
- * @param flag [IN] 额外的内存借用属性，目前支持写接力
+ * @param flag [IN] 共享内存借用属性，可按位组合 UBS_MEM_FLAG_*；UB 强保序默认关闭
  * 传递给OBMM的内存访问属性；全0表示无效，UBSE自行组装访问属性；非全零，直接使用该字段传递给OBMM
  * @param region [IN] 后续使用共享内存的节点范围, region内的节点必须能通过公共节点直连, 可选参数, NULL表示取集群中全量节点
  * @param provider [IN] 资源提供方节点范围, null表示不指定, 非null表示指定
@@ -456,7 +457,7 @@ int32_t ubs_mem_shm_create_with_affinity(const char* name, uint64_t size, uint32
  *
  * @param name [IN] 借用标识, name最大长度64字节, 不含结尾字符\0; name仅可包括大小写字母、数字、"."、":"、"-"以及"_"; name全局保持唯一性
  * @param usr_info [IN] 调用方私有数据(当前有NC/CC信息), usr_info应为32字节大小，UBSE只负责保存，get时原样返回,
- * @param flag [IN] 额外的内存借用属性，目前支持写接力
+ * @param flag [IN] 共享内存借用属性，可按位组合 UBS_MEM_FLAG_*；UB 强保序默认关闭
  * 传递给OBMM的内存访问属性；全0表示无效，UBSE自行组装访问属性；非全零，直接使用该字段传递给OBMM
  * @param region [IN] 后续使用共享内存的节点范围, region内的节点必须能通过公共节点直连, 可选参数, NULL表示取集群中全量节点
  * @param lender [IN] 借出方信息

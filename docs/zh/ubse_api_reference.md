@@ -2023,7 +2023,7 @@ int32_t ubs_mem_shm_create(const char *name, uint64_t size, uint8_t usr_info[32]
 | name      | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`<ul><li>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。</li><li>name 全局保持唯一性。</li></ul>                       |
 | size      | IN     | 借用大小。<br>单位：Byte。<br>取值范围：大于或等于 `4 * 1024 * 1024`。                                                          |
 | usr\_info | IN     | 调用方私有数据，UBSE 只负责保存，get 时原样返回。                                                                      |
-| flag      | IN     | 额外的内存借用属性，目前支持写接力、自动清理提供方和设置共享内存属性为 CacheCoherent（按位组合，每一个二进制位表示一种独立属性）。<br > **可用标志位定义如下**：<ul><li> `0x1`: 非写接力。 </li><li>`0x2`: 匿名内存，共享内存没有使用方时，后台对账会自动清理。 </li><li> `0x4`: 设置共享内存属性为 CacheCoherent（默认为 NonCacheCoherent）。  </li></ul> **flag 使用说明 (flag 为十进制数)**: flag 可以用 `\|` 运算进行赋值，表示开启某个属性，比如：<ul><li>  非写接力 + 匿名：`flag= 0x1 \| 0x2 = 3`；</li><li> 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x2 \| 0x4 = 6`  </li><li> 非写接力 + 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x1 \| 0x2 \| 0x4 = 7` </li><li> 其它属性组合，使用 `flag \|= 对应标志位` 进行组合即可</li></ul>  **flag 其它取值说明**: <br> 0：默认值，代表三个标志位对应的属性都不选择。 |
+| flag      | IN     | 额外的内存借用属性，目前支持写接力、自动清理提供方、设置共享内存属性为 CacheCoherent 和 UB 强保序（按位组合，每一个二进制位表示一种独立属性）。<br > **可用标志位定义如下**：<ul><li> `0x1`: 非写接力。 </li><li>`0x2`: 匿名内存，共享内存没有使用方时，后台对账会自动清理。 </li><li> `0x4`: 设置共享内存属性为 CacheCoherent（默认为 NonCacheCoherent）。  </li><li>`0x8`: 开启 UB 强保序，默认关闭。</li></ul> **flag 使用说明 (flag 为十进制数)**: flag 可以用 `\|` 运算进行赋值，表示开启某个属性，比如：<ul><li>  非写接力 + 匿名：`flag= 0x1 \| 0x2 = 3`；</li><li> 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x2 \| 0x4 = 6`  </li><li> 非写接力 + 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x1 \| 0x2 \| 0x4 = 7` </li><li> 其它属性组合，使用 `flag \|= 对应标志位` 进行组合即可</li></ul>  **flag 其它取值说明**: <br> 0：默认值，代表四个标志位对应的属性都不选择。 |
 | region    | IN     | 后续使用共享内存的节点范围，可选参数；`NULL` 表示取集群中全量节点。                                                                              |
 | provider  | IN     | 资源提供方节点范围，`NULL` 表示不指定。                                                                          |
 
@@ -2035,6 +2035,7 @@ int32_t ubs_mem_shm_create(const char *name, uint64_t size, uint8_t usr_info[32]
 #define UBS_MEM_FLAG_NO_WR_DELAY 0x1   // 非写接力
 #define UBS_MEM_FLAG_SHM_ANONYMOUS 0x2 // 共享内存没有使用方时，后台对账时自动清理提供方
 #define UBS_MEM_FLAG_CACHEABLE 0x4     // 设置 cacheableFlag 为 1
+#define UBS_MEM_FLAG_SO 0x8            // 开启 UB 强保序，默认关闭
 
 typedef struct {
     uint32_t node_cnt;                        // 实际有效的节点数量
@@ -2139,7 +2140,7 @@ int32_t ubs_mem_shm_create_with_affinity(const char *name, uint64_t size, uint32
 | size                 | IN     | 借用大小<br>单位:Byte<br>取值范围：大于或等于 `4 * 1024 * 1024`。 |
 | affinity\_socket\_id | IN     | 亲和的 cpu socket\_id。                    |
 | usr\_info            | IN     | 调用方私有数据，UBSE 只负责保存，get 时原样返回。             |
-| flag                 | IN     | 额外的内存借用属性，目前支持写接力、自动清理提供方和设置共享内存属性为 CacheCoherent（按位组合，每一个二进制位表示一种独立属性）。<br> **可用标志位定义如下**：<ul><li> `0x1`: 非写接力 </li><li>`0x2`: 匿名内存，共享内存没有使用方时，后台对账会自动清理 </li><li> `0x4`: 设置共享内存属性为 CacheCoherent (默认为 NonCacheCoherent)</li></ul> **flag 使用说明 (flag 为十进制数)**: flag 可以用 `\|` 运算进行赋值，表示开启某个属性，比如：<ul><li> 非写接力 + 匿名：`flag= 0x1 \| 0x2 = 3`; </li><li> 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x2 \| 0x4 = 6`  </li><li> 非写接力 + 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x1 \| 0x2 \| 0x4 = 7` </li><li> 其它属性组合，使用 `flag \|= 对应标志位` 进行组合即可。</li></ul>  **flag 其它取值说明**: <br /> 0：默认值，代表三个标志位对应的属性都不选择。 |
+| flag                 | IN     | 额外的内存借用属性，目前支持写接力、自动清理提供方、设置共享内存属性为 CacheCoherent 和 UB 强保序（按位组合，每一个二进制位表示一种独立属性）。<br> **可用标志位定义如下**：<ul><li> `0x1`: 非写接力 </li><li>`0x2`: 匿名内存，共享内存没有使用方时，后台对账会自动清理 </li><li> `0x4`: 设置共享内存属性为 CacheCoherent (默认为 NonCacheCoherent)</li><li>`0x8`: 开启 UB 强保序，默认关闭。</li></ul> **flag 使用说明 (flag 为十进制数)**: flag 可以用 `\|` 运算进行赋值，表示开启某个属性，比如：<ul><li> 非写接力 + 匿名：`flag= 0x1 \| 0x2 = 3`; </li><li> 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x2 \| 0x4 = 6`  </li><li> 非写接力 + 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x1 \| 0x2 \| 0x4 = 7` </li><li> 其它属性组合，使用 `flag \|= 对应标志位` 进行组合即可。</li></ul>  **flag 其它取值说明**: <br /> 0：默认值，代表四个标志位对应的属性都不选择。 |
 | region               | IN     | 使用共享内存的节点范围，可选参数；`NULL` 表示取集群中全量节点。                      |
 | provider             | IN     | 资源提供方节点范围，`NULL` 表示不指定。                 |
 
@@ -2226,7 +2227,7 @@ int32_t ubs_mem_shm_create_with_lender(const char *name, uint8_t usr_info[32], u
 | --------- | ------ | -------------------------- |
 | name      | IN     | 借用标识<br>name 最大长度 64 字节，不含结尾字符`\0`。<br>name 仅可包括大小写字母、数字、`.`、`:`、`-`以及`_`。<br>name 全局保持唯一性。 |
 | usr\_info | IN     | 调用方私有数据，UBSE 只负责保存，get 时原样返回。 |
-| flag      | IN     | 额外的内存借用属性，目前支持写接力、自动清理提供方和设置共享内存属性为 CacheCoherent（按位组合，每一个二进制位表示一种独立属性）。<br /> **可用标志位定义如下**：<ul><li> `0x1`: 非写接力。</li><li>`0x2`: 匿名内存，共享内存没有使用方时，后台对账会自动清理。</li><li>`0x4`: 设置共享内存属性为 CacheCoherent (默认为 NonCacheCoherent)。</li></ul>**flag 使用说明 (flag 为十进制数)**:  <br /> flag 可以用 `\|` 运算进行赋值，表示开启某个属性，比如：<ul><li> 非写接力 + 匿名：`flag= 0x1 \| 0x2 = 3`。</li><li> 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x2 \| 0x4 = 6`。</li><li> 非写接力 + 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x1 \| 0x2 \| 0x4 = 7`。</li><li> 其它属性组合，使用 `flag \|= 对应标志位` 进行组合即可。</li></ul>  **flag 其它取值说明**: <br /> 0：默认值，代表三个标志位对应的属性都不选择。|
+| flag      | IN     | 额外的内存借用属性，目前支持写接力、自动清理提供方、设置共享内存属性为 CacheCoherent 和 UB 强保序（按位组合，每一个二进制位表示一种独立属性）。<br /> **可用标志位定义如下**：<ul><li> `0x1`: 非写接力。</li><li>`0x2`: 匿名内存，共享内存没有使用方时，后台对账会自动清理。</li><li>`0x4`: 设置共享内存属性为 CacheCoherent (默认为 NonCacheCoherent)。</li><li>`0x8`: 开启 UB 强保序，默认关闭。</li></ul>**flag 使用说明 (flag 为十进制数)**:  <br /> flag 可以用 `\|` 运算进行赋值，表示开启某个属性，比如：<ul><li> 非写接力 + 匿名：`flag= 0x1 \| 0x2 = 3`。</li><li> 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x2 \| 0x4 = 6`。</li><li> 非写接力 + 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x1 \| 0x2 \| 0x4 = 7`。</li><li> 其它属性组合，使用 `flag \|= 对应标志位` 进行组合即可。</li></ul>  **flag 其它取值说明**: <br /> 0：默认值，代表四个标志位对应的属性都不选择。|
 | region    | IN     | 使用共享内存的节点范围，可选参数；`NULL` 表示取集群中全量节点。           |
 | lender    | IN     | 指定借出节点数据。                   |
 
