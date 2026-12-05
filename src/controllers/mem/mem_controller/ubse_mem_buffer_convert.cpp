@@ -861,9 +861,7 @@ uint32_t UbseMemNumaCreateLenderReqUnpack(const UbseIpcMessage& buffer, UbseMemN
             UBSE_LOG_ERROR << "memNumaBorrowReq.size overflow";
             return UBSE_ERROR_DESERIALIZE_FAILED;
         }
-        if (numaLocation.numaId == SDK_DEFAULT_VALUE) {
-            continue;
-        }
+        // 未指定numa的lender同样保留, 仅约束节点, 与FD解包及helper路径一致, 避免节点约束静默丢失
         lenderLocs.push_back(numaLocation);
         lenderSizes.push_back(lenderSize);
     }

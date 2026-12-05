@@ -1902,10 +1902,24 @@ TEST_F(TestUbseMemControllerApi, GetCnaInfoForNumaBorrow)
     MOCKER(&UbseNodeController::GetEid).reset();
     MOCKER(&UbseNodeController::GetEid).stubs().will(returnValue(UBSE_OK));
     EXPECT_EQ(GetCnaInfoForNumaBorrow(exportNodeId, importNodeId, importObj), UBSE_OK);
-    // 模拟lenderPort不为-1
+    // 指定port但端口不存在: 严格语义下硬失败(与SHM GetCnaInfoWhenImport一致), 不再静默回退
     importObj.req.linkInfo.lenderPort = 1;
-    EXPECT_EQ(GetCnaInfoForNumaBorrow(exportNodeId, importNodeId, importObj), UBSE_OK);
-    MOCKER(IsSameSocketMultiPortTopo).stubs().will(returnValue(true));
+    EXPECT_EQ(GetCnaInfoForNumaBorrow(exportNodeId, importNodeId, importObj), UBSE_ERROR);
+    // 指定port存在且UP且对端为importNode: 成功
+    ubse::nodeController::UbseNodeInfo nodeInfo{};
+    nodeInfo.nodeId = exportNodeId;
+    ubse::nodeController::UbseCpuLocation location{.nodeId = exportNodeId, .chipId = 1};
+    ubse::nodeController::UbseCpuInfo cpuInfo{};
+    cpuInfo.socketId = 1; // 与cnaOutput.exportSocketId="1"对应
+    ubse::nodeController::UbsePortInfo portInfo{};
+    portInfo.portId = "1";
+    portInfo.portStatus = ubse::nodeController::PortStatus::UP;
+    portInfo.remoteSlotId = importNodeId;
+    portInfo.portCna = 2;
+    portInfo.remotePortId = "0";
+    cpuInfo.portInfos["1"] = portInfo;
+    nodeInfo.cpuInfos[location] = cpuInfo;
+    MOCKER(&UbseNodeController::GetNodeById).stubs().will(returnValue(nodeInfo));
     EXPECT_EQ(GetCnaInfoForNumaBorrow(exportNodeId, importNodeId, importObj), UBSE_OK);
 }
 

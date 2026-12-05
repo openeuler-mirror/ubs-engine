@@ -130,7 +130,9 @@ SchedulerRequest SchedulerRequest::BuildFromNumaBorrow(const adapter_plugins::mm
     if (req.linkInfo.lenderSocketId != -1) {
         schedulerReq.params_["linkInfo"] = req.linkInfo;
         schedulerReq.filterNames_.emplace_back("SpecifiedLinkFilter");
-    } else if (!req.lenderLocs.empty()) {
+    }
+    // port/socket 与 numa 可同时指定，两个约束需分别过滤，不能互斥
+    if (!req.lenderLocs.empty()) {
         std::vector<adapter_plugins::mmi::UbseMemLenderInfo> lenderInfos;
         for (size_t i = 0; i < req.lenderLocs.size(); ++i) {
             adapter_plugins::mmi::UbseMemLenderInfo info{};
