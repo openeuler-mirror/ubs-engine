@@ -11,12 +11,12 @@ date: 2025-11-06
 
 **概述**
 
-UBS Engine（UBSE）提供了UBSE程序及其相应的SDK开发库。开发者可以利用该SDK访问UBSE提供的服务，从而实现对内存等资源的调度与管理。
+UBS Engine（UBSE）提供了UBSE程序及其相应的SDK开发库。开发者可以通过该SDK调用UBSE提供的服务，从而实现对内存等资源的调度与管理。
 
 UBSE SDK通过三种形式提供：
 
 - so动态链接库：C和C++语言的开发。
-- Python开发库：支持python协议栈开发。
+- Python开发库：支持Python协议栈开发。
 - Go SDK源码库：支持Go协议栈通过import导入开发。
 
 **介绍**
@@ -35,7 +35,7 @@ srw-rw---- ubse ubse /run/ubse/ubse.sock
 
 **通用约束（所有业务接口）**
 
-调用 `ubs_engine_client_finalize` 后（含finalize进行中），所有业务接口（内存申请/查询、拓扑查询、故障通知注册、invoke类直调等经统一门禁的入口）一律返回 `UBS_ERR_RESOURCE_BUSY`（11），需调用 `ubs_engine_client_initialize` 重拉runtime后方可恢复。
+调用 `ubs_engine_client_finalize` 后（含finalize进行中），所有业务接口（内存申请/查询、拓扑查询、故障通知注册、invoke类直调等经统一门禁的入口）一律返回 `UBS_ERR_RESOURCE_BUSY`（11），需调用 `ubs_engine_client_initialize` 重新拉取runtime后方可恢复。
 
 ## libubse client
 
@@ -56,13 +56,13 @@ int32_t ubs_engine_client_initialize(const char *ubs_engine_uds_path);
 
 创建ubse客户端，完成内部资源申请，记录uds\_path信息。
 
-在后续的流程中，根据传入的uds\_path创建与ubse服务端的socket连接，并将业务端请求发送给ubse服务端，并等待服务端返回结果。
+在后续的流程中，根据传入的uds\_path创建与ubse服务端的socket建立连接，将业务端请求发送至ubse服务端并等待返回结果。
 
 **参数 PARAMETERS**
 
 | name                   | IN/OUT | description                                                                                                                                                  |
 | ---------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| ubs\_engine\_uds\_path | IN     | ubse服务端的uds文件路径。<br>传入空路径，则采用ubse默认地址/var/run/ubse/ubse.sock。<br>路径长度限制：遵从linux `sun_path` 的大小是 108 字节 (`#define UNIX_PATH_MAX 108`)，所以路径不能超过 107 个字符（不含结尾的空字符 `\0`）。 |
+| ubs\_engine\_uds\_path | IN     | ubse服务端的uds文件路径。<br>传入空路径，则采用ubse默认地址/var/run/ubse/ubse.sock。<br>路径长度限制：遵从Linux `sun_path` 的大小是 108 字节 (`#define UNIX_PATH_MAX 108`)，所以路径不能超过 107 个字符（不含结尾的空字符 `\0`）。 |
 
 **返回值 RETURN VALUE**
 
@@ -72,7 +72,7 @@ int32_t ubs_engine_client_initialize(const char *ubs_engine_uds_path);
 
 | Error                            | Description  |
 | -------------------------------- | ------------ |
-| UBS\_ENGINE\_ERR\_OUT\_OF\_RANGE | 参数数据长度超108字节 |
+| UBS\_ENGINE\_ERR\_OUT\_OF\_RANGE | 参数数据长度超过108字节 |
 | UBS\_ENGINE\_ERR\_RESOURCE       | SDK正在finalize过程中，初始化被拒绝（需等待finalize完成后重试） |
 
 **约束 CONSTRAINTS**
@@ -81,7 +81,7 @@ int32_t ubs_engine_client_initialize(const char *ubs_engine_uds_path);
 
 **附注 NOTES**
 
-支持fork子进程场景：父进程调用`ubs_engine_client_finalize`后fork，子进程调用本接口将SDK runtime状态从FINALIZED重新迁移回READY，业务接口恢复可用。
+支持fork子进程场景：父进程调用`ubs_engine_client_finalize`后执行fork，子进程通过调用本接口，可将SDK runtime状态从FINALIZED重新迁移回READY，使业务接口恢复可用。
 
 **样例 EXAMPLES**
 
@@ -125,9 +125,14 @@ void ubs_engine_client_finalize(void);
 
 **描述 DESCRIPTION**
 
-销毁ubse客户端，完成内部资源释放：阻塞等待所有in-flight业务调用完成（排空，上限与默认业务总超时对齐：1800秒业务超时+60秒余量，超时打ERROR日志并继续拆除），随后停止长连接工作线程（事件循环/重连/任务执行线程），并清理已注册的故障通知handler。
+销毁ubse客户端并释放内部资源：
 
-注：线程停止阶段为join语义，最长受在途用户回调执行时长约束（在途调用阻塞在用户注册的回调内不返回时，本接口不返回）。
+1. 阻塞等待所有in-flight业务调用完成（排空，上限与默认业务总超时对齐：1800秒业务超时+60秒余量，超时打ERROR日志并继续拆除）。
+2. 随后停止长连接工作线程，包括事件循环、重连及任务执行线程。
+3. 清理已注册的故障通知handler。
+
+> [!NOTE] 说明
+> 线程停止阶段为join语义，最长受在途用户回调执行时长约束（在途调用阻塞在用户注册的回调内不返回时，本接口不返回）。
 
 **参数 PARAMETERS**
 
@@ -143,10 +148,10 @@ void ubs_engine_client_finalize(void);
 
 **约束 CONSTRAINTS**
 
-1. void返回且幂等，finalize完成后重复调用为无操作；
-2. 本接口不支持并发调用：调用方必须自行保证任一时刻仅一个线程调用本接口（串行化是调用方责任，接口内部不提供并发同步）；finalize进行中的重复调用会打ERROR日志并立即返回（仅为防御性检测，不构成并发支持）；
-3. 禁止在SDK回调（故障通知handler）内调用，会被拒绝并打ERROR日志（防自死锁）；
-4. 单进程内仅允许链接一份SDK实现（动态库，或仅一处链接的静态库）；静态库被多个so分别链接时，各副本runtime状态独立，finalize的进程级静默语义与故障handler注册表不跨副本生效。
+1. void返回且幂等，finalize完成后重复调用为无操作。
+2. 本接口不支持并发调用：调用方必须自行保证任一时刻仅一个线程调用本接口（串行化是调用方责任，接口内部不提供并发同步）；finalize进行中的重复调用会打ERROR日志并立即返回（仅为防御性检测，不构成并发支持）。
+3. 禁止在SDK回调（故障通知handler）内调用，会被拒绝并打ERROR日志（防自死锁）。
+4. 单进程内仅允许链接一份SDK实现（动态库，或仅一处链接的静态库）。若静态库被多个so分别链接，各副本runtime状态独立，finalize的进程级静默语义与故障handler注册表不跨副本生效。
 
 **附注 NOTES**
 
@@ -154,7 +159,7 @@ void ubs_engine_client_finalize(void);
 
 **样例 EXAMPLES**
 
-以下程序初始化UBSE客户端，并基于客户端完成后续操作，并销毁客户端，释放资源。
+以下程序初始化UBSE客户端，基于客户端完成后续操作，最后销毁客户端并释放资源。
 
 ```c
 #include <stdio.h>
@@ -198,7 +203,7 @@ void ubs_engine_log_callback_register(ubs_engine_log_handler handler);
 
 注册日志回调函数。
 
-如果没有注册日志函数，或者传入空指针，则采用标准输出打印日志；如果注册了回调函数，则后续日志通过回调函数返回给调用方处理。
+若未注册日志函数或传入空指针时，则采用标准输出打印日志；若注册了回调函数，则后续日志通过回调函数返回给调用方处理。
 
 **参数 PARAMETERS**
 
@@ -219,7 +224,7 @@ void ubs_engine_log_callback_register(ubs_engine_log_handler handler);
     | level | 日志级别，类型为 `uint32_t` |
     | message | 日志消息内容，字符串以 `\0` 结尾 |
 
-* 日志级别取值如下
+* 日志级别取值
 
     | level | enum | description |
     | --- | --- | --- |
@@ -307,7 +312,7 @@ int32_t ubs_topo_node_list(ubs_topo_node_t **node_list, uint32_t *node_cnt);
 | node\_list | OUT    | 节点信息数组，调用方需要使用 `free` 主动释放内存。 |
 | node\_cnt  | OUT    | 节点信息个数，范围 `[0,512]`。         |
 
-数据结构说明。
+数据结构说明如下所示：
 
 ```c
 #define UBS_TOPO_SOCKET_NUM 2
@@ -493,7 +498,7 @@ int32_t ubs_topo_link_list(ubs_topo_link_t **cpu_links, uint32_t *cpu_link_cnt);
 | cpu\_links     | OUT    | CPU 连接信息数组，调用方需要使用 `free` 主动释放内存。|
 | cpu\_link\_cnt | OUT    | CPU 连接信息个数，范围 `[0,1024]`。        |
 
-数据结构说明
+数据结构说明如下所示：
 
 ```c
 typedef struct {
@@ -583,17 +588,17 @@ int32_t ubs_mem_numastat_get(uint32_t slot_id, ubs_mem_numastat_t **numa_mems, u
 
 **描述 DESCRIPTION**
 
-查询指定节点numa信息，仅返回可用节点的numa信息，当前只支持本地numa内存，后续会增加远端numa。
+查询指定节点NUMA信息，仅返回可用节点的NUMA信息，当前只支持本地NUMA内存，后续会增加远端NUMA。
 
 **参数 PARAMETERS**
 
 | name           | IN/OUT | description                        |
 | -------------- | ------ |------------------------------------|
 | slot\_id       | IN     | 节点标识                               |
-| numa\_mems     | OUT    | 节点numa信息数组，调用方需要使用 `free` 接口主动释放内存。 |
-| numa\_mem\_cnt | OUT    | 节点numa信息个数，范围 `[0,4]`。             |
+| numa\_mems     | OUT    | 节点NUMA信息数组，调用方需要使用 `free` 接口主动释放内存。 |
+| numa\_mem\_cnt | OUT    | 节点NUMA信息个数，范围 `[0,4]`。             |
 
-数据结构说明
+数据结构说明如下所示：
 
 ```c
 typedef enum {
@@ -637,7 +642,7 @@ typedef struct {
 
 **约束 CONSTRAINTS**
 
-当前只支持本地numa内存。
+当前只支持本地NUMA内存。
 
 **附注 NOTES**
 
@@ -704,14 +709,14 @@ int32_t ubs_mem_fd_create(const char *name, uint64_t size, const ubs_mem_fd_owne
 
 | name     | IN/OUT | description                                                                 |
 | -------- | ------ | --------------------------------------------------------------------------- |
-| name     | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br />name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br />name在节点内保持唯一性。 |
-| size     | IN     | 借用大小。<br>单位：Byte。<br>取值范围：大于或等于 `4 * 1024 * 1024` 。                                     |
+| name     | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br>name在节点内保持唯一性。 |
+| size     | IN     | 借用大小。<br>单位：Byte。<br>取值范围：大于或等于 `4 * 1024 * 1024`。                                     |
 | owner    | IN     | 内存资源使用者属主信息，可选参数，`NULL` 不关注该字段。                                              |
 | mode     | IN     | 内存资源使用者访问权限，可选参数，`0` 不关注该字段。                                                 |
 | distance | IN     | 内存访问距离。                                                                      |
 | fd\_desc | OUT    | 内存描述信息。                                                                      |
 
-数据结构说明
+数据结构说明如下所示：
 
 ```c
 // 使用方进程信息
@@ -861,14 +866,14 @@ int32_t ubs_mem_fd_create_with_lender(const char *name, const ubs_mem_fd_owner_t
 
 | name        | IN/OUT | description                                                                          |
 | ----------- | ------ |--------------------------------------------------------------------------------------|
-| name        | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br />name仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br />name 在节点内保持唯一性。 |
+| name        | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br>name仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br>name 在节点内保持唯一性。 |
 | owner       | IN     | 内存资源使用者属主信息，可选参数，`NULL` 不关注该字段。                                                       |
 | mode        | IN     | 内存资源使用者访问权限，可选参数，`0` 不关注该字段。                                                          |
 | lender      | IN     | 借出信息。                                                                                 |
 | lender\_cnt | IN     | 借出信息个数，最大为 4。                                                                          |
 | fd\_desc    | OUT    | 内存描述信息。                                                                               |
 
-数据结构说明
+数据结构说明如下所示：
 
 ```c
 typedef struct {
@@ -977,13 +982,13 @@ int32_t ubs_mem_fd_create_with_candidate(const char *name, uint64_t size, const 
 
 **描述 DESCRIPTION**
 
-指定候选借出节点范围，在本节点创建 fd 形态的远端内存。
+指定候选借出节点范围，在本节点创建fd形态的远端内存。
 
 **参数 PARAMETERS**
 
 | name      | IN/OUT | description                                                                          |
 | --------- | ------ |--------------------------------------------------------------------------------------|
-| name      | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br />name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br />name 在节点内保持唯一性。 |
+| name      | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br>name 在节点内保持唯一性。 |
 | size      | IN     | 借用大小。<br>单位：Byte。<br>取值范围：大于或等于 `4 * 1024 * 1024`。                                               |
 | owner     | IN     | 内存资源使用者属主信息，可选参数，`NULL` 不关注该字段。                                                       |
 | mode      | IN     | 内存资源使用者访问权限，可选参数，`0` 不关注该字段。                                                          |
@@ -1091,11 +1096,11 @@ int32_t ubs_mem_fd_permission(const char *name, const ubs_mem_fd_owner_t *owner,
 
 | name  | IN/OUT | description                                                                 |
 | ----- | ------ | --------------------------------------------------------------------------- |
-| name  | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br />name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br />name 在节点内保持唯一性。 |
+| name  | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br>name 在节点内保持唯一性。 |
 | owner | IN     | 内存资源使用者属主信息，必选参数，不允许为 `NULL`。                                                |
 | mode  | IN     | 内存资源使用者访问权限，必选参数，不允许为 `0`。                                                   |
 
-- 数据结构说明
+数据结构说明如下所示：
 
 ```c
 typedef struct {
@@ -1195,7 +1200,7 @@ int32_t ubs_mem_fd_get(const char *name, ubs_mem_fd_desc_t *fd_desc);
 
 | name     | IN/OUT | description                                                                 |
 | -------- | ------ | --------------------------------------------------------------------------- |
-| name     | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br />name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br />name 在节点内保持唯一性。 |
+| name     | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br>name 在节点内保持唯一性。 |
 | fd\_desc | OUT    | fd 内存信息。                                                                      |
 
 **返回值 RETURN VALUE**
@@ -1368,7 +1373,7 @@ int32_t ubs_mem_fd_delete(const char *name);
 
 | name | IN/OUT | description                                                                 |
 | ---- | ------ | --------------------------------------------------------------------------- |
-| name | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br />name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br />name 在节点内保持唯一性。 |
+| name | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br>name 在节点内保持唯一性。 |
 
 **返回值 RETURN VALUE**
 
@@ -1378,18 +1383,18 @@ int32_t ubs_mem_fd_delete(const char *name);
 
 | Error                                | Description                                   |
 | ------------------------------------ | --------------------------------------------- |
-| UBS\_ERR\_NULL\_POINTER              | 空指针                                           |
-| UBS\_ERR\_NOT\_SUPPORTED           | 当前服务不支持对应内存特性 |
-| UBS\_ENGINE\_ERR\_OUT\_OF\_RANGE     | name 参数超出范围                                    |
-| UBS\_ENGINE\_ERR\_CONNECTION\_FAILED | 连接 UBSE 服务端失败                                   |
-| UBS\_ENGINE\_ERR\_AUTH\_FAILED       | UBSE 服务端鉴权不通过                                  |
-| UBS\_ENGINE\_ERR\_NOT\_EXIST         | 借用关系不存在                                       |
-| UBS\_ENGINE\_ERR\_IMPORT\_ABSENT     | IMPORT 不在位，无法删除                               |
-| UBS\_ENGINE\_ERR\_CREATING           | 正在创建过程中                                       |
-| UBS\_ENGINE\_ERR\_DELETING           | 正在删除过程中                                       |
-| UBS\_ENGINE\_ERR\_UNIMPORT\_SUCCESS  | UNIMPORT 已经成功，unexport 失败，资源没有释放完全，后续对账能自动回收 |
-| UBS\_ENGINE\_ERR\_TIMEOUT            | UBSE 服务端处理超时                                   |
-| UBS\_ENGINE\_ERR\_INTERNAL           | UBSE 服务端内部错误                                   |
+| UBS\_ERR\_NULL\_POINTER              | 空指针。                                           |
+| UBS\_ERR\_NOT\_SUPPORTED           | 当前服务不支持对应内存特性。 |
+| UBS\_ENGINE\_ERR\_OUT\_OF\_RANGE     | name 参数超出范围。                                    |
+| UBS\_ENGINE\_ERR\_CONNECTION\_FAILED | 连接 UBSE 服务端失败。                                   |
+| UBS\_ENGINE\_ERR\_AUTH\_FAILED       | UBSE 服务端鉴权不通过。                                  |
+| UBS\_ENGINE\_ERR\_NOT\_EXIST         | 借用关系不存在。                                       |
+| UBS\_ENGINE\_ERR\_IMPORT\_ABSENT     | IMPORT 不在位，无法删除。                               |
+| UBS\_ENGINE\_ERR\_CREATING           | 正在创建过程中。                                       |
+| UBS\_ENGINE\_ERR\_DELETING           | 正在删除过程中。                                       |
+| UBS\_ENGINE\_ERR\_UNIMPORT\_SUCCESS  | UNIMPORT 已经成功，unexport 失败，资源没有释放完全，后续对账能自动回收。 |
+| UBS\_ENGINE\_ERR\_TIMEOUT            | UBSE 服务端处理超时。                                   |
+| UBS\_ENGINE\_ERR\_INTERNAL           | UBSE 服务端内部错误。                                   |
 
 **约束 CONSTRAINTS**
 
@@ -1401,7 +1406,7 @@ ubse 自动识别该接口调用方是否为资源管理者，只有管理者能
 
 不同节点的用户名需要相同，否则节点间无法进行内存管理动作。
 
-对于异常场景如 username、uid 改变或者用户被删除，ubse 提供 cli 命令删除内存能力，具体请参考《[ubse_cli_user_guide](ubse_cli_user_guide.md)》文档。
+对于异常场景如 username、uid 改变或者用户被删除，ubse 提供 cli 命令删除内存能力，具体请参见《[ubse_cli_user_guide](ubse_cli_user_guide.md)》文档。
 
 **附注 NOTES**
 
@@ -1452,18 +1457,18 @@ int32_t ubs_mem_numa_create(const char *name, uint64_t size, ubs_mem_distance_t 
 
 **描述 DESCRIPTION**
 
-在本节点创建 numa 形态的远端内存。
+在本节点创建 NUMA 形态的远端内存。
 
 **参数 PARAMETERS**
 
 | name       | IN/OUT | description                                                                 |
 | ---------- | ------ | --------------------------------------------------------------------------- |
-| name       | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br />name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br />name 在节点内保持唯一性。 |
+| name       | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br>name 在节点内保持唯一性。 |
 | size       | IN     | 借用大小。<br>单位：Byte。<br>取值范围：大于或等于 `4 * 1024 * 1024`。                                      |
 | distance   | IN     | 内存访问跳数。                                                                      |
-| numa\_desc | OUT    | 借用形成的远端 numa 信息。                                                             |
+| numa\_desc | OUT    | 借用形成的远端 NUMA 信息。                                                             |
 
-- 数据结构说明
+数据结构说明如下所示：
 
 ```c
 #define UBS_MEM_MAX_NAME_LENGTH 64
@@ -1502,7 +1507,7 @@ typedef struct {
 
 资源使用权限分离与管理权限分离。
 
-使用者由操作系统的 numa 内存管理模块管理。
+使用者由操作系统的 NUMA 内存管理模块管理。
 
 资源的管理权限由 ubse 系统自动授予，权限属于该接口的调用者（使用 OS 的 username/uid 标识）。
 
@@ -1560,7 +1565,7 @@ int32_t ubs_mem_numa_create_with_lender(const char *name, const ubs_mem_lender_t
 
 **描述 DESCRIPTION**
 
-指定借出信息，在本节点创建 numa 形态的远端内存。
+指定借出信息，在本节点创建 NUMA 形态的远端内存。
 
 **参数 PARAMETERS**
 
@@ -1569,7 +1574,7 @@ int32_t ubs_mem_numa_create_with_lender(const char *name, const ubs_mem_lender_t
 | name        | IN     | 借用标识，name 最大长度 64 字节，不含结尾字符`\0`。<br>name 仅可包括大小写字母、数字、`.`、`:`、`-`以及`_`。<br>name 节点内保持唯一性。 |
 | lender      | IN     | 借出信息。                                                                           |
 | lender\_cnt | IN     | 借出信息个数，最大为 4。                                                                   |
-| numa\_desc  | OUT    | 借用形成的远端 numa 信息。                                                                   |
+| numa\_desc  | OUT    | 借用形成的远端 NUMA 信息。                                                                   |
 
 **返回值 RETURN VALUE**
 
@@ -1592,7 +1597,7 @@ int32_t ubs_mem_numa_create_with_lender(const char *name, const ubs_mem_lender_t
 
 资源使用权限分离与管理权限分离。
 
-使用者由操作系统的 numa 内存管理模块管理。
+使用者由操作系统的 NUMA 内存管理模块管理。
 
 资源的管理权限由 ubse 系统自动授予，权限属于该接口的调用者（使用 OS 的 username/uid 标识）。
 
@@ -1658,7 +1663,7 @@ int32_t ubs_mem_numa_create_with_candidate(const char *name, uint64_t size, cons
 
 **描述 DESCRIPTION**
 
-指定候选借出节点，在本节点创建 numa 形态的远端内存。
+指定候选借出节点，在本节点创建 NUMA 形态的远端内存。
 
 **参数 PARAMETERS**
 
@@ -1668,7 +1673,7 @@ int32_t ubs_mem_numa_create_with_candidate(const char *name, uint64_t size, cons
 | size       | IN     | 借用大小。<br>单位：Byte。<br>取值范围：大于或等于 `4 * 1024 * 1024`。                                            |
 | slot\_ids  | IN     | 候选借出节点范围。                                                                          |
 | slot\_cnt  | IN     | 候选借出节点个数，最大为 16。                                                                    |
-| numa\_desc | OUT    | 借用形成的远端 numa 信息。                                                                     |
+| numa\_desc | OUT    | 借用形成的远端 NUMA 信息。                                                                     |
 
 **返回值 RETURN VALUE**
 
@@ -1691,7 +1696,7 @@ int32_t ubs_mem_numa_create_with_candidate(const char *name, uint64_t size, cons
 
 资源使用权限分离与管理权限分离。
 
-使用者由操作系统的 numa 内存管理模块管理。
+使用者由操作系统的 NUMA 内存管理模块管理。
 
 资源的管理权限由 ubse 系统自动授予，权限属于该接口的调用者（使用 OS 的 username/uid 标识）。
 
@@ -1751,14 +1756,14 @@ int32_t ubs_mem_numa_get(const char *name, ubs_mem_numa_desc_t *numa_desc);
 
 **描述 DESCRIPTION**
 
-查询本节点 numa 形态远端内存信息。
+查询本节点 NUMA 形态远端内存信息。
 
 **参数 PARAMETERS**
 
 | name       | IN/OUT | description   |
 | ---------- | ------ | ------------- |
 | name       | IN     | 借用标识，name 最大长度 64 字节，不含结尾字符`\0`。<br>name 仅可包括大小写字母、数字、`.`、`:`、`-`以及`_`。<br>name 节点内保持唯一性。 |
-| numa\_desc | OUT    | 借用形成的远端 numa 信息。 |
+| numa\_desc | OUT    | 借用形成的远端 NUMA 信息。 |
 
 **返回值 RETURN VALUE**
 
@@ -1836,14 +1841,14 @@ int32_t ubs_mem_numa_list(ubs_mem_numa_desc_t **numa_descs, uint32_t *numa_desc_
 
 **描述 DESCRIPTION**
 
-查询本节点所有 numa 形态远端内存。
+查询本节点所有 NUMA 形态远端内存。
 
 **参数 PARAMETERS**
 
 | name            | IN/OUT | description                            |
 | --------------- | ------ |----------------------------------------|
-| numa\_descs     | OUT    | numa 内存描述信息数组，调用成功后需要使用 `free` 接口主动释放内存。 |
-| numa\_desc\_cnt | OUT    | numa 内存描述信息数组中的元素个数，范围 `[0,2000]`。            |
+| numa\_descs     | OUT    | NUMA 内存描述信息数组，调用成功后需要使用 `free` 接口主动释放内存。 |
+| numa\_desc\_cnt | OUT    | NUMA 内存描述信息数组中的元素个数，范围 `[0,2000]`。            |
 
 **返回值 RETURN VALUE**
 
@@ -1924,7 +1929,7 @@ int32_t ubs_mem_numa_delete(const char *name);
 
 **描述 DESCRIPTION**
 
-删除本节点指定 numa 远端内存。
+删除本节点指定 NUMA 远端内存。
 
 **参数 PARAMETERS**
 
@@ -1940,18 +1945,18 @@ int32_t ubs_mem_numa_delete(const char *name);
 
 | Error                                | Description                                   |
 | ------------------------------------ | --------------------------------------------- |
-| UBS\_ERR\_NULL\_POINTER              | 空指针                                           |
-| UBS\_ERR\_NOT\_SUPPORTED           | 当前服务不支持对应内存特性 |
-| UBS\_ENGINE\_ERR\_OUT\_OF\_RANGE     | name 参数超出范围                                    |
-| UBS\_ENGINE\_ERR\_CONNECTION\_FAILED | 连接 UBSE 服务端失败                                   |
-| UBS\_ENGINE\_ERR\_AUTH\_FAILED       | UBSE 服务端鉴权不通过                                  |
-| UBS\_ENGINE\_ERR\_NOT\_EXIST         | 借用关系不存在                                       |
-| UBS\_ENGINE\_ERR\_IMPORT\_ABSENT     | IMPORT 不在位，无法删除                               |
-| UBS\_ENGINE\_ERR\_CREATING           | 正在创建过程中                                       |
-| UBS\_ENGINE\_ERR\_DELETING           | 正在删除过程中                                       |
+| UBS\_ERR\_NULL\_POINTER              | 空指针。                                           |
+| UBS\_ERR\_NOT\_SUPPORTED           | 当前服务不支持对应内存特性。 |
+| UBS\_ENGINE\_ERR\_OUT\_OF\_RANGE     | name 参数超出范围。                                    |
+| UBS\_ENGINE\_ERR\_CONNECTION\_FAILED | 连接 UBSE 服务端失败。                                  |
+| UBS\_ENGINE\_ERR\_AUTH\_FAILED       | UBSE 服务端鉴权不通过。                                  |
+| UBS\_ENGINE\_ERR\_NOT\_EXIST         | 借用关系不存在。                                       |
+| UBS\_ENGINE\_ERR\_IMPORT\_ABSENT     | IMPORT 不在位，无法删除。                               |
+| UBS\_ENGINE\_ERR\_CREATING           | 正在创建过程中。                                       |
+| UBS\_ENGINE\_ERR\_DELETING           | 正在删除过程中。                                       |
 | UBS\_ENGINE\_ERR\_UNIMPORT\_SUCCESS  | UNIMPORT 已经成功，unexport 失败，资源没有释放完全，后续对账能自动回收 |
-| UBS\_ENGINE\_ERR\_TIMEOUT            | UBSE 服务端处理超时                                   |
-| UBS\_ENGINE\_ERR\_INTERNAL           | UBSE 服务端内部错误                                   |
+| UBS\_ENGINE\_ERR\_TIMEOUT            | UBSE 服务端处理超时。                                   |
+| UBS\_ENGINE\_ERR\_INTERNAL           | UBSE 服务端内部错误。                                   |
 
 **约束 CONSTRAINTS**
 
@@ -1963,7 +1968,7 @@ ubse 自动识别该接口调用方是否为资源管理者，只有管理者能
 
 不同节点的用户名需要相同，否则节点间无法进行内存管理动作。
 
-对于异常场景如 username、uid 改变或者用户被删除，ubse 提供 cli 命令删除内存能力，具体请参考《[ubse_cli_user_guide](ubse_cli_user_guide.md)》文档。
+对于异常场景如 username、uid 改变或者用户被删除，ubse 提供 CLI 命令删除内存能力，具体请参考《[ubse_cli_user_guide](ubse_cli_user_guide.md)》文档。
 
 **附注 NOTES**
 
@@ -2023,11 +2028,11 @@ int32_t ubs_mem_shm_create(const char *name, uint64_t size, uint8_t usr_info[32]
 | name      | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`<ul><li>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。</li><li>name 全局保持唯一性。</li></ul>                       |
 | size      | IN     | 借用大小。<br>单位：Byte。<br>取值范围：大于或等于 `4 * 1024 * 1024`。                                                          |
 | usr\_info | IN     | 调用方私有数据，UBSE 只负责保存，get 时原样返回。                                                                      |
-| flag      | IN     | 额外的内存借用属性，目前支持写接力、自动清理提供方和设置共享内存属性为 CacheCoherent（按位组合，每一个二进制位表示一种独立属性）。<br > **可用标志位定义如下**：<ul><li> `0x1`: 非写接力。 </li><li>`0x2`: 匿名内存，共享内存没有使用方时，后台对账会自动清理。 </li><li> `0x4`: 设置共享内存属性为 CacheCoherent（默认为 NonCacheCoherent）。  </li></ul> **flag 使用说明 (flag 为十进制数)**: flag 可以用 `\|` 运算进行赋值，表示开启某个属性，比如：<ul><li>  非写接力 + 匿名：`flag= 0x1 \| 0x2 = 3`；</li><li> 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x2 \| 0x4 = 6`  </li><li> 非写接力 + 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x1 \| 0x2 \| 0x4 = 7` </li><li> 其它属性组合，使用 `flag \|= 对应标志位` 进行组合即可</li></ul>  **flag 其它取值说明**: <br> 0：默认值，代表三个标志位对应的属性都不选择。 |
+| flag      | IN     | 额外的内存借用属性，目前支持写接力、自动清理提供方和设置共享内存属性为 CacheCoherent（按位组合，每一个二进制位表示一种独立属性）。<br > **可用标志位定义如下**：<ul><li> `0x1`: 非写接力。</li><li>`0x2`: 匿名内存，共享内存没有使用方时，后台对账会自动清理。 </li><li> `0x4`: 设置共享内存属性为 CacheCoherent（默认为 NonCacheCoherent）。  </li></ul> **flag 使用说明 (flag 为十进制数)**: flag 可以用 `\|` 运算进行赋值，表示开启某个属性，比如：<ul><li>  非写接力 + 匿名：`flag= 0x1 \| 0x2 = 3`。</li><li> 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x2 \| 0x4 = 6`。  </li><li> 非写接力 + 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x1 \| 0x2 \| 0x4 = 7`。 </li><li> 其它属性组合，使用 `flag \|= 对应标志位` 进行组合即可。</li></ul>  **flag 其它取值说明**: <br> 0：默认值，代表三个标志位对应的属性都不选择。 |
 | region    | IN     | 后续使用共享内存的节点范围，可选参数；`NULL` 表示取集群中全量节点。                                                                              |
 | provider  | IN     | 资源提供方节点范围，`NULL` 表示不指定。                                                                          |
 
-- 数据结构说明
+数据结构说明如下所示：
 
 ```c
 #define UBS_MEM_MAX_SLOT_NUM 16
@@ -2063,7 +2068,7 @@ typedef struct {
 
 资源使用权限分离与管理权限分离。
 
-使用者由操作系统的 numa 内存管理模块管理。
+使用者由操作系统的 NUMA 内存管理模块管理。
 
 资源的管理权限由 ubse 系统自动授予，权限属于该接口的调用者（使用 OS 的 username/uid 标识）。
 
@@ -2071,7 +2076,7 @@ typedef struct {
 
 不同节点的用户名需要相同，否则节点间无法进行内存管理动作。
 
-借出节点的决策原则：指定 provider，则从中选择；没有指定 provider，则从 region 中选择；确保所有节点均能使用共享内存。
+借出节点的决策原则：若指定 provider，则从中选择；若未指定 provider，则从 region 中选择；确保所有节点均能使用共享内存。
 
 **附注 NOTES**
 
@@ -2137,9 +2142,9 @@ int32_t ubs_mem_shm_create_with_affinity(const char *name, uint64_t size, uint32
 | -------------------- | ------ | -------------------------------------- |
 | name                 | IN     | 借用标识<br>name 最大长度 64 字节，不含结尾字符`\0`。<br>name 仅可包括大小写字母、数字、`.`、`:`、`-`以及`_`。<br>name 全局保持唯一性。 |
 | size                 | IN     | 借用大小<br>单位:Byte<br>取值范围：大于或等于 `4 * 1024 * 1024`。 |
-| affinity\_socket\_id | IN     | 亲和的 cpu socket\_id。                    |
+| affinity\_socket\_id | IN     | 亲和的 CPU socket\_id。                    |
 | usr\_info            | IN     | 调用方私有数据，UBSE 只负责保存，get 时原样返回。             |
-| flag                 | IN     | 额外的内存借用属性，目前支持写接力、自动清理提供方和设置共享内存属性为 CacheCoherent（按位组合，每一个二进制位表示一种独立属性）。<br> **可用标志位定义如下**：<ul><li> `0x1`: 非写接力 </li><li>`0x2`: 匿名内存，共享内存没有使用方时，后台对账会自动清理 </li><li> `0x4`: 设置共享内存属性为 CacheCoherent (默认为 NonCacheCoherent)</li></ul> **flag 使用说明 (flag 为十进制数)**: flag 可以用 `\|` 运算进行赋值，表示开启某个属性，比如：<ul><li> 非写接力 + 匿名：`flag= 0x1 \| 0x2 = 3`; </li><li> 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x2 \| 0x4 = 6`  </li><li> 非写接力 + 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x1 \| 0x2 \| 0x4 = 7` </li><li> 其它属性组合，使用 `flag \|= 对应标志位` 进行组合即可。</li></ul>  **flag 其它取值说明**: <br /> 0：默认值，代表三个标志位对应的属性都不选择。 |
+| flag                 | IN     | 额外的内存借用属性，目前支持写接力、自动清理提供方和设置共享内存属性为 CacheCoherent（按位组合，每一个二进制位表示一种独立属性）。<br> **可用标志位定义如下**：<ul><li> `0x1`: 非写接力。</li><li>`0x2`: 匿名内存，共享内存没有使用方时，后台对账会自动清理。 </li><li> `0x4`: 设置共享内存属性为 CacheCoherent（默认为 NonCacheCoherent）。</li></ul> **flag 使用说明 (flag 为十进制数)**: flag 可以用 `\|` 运算进行赋值，表示开启某个属性，比如：<ul><li> 非写接力 + 匿名：`flag= 0x1 \| 0x2 = 3`。</li><li> 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x2 \| 0x4 = 6`。  </li><li> 非写接力 + 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x1 \| 0x2 \| 0x4 = 7`。 </li><li> 其它属性组合，使用 `flag \|= 对应标志位` 进行组合即可。</li></ul>  **flag 其它取值说明**: <br> 0：默认值，代表三个标志位对应的属性都不选择。 |
 | region               | IN     | 使用共享内存的节点范围，可选参数；`NULL` 表示取集群中全量节点。                      |
 | provider             | IN     | 资源提供方节点范围，`NULL` 表示不指定。                 |
 
@@ -2166,7 +2171,7 @@ int32_t ubs_mem_shm_create_with_affinity(const char *name, uint64_t size, uint32
 
 `region` 内的节点必须能够通过公共节点直连。
 
-算法决策借出节点；指定资源提供方时从中选择，没有指定时从 `region` 中选择；确保所有节点均能使用共享内存。
+算法决策借出节点；指定资源提供方时从中选择；未指定时从 `region` 中选择；确保所有节点均能使用共享内存。
 
 **样例 EXAMPLES**
 
@@ -2226,11 +2231,11 @@ int32_t ubs_mem_shm_create_with_lender(const char *name, uint8_t usr_info[32], u
 | --------- | ------ | -------------------------- |
 | name      | IN     | 借用标识<br>name 最大长度 64 字节，不含结尾字符`\0`。<br>name 仅可包括大小写字母、数字、`.`、`:`、`-`以及`_`。<br>name 全局保持唯一性。 |
 | usr\_info | IN     | 调用方私有数据，UBSE 只负责保存，get 时原样返回。 |
-| flag      | IN     | 额外的内存借用属性，目前支持写接力、自动清理提供方和设置共享内存属性为 CacheCoherent（按位组合，每一个二进制位表示一种独立属性）。<br /> **可用标志位定义如下**：<ul><li> `0x1`: 非写接力。</li><li>`0x2`: 匿名内存，共享内存没有使用方时，后台对账会自动清理。</li><li>`0x4`: 设置共享内存属性为 CacheCoherent (默认为 NonCacheCoherent)。</li></ul>**flag 使用说明 (flag 为十进制数)**:  <br /> flag 可以用 `\|` 运算进行赋值，表示开启某个属性，比如：<ul><li> 非写接力 + 匿名：`flag= 0x1 \| 0x2 = 3`。</li><li> 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x2 \| 0x4 = 6`。</li><li> 非写接力 + 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x1 \| 0x2 \| 0x4 = 7`。</li><li> 其它属性组合，使用 `flag \|= 对应标志位` 进行组合即可。</li></ul>  **flag 其它取值说明**: <br /> 0：默认值，代表三个标志位对应的属性都不选择。|
+| flag      | IN     | 额外的内存借用属性，目前支持写接力、自动清理提供方和设置共享内存属性为 CacheCoherent（按位组合，每一个二进制位表示一种独立属性）。<br> **可用标志位定义如下**：<ul><li> `0x1`: 非写接力。</li><li>`0x2`: 匿名内存，共享内存没有使用方时，后台对账会自动清理。</li><li>`0x4`: 设置共享内存属性为 CacheCoherent（默认为 NonCacheCoherent）。</li></ul>**flag 使用说明 (flag 为十进制数)**:  <br> flag 可以用 `\|` 运算进行赋值，表示开启某个属性，比如：<ul><li> 非写接力 + 匿名：`flag= 0x1 \| 0x2 = 3`。</li><li> 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x2 \| 0x4 = 6`。</li><li> 非写接力 + 匿名 + 设置共享内存属性为 CacheCoherent:`flag = 0x1 \| 0x2 \| 0x4 = 7`。</li><li> 其它属性组合，使用 `flag \|= 对应标志位` 进行组合即可。</li></ul>  **flag 其它取值说明**: <br> 0：默认值，代表三个标志位对应的属性都不选择。|
 | region    | IN     | 使用共享内存的节点范围，可选参数；`NULL` 表示取集群中全量节点。           |
 | lender    | IN     | 指定借出节点数据。                   |
 
-- 数据结构说明
+数据结构说明如下所示：
 
 ```c
 typedef struct {
@@ -2351,7 +2356,7 @@ int32_t ubs_mem_shm_attach(const char *name, const ubs_mem_fd_owner_t *owner, mo
 | mode      | IN     | 内存资源访问权限，可选参数，`0` 不关注该字段。                                                  |
 | shm\_desc | OUT    | 内存描述信息，调用成功后需要使用 `free` 接口主动释放内存。                                          |
 
-- 数据结构说明
+数据结构说明如下所示：
 
 ```c
 #define UBS_MEM_MAX_MEMID_NUM 2048
@@ -2644,13 +2649,16 @@ int32_t ubs_mem_shm_list_with_prefix(const char *name_prefix, ubs_mem_shm_desc_t
 **描述 DESCRIPTION**
 
 查询指定借用标识前缀的共享形态远端内存，最多查询到 2000 条借用内存。
-迁移期间，返回的 `mem_stage` 反映账本与迁移会话状态，可能与设备实际状态暂时不一致，不能仅据此判定设备已生效状态；迁移进度请通过 `ubs_mem_shm_migrate_get` 查询，迁移结束后应重新查询资源信息。
+
+在内存迁移期间，返回的 `mem_stage` 反映账本与迁移会话状态，可能与设备实际状态暂时不一致。因此不能仅据此判定设备已生效状态。
+
+如需确认迁移进度，请通过 `ubs_mem_shm_migrate_get` 查询，迁移结束后应重新查询资源信息。
 
 **参数 PARAMETERS**
 
 | name           | IN/OUT | description                                                       |
 | -------------- | ------ |-------------------------------------------------------------------|
-| name\_prefix   | IN     | 指定借用标识前缀，最大长度 64 字节，不含结尾字符 `\0`。<br />仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。 |
+| name\_prefix   | IN     | 指定借用标识前缀，最大长度 64 字节，不含结尾字符 `\0`。<br>仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。 |
 | shm\_descs     | OUT    | 共享内存描述信息数组，调用成功后需要使用 `free` 接口主动释放内存。                              |
 | shm\_desc\_cnt | OUT    | 共享内存描述信息数组中的元素个数，范围 `[0,2000]`。                                   |
 
@@ -2729,7 +2737,7 @@ int32_t ubs_mem_shm_detach(const char *name);
 
 | name | IN/OUT | description                                                               |
 | ---- | ------ | ------------------------------------------------------------------------- |
-| name | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br />name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br />name 全局保持唯一性。 |
+| name | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br>name 全局保持唯一性。 |
 
 **返回值 RETURN VALUE**
 
@@ -2752,7 +2760,7 @@ int32_t ubs_mem_shm_detach(const char *name);
 
 **约束 CONSTRAINTS**
 
-当前只支持 CPU 节点
+当前只支持 CPU 节点。
 
 **附注 NOTES**
 
@@ -2808,7 +2816,7 @@ int32_t ubs_mem_shm_delete(const char *name);
 
 | name | IN/OUT | description                                                               |
 | ---- | ------ | ------------------------------------------------------------------------- |
-| name | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br />name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br />name 全局保持唯一性。 |
+| name | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`。<br>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`。<br>name 全局保持唯一性。 |
 
 **返回值 RETURN VALUE**
 
@@ -2831,7 +2839,7 @@ int32_t ubs_mem_shm_delete(const char *name);
 
 **约束 CONSTRAINTS**
 
-当前只支持 CPU 节点
+当前只支持 CPU 节点。
 
 资源管理者确定时机：创建资源时 UBSE 自动确定和记录管理者（使用 OS 的 username/uid 标识）。
 
@@ -2898,7 +2906,7 @@ int32_t ubs_mem_shm_fault_get(const char *name, ubs_mem_memids_fault_t *fault);
 | name  | IN     | <ul><li>借用标识，最大长度 64 字节，不含结尾字符 `\0`</li><li>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_`</li><li>name 全局保持唯一性</li></ul> |
 | fault | OUT    | 内存块的健康状态                                                                 |
 
-数据结构说明
+数据结构说明如下所示：
 
 ```c
 typedef enum {
@@ -3168,9 +3176,9 @@ typedef int32_t (*ubs_mem_fd_fault_handler)(const char *name, uint64_t memid, ub
 
 | name  | IN/OUT | description                          |
 | ----- | ------ | ------------------------------------ |
-| name  | IN     | 发生故障的 fd 内存借用标识                        |
-| memid | IN     | 发生故障的内存块标识信息                         |
-| type  | IN     | 内存块故障类型，详见 `ubs_mem_fault_type_t` 枚举 |
+| name  | IN     | 发生故障的 fd 内存借用标识。                        |
+| memid | IN     | 发生故障的内存块标识信息。                         |
+| type  | IN     | 内存块故障类型，详见 `ubs_mem_fault_type_t` 枚举。 |
 
 ```c
 typedef enum {
@@ -3280,13 +3288,13 @@ int32_t ubs_mem_numa_fault_register(ubs_mem_numa_fault_handler handler);
 
 **描述 DESCRIPTION**
 
-客户端订阅 Numa 内存故障事件。
+客户端订阅 NUMA 内存故障事件。
 
 **参数 PARAMETERS**
 
 | name    | IN/OUT | description                |
 | ------- | ------ | -------------------------- |
-| handler | IN     | numa 内存故障事件响应处理函数，不允许为 NULL。 |
+| handler | IN     | NUMA 内存故障事件响应处理函数，不允许为 NULL。 |
 
 **注册函数返回值 RETURN VALUE**
 
@@ -3302,9 +3310,9 @@ typedef int32_t (*ubs_mem_numa_fault_handler)(const char *name, uint64_t numaid,
 
 | name   | IN/OUT | description                          |
 | ------ | ------ | ------------------------------------ |
-| name   | IN     | 发生故障的 numa 内存借用标识                     |
-| numaid | IN     | 发生故障的远端 numa 对应的 numaid                |
-| type   | IN     | 内存块故障类型，详见 `ubs_mem_fault_type_t` 枚举 |
+| name   | IN     | 发生故障的 NUMA 内存借用标识。                     |
+| numaid | IN     | 发生故障的远端 NUMA 对应的 numaid。                |
+| type   | IN     | 内存块故障类型，详见 `ubs_mem_fault_type_t` 枚举。 |
 
 ```c
 typedef enum {
@@ -3344,7 +3352,7 @@ typedef enum {
 
 故障事件广播下发给所有已注册该事件的客户端（不区分用户）。调用方需自行甄别收到的故障内存是否属于本用户；建议同一用户仅在一个进程注册，多进程注册时各进程需自行甄别故障内存是否属于本进程借用。
 
-已上报故障的 numaId 对应内存及时删除，该 numaId 可能被后续借用再次使用。
+已上报故障的 numaId 对应内存应及时删除，该 numaId 可能被后续的内存借用流程再次使用。
 
 服务端检测断链事件自动清理注册侦听，不再提供注销接口。
 
@@ -3421,11 +3429,11 @@ int32_t ubs_mem_fd_get_memid_by_import(const char *name, uint64_t import_memid, 
 
 | name                       | IN/OUT | description                                                 |
 | -------------------------- | ------ | ----------------------------------------------------------- |
-| name                       | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`<br />name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_` |
+| name                       | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`<br>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_` |
 | import\_memid              | IN     | 导入 memId                                                     |
 | mem_info | OUT    | 导出信息的数据结构，包含 `export\_slot\_id`、`export\_memid`                 |
 
-数据结构说明
+数据结构说明如下所示：
 
 ```c
  typedef struct {
@@ -3451,7 +3459,7 @@ int32_t ubs_mem_fd_get_memid_by_import(const char *name, uint64_t import_memid, 
 | UBS\_ENGINE\_ERR\_NOT\_EXIST        | 借用关系不存在         |
 | UBS\_ENGINE\_ERR\_CREATING          | 资源正在创建中         |
 | UBS\_ENGINE\_ERR\_DELETING          | 资源正在删除中         |
-| UBS\_ENGINE\_ERR\_EXPORT\_LEDGERING | 导出节点对账中、调用方进行重试 |
+| UBS\_ENGINE\_ERR\_EXPORT\_LEDGERING | 导出节点对账中，调用方进行重试 |
 | UBS_ENGINE_ERR_TIMEOUT                  | UBSE 服务端处理超时     |
 | UBS_ENGINE_ERR_INTERNAL                 | UBSE 服务端内部错误     |
 
@@ -3502,11 +3510,11 @@ int32_t ubs_mem_numa_get_memid_by_import(const char *name, uint64_t import_memid
 
 | name                       | IN/OUT | description                                                 |
 | -------------------------- | ------ | ----------------------------------------------------------- |
-| name                       | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`<br />name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_` |
+| name                       | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`<br>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_` |
 | import\_memid              | IN     | 导入 memId                                                     |
 | mem_info | OUT    | 导出信息的数据结构，包含 `export\_slot\_id`、`export\_memid`                 |
 
-数据结构说明
+数据结构说明如下所示：
 
 ```c
  typedef struct {
@@ -3584,11 +3592,11 @@ int32_t ubs_mem_shm_get_memid_by_import(const char *name, uint64_t import_memid,
 
 | name                       | IN/OUT | description                                                 |
 | -------------------------- | ------ | ----------------------------------------------------------- |
-| name                       | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`<br />name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_` |
+| name                       | IN     | 借用标识，最大长度 64 字节，不含结尾字符 `\0`<br>name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_` |
 | import\_memid              | IN     | 导入 memId                                                     |
 | mem_info | OUT    | 导出信息的数据结构，包含 `export\_slot\_id`、`export\_memid`。                 |
 
-数据结构说明
+数据结构说明如下所示：
 
 ```c
  typedef struct {
@@ -3614,7 +3622,7 @@ int32_t ubs_mem_shm_get_memid_by_import(const char *name, uint64_t import_memid,
 | UBS\_ENGINE\_ERR\_NOT\_EXIST        | 借用关系不存在         |
 | UBS\_ENGINE\_ERR\_CREATING          | 资源正在创建中         |
 | UBS\_ENGINE\_ERR\_DELETING          | 资源正在删除中         |
-| UBS\_ENGINE\_ERR\_EXPORT\_LEDGERING | 导出节点对账中、调用方进行重试 |
+| UBS\_ENGINE\_ERR\_EXPORT\_LEDGERING | 导出节点对账中，调用方进行重试 |
 | UBS_ENGINE_ERR_TIMEOUT              | UBSE 服务端处理超时     |
 | UBS_ENGINE_ERR_INTERNAL             | UBSE 服务端内部错误     |
 
@@ -3660,11 +3668,11 @@ int32_t ubs_mem_shm_migrate(const char *name, uint32_t target_slot_id);
 
 **描述 DESCRIPTION**
 
-异步受理同名共享内存到指定节点的迁移，保留使用方 name、VA 和导入设备 memId。目标可以是已经导入该内存的节点，也可以是尚未导入的节点。
+异步受理同名共享内存到指定节点的迁移，保留使用方 name、VA 和导入设备 memId。目标节点可以是已经导入该内存的节点，也可以是尚未导入的节点。
 
 **参数 PARAMETERS**
 
-| 参数 | 方向 | 说明 |
+| name | IN/OUT | description |
 | --- | --- | --- |
 | name | IN | 共享内存名，也是迁移会话键 |
 | target_slot_id | IN | 目标节点 slot ID，范围1～UBS_MEM_MAX_SLOT_NUM |
@@ -3694,7 +3702,7 @@ int32_t ubs_mem_shm_migrate(const char *name, uint32_t target_slot_id);
 
 **附注 NOTES**
 
-返回 0 仅表示受理成功，完成结果需轮询 `ubs_mem_shm_migrate_get`。同 name 非终态任务期间，再次迁移／新增使用返回迁移进行中（1042），不创建第二个任务。任务终态后，同名资源仍有重建限制时，再次迁移／新增使用统一返回需要归还重建（1044），不再按失败原因区分；全部同名资源释放后解除该限制。参数非法、资源不存在、目标或资源状态不允许、权限不满足均返回非零错误。
+返回 0 仅表示受理成功，完成结果需轮询 `ubs_mem_shm_migrate_get`。同 name 非终态任务期间，再次迁移或新增使用将返回迁移进行中（1042），不创建第二个任务。任务终态后，若同名资源仍有重建限制，再次迁移或新增使用统一返回需要归还重建（1044），不再按失败原因区分；待全部同名资源释放后解除该限制。参数非法、资源不存在、目标或资源状态不允许、权限不满足均返回非零错误。
 
 **部署前提（影响迁移恢复可靠性）**
 
@@ -3770,12 +3778,12 @@ int32_t ubs_mem_shm_migrate_get(const char *name, ubs_mem_shm_migrate_desc_t **d
 
 **参数 PARAMETERS**
 
-| 参数 | 方向 | 说明 |
+| name | IN/OUT | description |
 | --- | --- | --- |
 | name | IN | 共享内存名，也是迁移会话键；最大长度 64 字节，不含结尾字符 `\0`<br />name 仅可包括大小写字母、数字、`.`、`:`、`-` 以及 `_` |
 | desc | OUT | 迁移会话快照，成功时由接口分配，调用者用 `free` 释放 |
 
-数据结构说明
+数据结构说明如下所示：
 
 ```c
  typedef enum {
@@ -3821,7 +3829,7 @@ int32_t ubs_mem_shm_migrate_get(const char *name, ubs_mem_shm_migrate_desc_t **d
 
 **附注 NOTES**
 
-终态（SUCCESS/FAILED/CANCELED）保留最近一条记录，可继续查询；新受理后覆盖旧记录，资源销毁清理时可移除会话，之后查询返回不存在。`migrated_memids` 表示整块完成提交的块数，不表示 copy 已完成但尚未提交的块。
+终态（SUCCESS/FAILED/CANCELED）保留最近一条记录以供查询；新受理后覆盖旧记录，资源销毁清理时可移除会话，后续查询返回不存在。`migrated_memids` 表示整块完成提交的块数，不表示 copy 已完成但尚未提交的块。
 
 部署前提（迁移恢复对 `cluster.ipList` 的要求及配置示例）同 `ubs_mem_shm_migrate`；名单与实际部署节点不一致时，master 可能长期停留于对账采集，本接口持续返回 `UBS_ENGINE_ERR_MASTER_NOT_READY`。
 
@@ -3908,7 +3916,7 @@ int32_t ubs_mem_shm_migrate_cancel(const char *name);
 
 **参数 PARAMETERS**
 
-| 参数 | 方向 | 说明 |
+| name | IN/OUT | description |
 | --- | --- | --- |
 | name | IN | 共享内存名，也是迁移会话键 |
 
@@ -3932,7 +3940,7 @@ int32_t ubs_mem_shm_migrate_cancel(const char *name);
 
 **附注 NOTES**
 
-仅 INIT/EXPORTING 可受理取消；DATA_COPYING 及后续状态拒绝取消。返回 0 表示取消申请已受理，需轮询 get 确认终态；清理失败可能进入 FAILED。重复取消按会话规则幂等处理。参数非法、会话不存在或权限不满足均返回非零错误。
+仅 INIT/EXPORTING 可受理取消，DATA_COPYING 及后续状态拒绝取消。返回 0 表示取消申请已受理，需轮询 get 确认终态；若清理失败可能进入 FAILED。重复取消遵循会话规则幂等规则。参数非法、会话不存在或权限不足时，均返回非零错误码。
 
 部署前提（迁移恢复对 `cluster.ipList` 的要求及配置示例）同 `ubs_mem_shm_migrate`。
 
@@ -3999,7 +4007,7 @@ uint32_t ubs_urma_dev_get(ubs_urma_dev_t **urma_devices, uint32_t *urma_cnt);
 | urma_devices  | OUT    | URMA 设备信息数组指针，调用成功后需用 free() 释放 |
 | urma_cnt      | OUT    | 返回的 URMA 设备数量                           |
 
-数据结构说明
+数据结构说明如下所示：
 
 ```c
 #define UBS_URMA_NAME_MAX 32 // URMA 设备名称最大长度（含结束符）
@@ -4099,7 +4107,7 @@ uint32_t ubs_urma_dev_alloc(const char *name, ubs_urma_dev_info_t *dev_info);
 | name     | IN     | URMA 设备名称，长度不超过 32 字节              |
 | dev_info | IN/OUT | 分配的 URMA 设备路径信息，调用方需预先申请内存  |
 
-数据结构说明。
+数据结构说明如下所示：
 
 ```c
 #define UBS_URMA_NAME_MAX        32  // URMA 设备名称最大长度（含结束符）
@@ -4197,7 +4205,7 @@ uint32_t ubs_urma_dev_free(const char *name);
 
 **参数 PARAMETERS**
 
-| name | IN/OUT | 描述                          |
+| name | IN/OUT | description                          |
 |------|--------|-------------------------------|
 | name | IN     | URMA 设备名称，长度不超过 32 字节 |
 
@@ -4295,7 +4303,7 @@ uint32_t ubs_urma_qos_create(const ubs_urma_qos_config_t* configs, uint32_t coun
 | configs | IN     | QoS 配置数组指针，包含优先级和带宽信息               |
 | count   | IN     | 数组元素个数，有效范围 1-2                    |
 
-数据结构说明
+数据结构说明如下所示：
 
 ```c
 #define UBS_URMA_QOS_CONFIG_MIN_COUNT 1 // QoS 配置最小数量
@@ -4509,7 +4517,7 @@ uint32_t ubs_urma_qos_get(ubs_urma_qos_config_t** configs, uint32_t* count);
 | configs | OUT    | QoS 配置数组指针，调用成功后需用 free() 释放 |
 | count   | OUT    | 返回的 QoS 配置数量                           |
 
-数据结构说明
+数据结构说明如下所示：
 
 ```c
 typedef struct {
@@ -4607,7 +4615,7 @@ int32_t ubs_npu_device_list_query(ubs_ub_devices_list_t* device_list);
 | ------------ | ------ | ------------------------------------------------------------------ |
 | device\_list | OUT    | UB 设备列表，调用方需预先申请内存，查询完成后需使用 `ubs_npu_device_list_free` 释放内部动态分配的子结构。 |
 
-数据结构说明
+数据结构说明如下所示：
 
 ```c
 #define MACRO_UBSE_UB_DEVICE_GUID_SIZE 32
@@ -4801,7 +4809,7 @@ int32_t ubs_npu_product_type_query(ubs_product_type* product_type);
 | ------------- | ------ | ---------------------------- |
 | product\_type | OUT    | 产品类型(ubs_product_type)，调用方需预先申请内存 |
 
-- 数据结构说明
+数据结构说明如下所示：
 
 ```c
 typedef enum {
@@ -4832,7 +4840,7 @@ typedef enum {
 
 **附注 NOTES**
 
-暂无。
+暂无
 
 **样例 EXAMPLES**
 
@@ -5022,7 +5030,7 @@ int32_t ubs_npu_device_free(ubs_ub_alloc_devices_info_t* alloc_info);
 | ------------ | ------ | ----------------------------------------------------- |
 | alloc\_info  | IN     | 释放请求信息，包含 UPI 字符串、bus 实例 GUID 和需要释放的设备列表 |
 
-数据结构说明
+数据结构说明如下所示：
 
 同 `ubs_npu_device_alloc` 中的 `ubs_ub_alloc_devices_info_t` 结构体。
 
@@ -5252,7 +5260,7 @@ int main(void)
 }
 ```
 
-## UBSE 内存控制器接口说明文档
+## UBSE 内存控制器接口
 
 **概述**
 
@@ -5262,7 +5270,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ### 枚举类型
 
-#### `UbseMemStage`
+#### UbseMemStage
 
 表示借用关系的阶段。
 
@@ -5274,11 +5282,13 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 | `UBSE_EXIST` | 创建成功 |
 | `UBSE_ERR_ONLY_IMPORT` | 只存在借入 |
 | `UBSE_ERR_WAIT_UNEXPORT` | 等待 unexport 执行 |
-| `UBSE_ERR_ABNORMAL` | 删除导入失败，账本与实际状态不一致；原阶段为创建中或已存在时，若迁移已终态且同名资源需归还重建，也返回该值，此时按 `ubs_mem_shm_migrate` 的 1044 处理（detach/delete 后重建） |
+| `UBSE_ERR_ABNORMAL` | 删除导入失败，账本与实际状态不一致；原阶段为创建中或已存在时，若迁移已终态且同名资源需归还重建，也返回该值，此时按 ubs_mem_shm_migrate 的 1044 处理（detach/delete 后重建） |
 | `UBSE_MIGRATING` | 共享内存迁移中，详细进度通过 `migrate_get` 查询 |
 | `UBSE_END` | 类型转换边界值，不表示任何内存状态 |
 
-#### `UbseMemBorrowType`
+---
+
+#### UbseMemBorrowType
 
 表示借用类型。
 
@@ -5290,7 +5300,9 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 | `SHM_BORROW` | 共享内存借用 |
 | `SHM_ATTACH` | 共享内存附加 |
 
-#### `UbseMemDistance`
+---
+
+#### UbseMemDistance
 
 表示 CPU 连线类型。
 
@@ -5304,7 +5316,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ### 结构体
 
-#### `UbseMemResult`
+#### UbseMemResult
 
 表示借用结果。
 
@@ -5317,7 +5329,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ---
 
-#### `UbseNumaMemoryDebtInfo`
+#### UbseNumaMemoryDebtInfo
 
 表示 NUMA 内存借用账本信息。
 
@@ -5340,7 +5352,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ---
 
-#### `UbseNumaMemoryImportDebtInfo`
+#### UbseNumaMemoryImportDebtInfo
 
 表示 NUMA 内存导入账本信息。
 
@@ -5355,7 +5367,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ---
 
-#### `UbseMemBorrower`
+#### UbseMemBorrower
 
 表示借用方信息。
 
@@ -5368,7 +5380,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ---
 
-#### `UbseMemNumaLender`
+#### UbseMemNumaLender
 
 表示 NUMA 借出方信息。
 
@@ -5377,11 +5389,11 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 | `slotId` | `uint32_t` | 节点唯一标识                                  |
 | `socketId` | `uint32_t` | socket ID                               |
 | `numaId` | `uint64_t` | NUMA ID                                 |
-| `size` | `uint64_t` | 借出内存大小<br/>单位：Byte<br>取值范围：大于或等于 4\*1024*1024 |
+| `size` | `uint64_t` | 借出内存大小<br/>单位：Byte<br>取值范围：大于或等于 `4*1024*1024` |
 
 ---
 
-#### `UbseTopoIpAddress`
+#### UbseTopoIpAddress
 
 表示拓扑 IP 地址。
 
@@ -5393,7 +5405,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ---
 
-#### `UbseTopoNode`
+#### UbseTopoNode
 
 表示拓扑节点。
 
@@ -5407,7 +5419,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ---
 
-#### `UbseMemNumaDesc`
+#### UbseMemNumaDesc
 
 表示 NUMA 借用形成的远端 NUMA 信息。
 
@@ -5422,7 +5434,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ---
 
-#### `UbseNodeNumaInfo`
+#### UbseNodeNumaInfo
 
 表示节点 NUMA 信息。
 
@@ -5444,20 +5456,20 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ---
 
-#### `UbseMemNumaCreateOpt`
+#### UbseMemNumaCreateOpt
 
 表示 NUMA 借用的可选项。
 
 | 字段 | 类型 | 描述                                      |
 |------|------|-----------------------------------------|
-| `size` | `uint64_t` | 借出内存大小<br>单位:Byte<br>取值范围：大于或等于 4\*1024*1024 |
+| `size` | `uint64_t` | 借出内存大小<br>单位:Byte<br>取值范围：大于或等于 `4*1024*1024` |
 | `distance` | `UbseMemDistance` | 内存距离                                    |
 | `highWatermark` | `size_t` | 内存使用量百分比（buddy 借出按节点基页池=MemTotal−已配置大页池计算（枚举节点全部大页规格），大页借出按对应大页池计算） |
 | `usrInfo` | `uint8_t[UBSE_MAX_USR_INFO_LEN]` | 调用方私有数据                                 |
 
 ---
 
-#### `UbseMemNumaCandidateOpt`
+#### UbseMemNumaCandidateOpt
 
 表示指定候选借出节点的 NUMA 借用可选项。继承自 `UbseMemNumaCreateOpt`。
 
@@ -5469,7 +5481,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ---
 
-#### `UbseMemAddrBorrowLocAndSizeByPid`
+#### UbseMemAddrBorrowLocAndSizeByPid
 
 表示基于 PID 的地址借用位置和大小。
 
@@ -5480,7 +5492,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ---
 
-#### `UbseMemProcessLender`
+#### UbseMemProcessLender
 
 表示基于进程的地址借出方信息。
 
@@ -5493,7 +5505,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ---
 
-#### `UbseMemAddrDesc`
+#### UbseMemAddrDesc
 
 表示基于地址借用形成的远端 NUMA 信息。
 
@@ -5509,7 +5521,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 
 ### 函数
 
-#### `UbseQueryResult`
+#### UbseQueryResult
 
 查询借用标识对应的操作结果。
 
@@ -5530,7 +5542,7 @@ uint32_t UbseQueryResult(const std::string &name, UbseMemResult &result, UbseMem
 
 ---
 
-#### `UbseGetNumaMemDebtInfoWithNode`
+#### UbseGetNumaMemDebtInfoWithNode
 
 返回和传入节点相关的账本信息。
 
@@ -5550,7 +5562,7 @@ UbseResult UbseGetNumaMemDebtInfoWithNode(const std::string &nodeId, std::vector
 
 ---
 
-#### `UbseGetNumaMemDebtInfo`
+#### UbseGetNumaMemDebtInfo
 
 返回当前集群拓扑中的所有对账完成节点的账本信息。
 
@@ -5569,7 +5581,7 @@ UbseResult UbseGetNumaMemDebtInfo(std::vector<UbseNumaMemoryDebtInfo> &debtInfos
 
 ---
 
-#### `UbseGetNumaMemImportDebtInfoWithLocalNode`
+#### UbseGetNumaMemImportDebtInfoWithLocalNode
 
 返回当前节点导入账本信息。本地节点账本已经从 OBMM 恢复完成则返回成功，否则返回部分成功。
 
@@ -5588,7 +5600,7 @@ UbseResult UbseGetNumaMemImportDebtInfoWithLocalNode(std::vector<UbseNumaMemoryI
 
 ---
 
-#### `UbseGetAllNodeNumaInfo`
+#### UbseGetAllNodeNumaInfo
 
 返回所有采集到的节点相关的 NUMA 信息。
 
@@ -5607,9 +5619,9 @@ UbseResult UbseGetAllNodeNumaInfo(std::vector<UbseNodeNumaInfo> &numaNodeInfoLis
 
 ---
 
-#### `UbseGetNodeNumaInfoByNodeId`
+#### UbseGetNodeNumaInfoByNodeId
 
-返回所有采集到的节点指定节点相关的 NUMA 信息。
+返回所有采集到的指定节点相关的 NUMA 信息。
 
 ```cpp
 UbseResult UbseGetNodeNumaInfoByNodeId(const std::string &nodeId, std::vector<UbseNodeNumaInfo> &numaNodeInfoList);
@@ -5627,7 +5639,7 @@ UbseResult UbseGetNodeNumaInfoByNodeId(const std::string &nodeId, std::vector<Ub
 
 ---
 
-#### `UbseMemNumaCreateWithLender`
+#### UbseMemNumaCreateWithLender
 
 指定借出信息，提供给插件使用 NUMA 借用。
 
@@ -5650,7 +5662,7 @@ UbseResult UbseMemNumaCreateWithLender(const std::string &name, const UbseMemBor
 
 ---
 
-#### `UbseMemNumaCreate`
+#### UbseMemNumaCreate
 
 提供给插件使用 NUMA 借用。
 
@@ -5672,7 +5684,7 @@ UbseResult UbseMemNumaCreate(const std::string &name, const UbseMemBorrower &bor
 
 ---
 
-#### `UbseMemNumaCreateWithCandidate`
+#### UbseMemNumaCreateWithCandidate
 
 指定候选借出节点，提供给插件使用 NUMA 借用。
 
@@ -5694,7 +5706,7 @@ UbseResult UbseMemNumaCreateWithCandidate(const std::string &name, const UbseMem
 
 ---
 
-#### `UbseMemNumaDelete`
+#### UbseMemNumaDelete
 
 删除指定 NUMA 远端内存。
 
@@ -5714,7 +5726,7 @@ UbseResult UbseMemNumaDelete(const std::string &name, const UbseMemBorrower &bor
 
 ---
 
-#### `UbseMemAddrCreate`
+#### UbseMemAddrCreate
 
 提供给插件使用地址借用。
 
@@ -5735,7 +5747,7 @@ UbseResult UbseMemAddrCreate(const std::string &name, const UbseMemBorrower &bor
 - `UBSE_OK`: 成功
 - 其他：失败，详见 `ubse_error.h`
 
-#### `UbseMemAddrDelete`
+#### UbseMemAddrDelete
 
 删除地址借用。
 
@@ -5755,7 +5767,7 @@ UbseResult UbseMemAddrDelete(const std::string &name, const UbseMemBorrower &bor
 
 ---
 
-#### `UbseMemDebtCircleCheck`
+#### UbseMemDebtCircleCheck
 
 检查借用是否成环。
 
@@ -5776,7 +5788,7 @@ UbseResult UbseMemDebtCircleCheck(const std::string &srcNodeId, const std::strin
 
 ---
 
-#### `UbseGetAddrMemDebtInfoWithNode`
+#### UbseGetAddrMemDebtInfoWithNode
 
 返回和传入节点相关的地址借用账本信息。传入节点对账完成则返回成功，传入节点未对账完成，如果剩余节点全部对账完成返回成功，否则返回部分成功。
 
@@ -5798,7 +5810,7 @@ UbseResult UbseGetAddrMemDebtInfoWithNode(const std::string &nodeId, std::vector
 
 ### 常量
 
-#### `UBSE_MAX_USR_INFO_LEN`
+#### UBSE_MAX_USR_INFO_LEN
 
 调用方私有数据的最大长度。
 
@@ -5808,7 +5820,7 @@ static constexpr uint32_t UBSE_MAX_USR_INFO_LEN = 32;
 
 ---
 
-#### `UBSE_MEM_FLAG_NO_WR_DELAY`
+#### UBSE_MEM_FLAG_NO_WR_DELAY
 
 非写接力模式标志。
 
@@ -5820,4 +5832,4 @@ static constexpr uint32_t UBSE_MAX_USR_INFO_LEN = 32;
 
 ### 总结
 
-UBSE 内存控制器提供了一组丰富的接口，用于管理内存借用关系。通过这些接口，可以方便地进行 NUMA 和地址借用，同时支持查询和删除操作。
+UBSE 内存控制器提供了一组丰富的接口，用于管理内存借用关系。这些接口支持便捷的 NUMA 和地址借用、查询和删除操作。

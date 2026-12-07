@@ -1,7 +1,7 @@
 # virt_agent Go SDK 接口参考手册
 
-> 本文档为 virt_agent 对外 Go SDK 接口的完整参考。Go SDK 基于 cgo/dlopen 运行时加载客户端库 `libubs-virt-agent.so`，不产生独立动态库。
-> 调用方经 UDS IPC 与 UBSE 服务中的 virt_agent 插件通信，实现内存借用、归还、迁移、查询等能力。
+本文档为 virt_agent 对外 Go SDK 接口的完整参考。Go SDK 基于 cgo/dlopen 运行时加载客户端库 `libubs-virt-agent.so`，不产生独立动态库。
+调用方经 UDS IPC 与 UBSE 服务中的 virt_agent 插件通信，实现内存借用、归还、迁移、查询等能力。
 
 ## 文档信息
 
@@ -20,8 +20,8 @@
 
 本手册面向使用 Go 语言集成 virt_agent 能力的开发者，覆盖接口语义、入参、返回值、错误与示例。
 
-- 建议阅读顺序：通用约定 → 目标场景对应模块 → 典型场景编排 → 附录；
-- 每个接口首行标注**适用场景**；
+- 建议阅读顺序：通用约定 → 目标场景对应模块 → 典型场景编排 → 附录。
+- 每个接口首行标注**适用场景**。
 - Go SDK 以源码方式分发（module 引用），运行目标机只需安装 `ubs-engine-virtagent` 主程序包。
 
 ### 1.2 组件架构
@@ -36,13 +36,14 @@ Go 程序（cgo）
                                 └── 依赖 RMRS（mempooling 插件）完成内存借用/迁移
 ```
 
-- 运行场景由配置项 `virt.sceneType` 决定：`1` 为虚机场景，`0` 为容器场景；
-- 虚机场景下按场景配置（`case_conf`）分为**超分**（`overCommitment`）与**内存碎片**（`memFragmentation`）两种业务模式；
+- 运行场景由配置项 `virt.sceneType` 决定：`1` 为虚机场景，`0` 为容器场景。
+- 虚机场景下按场景配置（`case_conf`）分为**超分**（`overCommitment`）与**内存碎片**（`memFragmentation`）两种业务模式。
 - 不同场景注册的接口集合不同，详见 1.4 节“场景适配矩阵”。
 
 ### 1.3 快速开始
 
 1. 引用 SDK 源码（module 方式）并加载动态库：
+
    ```go
    package main
    
@@ -68,6 +69,7 @@ Go 程序（cgo）
        fmt.Printf("numa count: %d\n", len(numas))
    }
    ```
+
 2. 前置条件：目标场景已配置（见[部署说明](../../build_install/部署说明.md)第 4 章）、ubse 服务运行且 virt_agent 插件已加载。
 
 ### 1.4 接口清单
@@ -80,10 +82,10 @@ Go 程序（cgo）
 | 虚机场景接口 - 公共（`memfragmentation` 查询/心跳） | ✓         | ✓         | —    |
 | 容器场景接口（`escape` / `collector`）              | —         | —         | ✓    |
 
-> 说明：
+> [!NOTE] 说明
 >
-> 1. 虚机场景（`virt.sceneType=1`）下，内存碎片接口仅在场景配置为 `memFragmentation` 时注册；超分场景由水位告警自动触发借用；
-> 2. 容器场景（`virt.sceneType=0`）仅注册容器接口，第 4 章虚机查询接口不可用；
+> 1. 虚机场景（`virt.sceneType=1`）下，内存碎片接口仅在场景配置为 `memFragmentation` 时注册；超分场景由水位告警自动触发借用。
+> 2. 容器场景（`virt.sceneType=0`）仅注册容器接口，第 4 章虚机查询接口不可用。
 > 3. 未注册场景下的接口调用将失败（IPC 请求无对应服务端 handler）。
 
 **接口清单**
@@ -114,7 +116,7 @@ Go 程序（cgo）
 
 虚机场景（`virt.sceneType=1`）包含两种业务模式：
 
-- **超分场景（`overCommitment`）**：内存使用率超过水位线阈值时，自动触发内存借用/归还逃生。该场景的借用由水位告警自动触发，**不提供专属的手动借用接口**，调用方可使用第 4 章中的查询接口；
+- **超分场景（`overCommitment`）**：内存使用率超过水位线阈值时，自动触发内存借用/归还逃生。该场景的借用由水位告警自动触发，**不提供专属的手动借用接口**，调用方可使用第 4 章中的查询接口。
 - **内存碎片场景（`memFragmentation`）**：节点 CPU 充足、内存不足时，借用邻居节点内存创建虚拟机。本模式下注册内存碎片接口，提供借用、迁移、归还、回滚等完整手动操作能力（`memfragmentation` 包）。
 
 第 3 章接口仅适用于内存碎片场景；超分场景的可用接口见第 4 章。
@@ -133,9 +135,9 @@ Go 程序（cgo）
 
 ### 2.1 异步任务模型
 
-- `UbsMemBorrowExecute`（`BorrowSetting.IsAsync`）、`memfragmentation.UbsMemReturn`（`isAsync`）、`UbsMemBorrow`（`isAsync`）支持异步执行；
-- 异步调用返回 `taskId`，通过 `UbsSyncTaskQuery(taskId)` 轮询；
-- `AsyncTaskStatus` 取值：`AsyncTaskNotExist`(0)、`AsyncTaskRunning`(1)、`AsyncTaskSuccess`(2)、`AsyncTaskFailed`(3)；
+- `UbsMemBorrowExecute`（`BorrowSetting.IsAsync`）、`memfragmentation.UbsMemReturn`（`isAsync`）、`UbsMemBorrow`（`isAsync`）支持异步执行。
+- 异步调用返回 `taskId`，通过 `UbsSyncTaskQuery(taskId)` 轮询。
+- `AsyncTaskStatus` 取值：`AsyncTaskNotExist`(0)、`AsyncTaskRunning`(1)、`AsyncTaskSuccess`(2)、`AsyncTaskFailed`(3)。
 - 任务失败时 `AsyncTaskInfo.Status` 为 `AsyncTaskFailed`、`ResultCode` 为非 0。
 
 ### 2.2 并发与鉴权
@@ -145,7 +147,7 @@ Go 程序（cgo）
 - 各接口可被多个 goroutine 并发调用；
 - 针对同一 `borrowId` 的借用、迁移、归还操作需由调用方串行化。
 
-**鉴权与权限点**（配置见 `/etc/ubse/plugins/auth-virt_agent.conf`）：
+**鉴权与权限点**（配置见 `/etc/ubse/plugins/auth-virt_agent.conf`）
 
 | 权限点             | 覆盖接口                                           |
 | ------------------ | -------------------------------------------------- |
@@ -190,7 +192,7 @@ func UbsMemBorrowExecute(setting BorrowSetting) (MemBorrowResult, error)
 | ------- | --------------- | ---- | ------------------------------------ |
 | setting | `BorrowSetting` | 是   | 内存借用策略信息，是否异步执行开关。 |
 
-- 类型定义
+**类型定义**
 
 ```go
 // DstNumaInfo 借用目标节点 NUMA 信息
@@ -220,9 +222,9 @@ type BorrowSetting struct {
 
 #### 返回值
 
-成功时返回 `MemBorrowResult` 借用结果；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回 `MemBorrowResult` 借用结果；失败时返回 `error`，请见错误码小节。
 
-- 类型定义
+**类型定义**
 
 ```go
 // MemBorrowResult 内存借用结果
@@ -239,16 +241,16 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                 | Description                                    |
 | ----------------------------------------------------- | ---------------------------------------------- |
-| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle() |
-| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名      |
-| ubs_virt_agent_mem_borrow_execute failed: {code}      | 底层C接口返回非0错误码，{code} 为具体错误码值  |
+| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle()。 |
+| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名。      |
+| ubs_virt_agent_mem_borrow_execute failed: {code}      | 底层C接口返回非0错误码，{code} 为具体错误码值。  |
 
 #### 约束与注意事项
 
 - `DestNumaInfos` 数量上限 100，超出部分截断；单条目标 NUMA 数量上限 1，超出截断。
 - 字符串超长截断：节点ID上限 48 字节。
 - `PageSize` 单位KB，仅支持 2048（2M大页）或 1048576（1G大页）；未设置（值为 0）时底层默认使用 2048（2M大页）；其他取值底层返回入参非法错误。
-- 对应C接口：`ubs_virt_agent_mem_borrow_execute`
+- 对应C接口：`ubs_virt_agent_mem_borrow_execute`。
 
 #### 示例
 
@@ -319,7 +321,7 @@ func UbsMemReturn(isAsync bool) (string, error)
 
 #### 返回值
 
-成功时返回后台任务ID `string`（异步执行时可通过 UbsSyncTaskQuery 查询任务状态）；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回后台任务ID `string`（异步执行时可通过 UbsSyncTaskQuery 查询任务状态）；失败时返回 `error`，请见错误码小节。
 
 #### 错误码
 
@@ -327,16 +329,16 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                 | Description                                    |
 | ----------------------------------------------------- | ---------------------------------------------- |
-| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle() |
-| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名      |
-| ubs_virt_agent_mem_return failed: {code}              | 底层C接口返回非0错误码，{code} 为具体错误码值  |
-| invalid task id returned from C                       | 底层返回的后台任务ID为空指针                   |
+| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle()。 |
+| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名。      |
+| ubs_virt_agent_mem_return failed: {code}              | 底层C接口返回非0错误码，{code} 为具体错误码值。  |
+| invalid task id returned from C                       | 底层返回的后台任务ID为空指针。                   |
 
 #### 约束与注意事项
 
 暂无
 
-- 对应C接口：`ubs_virt_agent_mem_return`
+对应C接口：`ubs_virt_agent_mem_return`。
 
 #### 示例
 
@@ -391,7 +393,7 @@ func UbsMemRollback(param RollbackParam) error
 | ----- | --------------- | ---- | ---------------------------------------------- |
 | param | `RollbackParam` | 是   | 回滚的入参，包括节点id、节点上的borrowId列表。 |
 
-- 类型定义
+**类型定义**
 
 ```go
 // RollbackParam 借用内存回滚入参
@@ -403,7 +405,7 @@ type RollbackParam struct {
 
 #### 返回值
 
-成功时返回 `nil`；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回 `nil`；失败时返回 `error`，请见错误码小节。
 
 #### 错误码
 
@@ -411,14 +413,14 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                 | Description                                    |
 | ----------------------------------------------------- | ---------------------------------------------- |
-| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle() |
-| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名      |
-| ubs_virt_agent_mem_rollback failed: {code}            | 底层C接口返回非0错误码，{code} 为具体错误码值  |
+| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle()。 |
+| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名。      |
+| ubs_virt_agent_mem_rollback failed: {code}            | 底层C接口返回非0错误码，{code} 为具体错误码值。  |
 
 #### 约束与注意事项
 
 - `BorrowIdList` 数量上限 100，超出部分截断；借用ID长度上限 128 字节，超长截断。
-- 对应C接口：`ubs_virt_agent_mem_rollback`
+- 对应C接口：`ubs_virt_agent_mem_rollback`。
 
 #### 示例
 
@@ -475,7 +477,7 @@ func UbsSyncTaskQuery(taskId string) (AsyncTaskInfo, error)
 | ------ | -------- | ---- | ------------ |
 | taskId | `string` | 是   | 后台任务id。 |
 
-- 类型定义
+**类型定义**
 
 ```go
 // AsyncTaskStatus 异步任务状态
@@ -491,9 +493,9 @@ const (
 
 #### 返回值
 
-成功时返回 `AsyncTaskInfo` 任务执行结果信息；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回 `AsyncTaskInfo` 任务执行结果信息；失败时返回 `error`，请见错误码小节。
 
-- 类型定义
+**类型定义**
 
 ```go
 // AsyncTaskInfo 异步任务查询结果
@@ -511,15 +513,15 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                 | Description                                               |
 | ----------------------------------------------------- | --------------------------------------------------------- |
-| invalid task id length: {len}                         | 入参任务ID长度非法（为空或大于等于256），{len} 为实际长度 |
-| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle()            |
-| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名                 |
-| ubs_virt_agent_sync_task_query failed: {code}         | 底层C接口返回非0错误码，{code} 为具体错误码值             |
+| invalid task id length: {len}                         | 入参任务ID长度非法（为空或大于等于256），{len} 为实际长度。 |
+| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle()。            |
+| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名。                 |
+| ubs_virt_agent_sync_task_query failed: {code}         | 底层C接口返回非0错误码，{code} 为具体错误码值。             |
 
 #### 约束与注意事项
 
 - `taskId` 长度须大于 0 且小于 256 字节。
-- 对应C接口：`ubs_virt_agent_sync_task_query`
+- 对应C接口：`ubs_virt_agent_sync_task_query`。
 
 #### 示例
 
@@ -576,7 +578,7 @@ func UbsMemBorrow(param MemBorrowParam, isAsync bool) ([]MemBorrowResult, error)
 | param   | `MemBorrowParam` | 是   | 借用任务入参。               |
 | isAsync | `bool`           | 是   | 是否异步执行借用任务标识符。 |
 
-- 类型定义
+**类型定义**
 
 ```go
 // NumaMetaInfo 借用方 NUMA 元信息
@@ -595,7 +597,7 @@ type MemBorrowParam struct {
 
 #### 返回值
 
-成功时返回 `[]MemBorrowResult` 借用结果列表（结构同 UbsMemBorrowExecute 返回值）；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回 `[]MemBorrowResult` 借用结果列表（结构同 UbsMemBorrowExecute 返回值）；失败时返回 `error`，请见错误码小节。
 
 #### 错误码
 
@@ -603,10 +605,10 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                 | Description                                    |
 | ----------------------------------------------------- | ---------------------------------------------- |
-| failed to allocate memory for numa_meta_infos         | 为 NUMA 元信息分配C侧内存失败                  |
-| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle() |
-| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名      |
-| ubs_virt_agent_mem_borrow failed: {code}              | 底层C接口返回非0错误码，{code} 为具体错误码值  |
+| failed to allocate memory for numa_meta_infos         | 为 NUMA 元信息分配C侧内存失败。                  |
+| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle()。 |
+| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名。      |
+| ubs_virt_agent_mem_borrow failed: {code}              | 底层C接口返回非0错误码，{code} 为具体错误码值。  |
 
 #### 约束与注意事项
 
@@ -614,7 +616,7 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 - `SrcNid` 长度上限 48 字节，超长截断。
 - `BorrowSize` 单位MB（大规格虚机路径，服务端内部换算为KB）。
 - `PageSize` 单位KB，仅支持 2048（2M大页）或 1048576（1G大页）；未设置（值为 0）时底层默认使用 2048（2M大页）；其他取值底层返回入参非法错误。
-- 对应C接口：`ubs_virt_agent_mem_borrow`
+- 对应C接口：`ubs_virt_agent_mem_borrow`。
 - `NumaMetaInfos` 可根据 UbsMemFragmentationNodeInfoList 查询结果填写。
 
 #### 示例
@@ -687,7 +689,7 @@ func UbsMemFragmentationNodeInfo() ([]NumaInfo, error)
 
 #### 描述
 
-查询本节点Numa信息。
+查询本节点NUMA信息。
 
 #### 入参
 
@@ -695,9 +697,9 @@ func UbsMemFragmentationNodeInfo() ([]NumaInfo, error)
 
 #### 返回值
 
-成功时返回 `[]NumaInfo` NUMA信息列表；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回 `[]NumaInfo` NUMA信息列表；失败时返回 `error`，请见错误码小节。
 
-- 类型定义
+**类型定义**
 
 ```go
 // NumaPageData NUMA 大页信息
@@ -727,15 +729,15 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                     | Description                                                           |
 | --------------------------------------------------------- | --------------------------------------------------------------------- |
-| failed to load symbol: dlopen handle is null              | 动态库未初始化，须先调用 dlopen.GetLibHandle()                        |
-| failed to load symbol: failed to load func {funcName}     | 符号查找失败，{funcName} 为未找到的函数名                             |
-| ubs_virt_agent_mem_fragmentation_node_info failed: {code} | 底层C接口返回非0错误码，{code} 为具体错误码值                         |
-| invalid numa info count returned from C: {count}          | 底层返回的NUMA信息数量非法（大于512），{count} 为底层实际返回的数量值 |
+| failed to load symbol: dlopen handle is null              | 动态库未初始化，须先调用 dlopen.GetLibHandle()。                        |
+| failed to load symbol: failed to load func {funcName}     | 符号查找失败，{funcName} 为未找到的函数名。                             |
+| ubs_virt_agent_mem_fragmentation_node_info failed: {code} | 底层C接口返回非0错误码，{code} 为具体错误码值。                         |
+| invalid numa info count returned from C: {count}          | 底层返回的NUMA信息数量非法（大于512），{count} 为底层实际返回的数量值。 |
 
 #### 约束与注意事项
 
 - 底层返回的NUMA信息数量上限 512，超出视为非法返回。
-- 对应C接口：`ubs_virt_agent_mem_fragmentation_node_info`
+- 对应C接口：`ubs_virt_agent_mem_fragmentation_node_info`。
 
 #### 示例
 
@@ -797,9 +799,9 @@ func UbsMemFragmentationVmInfo() ([]VmDomainInfo, error)
 
 #### 返回值
 
-成功时返回 `[]VmDomainInfo` 虚拟机信息列表；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回 `[]VmDomainInfo` 虚拟机信息列表；失败时返回 `error`，请见错误码小节。
 
-- 类型定义
+**类型定义**
 
 ```go
 // VmNumaInfo 虚拟机 NUMA 内存信息
@@ -837,15 +839,15 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                   | Description                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------------------------- |
-| failed to load symbol: dlopen handle is null            | 动态库未初始化，须先调用 dlopen.GetLibHandle()                          |
-| failed to load symbol: failed to load func {funcName}   | 符号查找失败，{funcName} 为未找到的函数名                               |
-| ubs_virt_agent_mem_fragmentation_vm_info failed: {code} | 底层C接口返回非0错误码，{code} 为具体错误码值                           |
-| invalid vm info count returned from C: {count}          | 底层返回的虚拟机信息数量非法（大于300），{count} 为底层实际返回的数量值 |
+| failed to load symbol: dlopen handle is null            | 动态库未初始化，须先调用 dlopen.GetLibHandle()。                          |
+| failed to load symbol: failed to load func {funcName}   | 符号查找失败，{funcName} 为未找到的函数名。                               |
+| ubs_virt_agent_mem_fragmentation_vm_info failed: {code} | 底层C接口返回非0错误码，{code} 为具体错误码值。                           |
+| invalid vm info count returned from C: {count}          | 底层返回的虚拟机信息数量非法（大于300），{count} 为底层实际返回的数量值。 |
 
 #### 约束与注意事项
 
 - 底层返回的虚拟机信息数量上限 300，超出视为非法返回。
-- 对应C接口：`ubs_virt_agent_mem_fragmentation_vm_info`
+- 对应C接口：`ubs_virt_agent_mem_fragmentation_vm_info`。
 
 #### 示例
 
@@ -906,9 +908,9 @@ func UbsMemFragmentationNodeInfoList() ([]NodeInfo, error)
 
 #### 返回值
 
-成功时返回 `[]NodeInfo` 节点信息列表；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回 `[]NodeInfo` 节点信息列表；失败时返回 `error`，请见错误码小节。
 
-- 类型定义
+**类型定义**
 
 ```go
 // NumaPageData NUMA 大页信息
@@ -947,15 +949,15 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                          | Description                                                      |
 | -------------------------------------------------------------- | ---------------------------------------------------------------- |
-| failed to load symbol: dlopen handle is null                   | 动态库未初始化，须先调用 dlopen.GetLibHandle()                   |
-| failed to load symbol: failed to load func {funcName}          | 符号查找失败，{funcName} 为未找到的函数名                        |
-| ubs_virt_agent_mem_fragmentation_node_info_list failed: {code} | 底层C接口返回非0错误码，{code} 为具体错误码值                    |
-| invalid node count returned from C: {count}                    | 底层返回的节点数量非法（大于32），{count} 为底层实际返回的数量值 |
+| failed to load symbol: dlopen handle is null                   | 动态库未初始化，须先调用 dlopen.GetLibHandle()。                   |
+| failed to load symbol: failed to load func {funcName}          | 符号查找失败，{funcName} 为未找到的函数名。                        |
+| ubs_virt_agent_mem_fragmentation_node_info_list failed: {code} | 底层C接口返回非0错误码，{code} 为具体错误码值。                    |
+| invalid node count returned from C: {count}                    | 底层返回的节点数量非法（大于32），{count} 为底层实际返回的数量值。 |
 
 #### 约束与注意事项
 
 - 底层返回的节点数量上限 32，超出返回错误；单节点 NUMA 数量上限 512，超出部分截断。
-- 对应C接口：`ubs_virt_agent_mem_fragmentation_node_info_list`
+- 对应C接口：`ubs_virt_agent_mem_fragmentation_node_info_list`。
 
 #### 示例
 
@@ -1017,9 +1019,9 @@ func UbsMemFragmentationVmInfoList() ([]VmNodeInfo, error)
 
 #### 返回值
 
-成功时返回 `[]VmNodeInfo` 节点信息列表；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回 `[]VmNodeInfo` 节点信息列表；失败时返回 `error`，请见错误码小节。
 
-- 类型定义
+**类型定义**
 
 ```go
 // VmNumaInfo 虚拟机 NUMA 内存信息
@@ -1066,15 +1068,15 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                        | Description                                                      |
 | ------------------------------------------------------------ | ---------------------------------------------------------------- |
-| failed to load symbol: dlopen handle is null                 | 动态库未初始化，须先调用 dlopen.GetLibHandle()                   |
-| failed to load symbol: failed to load func {funcName}        | 符号查找失败，{funcName} 为未找到的函数名                        |
-| ubs_virt_agent_mem_fragmentation_vm_info_list failed: {code} | 底层C接口返回非0错误码，{code} 为具体错误码值                    |
-| invalid node count returned from C: {count}                  | 底层返回的节点数量非法（大于32），{count} 为底层实际返回的数量值 |
+| failed to load symbol: dlopen handle is null                 | 动态库未初始化，须先调用 dlopen.GetLibHandle()。                   |
+| failed to load symbol: failed to load func {funcName}        | 符号查找失败，{funcName} 为未找到的函数名。                        |
+| ubs_virt_agent_mem_fragmentation_vm_info_list failed: {code} | 底层C接口返回非0错误码，{code} 为具体错误码值。                    |
+| invalid node count returned from C: {count}                  | 底层返回的节点数量非法（大于32），{count} 为底层实际返回的数量值。 |
 
 #### 约束与注意事项
 
 - 底层返回的节点数量上限 32，超出视为非法返回；单节点虚拟机信息数量上限 300，超出部分截断。
-- 对应C接口：`ubs_virt_agent_mem_fragmentation_vm_info_list`
+- 对应C接口：`ubs_virt_agent_mem_fragmentation_vm_info_list`。
 
 #### 示例
 
@@ -1141,7 +1143,7 @@ ubse服务正常运行时，接口在毫秒级返回 `nil`；ubse服务已停止
 
 #### 返回值
 
-成功（ubse服务存活）时返回 `nil`；失败（ubse服务不可用）时返回 `error`，请见`错误 ERRORS`。
+成功（ubse服务存活）时返回 `nil`；失败（ubse服务不可用）时返回 `error`，请见错误码小节。
 
 #### 错误码
 
@@ -1149,14 +1151,14 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                     | Description                                                     |
 | --------------------------------------------------------- | --------------------------------------------------------------- |
-| failed to load symbol: dlopen handle is null              | 动态库未初始化，须先调用 dlopen.GetLibHandle()                  |
-| failed to load symbol: failed to load func {funcName}     | 符号查找失败，{funcName} 为未找到的函数名                       |
-| ubs_virt_agent_mem_fragmentation_heartbeat failed: {code} | 底层C接口返回非0错误码（ubse服务不可用），{code} 为具体错误码值 |
+| failed to load symbol: dlopen handle is null              | 动态库未初始化，须先调用 dlopen.GetLibHandle()。                  |
+| failed to load symbol: failed to load func {funcName}     | 符号查找失败，{funcName} 为未找到的函数名。                       |
+| ubs_virt_agent_mem_fragmentation_heartbeat failed: {code} | 底层C接口返回非0错误码（ubse服务不可用），{code} 为具体错误码值。 |
 
 #### 约束与注意事项
 
 - 接口不承诺超时上限，ubse服务假死（进程存活但无响应）场景下调用方会阻塞至IPC内部超时才返回失败。调用方如有实时性要求，须自行控制调用节奏。
-- 对应C接口：`ubs_virt_agent_mem_fragmentation_heartbeat`
+- 对应C接口：`ubs_virt_agent_mem_fragmentation_heartbeat`。
 - 判定依据仅为返回值是否为 `nil`，不验证ubse服务的业务功能是否正常。
 
 #### 示例
@@ -1217,7 +1219,8 @@ func main() {
                         └──→ 归还（escape.UbsMemReturn）
 ```
 
-> 注意：容器场景的 `escape.UbsMemBorrow` 与虚机碎片场景的 `memfragmentation.UbsMemBorrow` 同名但属于不同包、不同场景，请勿混淆。
+> [!IMPORTANT] 注意
+> 容器场景的 `escape.UbsMemBorrow` 与虚机碎片场景的 `memfragmentation.UbsMemBorrow` 同名但属于不同包、不同场景，请勿混淆。
 
 ### 5.3 UbsInjectWaterLine
 
@@ -1242,7 +1245,7 @@ func UbsInjectWaterLine(w WaterMark) error
 | ---- | ----------- | ---- | -------------- |
 | w    | `WaterMark` | 是   | 水线配置信息。 |
 
-- 类型定义
+**类型定义**
 
 ```go
 // WaterMark waterMark value for escape
@@ -1254,7 +1257,7 @@ type WaterMark struct {
 
 #### 返回值
 
-成功时返回 `nil`；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回 `nil`；失败时返回 `error`，请见错误码小节。
 
 #### 错误码
 
@@ -1262,15 +1265,15 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                 | Description                                    |
 | ----------------------------------------------------- | ---------------------------------------------- |
-| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle() |
-| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名      |
-| ubs_container_inject_waterLine failed: {code}         | 底层C接口返回非0错误码，{code} 为具体错误码值  |
+| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle()。 |
+| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名。      |
+| ubs_container_inject_waterLine failed: {code}         | 底层C接口返回非0错误码，{code} 为具体错误码值。  |
 
 #### 约束与注意事项
 
 暂无
 
-- 对应C接口：`ubs_container_inject_waterLine`
+对应C接口：`ubs_container_inject_waterLine`。
 
 #### 示例
 
@@ -1324,7 +1327,7 @@ func UbsMemBorrow(memBorrowRequest MemBorrowRequest) ([]string, error)
 | ---------------- | ------------------ | ---- | -------------- |
 | memBorrowRequest | `MemBorrowRequest` | 是   | 内存借用请求体 |
 
-- 类型定义
+**类型定义**
 
 ```go
 // SrcLocation escape node's socketId and numaId
@@ -1355,7 +1358,7 @@ type MemBorrowRequest struct {
 
 #### 返回值
 
-成功时返回借用ID列表 `[]string`；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回借用ID列表 `[]string`；失败时返回 `error`，请见错误码小节。
 
 #### 错误码
 
@@ -1363,9 +1366,9 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                              | Description                                    |
 | -------------------------------------------------- | ---------------------------------------------- |
-| [UbsMemBorrow] LoadFunc error: {err}               | 动态库未初始化或符号加载失败，{err} 为具体原因 |
-| [UbsMemBorrow] function pointer cast failed        | 函数指针类型转换失败                           |
-| ubs_virt_agent_waterline_mem_borrow failed: {code} | 底层C接口返回非0错误码，{code} 为具体错误码值  |
+| [UbsMemBorrow] LoadFunc error: {err}               | 动态库未初始化或符号加载失败，{err} 为具体原因。 |
+| [UbsMemBorrow] function pointer cast failed        | 函数指针类型转换失败。                           |
+| ubs_virt_agent_waterline_mem_borrow failed: {code} | 底层C接口返回非0错误码，{code} 为具体错误码值。  |
 
 #### 约束与注意事项
 
@@ -1373,7 +1376,7 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 - `BorrowIds` 数量上限 64，超出部分截断。
 - `ContainerParam` 数量上限 16，超出部分截断。
 - `SrcNid` 长度上限 15 字节，超长截断。
-- 对应C接口：`ubs_virt_agent_waterline_mem_borrow`
+- 对应C接口：`ubs_virt_agent_waterline_mem_borrow`。
 
 #### 示例
 
@@ -1439,7 +1442,7 @@ func UbsMemMigrate(req MemMigrateRequest) error
 | ---- | ------------------- | ---- | ---------------------- |
 | req  | `MemMigrateRequest` | 是   | 内存冷热页交换请求体。 |
 
-- 类型定义
+**类型定义**
 
 ```go
 // SrcLocation escape node's socketId and numaId
@@ -1470,7 +1473,7 @@ type MemMigrateRequest struct {
 
 #### 返回值
 
-成功时返回 `nil`；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回 `nil`；失败时返回 `error`，请见错误码小节。
 
 #### 错误码
 
@@ -1478,8 +1481,8 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                               | Description                                    |
 | --------------------------------------------------- | ---------------------------------------------- |
-| [UbsMemMigrate] LoadFunc error: {err}               | 动态库未初始化或符号加载失败，{err} 为具体原因 |
-| ubs_virt_agent_waterline_mem_migrate failed: {code} | 底层C接口返回非0错误码，{code} 为具体错误码值  |
+| [UbsMemMigrate] LoadFunc error: {err}               | 动态库未初始化或符号加载失败，{err} 为具体原因。 |
+| ubs_virt_agent_waterline_mem_migrate failed: {code} | 底层C接口返回非0错误码，{code} 为具体错误码值。  |
 
 #### 约束与注意事项
 
@@ -1488,7 +1491,7 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 - `ContainerParam` 数量上限 16，超出部分截断。
 - `ContainerParam` 不可为 nil（为 nil 时空指针会传入底层C接口，行为未定义）。
 - 该接口不校验函数指针是否为空。
-- 对应C接口：`ubs_virt_agent_waterline_mem_migrate`
+- 对应C接口：`ubs_virt_agent_waterline_mem_migrate`。
 
 #### 示例
 
@@ -1554,7 +1557,7 @@ func UbsMemReturn(req MemReturnRequest) error
 | ---- | ------------------ | ---- | ---------------- |
 | req  | `MemReturnRequest` | 是   | 内存归还请求体。 |
 
-- 类型定义
+**类型定义**
 
 ```go
 // SrcLocation escape node's socketId and numaId
@@ -1579,7 +1582,7 @@ type MemReturnRequest struct {
 
 #### 返回值
 
-成功时返回 `nil`；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回 `nil`；失败时返回 `error`，请见错误码小节。
 
 #### 错误码
 
@@ -1587,11 +1590,11 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                              | Description                                   |
 | ------------------------------------------------------------------ | --------------------------------------------- |
-| convertReturnRequestToC returned nil                               | 请求参数转换为C结构失败（内存分配失败）       |
-| failed to load symbol 'ubs_virt_agent_waterline_mem_return': {err} | 符号加载失败，{err} 为具体原因                |
-| loaded nil function pointer for mem_return                         | 加载的函数指针为空                            |
-| invalid function pointer for mem_return                            | 函数指针类型无效                              |
-| ubs_virt_agent_waterline_mem_return failed: {code}                 | 底层C接口返回非0错误码，{code} 为具体错误码值 |
+| convertReturnRequestToC returned nil                               | 请求参数转换为C结构失败（内存分配失败）。       |
+| failed to load symbol 'ubs_virt_agent_waterline_mem_return': {err} | 符号加载失败，{err} 为具体原因。                |
+| loaded nil function pointer for mem_return                         | 加载的函数指针为空。                            |
+| invalid function pointer for mem_return                            | 函数指针类型无效。                              |
+| ubs_virt_agent_waterline_mem_return failed: {code}                 | 底层C接口返回非0错误码，{code} 为具体错误码值。 |
 
 #### 约束与注意事项
 
@@ -1599,7 +1602,7 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 - `BorrowIds` 数量上限 16，超出部分截断。
 - `Pids` 数量上限 64，超出部分截断。
 - 借用 ID 长度上限 127 字节，超长截断。
-- 对应C接口：`ubs_virt_agent_waterline_mem_return`
+- 对应C接口：`ubs_virt_agent_waterline_mem_return`。
 
 #### 示例
 
@@ -1655,15 +1658,15 @@ func UbsGetContainerMemInfo(param PidParam) ([]ContainerMemInfo, error)
 
 #### 描述
 
-查询容器Pid本地和远端内存。
+查询容器PID本地和远端内存。
 
 #### 入参
 
 | 入参  | 类型       | 必填 | 说明              |
 | ----- | ---------- | ---- | ----------------- |
-| param | `PidParam` | 是   | 待查询的pid信息。 |
+| param | `PidParam` | 是   | 待查询的PID信息。 |
 
-- 类型定义
+**类型定义**
 
 ```go
 // PidParam Information about the PID passed by the SDK
@@ -1683,7 +1686,7 @@ type ContainerMemInfo struct {
 
 #### 返回值
 
-成功时返回 `[]ContainerMemInfo` pid对应的内存信息列表（进程存在但无内存使用时为空列表）；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回 `[]ContainerMemInfo` PID对应的内存信息列表（进程存在但无内存使用时为空列表）；失败时返回 `error`，请见错误码小节。
 
 #### 错误码
 
@@ -1691,17 +1694,17 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                 | Description                                                     |
 | ----------------------------------------------------- | --------------------------------------------------------------- |
-| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle()                  |
-| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名                       |
-| ubs_container_info_query failed: {code}               | 底层C接口返回非0错误码，{code} 为具体错误码值                   |
-| invalid container count returned from C: {count}      | 底层返回的内存信息数量非法（小于0或大于2048），{count} 为实际值 |
+| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle()。                  |
+| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名。                       |
+| ubs_container_info_query failed: {code}               | 底层C接口返回非0错误码，{code} 为具体错误码值。                   |
+| invalid container count returned from C: {count}      | 底层返回的内存信息数量非法（小于0或大于2048），{count} 为实际值。 |
 
 #### 约束与注意事项
 
 - `Pids` 数量上限 2048，超出部分截断。
 - `SrcNid` 长度上限 15 字节，超长截断。
 - 与 RMRS 接口对齐：进程存在但没有分配内存时，空列表表示当前无内存使用，属正常返回。
-- 对应C接口：`ubs_container_info_query`
+- 对应C接口：`ubs_container_info_query`。
 
 #### 示例
 
@@ -1755,7 +1758,7 @@ func UbsGetContainerPids(containerIds []string) ([]ContainerPidInfo, error)
 
 #### 描述
 
-指定容器查询容器内Pid。
+指定容器查询容器内PID。
 
 #### 入参
 
@@ -1765,9 +1768,9 @@ func UbsGetContainerPids(containerIds []string) ([]ContainerPidInfo, error)
 
 #### 返回值
 
-成功时返回 `[]ContainerPidInfo` 容器内pid信息列表；失败时返回 `error`，请见`错误 ERRORS`。
+成功时返回 `[]ContainerPidInfo` 容器内PID信息列表；失败时返回 `error`，请见错误码小节。
 
-- 类型定义
+**类型定义**
 
 ```go
 // ContainerPidInfo storage the list of PIDs under the corresponding container ID
@@ -1783,16 +1786,16 @@ Go 接口不使用异常，统一通过 `error` 返回错误信息。
 
 | Error                                                 | Description                                                |
 | ----------------------------------------------------- | ---------------------------------------------------------- |
-| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle()             |
-| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名                  |
-| ubs_container_get_container_pids failed: {code}       | 底层C接口返回非0错误码，{code} 为具体错误码值              |
-| invalid pid count returned from C: {count}            | 底层返回的 PID 数量非法（小于0或大于64），{count} 为实际值 |
+| failed to load symbol: dlopen handle is null          | 动态库未初始化，须先调用 dlopen.GetLibHandle()。             |
+| failed to load symbol: failed to load func {funcName} | 符号查找失败，{funcName} 为未找到的函数名。                  |
+| ubs_container_get_container_pids failed: {code}       | 底层C接口返回非0错误码，{code} 为具体错误码值。              |
+| invalid pid count returned from C: {count}            | 底层返回的 PID 数量非法（小于0或大于64），{count} 为实际值。 |
 
 #### 约束与注意事项
 
 - `containerIds` 数量上限 64，超出部分截断。
 - 单个容器 ID 长度上限 127 字节，超长截断。
-- 对应C接口：`ubs_container_get_container_pids`
+- 对应C接口：`ubs_container_get_container_pids`。
 
 #### 示例
 
@@ -1846,7 +1849,8 @@ func main() {
                  └──→ 归还：UbsMemReturn（异步）──→ 任务查询
 ```
 
-> 说明：Go SDK 暂未封装冷热页流动使能接口（`page_swap_enable`）。大规格虚机创建后如需按配额使能冷热页流动，请使用 C 接口 `ubs_virt_agent_page_swap_enable`（Python 侧为 `ubs_page_swap_enable`）。
+> [!NOTE] 说明
+> Go SDK 暂未封装冷热页流动使能接口（`page_swap_enable`）。大规格虚机创建后如需按配额使能冷热页流动，请使用 C 接口 `ubs_virt_agent_page_swap_enable`（Python 侧为 `ubs_page_swap_enable`）。
 
 详见[大规格虚机最佳实践](../../example/base_case_for_big_vm/best_case_for_big_vm.md)。
 
@@ -1871,15 +1875,16 @@ func main() {
 | `WaterMark`、`BorrowParam`、`SrcLocation`、`MemBorrowRequest`、`MemMigrateRequest`、`MemReturnRequest`、`ContainerParam` | `escape`           | 容器场景请求与水位类型     |
 | `PidParam`、`ContainerMemInfo`、`ContainerPidInfo`                                                                       | `collector`        | 容器查询类型               |
 
+> [!NOTE] 说明
 > 基础设施接口（`GetLibHandle`、`LoadFunc`、`CloseLibHandle`）见 [1.4 接口清单](#14-接口清单)。
 
 ## 附录 B 错误处理与返回码
 
-各接口通过 `error` 返回错误，具体错误项见各接口“错误码”小节；底层 C 返回码定义参见 C 接口参考手册 2.1 节。
+各接口通过 `error` 返回错误，具体错误项见各接口“错误码”小节；底层 C 返回码定义参见C接口参考手册 2.1 节。
 
 ## 附录 C 权限点
 
-见 2.2 并发与鉴权。
+参见 [2.2 并发与鉴权](#22-并发与鉴权)。
 
 ## 附录 D 示例代码索引
 

@@ -45,7 +45,7 @@ date: 2026-05-10
 > [!IMPORTANT] 须知
 >
 > - 在线安装过程中，所需依赖会自动进行安装。
-> - 需要系统配置了openEuler release 24.03 (LTS-SP3)镜像源。
+> - 需要系统配置openEuler release 24.03 (LTS-SP3)镜像源。
 
 1. 安装主程序包。
     * 智算场景，执行如下命令。
@@ -66,7 +66,7 @@ date: 2026-05-10
     sudo dnf install -y ubs-engine-client-libs
     ```
 
-3. 安装python 模块（可选，使用UBSE Python API时需要安装）。
+3. 安装Python 模块（可选，使用UBSE Python API时需要安装）。
 
     ```bash
     sudo dnf install -y python3-ubs-engine
@@ -77,10 +77,10 @@ date: 2026-05-10
 > [!IMPORTANT] 须知
 >
 > - 离线安装需要提前安装所需依赖。
-> - ubs-engine运行依赖信息记录在spec文件（[ubs-engine.spec](https://atomgit.com/openeuler/ubs-engine/blob/master/ubs-engine.spec)）中。
+> - UBS-Engine运行依赖信息记录在spec文件（[ubs-engine.spec](https://atomgit.com/openeuler/ubs-engine/blob/master/ubs-engine.spec)）中。
 > - 运行依赖所需系统库，通常由包管理器自动安装。
 
-通过rpm包安装运行包。
+通过RPM包安装运行包。
 
 1. 安装主程序包。
 
@@ -102,7 +102,7 @@ date: 2026-05-10
     sudo dnf install -y ubs-engine-client-libs-<version>-<release>.aarch64.rpm
     ```
 
-3. 安装python 模块（可选，使用UBSE Python API时需要安装）。
+3. 安装Python 模块（可选，使用UBSE Python API时需要安装）。
 
     ```bash
     sudo dnf install -y python3-ubs-engine-<version>-<release>.aarch64.rpm
@@ -221,11 +221,11 @@ docker rmi swr.cn-north-4.myhuaweicloud.com/opentile/ubs-engine:24.03-sp3-1.0.1
 
 ## 安装结果
 
-- **ubs-engine 主程序安装结果**
+- **UBS-Engine 主程序安装结果**
 
   | 路径                                  | 用途          |
   |-------------------------------------| -------------|
-  | /usr/bin/ubse, /usr/bin/ubsectl     | 主程序与 CLI  |
+  | /usr/bin/ubse、/usr/bin/ubsectl     | 主程序与 CLI  |
   | /usr/lib/systemd/system/ubse.service | systemd 服务  |
   | /etc/ubse/                          | 配置目录      |
   | /var/log/ubse/                      | 日志目录      |
@@ -237,14 +237,14 @@ docker rmi swr.cn-north-4.myhuaweicloud.com/opentile/ubs-engine:24.03-sp3-1.0.1
   | /lib/modules/ubse/bandbridge.ko              | NPU直通虚机和LCNE进行带外通信 |
   | /lib/modules/$(uname -r)/extra/bandbridge.ko | 软链接，指向/lib/modules/ubse/bandbridge.ko             |
 
-- **ubs-engine 客户端运行库安装结果**
+- **UBS-Engine 客户端运行库安装结果**
 
     | 文件                                   | 其它说明                                        |
     |--------------------------------------|---------------------------------------------|
     | `/usr/lib64/libubse-client.so.1.0.1` | 二进制动态库实体                                    |
     | `/usr/lib64/libubse-client.so.1`     | 软链接，指向 `/usr/lib64/libubse-client.so.1.0.1` |
 
-- **ubs-engine Python API 包安装结果**
+- **UBS-Engine Python API 包安装结果**
 
     | 文件/目录                      | 其它说明                                 |
     | ------------------------------ | ---------------------------------------- |
@@ -259,7 +259,7 @@ docker rmi swr.cn-north-4.myhuaweicloud.com/opentile/ubs-engine:24.03-sp3-1.0.1
     sudo vi /etc/ubse/ubse.conf
     ```
 
-2. 修改以下配置项(默认无此配置项，打开此配置时，使用tcp通信，否则默认使用urma通信)。
+2. 修改以下配置项（默认无此配置项，打开此配置时，使用TCP通信，否则默认使用URMA通信）。
 
     ```ini
     [ubse.rpc]
@@ -267,22 +267,23 @@ docker rmi swr.cn-north-4.myhuaweicloud.com/opentile/ubs-engine:24.03-sp3-1.0.1
     ```
 
     > [!NOTE] 说明
-    > 支持配置IP地址范围，例如：192.168.100.100-192.168.100.102。
-    > 使用迁移功能时，展开后的IP名单必须与实际部署节点一一对应（每节点一个IP），否则将影响迁移恢复的触发时机与可靠性。
-    > 默认使用urma通信时，需已安装urma。
-    > 未配置 `cluster.ipList` 且未开启 URMA 特性时，UBSE 无可用建链方式，服务启动失败。
-    > `cert.use=true`（默认）开启 TLS 证书认证，需导入证书；测试环境可置 `false` 关闭。
+    >
+    > * 支持配置IP地址范围，例如：192.168.100.100-192.168.100.102。
+    > * 使用迁移功能时，展开后的IP名单必须与实际部署节点一一对应（每节点一个IP），否则将影响迁移恢复的触发时机与可靠性。
+    > * 默认使用urma通信时，需已安装URMA。
+    > * 未配置 `cluster.ipList` 且未开启 URMA 特性时，UBSE 无可用建链方式，服务启动失败。
+    > * `cert.use=true`（默认）开启 TLS 证书认证，需导入证书；测试环境可置 `false` 关闭。
 
-    ubs engine支持两种通信模式，可根据硬件和网络环境选择。
+    UBS-Engine支持两种通信模式，可根据硬件和网络环境选择。
 
-    | 通信方式   | URMA(默认)             | TCP                    |
+    | 通信方式   | URMA（默认）             | TCP                    |
     | ---------- | ---------------------- | ---------------------- |
     | 性能       | 高性能、低延迟、零拷贝 | 标准 TCP，性能适中     |
     | 硬件要求   | 需支持 URMA 的智能网卡 | 普通以太网卡即可       |
     | 配置复杂度 | 免配置，自动发现节点   | 需手动配置 IP 列表     |
     | 使用场景   | 高性能计算、金融交易   | 普通数据中心、开发测试 |
 
-3. 启动ubs engine服务。
+3. 启动UBS-Engine服务。
 
     ```bash
     sudo systemctl start ubse
@@ -291,7 +292,7 @@ docker rmi swr.cn-north-4.myhuaweicloud.com/opentile/ubs-engine:24.03-sp3-1.0.1
 
 ## （可选）安装URMA
 
-默认使用urma通信时需确保部署环境中已安装URMA驱动和运行时库，并开启URMA特性；如果未配置 `cluster.ipList` 且未开启 URMA 特性，服务将无法启动。
+默认使用URMA通信时需确保部署环境中已安装URMA驱动和运行时库，并开启URMA特性；如果未配置 `cluster.ipList` 且未开启 URMA 特性，服务将无法启动。
 
 ```bash
 # 示例：安装 URMA 运行时包（具体包名根据发行版可能不同）
@@ -299,7 +300,7 @@ sudo yum install -y umdk-urma-lib    # OpenEuler
 sudo yum install -y umdk-urma-kmod
 ```
 
-安装后重启ubs engine服务。
+安装后重启UBS-Engine服务。
 
 ```bash
 sudo systemctl restart ubse

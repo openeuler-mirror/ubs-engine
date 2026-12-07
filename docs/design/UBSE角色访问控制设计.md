@@ -39,7 +39,7 @@ B(角色/Role)-->C(目标对象/Object)
 
 在UBSE中权限模型通过文件表达，并将记录权限模型的文件称为：**权限点文件**。
 
-权限点文件，遵从UBSE配置文件规范，采用linux ini配置格式。
+权限点文件，遵从UBSE配置文件规范，采用Linux ini配置格式。
 
 ```ini
 [auth.user]
@@ -63,7 +63,7 @@ UBSE服务端接口开发者，包括UBSE对外接口以及插件对外接口。
 
 ```mermaid
 graph LR
-A(UBSE开发者)--1.定义-->B0(开发接口, 并定义目标对象/Object)
+A(UBSE开发者)--1.定义-->B0(开发接口，并定义目标对象/Object)
 A(UBSE开发者)--2.注册-->B1(将接口注册到ApiServer)
 A(UBSE开发者)--3.配置-->B2(配置内置默认权限点文件auth-xxx.conf)
 C(客户端开发者)--1.获取-->D(ubs-engine-client-devel.aarch64.rpm)
@@ -73,15 +73,15 @@ C(客户端开发者)--4.发布-->G(客户端.rpm)
 H(系统管理员/部署工程师)--1.部署-->I(ubs-engine.aarch64.rpm)
 H(系统管理员/部署工程师)--2.部署-->J(ubs-engine-client-libs.aarch64.rpm)
 H(系统管理员/部署工程师)--3.部署-->K(客户端.rpm)
-H(系统管理员/部署工程师)--4.配置用户-->L(客户端运行user,加入group:ubse)
-H(系统管理员/部署工程师)--5.部署-->M(将客户端的权限点文件auth-xxx.conf拷贝到UBSE程序的指定目录,重启service:UBSE)
+H(系统管理员/部署工程师)--4.配置用户-->L(客户端运行user，加入group:ubse)
+H(系统管理员/部署工程师)--5.部署-->M(将客户端的权限点文件auth-xxx.conf拷贝到UBSE程序的指定目录，重启service:UBSE)
 ```
 
 ## 3. UBSE能力说明
 
 ### 3.1 Object描述
 
-目标对象/Object描述规范: {Object}.{subObject}，举例：mem.fd。
+目标对象/Object描述规范：{Object}.{subObject}，举例：mem.fd。
 
 UBSE基础能力支持的Object定义查看：`ubs-engine-client-devel.aarch64.rpm`中文件名为`ubs_engine_object_def.h`的文件。
 
@@ -116,17 +116,17 @@ UBSE中插件（如virtagent）提供的Object定义查看：`ubs-engine-addon-v
 
 ### 3.2 内置权限点
 
-UBSE内置管理员用户、角色及对象，具体定义及配置约束如下:
+UBSE内置管理员用户、角色及对象，具体定义及配置约束如下所示。
 
 |实体类型|实体标识|说明与定义|管控规则与生效条件|
 |----|----|-----|---------|
-|内置管理员用户|ubse，root|ubse为UBSE进程运行用户；root为标准管理员用户。|不能被覆盖/引用：客户端定义的权限点文件中，不能包含内置用户ubse/root，一旦包含则该条配置不生效。|
+|内置管理员用户|ubse、root|ubse为UBSE进程运行用户；root为标准管理员用户。|不能被覆盖/引用：客户端定义的权限点文件中，不能包含内置用户ubse/root，一旦包含则该条配置不生效。|
 |内置管理员角色|admin|用于支持管理员用户授权。|不能被覆盖/引用：客户端定义的权限点文件中，不能包含管理员角色admin，一旦包含则该条配置不生效。|
 |内置all对象|all|表示所有对象。|不可引用：自定义角色不允许引用all对象，一旦配置则不生效。|
 
 > [!NOTE] 说明
 >
-> 管理员角色admin，具备all对象的操控权限。
+> 管理员角色admin，具备all对象的操作权限。
 
 ### 3.3 默认权限点文件ubse_auth_default.conf
 
@@ -182,8 +182,8 @@ allowedUsers=operator,automation
 
 客户端自定义权限文件建议遵从如下规则：
 
-1. 命名：auth-{module}.conf
-2. 内容section：`[auth.user]`和`[auth.role]`
+1. 命名：auth-{module}.conf。
+2. 内容section：`[auth.user]`和`[auth.role]`。
 3. user、role的定义：不要与其他自定义文件内容重复，重复会相互覆盖。
 4. 不要尝试修改内置权限点的内容（配置不会生效）。
 
@@ -206,7 +206,7 @@ ubsm = ubsm_role  # Overrides user 'ubsm' to map to role 'ubsm_role' (cannot be 
 ubsm_role = apia,apib,apic  # Defines permissions 'apia', 'apib', 'apic' for role 'ubsm_role' (cannot include 'all').
 ```
 
-#### 4.2.2 openstack插件配置文件（auth-virt.conf）
+#### 4.2.2 OpenStack插件配置文件（auth-virt.conf）
 
 ```ini
 # UBS Virt-specific authentication configuration file
