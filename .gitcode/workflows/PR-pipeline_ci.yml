@@ -56,7 +56,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        uses: ./.gitcode/actions/install_ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
       - name: Build process_mem
         run: | 
             set -eux
@@ -78,7 +78,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        uses: ./.gitcode/actions/install_ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
       - name: UT process_mem
         run: | 
             set -eux
@@ -99,7 +99,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        uses: ./.gitcode/actions/install_ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
       - name: Build rmrs
         run: | 
             set -eux
@@ -120,7 +120,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        uses: ./.gitcode/actions/install_ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
       - name: UT rmrs
         run: | 
             set -eux
@@ -141,7 +141,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        uses: ./.gitcode/actions/install_ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
       - name: Build ubs-engine
         run: | 
             set -eux
@@ -164,7 +164,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        uses: ./.gitcode/actions/install_ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
       - name: UT ubs-engine
         run: | 
             set -eux
@@ -185,7 +185,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        uses: ./.gitcode/actions/install_ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
       - name: IT ubs-engine
         run: | 
             set -eux
@@ -206,7 +206,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        uses: ./.gitcode/actions/install_ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
       - name: Build ucache
         run: | 
             set -eux
@@ -227,7 +227,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        uses: ./.gitcode/actions/install_ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
       - name: UT ucache
         run: | 
             set -eux
@@ -248,7 +248,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        uses: ./.gitcode/actions/install_ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
       - name: Build virtagent
         run: | 
             set -eux
@@ -269,7 +269,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        uses: ./.gitcode/actions/install_ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
       - name: UT virtagent
         run: | 
             set -eux
