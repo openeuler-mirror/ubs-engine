@@ -19,6 +19,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_set>
 
 #include "ubse_com_module.h"
 #include "ubse_context.h"
@@ -1334,8 +1335,33 @@ uint32_t ShareImportRunningAgentCallBack(UbseMemOperationResp& resp, UbseMemShar
     return res;
 }
 
-// unimport失败时的切换gap收尾：逐块读取switch_state，处于AWAIT_READY的块执行end(0)
-// 回退结束切换，供上层重试unimport；状态读取失败、非gap状态均不触发end。
+UbseMemShareBorrowImportObj BuildShareUnimportRequest(const UbseMemShareBorrowImportObj& importObj)
+{
+    auto request = importObj;
+    const auto exp = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(
+        importObj.importNodeId, importObj.req.name);
+    if (!exp) {
+        return request;
+    }
+    std::unordered_set<uint64_t> exportIds;
+    for (const auto& block : exp->status.exportObmmInfo) {
+        if (block.memIdStatus != UB_MEM_SWITCHING && block.desc.length != 0) {
+            exportIds.insert(block.memId);
+        }
+    }
+    auto& results = request.status.importResults;
+    const auto before = results.size();
+    results.erase(std::remove_if(results.begin(), results.end(),
+                                 [&](const auto& block) { return exportIds.count(block.memId) != 0; }),
+                  results.end());
+    if (before != results.size()) {
+        UBSE_LOG_INFO << "Unimport skips blocks has exported, name=" << importObj.req.name
+                      << ", requestId=" << importObj.req.requestId << ", total=" << before
+                      << ", skipped=" << (before - results.size());
+    }
+    return request;
+}
+
 bool CloseStuckSwitchGapBlocks(const UbseMemShareBorrowImportObj& importObj)
 {
     if (!UbseMmiInterface::GetInstance().IsShmSwitchSupported()) {
@@ -1380,13 +1406,14 @@ uint32_t ShareImportDestroyingHandler(UbseMemOperationResp& resp, UbseMemShareBo
         return UBSE_OK;
     }
     ShareImportUpdateState(importObj, UBSE_MEM_IMPORT_DESTROYING);
-    auto ret = UbseMmiInterface::GetInstance().ShmUnImportExecutor(importObj);
-    if (ret != UBSE_OK && CloseStuckSwitchGapBlocks(importObj)) {
+    auto request = BuildShareUnimportRequest(importObj);
+    auto ret = UbseMmiInterface::GetInstance().ShmUnImportExecutor(request);
+    if (ret != UBSE_OK && CloseStuckSwitchGapBlocks(request)) {
         std::this_thread::sleep_for(SWITCH_GAP_END_SETTLE_TIME); // 等待end(0)生效,兜底路径耗时长可接受
         // 残留gap已通过end(0)回退结束切换，重试一次unimport
         UBSE_LOG_WARN << "Retry share unimport after closing stuck switch gap, name=" << name
                       << ", requestId=" << importObj.req.requestId;
-        ret = UbseMmiInterface::GetInstance().ShmUnImportExecutor(importObj);
+        ret = UbseMmiInterface::GetInstance().ShmUnImportExecutor(request);
     }
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to unimport name=" << name << ", requestId=" << importObj.req.requestId;

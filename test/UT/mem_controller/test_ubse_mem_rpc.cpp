@@ -2274,7 +2274,13 @@ TEST_F(TestUbseMemRpc, MigrateBPreservesTemplateAndConvertsLastBlockWithoutFinal
 {
     SwitchTestMockSet();
     MigrateControllerMockSet();
-    MockDecoderDelete();
+    using namespace ubse::adapter_plugins::mti;
+    mami::UbseMamiMemWithdraw deleted{};
+    auto& mti = UbseMtiInterface::GetInstance();
+    MOCKER_CPP_VIRTUAL(mti, &UbseMtiInterface::DeleteDecoderEntry)
+        .expects(exactly(2))
+        .with(spy(deleted))
+        .will(returnValue(UBSE_OK));
     const auto old = BuildSwitchTestImportObj();
     PutSwitchTestImportObj(old);
     MOCKER(&nodeController::UbseNodeController::GetLocalEidBySocket).stubs().will(returnValue(UBSE_OK));
@@ -2293,13 +2299,12 @@ TEST_F(TestUbseMemRpc, MigrateBPreservesTemplateAndConvertsLastBlockWithoutFinal
         EXPECT_EQ(info.exportMemId, begin.block.memId);
         EXPECT_EQ(UBSE_OK, service.SwitchBeginExport(req, "1", begin));
         ExpectMappedSwitchStatus(b);
+        EXPECT_EQ(0U, deleted.handle);
         UbseMemMigrateOpResp end{};
         ASSERT_EQ(UBSE_OK, service.SwitchEndExport({1, info}, "1", end));
-        const auto deferred = GetSwitchTestImportObj()->deferredMigrateDecoders;
-        EXPECT_EQ(b == 0 ? 1U : 0U, deferred.size());
-        if (b == 0) {
-            EXPECT_EQ(old.status.decoderResult[0].handle, deferred.front().handle);
-        }
+        EXPECT_EQ(old.status.decoderResult[b].handle, deleted.handle);
+        deleted = {};
+        EXPECT_TRUE(GetSwitchTestImportObj()->deferredMigrateDecoders.empty());
         EXPECT_TRUE(end.committed);
         ASSERT_TRUE(end.block);
         EXPECT_EQ(info.exportMemId, end.block->exportInfo.memId);
@@ -2310,6 +2315,7 @@ TEST_F(TestUbseMemRpc, MigrateBPreservesTemplateAndConvertsLastBlockWithoutFinal
             UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(MIG_SWITCH_NODE,
                                                                                                    MIG_SWITCH_NAME);
         EXPECT_EQ(UBSE_OK, service.SwitchEndExport({1, info}, "1", end));
+        EXPECT_EQ(0U, deleted.handle);
         ASSERT_TRUE(end.block);
         EXPECT_EQ(info.exportMemId, end.block->exportInfo.memId);
         EXPECT_EQ(committedImport, GetSwitchTestImportObj());
