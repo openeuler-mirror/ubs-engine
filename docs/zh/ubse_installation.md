@@ -10,7 +10,7 @@ date: 2026-05-10
 当前 UBSE 提供两种环境部署方式：RPM 包安装、容器镜像部署。环境部署流程包含以下主要步骤：
 
 1. 环境准备与安装。
-2. 构建项目与单元测试。
+2. 构建项目与单元测试，参见[《构建指导》](../build_install/构建指导.md)。
 3. 运行示例与验证。
 
 ## 环境要求
@@ -58,7 +58,7 @@ date: 2026-05-10
 
     ```bash
     sudo dnf install -y ubs-engine
-        ```
+    ```
 
 2. 安装客户端运行时库（第三方集成必需）。
 
@@ -175,7 +175,7 @@ date: 2026-05-10
 
 **步骤2：创建容器**
 
-以 x86_64 服务器为例，创建容器：
+以 aarch64 服务器为例，创建容器：
 
 ```bash
 docker run -d --privileged --name ubs-engine-ttfhw \
@@ -239,10 +239,10 @@ docker rmi swr.cn-north-4.myhuaweicloud.com/opentile/ubs-engine:24.03-sp3-1.0.1
 
 - **ubs-engine 客户端运行库安装结果**
 
-    | 文件                                 | 其它说明                                          |
-    | ------------------------------------ | ------------------------------------------------- |
-    | `/usr/lib64/libubse-client.so.1.0.0` | 二进制动态库实体                                  |
-    | `/usr/lib64/libubse-client.so.1`     | 软链接，指向 `/usr/lib64/libubse-client.so.1.0.0` |
+    | 文件                                   | 其它说明                                        |
+    |--------------------------------------|---------------------------------------------|
+    | `/usr/lib64/libubse-client.so.1.0.1` | 二进制动态库实体                                    |
+    | `/usr/lib64/libubse-client.so.1`     | 软链接，指向 `/usr/lib64/libubse-client.so.1.0.1` |
 
 - **ubs-engine Python API 包安装结果**
 
@@ -362,7 +362,7 @@ systemctl is-active ubse  # 应输出 "active"
 - 方式二
 
   ```bash
-  /var/log/ubse/xxx
+  /var/log/ubse/ubse.log
   ```
 
 ### 使用CLI工具

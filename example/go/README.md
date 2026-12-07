@@ -192,7 +192,7 @@ Client finalized successfully
 * **操作系统**：openEuler 24.03 LTS 或更高版本
 * **CPU架构**：aarch64
 * **内存**：≥ 64GB
-* **磁盘**：SSD，IOPS 500MB/s
+* **磁盘**：SSD，吞吐量不低于500MB/s
 * **芯片互联**：UB
 * **网卡**：可选依赖（可选使用TCP辅助UB建链，默认采用UB自举建链）
 * **用户权限**：安装与管理需 `root` 权限

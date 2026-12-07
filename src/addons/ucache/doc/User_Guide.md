@@ -69,7 +69,7 @@ master.maxBorrowSize=1073741824
 | ubse.plugin.name               | 默认值：ucache                                                         | ucache插件名称。                                                                                       |
 | ubse.plugin.pkg                | 默认值：libucache_plugin.so                                            | 包名。                                                                                                 |
 | ucache.export.interval         | 默认值：2<br>单位：秒<br>配置范围：> 0                                 | 采集间隔，整数型。<br>*参数不在配置范围，插件初始化失败。* |
-| strategy.borrow_size           | 默认值：1073741824<br>单位：字节<br>配置范围：[134217728,4294967296]   | 用16进制表示，单次借用或归还动作操作的最小内存大小。<br>*参数不在配置范围，插件初始化失败。* |
+| strategy.borrow_size           | 默认值：1073741824<br>单位：字节<br>配置范围：[134217728,4294967296]   | 用10进制表示，单次借用或归还动作操作的最小内存大小。<br>*参数不在配置范围，插件初始化失败。* |
 | strategy.maxActionSize         | 默认值：10<br>配置范围：>=0                                            | 借用策略动作集动作的最大数量，整数型。<br>*参数不在配置范围，插件初始化失败。* |
 | strategy.balanceThreshold      | 默认值：1.5<br>配置范围：>=1                                           | 借用策略中平衡阈值，节点的平衡状态如果大于平衡阈值将会发生借用调度来平衡系统，浮点型。<br>*参数不在配置范围，插件初始化失败。* |
 | strategy.scarcityThreshold     | 默认值：0.01<br>配置范围：>=0                                          | 发起借用动作时的最小内存稀缺度，浮点型。<br>*参数不在配置范围，插件初始化失败。* |
@@ -79,7 +79,7 @@ master.maxBorrowSize=1073741824
 | bottleneck.long.size           | 默认值：600<br>单位：秒<br>配置范围：[90,3600]                         | 应用瓶颈识别的长窗口长度，整数型。<br>*参数不在配置范围，则采用默认值。* |
 | bottleneck.long.threshold      | 默认值：30<br>单位：百分比<br>配置范围：[0,100]                        | 应用瓶颈识别的长窗口阈值，整数型。<br>*参数不在配置范围，则采用默认值。* |
 | strategy.maxReliableTimes      | 默认值：3<br>配置范围：[1,10]                                          | 借用策略数据最大可靠周期数，每个周期的时间由master.masterInterval 决定，整数型。<br>*参数不在配置范围，则采用默认值。* |
-| master.masterInterval          | 默认值：3<br>单位：秒<br>配置范围：[1,15]                              | master主流程间隔时间，整数型。                                                                         |
+| master.masterInterval          | 默认值：10<br>单位：秒<br>配置范围：[1,15]                              | master主流程间隔时间，整数型。                                                                         |
 | master.maxBorrowSize           | 默认值：1073741824<br>单位：字节<br>配置范围：strategy.borrow_size的正整数倍 | 最大借用内存量，整数型。<br>*参数不在配置范围，插件初始化失败。* |
 
 修改/etc/ubse/ubse_plugin_admission.conf，启用“ucache=778”
