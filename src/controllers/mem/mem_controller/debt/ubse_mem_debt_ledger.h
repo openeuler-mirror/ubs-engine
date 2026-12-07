@@ -13,6 +13,7 @@
 #ifndef UBSE_MEM_DEBT_LEDGER_H
 #define UBSE_MEM_DEBT_LEDGER_H
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -147,6 +148,16 @@ public:
         }
         std::unique_lock<std::shared_mutex> lock(mutex_);
         map_[resId] = obj;
+    }
+
+    // Publish the object and determine first use against the same ledger snapshot.
+    template <typename Matches>
+    bool PutAndCheckFirst(const std::string& resId, std::shared_ptr<T> obj, Matches matches)
+    {
+        std::unique_lock<std::shared_mutex> lock(mutex_);
+        bool first = std::none_of(map_.begin(), map_.end(), [&](const auto& entry) { return matches(*entry.second); });
+        map_[resId] = std::move(obj);
+        return first;
     }
 
     /**

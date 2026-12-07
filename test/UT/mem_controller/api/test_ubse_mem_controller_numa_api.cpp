@@ -35,6 +35,25 @@ void TestUbseMemControllerNumaApi::TearDown()
     GlobalMockObject::verify();
 }
 
+TEST_F(TestUbseMemControllerNumaApi, InitializeRemoteNumaOncePerImportLifetime)
+{
+    UbseMemNumaBorrowImportObj obj{};
+    obj.req.importNodeId = "first-import-test";
+    obj.req.name = "a";
+    obj.status.importResults.push_back({1, 12});
+    const std::vector<std::pair<int64_t, int>> expected{{12, static_cast<int>(RemoteNumaStatus::AVAILABLE)}};
+    MOCKER(AgentModifyRemoteNumaStatus).expects(once()).with(eq(expected)).will(returnValue(UBSE_OK));
+    // Simulate an import already present in the restored ledger.
+    NumaImportUpdateState(obj, UBSE_MEM_IMPORT_SUCCESS);
+    auto second = obj;
+    second.req.name = "b";
+    RegisterSuccessfulNumaImport(second);
+    EraseNumaImport(obj);
+    EraseNumaImport(second);
+    RegisterSuccessfulNumaImport(obj);
+    EraseNumaImport(obj);
+}
+
 TEST_F(TestUbseMemControllerNumaApi, GetPortIdSuccess)
 {
     UbseCpuInfo cpuInfo;
