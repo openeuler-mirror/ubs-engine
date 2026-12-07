@@ -12,9 +12,6 @@
 
 #include "ubse_node_discovery_static_mode.h"
 
-#include "adapter_plugins/mti/ubse_mti_eid_interface.h"
-#include "adapter_plugins/mti/ubse_mti_interface.h"
-#include "adapter_plugins/mti/ubse_smbios.h"
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
 #include "ubse_error.h"
@@ -23,6 +20,9 @@
 #include "ubse_node_mgr_def.h"
 #include "ubse_node_static_info_mgr.h"
 #include "ubse_str_util.h"
+#include "adapter_plugins/mti/ubse_mti_eid_interface.h"
+#include "adapter_plugins/mti/ubse_mti_interface.h"
+#include "adapter_plugins/mti/ubse_smbios.h"
 
 UBSE_DEFINE_THIS_MODULE("ubse");
 namespace ubse::nodeMgr {
@@ -47,8 +47,9 @@ UbseResult UbseNodeDiscoveryStaticMode::Init()
     return ret;
 }
 
-UbseResult UbseNodeDiscoveryStaticMode::GenerateClosStaticInfo(const UbseNodeStaticInfo &currentSuperNode,
-                                                               uint32_t serverIdx, UbseNodeStaticInfo &info)
+UbseResult UbseNodeDiscoveryStaticMode::GenerateClosStaticInfo(const UbseNodeStaticInfo& currentSuperNode,
+                                                               uint32_t serverIdx, UbseNodeStaticInfo& info,
+                                                               bool generatePortEid)
 {
     uint32_t nodeId = serverIdx + 1;
     info.nodeId = std::to_string(nodeId);
@@ -57,7 +58,7 @@ UbseResult UbseNodeDiscoveryStaticMode::GenerateClosStaticInfo(const UbseNodeSta
     UbseResult ret = UBSE_OK;
 
     info.bonding0Eid = GenerateUrmaDevEid(0, nodeId, 0, 0);
-    for (const auto &chip : currentSuperNode.feEidList) {
+    for (const auto& chip : currentSuperNode.feEidList) {
         UbseMtiEidGroup eidGroup{};
         eidGroup.entityId = chip.second.entityId;
         ret = OverwriteEid(serverIdx, chip.second.primaryEid, eidGroup.primaryEid);
@@ -66,37 +67,43 @@ UbseResult UbseNodeDiscoveryStaticMode::GenerateClosStaticInfo(const UbseNodeSta
                            << FormatRetCode(ret);
             return ret;
         }
-        for (const auto &portEid : chip.second.portEids) {
-            std::string eid;
-            ret = OverwriteEid(serverIdx, portEid.second, eid);
-            if (ret != UBSE_OK) {
-                UBSE_LOG_ERROR << "nodeId=" << nodeId << ", chipId=" << chip.first << ", portId=" << portEid.first
-                               << " generate primary eid failed, " << FormatRetCode(ret);
-                return ret;
+        if (generatePortEid) {
+            for (const auto& portEid : chip.second.portEids) {
+                std::string eid;
+                ret = OverwriteEid(serverIdx, portEid.second, eid);
+                if (ret != UBSE_OK) {
+                    UBSE_LOG_ERROR << "nodeId=" << nodeId << ", chipId=" << chip.first << ", portId=" << portEid.first
+                                   << " generate port eid failed, " << FormatRetCode(ret);
+                    return ret;
+                }
+                eidGroup.portEids[portEid.first] = eid;
             }
-            eidGroup.portEids[portEid.first] = eid;
         }
         info.feEidList[chip.first] = eidGroup;
     }
     return UBSE_OK;
 }
 
-UbseResult UbseNodeDiscoveryStaticMode::GenerateClosClusterStaticInfo()
+UbseResult UbseNodeDiscoveryStaticMode::GenerateClosClusterStaticInfo(bool generatePortEid)
 {
-    auto &nodeDiscovery = UbseNodeStaticInfoMgr::GetInstance();
+    auto& nodeDiscovery = UbseNodeStaticInfoMgr::GetInstance();
     auto currentSuperNode = nodeDiscovery.GetCurrentNode();
+    if (currentSuperNode.feEidList.empty()) {
+        UBSE_LOG_ERROR << "current node fe eid is empty, cannot derive cluster static info.";
+        return UBSE_ERROR;
+    }
 
     UbseResult ret = UBSE_OK;
     std::vector<UbseNodeStaticInfo> ubseNodeInfos{};
     // 仿真环境（QEMU虚拟机）CLOS组网节点容量为8，真机为UBSE_CLOS_MAX_NODE_NUM
-    const uint32_t closMaxNodeNum =
-        UbseSmbios::GetInstance().IsQemuVm() ? UBSE_CLOS_SIM_MAX_NODE_NUM : UBSE_CLOS_MAX_NODE_NUM;
+    const uint32_t closMaxNodeNum = UbseSmbios::GetInstance().IsQemuVm() ? UBSE_CLOS_SIM_MAX_NODE_NUM :
+                                                                           UBSE_CLOS_MAX_NODE_NUM;
     for (size_t i = 0; i < closMaxNodeNum; ++i) {
         if (std::to_string(i + 1) == currentSuperNode.nodeId) {
             continue;
         }
         UbseNodeStaticInfo info{};
-        ret = GenerateClosStaticInfo(currentSuperNode, i, info);
+        ret = GenerateClosStaticInfo(currentSuperNode, i, info, generatePortEid);
         if (ret != UBSE_OK) {
             UBSE_LOG_WARN << "nodeId=" << (i + 1) << " generate topo failed, " << FormatRetCode(ret);
             return ret;
@@ -113,7 +120,7 @@ UbseResult UbseNodeDiscoveryStaticMode::GenerateClusterStaticInfo()
         UBSE_LOG_WARN << "no module apply urma dev, will skip.";
         return UBSE_OK;
     }
-    auto &nodeDiscovery = UbseNodeStaticInfoMgr::GetInstance();
+    auto& nodeDiscovery = UbseNodeStaticInfoMgr::GetInstance();
     auto currentSuperNode = nodeDiscovery.GetCurrentNode();
     std::vector<UbseMtiNodeInfo> ubseNodeInfos;
     auto ret = UbseMtiInterface::GetInstance().GetClusterNodeInfoList(ubseNodeInfos);
@@ -127,14 +134,13 @@ UbseResult UbseNodeDiscoveryStaticMode::GenerateClusterStaticInfo()
         UBSE_LOG_ERROR << "Get all socket eid failed, " << FormatRetCode(ret);
         return ret;
     }
-    for (const auto &socketComEid : comUrmaInfoMap) {
+    for (const auto& socketComEid : comUrmaInfoMap) {
         std::string nodeId = socketComEid.first.slotId;
         std::string ubpuId = socketComEid.first.ubpuId;
         const auto it = std::find_if(ubseNodeInfos.begin(), ubseNodeInfos.end(),
-                                     [&nodeId](const UbseMtiNodeInfo &info) { return info.nodeId == nodeId; });
+                                     [&nodeId](const UbseMtiNodeInfo& info) { return info.nodeId == nodeId; });
         if (it == ubseNodeInfos.end()) {
-            UBSE_LOG_WARN << "nodeId=" << nodeId << ", ubpuId=" << ubpuId
-                          << ", not found in nodes info, will skip";
+            UBSE_LOG_WARN << "nodeId=" << nodeId << ", ubpuId=" << ubpuId << ", not found in nodes info, will skip";
             continue;
         }
         UbseNodeStaticInfo info = nodeDiscovery.GetUbseNodeById(nodeId);
@@ -150,8 +156,13 @@ UbseResult UbseNodeDiscoveryStaticMode::GenerateClusterStaticInfo()
             nodeDiscovery.SetCurrentNode(info);
         }
     }
+    // ssu 场景 lcne 接口不可用，mti 仅持有本节点 eid（仅 primary），推算集群其余节点；ssu 场景亦为 CLOS 组网，须先于 CLOS 通算分支判断
+    auto lcneModule = UbseContext::GetInstance().GetModule<UbseLcneModule>();
+    if (lcneModule != nullptr && lcneModule->IsSsuScenario()) {
+        return GenerateClosClusterStaticInfo(false);
+    }
     if (isClos_) {
-        return GenerateClosClusterStaticInfo();
+        return GenerateClosClusterStaticInfo(true);
     }
     return UBSE_OK;
 }
