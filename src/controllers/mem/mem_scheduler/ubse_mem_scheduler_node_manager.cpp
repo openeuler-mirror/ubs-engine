@@ -58,7 +58,8 @@ void LogNumaInfo(const UbseNumaInfo& numaInfo, UbseAllocator allocator, uint32_t
     } else if (allocator == UbseAllocator::HUGETLB_PMD) {
         oss << "Total 2M pages=" << numaInfo.nr_hugepages_2M << ", free 2M pages=" << numaInfo.free_hugepages_2M;
     } else {
-        oss << "Total size=" << numaInfo.size << " kb, free size=" << numaInfo.freeSize << " kb";
+        oss << "Total size=" << numaInfo.size << " kb, free size=" << numaInfo.freeSize
+            << " kb, hugepage pool=" << numaInfo.hugepage_pool_bytes << " byte";
     }
     UBSE_LOG_INFO << oss.str();
 }
@@ -234,6 +235,9 @@ void HandleDefault(const UbseNumaInfo& numaInfo, long double ratio, uint64_t& me
     uint64_t freeSize = 0;
     utils::SizeKb2Byte(numaInfo.size, totalSize);
     utils::SizeKb2Byte(numaInfo.freeSize, freeSize);
+    // 大页池页已从 MemFree 中剥离, 但仍计入 MemTotal; buddy 池基数需扣除, 否则 W<100 时
+    // 大页内存被额外惩罚 (1-W)·H, 且池占比 > W 时该 NUMA 永远无法借出
+    totalSize = totalSize > numaInfo.hugepage_pool_bytes ? totalSize - numaInfo.hugepage_pool_bytes : 0;
     uint64_t added = 0;
     if (utils::SafeAdd(memTotal, static_cast<uint64_t>(totalSize * ratio), added)) {
         memTotal = added;

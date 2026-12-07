@@ -1,0 +1,14 @@
+name: 'install ubs-comm'
+description: '安装install ubs-comm'
+runs:
+  using: 'composite'         # ③ 关键标识
+  steps:                     # ④ 多个 step 打包
+    - name: install
+      shell: bash            # 复合操作里必须显式指定 shell
+      run: |
+        echo '[updates1]' >> /etc/yum.repos.d/openEuler.repo
+        echo 'name=local_base1' >> /etc/yum.repos.d/openEuler.repo
+        echo 'baseurl=https://eulermaker.openeuler.openatom.cn/api/ems2/repositories/BeiMing_openEuler2403_Next/openEuler%3A24.03-LTS-SP3/aarch64/' >> /etc/yum.repos.d/openEuler.repo
+        echo 'gpgcheck=0' >> /etc/yum.repos.d/openEuler.repo
+        echo 'enable=1' >> /etc/yum.repos.d/openEuler.repo
+        yum install -y ubs-comm-devel

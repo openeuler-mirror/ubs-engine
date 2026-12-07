@@ -103,7 +103,7 @@ section取值：[ubse.ubfm]
 | 1    | ubse.server.port | UBSE暴露给UBM的通信端口，在该端口开启HTTPS服务。     | 默认值：用#注释<br>取值范围：[1024, 65535]<br>如果取值超过范围，则取值为8082。                                    | UBM和UBSE共部署在host主机时，ubm.server.cid用#注释，UBSE与UBM使用UDS通信，此配置项不生效；高安部署模式下，ubm.server.cid配置开启，UBSE与UBM使用HTTPS通信，此配置项生效。                              |
 | 2    | ubm.server.port | UBM暴露的通信端口，UBSE通过该端口与UBM进行HTTPS交互。 | 默认值：用#注释<br>取值范围：[1024, 65535]<br>如果取值超过范围，则取值为8799。                                    | UBM和UBSE共部署在host主机时，ubm.server.cid用#注释，UBSE与UBM使用UDS通信，此配置项不生效；高安部署模式下，ubm.server.cid配置开启，UBSE与UBM使用HTTPS通信，此配置项生效。                                                                  |
 | 3    | ubm.server.cid | 高安场景UBM所在机密虚机的地址。                  | 默认值：用#注释<br>打开此配置时（取消注释），与UBM使用HTTPS通信，此配置注释时与UBM使用UDS通信。<br>取值范围：[0, 2^32-1]<br>如果取值超过范围，则不使能高安模式。 | <ul><li> UBM和UBSE共部署在host主机时，该配置项关闭，两者之间使用UDS通信；在高安部署模式下，该配置开启，两者之间使用HTTPS通信。<li></li>UBSE与UBM所在机密虚机使用vsock通信，参数配置取值应该与虚拟机启动使用的cid一致，配置错误的cid，会导致与虚拟机通信失败。</li></ul> |
-| 4    | ubm.server.hostname | ubm主机标识，要和ubm侧的服务端证书中主题备用名称（SAN）或通用名称（CN）字段包含的主机标识其中之一一致。如果不一致UBSE启动发生异常，功能不可用。| 默认值：用#注释<br>取值范围：有效的DNS主机名，配置非法值会被重置为默认值localhost。|仅高安场景生效。<br>校验失败，Ubse启动发生异常，功能不可用，UBSE与UBM使用HTTPS通信，此配置项生效，需要确保生效的主机名能被DNS解析到IP地址127.0.0.1上。|
+| 4    | ubm.server.hostname | ubm主机标识，要和ubm侧的服务端证书中主题备用名称（SAN）或通用名称（CN）字段包含的主机标识其中之一一致。如果不一致UBSE启动发生异常，功能不可用。| 默认值：用#注释<br>取值范围：有效的DNS主机名，配置非法值会被重置为默认值localhost。|仅高安场景生效。<br>校验失败，UBSE启动发生异常，功能不可用，UBSE与UBM使用HTTPS通信，此配置项生效，需要确保生效的主机名能被DNS解析到IP地址127.0.0.1上。|
 
 ## VSOCK代理配置说明
 
@@ -129,11 +129,11 @@ section取值：[ubse.memory]
 | 3  | ubse.preonline.enable           | 是否开启预上线能力。          | 默认值：false<br>取值范围：[true, false]<br>如果取值超过范围，则取默认值false。                     | <ul><li>依赖环境启用预上线能力，需在`/boot/efi/EFI/openEuler/grub.cfg`文件的numa_remote配置项中配置preonline。</li><li> 所有节点的配置需保持一致。</li></ul>                                                                                                                                                                                                                                                                                                                                                               |
 | 4  | ubse.preonline.size           | 预上线的内存大小。           | 默认值：4096<br>单位：MB<br>取值范围：[128, 262144]<br>参数取值必须是128的整数倍，取值超过范围则取默认值4096。 | <ul><li>依赖环境启用预上线能力，需在`/boot/efi/EFI/openEuler/grub.cfg`文件的numa_remote配置项中配置preonline。</li><li> 建议配置为UB Memory decoder表中entry粒度的整数倍，entry粒度默认为2GB。</li><li> 所有节点的配置需保持一致。</li></ul>                                                                                                                                                                                                                                                                                                        |
 | 5  | api.timeout           | API接口调用的超时时间。       | 默认值：1800<br>单位：秒<br>取值范围：[1,3600]<br>如果取值超过范围，则取默认值1800。                   | <ul><li>下层执行超过这个时间会给上层API接口调用返回超时，超时后续借用的数据由上层接口管理是否清理。</li><li> 所有节点的配置需保持一致。</li></ul>                                                                                                                                                                                                                                                                                                                                                                                              |
-| 6  | lender.balance     | 算法是否使用借出 NUMA 均衡模式。 | 默认值：false<br>取值范围：[true, false]<br>如果取值超过范围，则取默认值false。                     | <ul><li>**true**：资源充足时，不同的借用请求节点尽量优先分散到不同节点的借出NUMA或者相同节点的不同借出NUMA上，相同借用请求节点优先复用其历史使用的借出NUMA。</li><li> **false**：默认决策方式，资源充足时，不同的借用请求节点也可能由相同的借出节点的借出NUMA借出（借出NUMA优先选择最大剩余内存的NUMA）。</li><li>此配置项已弃用，请使用 scheduler.mode 替代。</li></ul>                                                                                                                                                                                                                                                                                                             |
-| 7  | group           | 同一个组里的节点可以相互借用。     | 默认值：用#注释（所有节点在同一个组里）                                                       | <ul><li>同一个组里可以相互借用，以分号为组与组之间的标识。</li><li>不配置时/配置为空时，默认所有节点在同一个组里。</li><li>必须保证集群中所有节点hostname唯一。</li><li> hostname需符合RFC 1123的主机名标签语法：以“.”分隔多个标签，每个标签仅含字母、数字和“-”，不能以“-”开头或结尾，单标签长度1 ~ 63个字符，总长度不超过64个字符；支持FQDN（如node1.example.com），不允许以“.”开头或结尾，也不允许出现连续的“.”。配置值需与节点实际上报的主机名完全一致（区分大小写），格式非法或匹配不到节点的条目会被忽略。</li><li> 配置的节点数量需要和集群静态规划节点数量一致。</li><li> 一个节点不允许在多个group中。</li><li> 所有节点的配置需保持一致。</li></ul>                                                                                                                                                                                                                                                                                                       |
-| 8  | provider           | 指定节点专用于借出。          | 默认值：用#注释（所有节点均可借出）                                                         | <ul><li>不配置时/配置为空时，默认所有节点均可借出。</li><li> 必须保证集群中所有节点hostname唯一。</li><li> hostname需符合RFC 1123的主机名标签语法：以“.”分隔多个标签，每个标签仅含字母、数字和“-”，不能以“-”开头或结尾，单标签长度1 ~ 63个字符，总长度不超过64个字符；支持FQDN（如node1.example.com），不允许以“.”开头或结尾，也不允许出现连续的“.”。配置值需与节点实际上报的主机名完全一致（区分大小写），格式非法或匹配不到节点的条目会被忽略。</li><li> 配置的节点数量必须小于集群静态规划节点数量。</li><li> 所有节点的配置需保持一致。</li></ul>                                                                                                                                                                                                                                                                                                                                                               |
-| 9  | radius.lender      | 借出节点的内存借用半径。        | 默认值：用#注释（不限制）<br>取值范围：[0, 65535]<br>如果取值超过范围，则取默认值65535（不限制）。        | <ul><li> 控制借出节点允许借用内存的半径范围。</li><li> 所有节点的配置需保持一致。</li><li> 仅适用于fd和NUMA借用场景。</li></ul>                                                                                                                                                                                                                                                            |
-| 10 | radius.borrow      | 借入节点的内存借用半径。        | 默认值：用#注释（不限制）<br>取值范围：[0, 65535]<br>如果取值超过范围，则取默认值65535（不限制）。        | <ul><li> 控制借入节点请求内存的半径范围。</li><li> 所有节点的配置需保持一致。</li><li> 仅适用于fd和NUMA借用场景。</li></ul>                                                                                                                                                                                                                                                            |
+| 6  | lender.balance     | 算法是否使用借出 NUMA 均衡模式。 | 默认值：false<br>取值范围：[true，false]<br>如果取值超过范围，则取默认值false。                     | <ul><li>**true**：资源充足时，不同的借用请求节点尽量优先分散到不同节点的借出NUMA或者相同节点的不同借出NUMA上，相同借用请求节点优先复用其历史使用的借出NUMA。</li><li> **false**：默认决策方式，资源充足时，不同的借用请求节点也可能由相同的借出节点的借出NUMA借出（借出NUMA优先选择最大剩余内存的NUMA）。</li><li>此配置项已弃用，请使用 scheduler.mode 替代。</li></ul>                                                                                                                                                                                                                                                                                                             |
+| 7  | group           | 同一个组里的节点可以相互借用。     | 默认值：用#注释（所有节点在同一个组里）                                                       | <ul><li>同一个组里可以相互借用，以分号为组与组之间的标识。</li><li>不配置时/配置为空时，默认所有节点在同一个组里。</li><li>必须保证集群中所有节点hostname唯一。</li><li> hostname需符合RFC 1123的主机名标签语法：以“.”分隔多个标签，每个标签仅含字母、数字和“-”，不能以“-”开头或结尾，单标签长度1~63个字符，总长度不超过64个字符；支持FQDN（如node1.example.com），不允许以“.”开头或结尾，也不允许出现连续的“.”。配置值需与节点实际上报的主机名完全一致（区分大小写），格式非法或匹配不到节点的条目会被忽略。</li><li> 配置的节点数量需要和集群静态规划节点数量一致。</li><li> 一个节点不允许在多个group。</li><li> 所有节点的配置需保持一致。</li></ul>                                                                                                                                                                                                                                                                                                       |
+| 8  | provider           | 指定节点专用于借出。          | 默认值：用#注释（所有节点均可借出）                                                         | <ul><li>不配置时/配置为空时，默认所有节点均可借出。</li><li> 必须保证集群中所有节点hostname唯一。</li><li> hostname需符合RFC 1123的主机名标签语法：以“.”分隔多个标签，每个标签仅含字母、数字和“-”，不能以“-”开头或结尾，单标签长度1 ~ 63个字符，总长度不超过64个字符；支持FQDN（如node1.example.com），不允许以“.”开头或结尾，也不允许出现连续的“.”。配置值需与节点实际上报的主机名完全一致（区分大小写），格式非法或匹配不到节点的条目会被忽略。</li><li> 所有节点的配置需保持一致。</li></ul>                                                                                                                                                                                                                                                                                                                                                               |
+| 9  | radius.lender      | 借出节点的内存借用半径。        | 默认值：用#注释（不限制）<br>取值范围：[0,65535]<br>如果取值超过范围，则取默认值65535（不限制）。        | <ul><li> 控制借出节点允许借用内存的半径范围。</li><li> 所有节点的配置需保持一致。</li><li> 仅适用于fd和NUMA借用场景。</li></ul>                                                                                                                                                                                                                                                            |
+| 10 | radius.borrow      | 借入节点的内存借用半径。        | 默认值：用#注释（不限制）<br>取值范围：[0,65535]<br>如果取值超过范围，则取默认值65535（不限制）。        | <ul><li> 控制借入节点请求内存的半径范围。</li><li> 所有节点的配置需保持一致。</li><li> 仅适用于fd和NUMA借用场景。</li></ul>                                                                                                                                                                                                                                                            |
 | 11 | obmm.memory.offline.timeout | obmm_unimport操作超时时间。       | 默认值：用#注释<br>单位：秒<br>取值范围：[10, 1800]                                        | <ul><li>当显式配置该配置项且值在范围内时，obmm_unimport超时时间固定为该值。</li><li> 当不配置、配置值非法或超出范围时，超时时间由内部决策。</li></ul> |
 | 12 | scheduler.mode | 内存调度模式，控制 socket NUMA 选择策略。 | 默认值：free-priority<br>取值范围：free-priority / reliability-priority / performance-priority<br>如果取值超过范围，则取默认值free-priority。 | <ul><li> **free-priority**：优先选择空闲率最高的节点。</li><li> **reliability-priority**：优先复用已有借用关系并均衡各节点的借出数。</li><li> **performance-priority**：均衡各节点带宽利用率，兼顾时延、内存利用率和可靠性。</li><li> 当不配置时，检查已弃用的 `lender.balance`，兼容方式如下：<br>lender.balance=true 时取值 reliability-priority，lender.balance=false 取值 free-priority。</li></ul> |
 | 13 | bandwidth.tolerance | performance-priority 模式下带宽均衡评分的分带宽度（容忍度）阈值。 | 默认值：2 × block.size <br>单位：MB<br>取值小于block.size视为非法，取默认值2 × block.size。 | 对每个候选借出 socket 模拟本次借用后，计算候选集合借出量 spread（最大借出 − 最小借出）；分带值 D = spread / tolerance（向下取整），D=0 即借入后差值 < tolerance，此时带宽分最优；所有候选按 D 做 min-max 归一化得到带宽分。建议 tolerance 与典型单次借用大小配置为同量级。 |
@@ -222,7 +222,7 @@ roleA = objectA,objectB
 
 ### 默认配置
 
-`ubse\_auth\_default.conf`文件用于配置UBSE接口的默认权限点定义，可以被客户端自定义权限点文件的配置覆盖。
+`ubse_auth_default.conf`文件用于配置UBSE接口的默认权限点定义，可以被客户端自定义权限点文件的配置覆盖。
 
 **配置说明**
 
@@ -298,8 +298,8 @@ default_k8s = mem.numa,topo
 
 > [!NOTE] 说明
 >
->- 虚拟化场景，VM插件依赖OpenStackPlugin组件，需完成OpenStack部署。
->- 除ubse.plugin.name、ubse.plugin.pkg以及OpenStack相关参数外，其他参数配置取值范围之外或错误值都会被重置为默认值。
+> - 虚拟化场景，VM插件依赖OpenStackPlugin组件，需完成OpenStack部署。
+> - 除ubse.plugin.name、ubse.plugin.pkg以及OpenStack相关参数外，其他参数配置取值范围之外或错误值都会被重置为默认值。
 
 **表 1** plugin\_virt\_agent.conf配置说明 <a id="table6"></a>
 
@@ -307,18 +307,18 @@ default_k8s = mem.numa,topo
 |--|--|--|--|--|--|
 |1|ubse.plugin.name|VM模块插件名。|固定值为virt\_agent|所有节点|通算虚拟化场景|
 |2|ubse.plugin.pkg|VM模块依赖的so文件名称。|固定值为libvirtagent.so|所有节点|通算虚拟化场景|
-|3|ubse.plugin.vm.export.interval|VM模块数据采集周期。|默认值：2<br>单位：s<br>取值范围：[1, 60]<br>仿真UB环境，取值建议不少于10。<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
-|4|borrow.watermark|决策模块第二逃生水线占比配置，高于会触发内存借用。|默认值：92<br>单位：%<br>取值范围：[70, 95]且high.watermark <= borrow.watermark - 5参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
-|5|high.watermark|高水线百分比，高触发借用或迁移，低触发归还，且用于决策模块。|默认值：85<br>单位：%<br>取值范围：[65, 90]且low.watermark + 5 <= high.watermark <= borrow.watermark - 5参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景。|
-|6|low.watermark|低水线百分比，高触发借用或迁移，低触发归还，且用于决策模块。|默认值：80<br>单位：%<br>取值范围：[60, 80]low.watermark + 5 <= high.watermark参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景。|
-|7|borrow.maxMemPerBorrowSize|单块借用内存的借用量上限。|默认值：4096<br>单位：MB<br>取值范围：{1024,2048,3072,4096}且borrow.minMemPerBorrowSize <= borrow.maxMemPerBorrowSize参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
-|8|borrow.minMemPerBorrowSize|单块借用内存的借用量下限。|默认值：1024<br>单位：MB<br>取值范围：{1024,2048,3072,4096}参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
-|9|borrow.maxPerTotalMemBorrowSize|单次决策最多内存借用上限。|默认值：16384<br>单位：MB<br>取值范围：[4096, 20480]参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
-|10|borrow.oomBorrowMemSize|oom事件期望借用内存大小。|默认值：1024<br>单位：MB<br>取值范围：[1024, 4096]参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
+|3|ubse.plugin.vm.export.interval|VM模块数据采集周期。|默认值：2<br>单位：s<br>取值范围：[1, 60]<br>仿真UB环境，取值建议不少于10<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
+|4|borrow.watermark|决策模块第二逃生水线占比配置，高于会触发内存借用。|默认值：92<br>单位：%<br>取值范围：[70,95]且high.watermark <= borrow.watermark - 5<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
+|5|high.watermark|高水线百分比，高触发借用或迁移，低触发归还，且用于决策模块。|默认值：85<br>单位：%<br>取值范围：[65,90]且low.watermark + 5 <= high.watermark <= borrow.watermark - 5<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景。|
+|6|low.watermark|低水线百分比，高触发借用或迁移，低触发归还，且用于决策模块。|默认值：80<br>单位：%<br>取值范围：[60,80]且low.watermark + 5 <= high.watermark<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景。|
+|7|borrow.maxMemPerBorrowSize|单块借用内存的借用量上限。|默认值：4096<br>单位：MB<br>取值范围：{1024,2048,3072,4096}且borrow.minMemPerBorrowSize <= borrow.maxMemPerBorrowSize<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
+|8|borrow.minMemPerBorrowSize|单块借用内存的借用量下限。|默认值：1024<br>单位：MB<br>取值范围：{1024,2048,3072,4096}<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
+|9|borrow.maxPerTotalMemBorrowSize|单次决策最多内存借用上限。|默认值：16384<br>单位：MB<br>取值范围：[4096,20480]<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
+|10|borrow.oomBorrowMemSize|oom事件期望借用内存大小。|默认值：1024<br>单位：MB<br>取值范围：[1024,4096]<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
 |11|escape.algorithm.dir|自定义逃生算法so文件的绝对路径，配置中应包含so文件名称。由配置方保证加载so文件的安全可靠性。|默认值：/usr/lib64/libstrategy.so|所有节点|通算虚拟化场景|
-|12|mig.ham.maxTimeout|单个VM确定性热迁移的任务的超时时间。|默认值：60<br>单位：s<br>取值范围：[10, 10800]<br>UB仿真环境建议配成10800。参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
-|13|mig.migrateOneCopyMemoryBound|UB代际下虚拟机热迁移决策OneCopy迁移策略的虚拟机内存阈值。|默认值：4096<br>单位：MB<br>取值范围：[256,4096]<br>UB仿真环境建议配成256。当目的节点为当前节点的邻居节点，虚拟机使用2M大页，节点间内存借用没有成环，且虚拟机内存规格大于mig.migrateOneCopyMemoryBound配置项的值时，为确定性热迁移。参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
-|14|virt.pageType|虚拟化场景页面类型配置。|默认值：1<br>取值范围：0/1<br>用于设置冷内存迁出时的页面单位，标准设置为0，2MB设置为1。|所有节点|通算虚拟化场景|
+|12|mig.ham.maxTimeout|单个VM确定性热迁移的任务的超时时间。|默认值：60<br>单位：s<br>取值范围：[10,10800]<br>UB仿真环境建议配成10800。<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
+|13|mig.migrateOneCopyMemoryBound|UB代际下虚拟机热迁移决策OneCopy迁移策略的虚拟机内存阈值。|默认值：4096<br>单位：MB<br>取值范围：[256,4096]<br>UB仿真环境建议配成256。<br>当目的节点为当前节点的邻居节点，虚拟机使用2M大页，节点间内存借用没有成环，且虚拟机内存规格大于mig.migrateOneCopyMemoryBound配置项的值时，为确定性热迁移。<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|通算虚拟化场景|
+|14|virt.pageType|虚拟化场景页面类型配置。|默认值：1<br>取值范围：0/1<br>用于设置冷内存迁出时的页面单位，标准设置为0，2M设置为1。|所有节点|通算虚拟化场景|
 |15|mig.isEnableHamMigrate|是否支持确定性热迁移开关。|默认值：false<br>取值范围：false/true<br>开启确定性热迁移，使用true。|所有节点|通算虚拟化场景|
 |16|virt.sceneType|虚拟化场景类型应用配置。|默认值：1<br>取值范围：0/1<br>容器场景设置为0，虚拟机场景设置为1。|所有节点|通算虚拟化场景|
 
@@ -355,11 +355,11 @@ virt.sceneType=1
 |--|--|--|--|--|--|
 |1|ubse.plugin.name|mempooling模块插件名。|固定值为mempooling|所有节点|通算虚拟化场景|
 |2|ubse.plugin.pkg|mempooling模块依赖的so文件名称。|固定值为libmempooling.so|所有节点|通算虚拟化场景|
-|3|ucache.enable|容器超分场景，是否启用pagecache功能。|默认值：false<br>单位：bool|所有节点|容器超分场景|
+|3|ucache.enable|容器超分场景，是否启用pagecache功能。|默认值：false<br>配置范围：false/true|所有节点|容器超分场景|
 |4|rmrs.ipc.timeout|与osturbo进行进程通信的超时时间。|默认值：60<br>单位：s|所有节点|通算虚拟化场景|
-|5|rmrs.fragment.mustSamePlane|内存碎片场景，内存借用、迁出策略、迁出执行、故障处理，是否必须同平面(true:必须同平面，false:优先同平面)。|默认值：true<br>单位：bool<br>配置范围：false/true|所有节点|通算虚拟化场景|
-|6|rmrs.fragment.enableBorrowSplit|内存碎片场景，借用是否切分为 4GB 粒度（true: 切分，false: 不切分）。|默认值：true<br>单位：bool<br>配置范围：false/true|所有节点|通算虚拟化场景|
-|7|overcommit.enableMultiNuma|容器超分场景，是否为虚机多NUMA场景（true: 虚机多NUMA场景，false：单NUMA场景）。|默认值：false<br>单位：bool<br>配置范围：false/true|所有节点|容器超分场景|
+|5|rmrs.fragment.mustSamePlane|内存碎片场景，内存借用、迁出策略、迁出执行、故障处理，是否必须同平面(true:必须同平面，false:优先同平面)。|默认值：true<br>配置范围：false/true|所有节点|通算虚拟化场景|
+|6|rmrs.fragment.enableBorrowSplit|内存碎片场景，借用是否切分为 4G 粒度（true: 切分，false: 不切分）。|默认值：true<br>配置范围：false/true|所有节点|通算虚拟化场景|
+|7|overcommit.enableMultiNuma|容器超分场景，是否为虚机多numa场景（true: 虚机多numa场景，false: 单numa场景）。|默认值：false<br>配置范围：false/true|所有节点|容器超分场景|
 
 **配置示例**
 
@@ -388,17 +388,17 @@ overcommit.enableMultiNuma=false
 |1|ubse.plugin.name|UCache模块插件名。| 固定值为ucache                                         |所有节点|通算大数据场景|
 |2|ubse.plugin.pkg|UCache模块依赖的so文件名称。| 固定值为libucache_plugin.so                            |所有节点|通算大数据场景|
 |3|ucache.export.interval|UCache模块数据采集周期。| 默认值：10<br>单位：s<br>取值范围：[1, 60]<br>仿真UB环境，取值建议不少于10。          |所有节点|通算大数据场景|
-|4|strategy.borrow_size|以16进制表示，单次借用或归还动作操作的最小内存大小。参数不在配置范围内，插件初始化失败。| 默认值：1073741824<br>单位：字节<br>配置范围：[134217728,4294967296]     |所有节点|通算大数据场景|
+|4|strategy.borrow_size|以10进制表示，单次借用或归还动作操作的最小内存大小。参数不在配置范围内，插件初始化失败。| 默认值：1073741824<br>单位：字节<br>配置范围：[134217728,4294967296]     |所有节点|通算大数据场景|
 |5|strategy.maxActionSize|借用策略动作集动作的最大数量，整数型。参数不在配置范围内，插件初始化失败。| 默认值：10<br>配置范围：>=0                                     |所有节点|通算大数据场景|
 |6|strategy.balanceThreshold|借用策略中平衡阈值，节点的平衡状态如果大于平衡阈值将会发生借用调度来平衡系统，浮点型。参数不在配置范围内，插件初始化失败。| 默认值：1.5<br>配置范围：>=1                                    |所有节点|通算大数据场景|
 |7|strategy.scarcityThreshold|发起借用动作时的最小内存稀缺度，浮点型。参数不在配置范围内，插件初始化失败。| 默认值：0.01<br>配置范围：>=0                                   |所有节点|通算大数据场景|
-|8|bottleneck.threshold|应用瓶颈识别的阈值，来判断PageCache in和IO读写带宽，整数型。参数不在配置范围内，则采用默认值。| 默认值：10240<br>单位：kB/s<br>配置范围：[1,10*1024*1024]              |所有节点|通算大数据场景|
+|8|bottleneck.threshold|应用瓶颈识别的阈值，来判断PageCache in和IO读写带宽，整数型。参数不在配置范围内，则采用默认值。| 默认值：10240<br>单位：kB/s<br>配置范围：[1,`10*1024*1024`]              |所有节点|通算大数据场景|
 |9|bottleneck.short.size|应用瓶颈识别的短窗口长度，整数型。参数不在配置范围内，则采用默认值。| 默认值：180<br>单位：秒<br>配置范围：[30,1200]                          |所有节点|通算大数据场景|
 |10|bottleneck.short.threshold|应用瓶颈识别的短窗口阈值，整数型。参数不在配置范围内，则采用默认值。| 默认值：70<br>单位：百分比<br>配置范围：[0,100]                           |所有节点|通算大数据场景|
 |11|bottleneck.long.size|应用瓶颈识别的长窗口长度，整数型。参数不在配置范围内，则采用默认值。| 默认值：600<br>单位：秒<br>配置范围：[90,3600]                          |所有节点|通算大数据场景|
 |12|bottleneck.long.threshold|应用瓶颈识别的长窗口阈值，整数型。参数不在配置范围内，则采用默认值。| 默认值：30<br>单位：百分比<br>配置范围：[0,100]                           |所有节点|通算大数据场景|
 |13|strategy.maxReliableTimes|借用策略数据最大可靠周期数，每个周期的时间由master.masterInterval 决定，整数型。参数不在配置范围内，则采用默认值。| 默认值：3<br>配置范围：[1,10]                                   |所有节点|通算大数据场景|
-|14|master.masterInterval|master主流程间隔时间，整数型。参数不在配置范围内，插件初始化失败。| 默认值：3<br>单位：秒<br>配置范围：[1,15]                               |所有节点|通算大数据场景|
+|14|master.masterInterval|master主流程间隔时间，整数型。参数不在配置范围内，插件初始化失败。| 默认值：10<br>单位：秒<br>配置范围：[1,15]                               |所有节点|通算大数据场景|
 |15|master.maxBorrowSize|最大借用内存量，整数型。参数不在配置范围内，插件初始化失败。| 默认值：1073741824<br>单位：字节<br>配置范围：strategy.borrow_size的正整数倍。 |所有节点|通算大数据场景|
 
 **配置示例**

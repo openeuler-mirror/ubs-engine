@@ -5464,7 +5464,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 |------|------|-----------------------------------------|
 | `size` | `uint64_t` | 借出内存大小<br>单位:Byte<br>取值范围：大于或等于 `4*1024*1024` |
 | `distance` | `UbseMemDistance` | 内存距离                                    |
-| `highWatermark` | `size_t` | 内存使用量百分比                                |
+| `highWatermark` | `size_t` | 内存使用量百分比（buddy 借出按节点基页池=MemTotal−已配置大页池计算（枚举节点全部大页规格），大页借出按对应大页池计算） |
 | `usrInfo` | `uint8_t[UBSE_MAX_USR_INFO_LEN]` | 调用方私有数据                                 |
 
 ---

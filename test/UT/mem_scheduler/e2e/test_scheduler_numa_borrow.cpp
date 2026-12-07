@@ -239,6 +239,13 @@ TEST_F(TestSchedulerEndToEnd, NumaBorrowInHugetlbPmd)
 {
     auto nodeMap = CreateNodeMap(2, UbseAllocator::HUGETLB_PMD, 64);
     SetHugeNumaMemPoolZero(nodeMap);
+    for (auto& [_, node] : nodeMap) {
+        for (auto& [loc, numa] : node.numaInfos) {
+            (void)loc;
+            numa.nr_hugepages_2M = NUM_32;
+            numa.free_hugepages_2M = NUM_32;
+        }
+    }
     AddFullMeshPeers(nodeMap);
     SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["2"]);
     SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["1"]);
@@ -266,6 +273,13 @@ TEST_F(TestSchedulerEndToEnd, NumaBorrowInHugetlbPud)
 {
     auto nodeMap = CreateNodeMap(2, UbseAllocator::HUGETLB_PUD, 1024);
     SetHugeNumaMemPoolZero(nodeMap);
+    for (auto& [_, node] : nodeMap) {
+        for (auto& [loc, numa] : node.numaInfos) {
+            (void)loc;
+            numa.nr_hugepages_1G = NUM_32;
+            numa.free_hugepages_1G = NUM_16;
+        }
+    }
     AddFullMeshPeers(nodeMap);
     SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["2"]);
     SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["1"]);
@@ -318,6 +332,119 @@ TEST_F(TestSchedulerEndToEnd, NumaBorrowInHugetlbPmd64K)
     auto exportNuma = impl.nodeInfo_->GetNumaInfo("2", exportNumaId);
     ASSERT_NE(exportNuma, nullptr);
     EXPECT_GT(exportNuma->GetMemTotalSize(), 0u);
+}
+
+/**
+ * @brief 用例: BuddyBasePoolExcludesHugePagePools
+ *
+ * BUDDY_HIGHMEM 基页池基数 = MemTotal − 大页池占用。
+ * NUMA0: MemTotal=4GB, MemFree=1GB, 2M 池 512 页(1GB) + 1G 池 1 页(1GB)。
+ * 修复后 memTotal=2GB、memUsed=1GB；修复前 memTotal=4GB 且大页内存被重复计入已用。
+ */
+TEST_F(TestSchedulerEndToEnd, BuddyBasePoolExcludesHugePagePools)
+{
+    auto nodeMap = CreateNodeMap(2);
+    for (auto& [_, node] : nodeMap) {
+        for (auto& [loc, numa] : node.numaInfos) {
+            (void)loc;
+            if (numa.socketId != 36) {
+                continue;
+            }
+            numa.nr_hugepages_2M = 512;
+            numa.free_hugepages_2M = 512;
+            numa.nr_hugepages_1G = 1;
+            numa.free_hugepages_1G = 1;
+            numa.hugepage_pool_bytes = 2ULL * BYTE_1GB;
+            numa.freeSize = KB_1GB;
+        }
+    }
+    SetHugeNumaMemPoolZero(nodeMap);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["2"]);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["1"]);
+
+    auto& impl = SchedulerImpl::GetInstance();
+    ASSERT_EQ(impl.nodeInfo_->UpdateAllNumaMemInfo(nodeMap), UBSE_OK);
+
+    auto numa = impl.nodeInfo_->GetNumaInfo("2", 0);
+    ASSERT_NE(numa, nullptr);
+    EXPECT_EQ(numa->GetMemTotalSize(), 2 * BYTE_1GB);
+    EXPECT_EQ(numa->GetMemFreeSize(), BYTE_1GB);
+    EXPECT_EQ(numa->GetMemUsedSize(), BYTE_1GB);
+    EXPECT_EQ(numa->GetAvailableLendSize(80), 2 * BYTE_1GB * 80 / 100 - BYTE_1GB);
+}
+
+/**
+ * @brief 用例: BuddyBasePoolExcludesHugePages64K
+ *
+ * 64K 基础页 + BUDDY_HIGHMEM 基页池基数 = MemTotal − 512M 大页池。
+ * NUMA0: MemTotal=4GB, MemFree=1GB, 512M 池 2 页(1GB)。
+ * 修复后 memTotal=3GB、memUsed=2GB；修复前 memTotal=4GB。
+ */
+TEST_F(TestSchedulerEndToEnd, BuddyBasePoolExcludesHugePages64K)
+{
+    SetPageSize("65536");
+
+    auto nodeMap = CreateNodeMap(2);
+    for (auto& [_, node] : nodeMap) {
+        for (auto& [loc, numa] : node.numaInfos) {
+            (void)loc;
+            if (numa.socketId != 36) {
+                continue;
+            }
+            numa.nr_hugepages_512M = 2;
+            numa.free_hugepages_512M = 2;
+            numa.hugepage_pool_bytes = BYTE_1GB;
+            numa.freeSize = KB_1GB;
+        }
+    }
+    SetHugeNumaMemPoolZero(nodeMap);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["2"]);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["1"]);
+
+    auto& impl = SchedulerImpl::GetInstance();
+    ASSERT_EQ(impl.nodeInfo_->UpdateAllNumaMemInfo(nodeMap), UBSE_OK);
+
+    auto numa = impl.nodeInfo_->GetNumaInfo("2", 0);
+    ASSERT_NE(numa, nullptr);
+    EXPECT_EQ(numa->GetMemTotalSize(), 3 * BYTE_1GB);
+    EXPECT_EQ(numa->GetMemFreeSize(), BYTE_1GB);
+    EXPECT_EQ(numa->GetMemUsedSize(), 2 * BYTE_1GB);
+    EXPECT_EQ(numa->GetAvailableLendSize(80), 3 * BYTE_1GB * 80 / 100 - 2 * BYTE_1GB);
+}
+
+/**
+ * @brief 用例: BuddyBasePoolClampsToZeroWhenPoolExceedsMemTotal
+ *
+ * 大页池字节数大于 MemTotal（如采集不同步）时，基页池钳位为 0 而不是无符号回绕。
+ * NUMA0: MemTotal=4GB, MemFree=1GB, 大页池 5GB。
+ * memTotal=0, memFree 被钳位到 memTotal, memUsed=0, 可借出量为 0。
+ */
+TEST_F(TestSchedulerEndToEnd, BuddyBasePoolClampsToZeroWhenPoolExceedsMemTotal)
+{
+    auto nodeMap = CreateNodeMap(2);
+    for (auto& [_, node] : nodeMap) {
+        for (auto& [loc, numa] : node.numaInfos) {
+            (void)loc;
+            if (numa.socketId != 36) {
+                continue;
+            }
+            numa.hugepage_pool_bytes = 5ULL * BYTE_1GB;
+            numa.freeSize = KB_1GB;
+        }
+    }
+    SetHugeNumaMemPoolZero(nodeMap);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["2"]);
+    SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["1"]);
+
+    auto& impl = SchedulerImpl::GetInstance();
+    ASSERT_EQ(impl.nodeInfo_->UpdateAllNumaMemInfo(nodeMap), UBSE_OK);
+
+    auto numa = impl.nodeInfo_->GetNumaInfo("2", 0);
+    ASSERT_NE(numa, nullptr);
+    EXPECT_EQ(numa->GetMemTotalSize(), 0u);
+    EXPECT_EQ(numa->GetMemFreeSize(), 0u);
+    EXPECT_EQ(numa->GetMemUsedSize(), 0u);
+    EXPECT_EQ(numa->GetAvailableLendSize(80), 0u);
 }
 
 // ==================== NUMA + 1Dfullmesh (LinkPortDownFilter) ====================

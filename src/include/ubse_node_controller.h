@@ -140,6 +140,7 @@ struct UbseNumaInfo {
     uint32_t free_hugepages_512M;         // 512M大页空闲总数
     uint32_t nr_hugepages_1G;             // 1G大页总数
     uint32_t free_hugepages_1G;           // 1G大页空闲总数
+    uint64_t hugepage_pool_bytes;         // NUMA上所有已配置规格大页池总字节数(枚举hstate), 单位byte
     uint64_t mempool_total;               // OBMM内存池总量, 单位byte
     uint64_t mempool_used;                // OBMM内存池已使用量, 单位byte
     uint64_t mempool_available_cleared;   // OBMM当前可用的已清零内存量, 单位byte

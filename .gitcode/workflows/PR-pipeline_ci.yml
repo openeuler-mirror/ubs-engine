@@ -44,7 +44,7 @@ jobs:
   Build_process_mem_compile:
     name: Build_process_mem_compile
     if: ${{ inputs.process_mem == true }}
-    runs-on: [self-hosted, ubse, arm, cpu=16]
+    runs-on: [self-hosted, ubse, arm, cpu=2]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
     timeout-minutes: 30
@@ -56,23 +56,17 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        run: | 
-            echo '[updates1]' >> /etc/yum.repos.d/openEuler.repo
-            echo 'name=local_base1' >> /etc/yum.repos.d/openEuler.repo
-            echo 'baseurl=https://eulermaker.openeuler.openatom.cn/api/ems2/repositories/BeiMing_openEuler2403_Next/openEuler%3A24.03-LTS-SP3/aarch64/' >> /etc/yum.repos.d/openEuler.repo
-            echo 'gpgcheck=0' >> /etc/yum.repos.d/openEuler.repo
-            echo 'enable=1' >> /etc/yum.repos.d/openEuler.repo
-            yum install -y ubs-comm-devel
+        uses: ./.gitcode/actions/install_ubs-comm
       - name: Build process_mem
         run: | 
             set -eux
             ls -al
             echo "inputs: ${{ inputs }}"
-            bash build.sh process_mem
+            bash build.sh process_mem -j 2
   UT_process_mem_ut:
     name: UT_process_mem_ut
     if: ${{ inputs.process_mem == true }}
-    runs-on: [self-hosted, ubse, arm, cpu=16]
+    runs-on: [self-hosted, ubse, arm, cpu=8]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
     timeout-minutes: 30
@@ -84,13 +78,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        run: | 
-            echo '[updates1]' >> /etc/yum.repos.d/openEuler.repo
-            echo 'name=local_base1' >> /etc/yum.repos.d/openEuler.repo
-            echo 'baseurl=https://eulermaker.openeuler.openatom.cn/api/ems2/repositories/BeiMing_openEuler2403_Next/openEuler%3A24.03-LTS-SP3/aarch64/' >> /etc/yum.repos.d/openEuler.repo
-            echo 'gpgcheck=0' >> /etc/yum.repos.d/openEuler.repo
-            echo 'enable=1' >> /etc/yum.repos.d/openEuler.repo
-            yum install -y ubs-comm-devel
+        uses: ./.gitcode/actions/install_ubs-comm
       - name: UT process_mem
         run: | 
             set -eux
@@ -99,7 +87,7 @@ jobs:
   Build_rmrs_compile:
     name: Build_rmrs_compile
     if: ${{ inputs.rmrs == true }}
-    runs-on: [self-hosted, ubse, arm, cpu=16]
+    runs-on: [self-hosted, ubse, arm, cpu=4]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
     timeout-minutes: 30
@@ -111,22 +99,16 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        run: | 
-            echo '[updates1]' >> /etc/yum.repos.d/openEuler.repo
-            echo 'name=local_base1' >> /etc/yum.repos.d/openEuler.repo
-            echo 'baseurl=https://eulermaker.openeuler.openatom.cn/api/ems2/repositories/BeiMing_openEuler2403_Next/openEuler%3A24.03-LTS-SP3/aarch64/' >> /etc/yum.repos.d/openEuler.repo
-            echo 'gpgcheck=0' >> /etc/yum.repos.d/openEuler.repo
-            echo 'enable=1' >> /etc/yum.repos.d/openEuler.repo
-            yum install -y ubs-comm-devel
+        uses: ./.gitcode/actions/install_ubs-comm
       - name: Build rmrs
         run: | 
             set -eux
             ls -al
-            bash build.sh mempooling
+            bash build.sh mempooling -j 4
   UT_rmrs_ut:
     name: UT_rmrs_ut
     if: ${{ inputs.rmrs == true }}
-    runs-on: [self-hosted, ubse, arm, cpu=16]
+    runs-on: [self-hosted, ubse, arm, cpu=8]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
     timeout-minutes: 30
@@ -138,13 +120,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        run: | 
-            echo '[updates1]' >> /etc/yum.repos.d/openEuler.repo
-            echo 'name=local_base1' >> /etc/yum.repos.d/openEuler.repo
-            echo 'baseurl=https://eulermaker.openeuler.openatom.cn/api/ems2/repositories/BeiMing_openEuler2403_Next/openEuler%3A24.03-LTS-SP3/aarch64/' >> /etc/yum.repos.d/openEuler.repo
-            echo 'gpgcheck=0' >> /etc/yum.repos.d/openEuler.repo
-            echo 'enable=1' >> /etc/yum.repos.d/openEuler.repo
-            yum install -y ubs-comm-devel
+        uses: ./.gitcode/actions/install_ubs-comm
       - name: UT rmrs
         run: | 
             set -eux
@@ -153,7 +129,7 @@ jobs:
   Build_ubs_engine_compile:
     name: Build_ubs_engine_compile
     if: ${{ inputs.ubs_engine == true || inputs.ubs_engine_src == true || inputs.ubs_engine_test == true }}
-    runs-on: [self-hosted, ubse, arm, cpu=16]
+    runs-on: [self-hosted, ubse, arm, cpu=8]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
     timeout-minutes: 30
@@ -165,20 +141,14 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        run: | 
-            echo '[updates1]' >> /etc/yum.repos.d/openEuler.repo
-            echo 'name=local_base1' >> /etc/yum.repos.d/openEuler.repo
-            echo 'baseurl=https://eulermaker.openeuler.openatom.cn/api/ems2/repositories/BeiMing_openEuler2403_Next/openEuler%3A24.03-LTS-SP3/aarch64/' >> /etc/yum.repos.d/openEuler.repo
-            echo 'gpgcheck=0' >> /etc/yum.repos.d/openEuler.repo
-            echo 'enable=1' >> /etc/yum.repos.d/openEuler.repo
-            yum install -y ubs-comm-devel
+        uses: ./.gitcode/actions/install_ubs-comm
       - name: Build ubs-engine
         run: | 
             set -eux
             ls -al
-            bash build.sh ubse
-            bash build.sh ubsectl
-            bash build.sh ubse_sdk
+            bash build.sh ubse -j 8
+            bash build.sh ubsectl -j 8
+            bash build.sh ubse_sdk -j 8
   UT_ubs_engine_ut:
     name: UT_ubs_engine_ut
     if: ${{ inputs.ubs_engine == true || inputs.ubs_engine_src == true || inputs.ubs_engine_test == true }}
@@ -194,13 +164,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        run: | 
-            echo '[updates1]' >> /etc/yum.repos.d/openEuler.repo
-            echo 'name=local_base1' >> /etc/yum.repos.d/openEuler.repo
-            echo 'baseurl=https://eulermaker.openeuler.openatom.cn/api/ems2/repositories/BeiMing_openEuler2403_Next/openEuler%3A24.03-LTS-SP3/aarch64/' >> /etc/yum.repos.d/openEuler.repo
-            echo 'gpgcheck=0' >> /etc/yum.repos.d/openEuler.repo
-            echo 'enable=1' >> /etc/yum.repos.d/openEuler.repo
-            yum install -y ubs-comm-devel
+        uses: ./.gitcode/actions/install_ubs-comm
       - name: UT ubs-engine
         run: | 
             set -eux
@@ -221,13 +185,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        run: | 
-            echo '[updates1]' >> /etc/yum.repos.d/openEuler.repo
-            echo 'name=local_base1' >> /etc/yum.repos.d/openEuler.repo
-            echo 'baseurl=https://eulermaker.openeuler.openatom.cn/api/ems2/repositories/BeiMing_openEuler2403_Next/openEuler%3A24.03-LTS-SP3/aarch64/' >> /etc/yum.repos.d/openEuler.repo
-            echo 'gpgcheck=0' >> /etc/yum.repos.d/openEuler.repo
-            echo 'enable=1' >> /etc/yum.repos.d/openEuler.repo
-            yum install -y ubs-comm-devel
+        uses: ./.gitcode/actions/install_ubs-comm
       - name: IT ubs-engine
         run: | 
             set -eux
@@ -236,7 +194,7 @@ jobs:
   Build_ucache_compile:
     name: Build_ucache_compile
     if: ${{ inputs.ucache == true }}
-    runs-on: [self-hosted, ubse, arm, cpu=16]
+    runs-on: [self-hosted, ubse, arm, cpu=2]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
     timeout-minutes: 30
@@ -248,22 +206,16 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        run: | 
-            echo '[updates1]' >> /etc/yum.repos.d/openEuler.repo
-            echo 'name=local_base1' >> /etc/yum.repos.d/openEuler.repo
-            echo 'baseurl=https://eulermaker.openeuler.openatom.cn/api/ems2/repositories/BeiMing_openEuler2403_Next/openEuler%3A24.03-LTS-SP3/aarch64/' >> /etc/yum.repos.d/openEuler.repo
-            echo 'gpgcheck=0' >> /etc/yum.repos.d/openEuler.repo
-            echo 'enable=1' >> /etc/yum.repos.d/openEuler.repo
-            yum install -y ubs-comm-devel
+        uses: ./.gitcode/actions/install_ubs-comm
       - name: Build ucache
         run: | 
             set -eux
             ls -al
-            bash build.sh ucache_plugin
+            bash build.sh ucache_plugin -j 2
   UT_ucache_ut:
     name: UT_ucache_ut
     if: ${{ inputs.ucache == true }}
-    runs-on: [self-hosted, ubse, arm, cpu=16]
+    runs-on: [self-hosted, ubse, arm, cpu=8]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
     timeout-minutes: 30
@@ -275,13 +227,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        run: | 
-            echo '[updates1]' >> /etc/yum.repos.d/openEuler.repo
-            echo 'name=local_base1' >> /etc/yum.repos.d/openEuler.repo
-            echo 'baseurl=https://eulermaker.openeuler.openatom.cn/api/ems2/repositories/BeiMing_openEuler2403_Next/openEuler%3A24.03-LTS-SP3/aarch64/' >> /etc/yum.repos.d/openEuler.repo
-            echo 'gpgcheck=0' >> /etc/yum.repos.d/openEuler.repo
-            echo 'enable=1' >> /etc/yum.repos.d/openEuler.repo
-            yum install -y ubs-comm-devel
+        uses: ./.gitcode/actions/install_ubs-comm
       - name: UT ucache
         run: | 
             set -eux
@@ -290,7 +236,7 @@ jobs:
   Build_virtagent_compile:
     name: Build_virtagent_compile
     if: ${{ inputs.virtagent == true }}
-    runs-on: [self-hosted, ubse, arm, cpu=16]
+    runs-on: [self-hosted, ubse, arm, cpu=2]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
     timeout-minutes: 30
@@ -302,22 +248,16 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        run: | 
-            echo '[updates1]' >> /etc/yum.repos.d/openEuler.repo
-            echo 'name=local_base1' >> /etc/yum.repos.d/openEuler.repo
-            echo 'baseurl=https://eulermaker.openeuler.openatom.cn/api/ems2/repositories/BeiMing_openEuler2403_Next/openEuler%3A24.03-LTS-SP3/aarch64/' >> /etc/yum.repos.d/openEuler.repo
-            echo 'gpgcheck=0' >> /etc/yum.repos.d/openEuler.repo
-            echo 'enable=1' >> /etc/yum.repos.d/openEuler.repo
-            yum install -y ubs-comm-devel
+        uses: ./.gitcode/actions/install_ubs-comm
       - name: Build virtagent
         run: | 
             set -eux
             ls -al
-            bash build.sh virtagent
+            bash build.sh virtagent -j 2
   UT_virtagent_ut:
     name: UT_virtagent_ut
     if: ${{ inputs.virtagent == true }}
-    runs-on: [self-hosted, ubse, arm, cpu=16]
+    runs-on: [self-hosted, ubse, arm, cpu=8]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
     timeout-minutes: 30
@@ -329,13 +269,7 @@ jobs:
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
-        run: | 
-            echo '[updates1]' >> /etc/yum.repos.d/openEuler.repo
-            echo 'name=local_base1' >> /etc/yum.repos.d/openEuler.repo
-            echo 'baseurl=https://eulermaker.openeuler.openatom.cn/api/ems2/repositories/BeiMing_openEuler2403_Next/openEuler%3A24.03-LTS-SP3/aarch64/' >> /etc/yum.repos.d/openEuler.repo
-            echo 'gpgcheck=0' >> /etc/yum.repos.d/openEuler.repo
-            echo 'enable=1' >> /etc/yum.repos.d/openEuler.repo
-            yum install -y ubs-comm-devel
+        uses: ./.gitcode/actions/install_ubs-comm
       - name: UT virtagent
         run: | 
             set -eux
