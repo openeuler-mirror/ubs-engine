@@ -231,6 +231,71 @@ TEST_F(TestPidFaultDecisionNoLoop, MakeDecisions_ShrinkEmptySelection_NoVirtualA
     EXPECT_TRUE(executePlans[0].tasks.empty());
 }
 
+// ==================== buddy基页池扣除大页池（镜像调度器HandleDefault） ====================
+
+class TestPidFaultDecisionHugePagePool : public ::testing::Test {
+public:
+    void SetUp() override {}
+    void TearDown() override
+    {
+        GlobalMockObject::verify();
+    }
+};
+
+/*
+ * 用例描述：buddy基页场景NUMA存在大页池时，容量快照基页池应先扣大页池再折算水线
+ * 前置条件：node3总16GB全空闲、大页池4GB；node4同规格无大页池；高水位92，blockSize默认128MB
+ * 预期：node3基页池=12GB，可借出=floor(12GB×92%/128MB)×128MB=88块=11GB；
+ *       node4不扣除=floor(16GB×92%/128MB)×128MB=117块=14.625GB
+ */
+TEST_F(TestPidFaultDecisionHugePagePool, SnapshotDeductsHugePagePoolFromBuddyBase)
+{
+    constexpr uint64_t GB = 1024ULL * 1024 * 1024;
+    auto nodeWithPool = MakeWorkingNode("node3", 16ULL * 1024 * 1024);
+    nodeWithPool.numaInfos.begin()->second.hugepage_pool_bytes = 4 * GB;
+    gMockNodeMap = {{"node3", nodeWithPool}, {"node4", MakeWorkingNode("node4", 16ULL * 1024 * 1024)}};
+    gMockNumaList.clear();
+    MockDecisionDeps();
+
+    PidFaultDecision decision;
+    std::vector<LenderNumaCapacity> snapshot;
+    ASSERT_EQ(decision.BuildClusterCapacitySnapshot("node0", {}, snapshot), MEM_POOLING_OK);
+    ASSERT_EQ(snapshot.size(), 2U);
+    uint64_t lendableWithPool = 0;
+    uint64_t lendableNoPool = 0;
+    for (const auto& cap : snapshot) {
+        if (cap.nodeId == "node3") {
+            lendableWithPool = cap.lendableKB;
+        } else {
+            lendableNoPool = cap.lendableKB;
+        }
+    }
+    // 12GB×92%=11.04GB → 按128MB向下对齐88块 = 11GB
+    EXPECT_EQ(lendableWithPool, 11ULL * 1024 * 1024);
+    // 16GB×92%=14.72GB → 按128MB向下对齐117块 = 14976MB
+    EXPECT_EQ(lendableNoPool, 15335424ULL);
+    EXPECT_LT(lendableWithPool, lendableNoPool);
+}
+
+/*
+ * 用例描述：大页池等于MemTotal（边界），基页池钳0
+ * 预期：该NUMA无可借出容量被快照跳过，快照为空，无下溢
+ */
+TEST_F(TestPidFaultDecisionHugePagePool, SnapshotClampsBaseToZeroWhenPoolCoversMemTotal)
+{
+    constexpr uint64_t GB = 1024ULL * 1024 * 1024;
+    auto node = MakeWorkingNode("node3", 16ULL * 1024 * 1024);
+    node.numaInfos.begin()->second.hugepage_pool_bytes = 16 * GB;
+    gMockNodeMap = {{"node3", node}};
+    gMockNumaList.clear();
+    MockDecisionDeps();
+
+    PidFaultDecision decision;
+    std::vector<LenderNumaCapacity> snapshot;
+    ASSERT_EQ(decision.BuildClusterCapacitySnapshot("node0", {}, snapshot), MEM_POOLING_OK);
+    EXPECT_TRUE(snapshot.empty());
+}
+
 // 需求低于4MB下限时按实际将借量4MB做容量门槛: 余量不足4MB的numa不可承接
 TEST_F(TestPidFaultDecisionMinBorrowSize, BestFitRejectWhenLendableBelowMinBorrowSize)
 {
