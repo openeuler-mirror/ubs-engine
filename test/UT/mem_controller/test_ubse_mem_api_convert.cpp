@@ -1074,6 +1074,59 @@ TEST_F(TestUbseMemApiConvert, UbseMemNumaCreateLenderReqUnpackSuccess)
     SafeDeleteArray(buffer.buffer);
 }
 
+TEST_F(TestUbseMemApiConvert, UbseMemNumaCreateLenderReqUnpackKeepsSlotOnlyLender)
+{
+    // 未指定numa的lender也应保留(节点约束不丢失), 与FD解包及helper路径一致
+    UbseIpcMessage buffer{};
+    ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq memNumaBorrowReq{};
+
+    buffer.length = UBS_MEM_MAX_NAME_LENGTH + sizeof(uint32_t) +
+                    2 * (sizeof(uint64_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t));
+    buffer.buffer = new (std::nothrow) uint8_t[buffer.length];
+
+    uint8_t* ptr = buffer.buffer;
+    const char* name = "test_numa";
+    uint32_t nameLen = strlen(name);
+    memcpy_s(ptr, buffer.length - (ptr - buffer.buffer), &nameLen, sizeof(uint32_t));
+    ptr += sizeof(uint32_t);
+    memcpy_s(ptr, buffer.length - (ptr - buffer.buffer), name, nameLen);
+    ptr += nameLen;
+    uint32_t lenderCnt = 2;
+    memcpy_s(ptr, buffer.length - (ptr - buffer.buffer), &lenderCnt, sizeof(uint32_t));
+    ptr += sizeof(uint32_t);
+
+    // lender1: 未指定numa(slot-only); lender2: 指定numa
+    for (int i = 0; i < lenderCnt; ++i) {
+        uint32_t slotId = 1;
+        uint32_t socketId = 123;
+        uint64_t lenderSize = 1024;
+        uint32_t numaId = (i == 0) ? UINT32_MAX : 1;
+        uint32_t portId = 456;
+        memcpy_s(ptr, buffer.length - (ptr - buffer.buffer), &lenderSize, sizeof(uint64_t));
+        ptr += sizeof(uint64_t);
+        memcpy_s(ptr, buffer.length - (ptr - buffer.buffer), &slotId, sizeof(uint32_t));
+        ptr += sizeof(uint32_t);
+        memcpy_s(ptr, buffer.length - (ptr - buffer.buffer), &socketId, sizeof(uint32_t));
+        ptr += sizeof(uint32_t);
+        memcpy_s(ptr, buffer.length - (ptr - buffer.buffer), &numaId, sizeof(uint32_t));
+        ptr += sizeof(uint32_t);
+        memcpy_s(ptr, buffer.length - (ptr - buffer.buffer), &portId, sizeof(uint32_t));
+        ptr += sizeof(uint32_t);
+    }
+
+    EXPECT_EQ(UbseMemNumaCreateLenderReqUnpack(buffer, memNumaBorrowReq), UBSE_OK);
+    EXPECT_EQ(memNumaBorrowReq.lenderLocs.size(), 2);
+    EXPECT_EQ(memNumaBorrowReq.lenderSizes.size(), 2);
+    EXPECT_EQ(memNumaBorrowReq.lenderLocs[0].nodeId, "1");
+    EXPECT_EQ(memNumaBorrowReq.lenderLocs[0].numaId, UINT32_MAX); // slot-only条目保留
+    EXPECT_EQ(memNumaBorrowReq.lenderLocs[1].numaId, 1u);
+    EXPECT_EQ(memNumaBorrowReq.linkInfo.lenderPort, 456); // portId进入linkInfo
+    EXPECT_EQ(memNumaBorrowReq.linkInfo.lenderSocketId, 123);
+    EXPECT_EQ(memNumaBorrowReq.size, 2048);
+
+    SafeDeleteArray(buffer.buffer);
+}
+
 TEST_F(TestUbseMemApiConvert, UbseMemNumaCreateWithCandidateReqUnpackSuccess)
 {
     // 模拟一个有效的请求缓冲区

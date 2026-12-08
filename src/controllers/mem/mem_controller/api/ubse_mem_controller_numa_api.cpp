@@ -278,6 +278,9 @@ bool ValidSocketAndNumaIdParams(const UbseMemNumaBorrowReq& req)
     std::string lenderNodeId = req.lenderLocs[0].nodeId;
     auto nodeInfo = UbseNodeController::GetInstance().GetNodeById(lenderNodeId);
     for (const auto& lenderLoc : req.lenderLocs) {
+        if (lenderLoc.numaId == UINT32_MAX) {
+            continue; // 未指定numa的lender仅约束节点, 不校验numa-socket一致性
+        }
         bool found = false;
         for (const auto& [location, info] : nodeInfo.numaInfos) {
             if (lenderLoc.numaId == location.numaId && location.nodeId == lenderLoc.nodeId &&

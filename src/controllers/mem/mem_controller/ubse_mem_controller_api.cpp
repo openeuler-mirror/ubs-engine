@@ -383,6 +383,10 @@ uint32_t GetCnaInfoForNumaBorrow(const std::string& exportNodeId, const std::str
         result.found) {
         dcna = result.dcna;
         borrowPortId = result.borrowPortId;
+    } else if (importObj.req.linkInfo.lenderPort != INVALID_PORT_ID) {
+        // 指定端口不可用时硬失败, 与 SHM GetCnaInfoWhenImport 语义一致, 不做静默回退
+        UBSE_LOG_ERROR << "Specified port " << importObj.req.linkInfo.lenderPort << " not found";
+        return UBSE_ERROR;
     }
     for (auto& newObmmDesc : importObj.exportObmmInfo) {
         // mar_id为port_id除4。port 0-3对应mar_id 0，port 4-7对应mar_id 1, port 8对应mar_id 2

@@ -171,6 +171,16 @@ TEST_F(TestUbseMemControllerNumaApi, ValidSocketAndNumaIdParams)
     EXPECT_EQ(ret, UBSE_OK);
 }
 
+TEST_F(TestUbseMemControllerNumaApi, ValidSocketAndNumaIdParamsSkipsUnsetNumaLender)
+{
+    UbseMemNumaBorrowReq req;
+    req.linkInfo.lenderSocketId = 36;
+    ubse::adapter_plugins::mmi::UbseNumaLocation numaLocation{"2", UINT32_MAX}; // 未指定numa, 仅约束节点
+    req.lenderLocs.push_back(numaLocation);
+    auto ret = ValidSocketAndNumaIdParams(req);
+    EXPECT_TRUE(ret);
+}
+
 TEST_F(TestUbseMemControllerNumaApi, DealSendNumaUnExportObjFailed)
 {
     UbseMemOperationResp resp;
