@@ -1386,7 +1386,10 @@ ubse自动识别该接口调用方是否为资源管理者，只有管理者能�
 
 **附注 NOTES**
 
-暂无。
+除了 `UBS_SUCCESS` 外，以下返回值可以视为删除成功：
+
+- `UBS_ENGINE_ERR_UNIMPORT_SUCCESS` 表示 unimport 成功，unexport 失败，后续对账回收。
+- `UBS_ENGINE_ERR_NOT_EXIST` 表示借用关系不存在，无需重复删除。
 
 **样例 EXAMPLES**
 
@@ -1947,7 +1950,10 @@ ubse自动识别该接口调用方是否为资源管理者，只有管理者能�
 
 **附注 NOTES**
 
-暂无。
+除了 `UBS_SUCCESS` 外，以下返回值可以视为删除成功：
+
+- `UBS_ENGINE_ERR_UNIMPORT_SUCCESS` 表示 unimport 成功，unexport 失败，后续对账回收。
+- `UBS_ENGINE_ERR_NOT_EXIST` 表示借用关系不存在，无需重复删除。
 
 **样例 EXAMPLES**
 
@@ -2815,7 +2821,9 @@ int32_t ubs_mem_shm_delete(const char *name);
 
 **附注 NOTES**
 
-暂无。
+除了 `UBS_SUCCESS` 外，以下返回值可以视为删除成功：
+
+- `UBS_ENGINE_ERR_NOT_EXIST` 表示借用关系不存在，无需重复删除。
 
 **样例 EXAMPLES**
 
@@ -7098,7 +7106,11 @@ UbseResult UbseMemNumaDelete(const std::string &name, const UbseMemBorrower &bor
 **返回值:**
 
 - `UBSE_OK`: 成功
-- 其他: 失败，详见 `ubse_error.h`
+- 其他：失败，详见 `ubse_error.h`
+
+> 备注：除了 `UBSE_OK` 外，以下返回值可以视为归还成功
+> - `UBSE_ERR_UNIMPORT_SUCCESS` 表示 unimport 成功，unexport 失败，后续对账回收。
+> - `UBSE_ERR_NOT_EXIST` 表示借用关系不存在。
 
 ---
 
@@ -7143,6 +7155,9 @@ UbseResult UbseMemAddrDelete(const std::string &name, const UbseMemBorrower &bor
 - `UBSE_OK`: 成功
 - 其他: 失败，详见 `ubse_error.h`
 
+> 备注：除了 `UBSE_OK` 外，以下返回值可以视为归还成功
+> - `UBSE_ERR_UNIMPORT_SUCCESS` 表示 unimport 成功，unexport 失败，后续对账回收。
+> - `UBSE_ERR_NOT_EXIST` 表示借用关系不存在。
 ---
 
 #### `UbseMemDebtCircleCheck`
