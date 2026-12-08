@@ -21,6 +21,7 @@
 #include "ubse_thread_pool_module.h"
 
 namespace ubse::mem::controller {
+
 using ubse::common::def::UbseResult;
 using ubse::task_executor::UbseTaskExecutorPtr;
 

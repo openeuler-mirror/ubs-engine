@@ -841,6 +841,27 @@ uint32_t NumaImportRunningHandler(UbseMemOperationResp& resp, UbseMemNumaBorrowI
     return UBSE_OK;
 }
 
+static void RegisterSuccessfulNumaImport(UbseMemNumaBorrowImportObj& importObj)
+{
+    if (importObj.status.importResults.empty()) {
+        NumaImportUpdateState(importObj, UBSE_MEM_IMPORT_SUCCESS);
+        return;
+    }
+    importObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
+    const auto numaId = importObj.status.importResults.front().numaId;
+    auto nodeMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowImportObj>().GetOrCreateNodeMap(
+        importObj.req.importNodeId);
+    bool first = nodeMap->PutAndCheckFirst(
+        importObj.req.name, std::make_shared<UbseMemNumaBorrowImportObj>(importObj), [numaId](const auto& existing) {
+            return existing.status.state != UBSE_MEM_IMPORT_DESTROYED &&
+                   std::any_of(existing.status.importResults.begin(), existing.status.importResults.end(),
+                               [numaId](const auto& result) { return result.numaId == numaId; });
+        });
+    if (first && AgentModifyRemoteNumaStatus({{numaId, static_cast<int>(RemoteNumaStatus::AVAILABLE)}}) != UBSE_OK) {
+        UBSE_LOG_ERROR << "Failed to enqueue initial remote NUMA status, numaId=" << numaId;
+    }
+}
+
 uint32_t NumaImportRunningAgentCallback(UbseMemOperationResp& resp, UbseMemNumaBorrowImportObj& importObj,
                                         const std::string& name, const std::string& requestNodeId)
 {
@@ -855,7 +876,7 @@ uint32_t NumaImportRunningAgentCallback(UbseMemOperationResp& resp, UbseMemNumaB
         importObj.errorCode = res;
         importObj.status.state = ubse::adapter_plugins::mmi::UBSE_MEM_IMPORT_DESTROYED;
     } else {
-        NumaImportUpdateState(importObj, UBSE_MEM_IMPORT_SUCCESS);
+        RegisterSuccessfulNumaImport(importObj);
     }
     auto ret = SendNumaImportObj(importObj, false);
     if (ret != UBSE_OK) {

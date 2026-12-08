@@ -18,6 +18,26 @@
 
 namespace ubse::mem::controller::debt::ut {
 
+TEST_F(TestUbseMemDebtLedger, ConcurrentRegistrationDetectsFirstUseOnce)
+{
+    UbseMemNodeDebtMap<int> map;
+    std::atomic<int> firstCount{0};
+    auto registerImport = [&](const std::string& name) {
+        if (map.PutAndCheckFirst(name, std::make_shared<int>(12), [](int id) { return id == 12; })) {
+            ++firstCount;
+        }
+    };
+    std::thread first(registerImport, "a");
+    std::thread second(registerImport, "b");
+    first.join();
+    second.join();
+    EXPECT_EQ(firstCount.load(), 1);
+    map.Remove("a");
+    map.Remove("b");
+    registerImport("c");
+    EXPECT_EQ(firstCount.load(), 2);
+}
+
 void TestUbseMemDebtLedger::SetUp()
 {
     Test::SetUp();

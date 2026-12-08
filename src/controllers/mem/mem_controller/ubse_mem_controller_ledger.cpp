@@ -2893,50 +2893,62 @@ void MasterNotifyRemoteNumaStatus(const std::string& targetNodeId,
     }
 }
 
+static std::mutex g_criticalErrWriteMutex;
+
+static void WriteCriticalErr(int64_t numaId, int status)
+{
+    if (numaId < 0 || numaId > TOPOLOGY_MAX_TOTAL_NUMA) {
+        UBSE_LOG_ERROR << "Invalid numa id=" << numaId << ", status=" << status;
+        return;
+    }
+
+    // numa状态未知，不更改numa状态
+    if (status == static_cast<int>(RemoteNumaStatus::UNKNOWN)) {
+        return;
+    }
+
+    std::string criticalErrFilePath = CRITICAL_ERR_PATH_PREFIX + std::to_string(numaId) + CRITICAL_ERR_FILE;
+
+    std::ofstream criticalErrFileStream(criticalErrFilePath, std::ios::out | std::ios::trunc);
+    if (!criticalErrFileStream.is_open()) {
+        UBSE_LOG_ERROR << "Failed to open critical_err file, numaId=" << numaId;
+        return;
+    }
+
+    std::string content = (status == static_cast<int>(RemoteNumaStatus::AVAILABLE)) ? "0" : "1";
+    UBSE_LOG_INFO << "Write numa status to critical_err file, numaId=" << numaId << ", status=" << status;
+
+    criticalErrFileStream << content;
+    criticalErrFileStream.close();
+
+    if (criticalErrFileStream.fail()) {
+        UBSE_LOG_ERROR << "Failed to write critical_err file, numaId=" << numaId;
+    }
+}
+
 UbseResult AgentModifyRemoteNumaStatus(const std::vector<std::pair<int64_t, int>>& numaStatus)
 {
-    auto resourceExecutor = GetExecutor("ubseMemController");
-    if (resourceExecutor == nullptr) {
-        UBSE_LOG_ERROR << "Failed to get ubseMemController";
+    // 单线程 FIFO 执行器，保证状态提交的先后顺序与写入顺序一致
+    auto statusExecutor = GetExecutor("ubseNumaStatusExecutor");
+    if (statusExecutor == nullptr) {
+        UBSE_LOG_ERROR << "Failed to get ubseNumaStatusExecutor";
         return UBSE_ERROR;
     }
 
-    resourceExecutor->Execute([numaStatus]() {
-        CapabilityGuard capsGuard({CAP_DAC_OVERRIDE});
-        if (!capsGuard.IsEnabled()) {
-            UBSE_LOG_ERROR << "Add CAP_DAC_OVERRIDE failed when write critical_err file";
-            return;
-        }
-        for (const auto& [numaId, status] : numaStatus) {
-            if (numaId < 0 || numaId > TOPOLOGY_MAX_TOTAL_NUMA) {
-                UBSE_LOG_ERROR << "Invalid numa id=" << numaId << ", status=" << status;
-                continue;
+    if (!statusExecutor->Execute([numaStatus]() {
+            CapabilityGuard capsGuard({CAP_DAC_OVERRIDE});
+            if (!capsGuard.IsEnabled()) {
+                UBSE_LOG_ERROR << "Add CAP_DAC_OVERRIDE failed when write critical_err file";
+                return;
             }
-
-            // numa状态未知，不更改numa状态
-            if (status == static_cast<int>(RemoteNumaStatus::UNKNOWN)) {
-                continue;
+            std::lock_guard lock(g_criticalErrWriteMutex);
+            for (const auto& [numaId, status] : numaStatus) {
+                WriteCriticalErr(numaId, status);
             }
-
-            std::string criticalErrFilePath = CRITICAL_ERR_PATH_PREFIX + std::to_string(numaId) + CRITICAL_ERR_FILE;
-
-            std::ofstream criticalErrFileStream(criticalErrFilePath, std::ios::out | std::ios::trunc);
-            if (!criticalErrFileStream.is_open()) {
-                UBSE_LOG_ERROR << "Failed to open critical_err file, numaId=" << numaId;
-                continue;
-            }
-
-            std::string content = (status == static_cast<int>(RemoteNumaStatus::AVAILABLE)) ? "0" : "1";
-            UBSE_LOG_INFO << "Write numa status to critical_err file, numaId=" << numaId << ", status=" << status;
-
-            criticalErrFileStream << content;
-            criticalErrFileStream.close();
-
-            if (criticalErrFileStream.fail()) {
-                UBSE_LOG_ERROR << "Failed to write critical_err file, numaId=" << numaId;
-            }
-        }
-    });
+        })) {
+        UBSE_LOG_ERROR << "Failed to enqueue remote NUMA status update";
+        return UBSE_ERROR;
+    }
     return UBSE_OK;
 }
 

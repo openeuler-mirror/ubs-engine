@@ -109,6 +109,11 @@ uint32_t CreateTaskExecutor()
         UBSE_LOG_ERROR << "Failed to create ubseSeiExecutor executor.";
         return UBSE_ERROR;
     }
+    ret = executorModule->Create("ubseNumaStatusExecutor", 1, 16); // 单线程保证 remote NUMA 状态按提交顺序写入
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "Failed to create ubseNumaStatusExecutor executor.";
+        return UBSE_ERROR;
+    }
     return UBSE_OK;
 }
 
