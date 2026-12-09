@@ -331,6 +331,7 @@ typedef struct {
     uint32_t numa_ids[UBS_TOPO_SOCKET_NUM][UBS_TOPO_NUMA_NUM]; // socket 下的 numa id 列表
     ubs_topo_ip_address_t ips[UBS_TOPO_IPADDR_NUM];        // IP 地址列表
     char host_name[HOST_NAME_MAX];                         // 主机名
+    uint16_t super_pod_id;                                 // 超节点ID
 } ubs_topo_node_t;
 ```
 
@@ -3686,6 +3687,7 @@ int32_t ubs_mem_shm_migrate(const char *name, uint32_t target_slot_id);
 | Error | Description |
 | --- | --- |
 | UBS\_ERR\_INVALID\_ARG | 参数无效（name 为空、格式或长度不合法，或 target_slot_id 超出范围） |
+| UBS\_ERR\_NOT\_SUPPORTED | 当前服务不支持共享内存迁移特性 |
 | UBS\_ERR\_OUT\_OF\_MEMORY | 内存不足 |
 | UBS\_ERR\_IPC\_CONNECTION\_FAILED | SDK 建立 IPC 连接失败 |
 | UBS\_ENGINE\_ERR\_AUTH\_FAILED | UBSE 服务端鉴权不通过 |
@@ -4028,7 +4030,8 @@ typedef struct {
 | Error                            | Description        |
 |----------------------------------|--------------------|
 | UBS_ERR_NULL_POINTER             | 空指针              |
-| UBS_ERR_NOT_SUPPORTED          | 当前服务不支持 URMA 特性 |
+| UBS_ERR_NOT_SUPPORTED            | 当前服务不支持 URMA 特性 |
+| UBS_ERR_NOT_EXIST                | 指定节点不在当前集群   |
 | UBS_ENGINE_ERR_CONNECTION_FAILED | 连接 UBSE 服务端失败    |
 | UBS_ENGINE_ERR_AUTH_FAILED       | UBSE 服务端鉴权不通过   |
 | UBS_ENGINE_ERR_TIMEOUT           | UBSE 服务端处理超时     |
@@ -4112,12 +4115,12 @@ uint32_t ubs_urma_dev_alloc(const char *name, ubs_urma_dev_info_t *dev_info);
 ```c
 #define UBS_URMA_NAME_MAX        32  // URMA 设备名称最大长度（含结束符）
 #define UBS_MAX_URMA_PATH_LENGTH 64  // URMA 路径最大长度（含结束符）
-#define UBS_FE_PATH_NUM          2   // FE 路径数量
+#define UBS_VFE_PATH_NUM         2   // VFE 路径数量
 
 typedef struct {
     char bonding_path[UBS_MAX_URMA_PATH_LENGTH];                // Bonding 路径
     char bonding_eid[UBS_MAX_URMA_PATH_LENGTH];                 // Bonding EID
-    char fe_path[UBS_FE_PATH_NUM][UBS_MAX_URMA_PATH_LENGTH];   // FE 路径数组
+    char vfe_path[UBS_VFE_PATH_NUM][UBS_MAX_URMA_PATH_LENGTH]; // VFE 路径数组
 } ubs_urma_dev_info_t;
 ```
 
@@ -4130,8 +4133,15 @@ typedef struct {
 | Error                            | Description        |
 |----------------------------------|--------------------|
 | UBS_ERR_NULL_POINTER             | 空指针              |
-| UBS_ERR_NOT_SUPPORTED          | 当前服务不支持 URMA 特性 |
+| UBS_ERR_NOT_SUPPORTED            | 当前服务不支持 URMA 特性 |
 | UBS_ENGINE_ERR_OUT_OF_RANGE      | name 参数超出范围     |
+| UBS_ENGINE_ERR_INVALID_PARAM     | URMA 设备名称格式非法  |
+| UBS_ENGINE_ERR_URMA_DEV_NAME_INVALID | URMA 设备名称无效  |
+| UBS_ENGINE_ERR_URMA_DEV_NOT_EXIST | URMA 设备在内存中不存在 |
+| UBS_ENGINE_ERR_URMA_DEV_NOT_INACTIVE | URMA 设备状态异常，无法分配 |
+| UBS_ENGINE_ERR_URMA_GET_NODE_INFO_FAILED | 查询节点信息失败 |
+| UBS_ENGINE_ERR_URMA_QUERY_PORTS_STATUS_FAILED | 查询端口状态失败 |
+| UBS_ENGINE_ERR_URMA_CREATE_DEV_FAILED | 创建 URMA 设备失败 |
 | UBS_ENGINE_ERR_NOT_EXIST         | URMA 设备不存在       |
 | UBS_ENGINE_ERR_CONNECTION_FAILED | 连接 UBSE 服务端失败    |
 | UBS_ENGINE_ERR_AUTH_FAILED       | UBSE 服务端鉴权不通过   |
@@ -4324,6 +4334,7 @@ typedef struct {
 
 | Error                            | Description        |
 |----------------------------------|--------------------|
+| UBS_ERR_NULL_POINTER             | 空指针                |
 | UBS_ENGINE_ERR_INVALID_PARAM     | 参数错误：count 不在 1-2 范围、优先级超过 1、带宽为 0、存在重复优先级 |
 | UBS_ENGINE_ERR_CONNECTION_FAILED | 连接 UBSE 服务端失败    |
 | UBS_ENGINE_ERR_AUTH_FAILED       | UBSE 服务端鉴权不通过   |
@@ -4537,6 +4548,7 @@ typedef struct {
 | UBS_ENGINE_ERR_CONNECTION_FAILED | 连接 UBSE 服务端失败    |
 | UBS_ENGINE_ERR_AUTH_FAILED       | UBSE 服务端鉴权不通过   |
 | UBS_ENGINE_ERR_TIMEOUT           | UBSE 服务端处理超时     |
+| UBS_ERR_NULL_POINTER             | 空指针                |
 | UBS_ENGINE_ERR_CONNECT_UBM_FAILED | 访问 UBM 接口失败 |
 | UBS_ENGINE_ERR_URMA_QOS_NOT_EXISTED | ETS QoS 模板未创建 |
 | UBS_ENGINE_ERR_INTERNAL          | UBSE 服务端内部错误     |
@@ -4626,7 +4638,8 @@ typedef enum {
     UBS_NPU = 2,
     UBS_NIC_PFE = 3,
     UBS_NIC_VFE = 4,
-    UBS_UBCTRL = 5
+    UBS_UBCTRL = 5,
+    UBS_P_IDEV = 6
 } ubs_device_type;
 
 typedef struct {
@@ -4636,6 +4649,7 @@ typedef struct {
     uint8_t die_id;
     uint16_t pf_id;
     uint16_t vf_id;
+    uint32_t eid; // P_IDEV设备的eid，取16字节EID的前4字节
 } ubs_ub_devices_type_t;
 
 typedef struct {
@@ -5284,7 +5298,6 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 | `UBSE_ERR_WAIT_UNEXPORT` | 等待 unexport 执行 |
 | `UBSE_ERR_ABNORMAL` | 删除导入失败，账本与实际状态不一致；原阶段为创建中或已存在时，若迁移已终态且同名资源需归还重建，也返回该值，此时按 ubs_mem_shm_migrate 的 1044 处理（detach/delete 后重建） |
 | `UBSE_MIGRATING` | 共享内存迁移中，详细进度通过 `migrate_get` 查询 |
-| `UBSE_END` | 类型转换边界值，不表示任何内存状态 |
 
 ---
 
@@ -5349,6 +5362,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 | `remoteNumaId` | `int64_t` | 远端 NUMA ID |
 | `uid` | `uid_t` | 发起借用方运行用户的 UID |
 | `username` | `std::string` | 发起借用方运行用户的名称 |
+| `state` | `UbseMemStage` | 内存状态，与 SDK `ubs_mem_stage` 口径一致 |
 
 ---
 
@@ -5364,6 +5378,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 | `size` | `uint64_t` | - | 总借用内存大小（字节） |
 | `usrInfo` | `uint8_t[UBSE_MAX_USR_INFO_LEN]` | - | 调用方私有数据 |
 | `remoteNumaId` | `int64_t` | `-1` | 远端 NUMA ID |
+| `state` | `UbseMemStage` | `UBSE_NOT_EXIST` | 内存状态，与 SDK `ubs_mem_stage` 口径一致 |
 
 ---
 
@@ -5377,6 +5392,7 @@ UBSE 内存控制器提供了一组用于管理内存借用关系的接口。这
 | `affinitySocketId` | `int` | 可选，亲和 socket ID，-1 表示无效 |
 | `uid` | `uid_t` | 发起借用方运行用户的 UID |
 | `username` | `std::string` | 发起借用方运行用户的名称 |
+| `samePlanePrefer` | `bool` | 是否同平面优先：`true` 表示同平面优先（传 `affinitySocketId` 但不严格过滤），`false` 表示同平面必须 |
 
 ---
 
