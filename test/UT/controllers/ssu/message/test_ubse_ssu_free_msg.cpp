@@ -45,7 +45,7 @@ TEST_F(TestUbseSsuFreeMsg, ReqRoundTrip)
     UbseSsuFreeReqMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &req = deserialized.GetSsuFreeRequest();
+    const auto& req = deserialized.GetSsuFreeRequest();
     EXPECT_EQ("req-001", req.requestId);
     EXPECT_EQ("node-1", req.requestNodeId);
     EXPECT_EQ("test_free", req.name);
@@ -80,7 +80,7 @@ TEST_F(TestUbseSsuFreeMsg, RespRoundTrip)
     UbseSsuFreeRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetSsuFreeResponse();
+    const auto& got = deserialized.GetSsuFreeResponse();
     EXPECT_EQ("resp-001", got.requestId);
     EXPECT_EQ(0, got.errorCode);
 }
@@ -101,7 +101,7 @@ TEST_F(TestUbseSsuFreeMsg, RespNonZeroError)
     UbseSsuFreeRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetSsuFreeResponse();
+    const auto& got = deserialized.GetSsuFreeResponse();
     EXPECT_EQ("resp-002", got.requestId);
     EXPECT_EQ(99, got.errorCode);
 }

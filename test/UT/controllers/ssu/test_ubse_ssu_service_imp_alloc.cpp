@@ -250,20 +250,20 @@ TEST_F(TestUbseSsuServiceImpAlloc, ExecuteAlloc_TenantIsolationImmediateWindow)
     SetupAllocMocks();
     auto identity = MakeIdentity();
 
-    auto reqA = MakeAllocReq("space_tenant_a", 2 * ONE_GIB, 1,
-                             UbseSsuLBAFormat::LBA_FORMAT_512, UbseSsuAllocStrategy::LINEAR, "tenant-a");
+    auto reqA = MakeAllocReq("space_tenant_a", 2 * ONE_GIB, 1, UbseSsuLBAFormat::LBA_FORMAT_512,
+                             UbseSsuAllocStrategy::LINEAR, "tenant-a");
     UbseSsuAllocResult resultA;
     EXPECT_EQ(service_.AllocSpace(reqA, identity, resultA), UBSE_OK);
 
     // 模拟立即到达的 tenant-b 分配：缓存未刷新，隔离必须由 UpdateDevNameSpaces 回写保证
-    auto reqB = MakeAllocReq("space_tenant_b", 2 * ONE_GIB, 1,
-                             UbseSsuLBAFormat::LBA_FORMAT_512, UbseSsuAllocStrategy::LINEAR, "tenant-b");
+    auto reqB = MakeAllocReq("space_tenant_b", 2 * ONE_GIB, 1, UbseSsuLBAFormat::LBA_FORMAT_512,
+                             UbseSsuAllocStrategy::LINEAR, "tenant-b");
     UbseSsuAllocResult resultB;
     EXPECT_EQ(service_.AllocSpace(reqB, identity, resultB), UBSE_SSU_ERROR_INSUFFICIENT_SPACE);
 
     // 同租户可继续在同一设备上分配
-    auto reqA2 = MakeAllocReq("space_tenant_a2", 2 * ONE_GIB, 1,
-                              UbseSsuLBAFormat::LBA_FORMAT_512, UbseSsuAllocStrategy::LINEAR, "tenant-a");
+    auto reqA2 = MakeAllocReq("space_tenant_a2", 2 * ONE_GIB, 1, UbseSsuLBAFormat::LBA_FORMAT_512,
+                              UbseSsuAllocStrategy::LINEAR, "tenant-a");
     UbseSsuAllocResult resultA2;
     EXPECT_EQ(service_.AllocSpace(reqA2, identity, resultA2), UBSE_OK);
 }

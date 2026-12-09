@@ -15,19 +15,19 @@
 
 namespace ubse::ssu::service {
 // 添加预扣除容量, 用于创建ns成功时记录预扣除容量
-void UbseSsuReservationMgr::AddReserveSpace(const std::vector<std::pair<std::string, uint64_t>> &eidBytesList)
+void UbseSsuReservationMgr::AddReserveSpace(const std::vector<std::pair<std::string, uint64_t>>& eidBytesList)
 {
     std::lock_guard<std::mutex> lock(mtx_);
-    for (const auto &[eid, bytes] : eidBytesList) {
+    for (const auto& [eid, bytes] : eidBytesList) {
         reservedBytes_[eid] += bytes;
     }
 }
 
 // 释放预扣除容量, 用于创建ns失败时回滚预扣除容量
-void UbseSsuReservationMgr::ReleaseReservation(const std::vector<std::pair<std::string, uint64_t>> &eidBytesList)
+void UbseSsuReservationMgr::ReleaseReservation(const std::vector<std::pair<std::string, uint64_t>>& eidBytesList)
 {
     std::lock_guard<std::mutex> lock(mtx_);
-    for (const auto &[eid, bytes] : eidBytesList) {
+    for (const auto& [eid, bytes] : eidBytesList) {
         auto it = reservedBytes_.find(eid);
         if (it != reservedBytes_.end()) {
             if (bytes >= it->second) {
@@ -40,16 +40,16 @@ void UbseSsuReservationMgr::ReleaseReservation(const std::vector<std::pair<std::
 }
 
 // 添加预释放容量, 用于删除ns成功时记录预释放容量
-void UbseSsuReservationMgr::AddReleasedSpace(const std::vector<std::pair<std::string, uint64_t>> &eidBytesList)
+void UbseSsuReservationMgr::AddReleasedSpace(const std::vector<std::pair<std::string, uint64_t>>& eidBytesList)
 {
     std::lock_guard<std::mutex> lock(mtx_);
-    for (const auto &[eid, bytes] : eidBytesList) {
+    for (const auto& [eid, bytes] : eidBytesList) {
         releasedBytes_[eid] += bytes;
     }
 }
 
 // 获取指定eid设备的预扣除和预释放的调整量，正值表示净预扣除，负值表示净预释放
-int64_t UbseSsuReservationMgr::GetPendingAdjustment(const std::string &eid) const
+int64_t UbseSsuReservationMgr::GetPendingAdjustment(const std::string& eid) const
 {
     std::lock_guard<std::mutex> lock(mtx_);
     int64_t adjustment = 0;

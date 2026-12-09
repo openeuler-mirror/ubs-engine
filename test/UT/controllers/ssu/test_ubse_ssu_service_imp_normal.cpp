@@ -10,7 +10,6 @@
  * See the Mulan PSL v2 for more details.
  */
 
-
 #include <atomic>
 #include <cstring>
 #include <string>
@@ -192,8 +191,7 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_PartialFail)
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_RecordNotFound)
 {
     std::vector<std::string> nsDevPaths;
-    EXPECT_EQ(service_.AttachSpace(MakeSpaceReq("test_attach_not_found"), nsDevPaths),
-              UBSE_SSU_ERROR_SPACE_NOT_FOUND);
+    EXPECT_EQ(service_.AttachSpace(MakeSpaceReq("test_attach_not_found"), nsDevPaths), UBSE_SSU_ERROR_SPACE_NOT_FOUND);
 }
 
 /*
@@ -211,7 +209,7 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_AccessDenied)
     result.nameSpaceList.push_back(UbseSsuServiceImpTestBase::MakeNameSpaceInfo(ns1));
     PutLedgerEntry("test_attach_denied", UbseSsuNsState::CREATED, result);
 
-    g_attachFailAfter.store(0);  // 1st call fails
+    g_attachFailAfter.store(0); // 1st call fails
     g_attachFailRet.store(SSU_ERR_UNAUTHORIZED);
 
     auto identity = MakeIdentity();
@@ -275,8 +273,7 @@ TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_NotAttached_Created)
     result.nameSpaceList.push_back(UbseSsuServiceImpTestBase::MakeNameSpaceInfo(ns1));
     PutLedgerEntry("test_detach_created", UbseSsuNsState::CREATED, result);
 
-    EXPECT_EQ(service_.DetachSpace(MakeSpaceReq("test_detach_created", "", MakeIdentity())),
-              UBSE_ERR_NO_NEED_DETACH);
+    EXPECT_EQ(service_.DetachSpace(MakeSpaceReq("test_detach_created", "", MakeIdentity())), UBSE_ERR_NO_NEED_DETACH);
 }
 
 /*
@@ -294,8 +291,7 @@ TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_NotAttached_Other)
     result.nameSpaceList.push_back(UbseSsuServiceImpTestBase::MakeNameSpaceInfo(ns1));
     PutLedgerEntry("test_detach_idle", UbseSsuNsState::IDLE, result, {"master_node_1"});
 
-    EXPECT_EQ(service_.DetachSpace(MakeSpaceReq("test_detach_idle", "", MakeIdentity())),
-              UBSE_SSU_ERROR_STATE_INVALID);
+    EXPECT_EQ(service_.DetachSpace(MakeSpaceReq("test_detach_idle", "", MakeIdentity())), UBSE_SSU_ERROR_STATE_INVALID);
 }
 
 /*
@@ -403,12 +399,11 @@ TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_AccessDenied)
     result.nameSpaceList.push_back(UbseSsuServiceImpTestBase::MakeNameSpaceInfo(ns1));
     PutLedgerEntry("test_detach_denied", UbseSsuNsState::ATTACHED, result, {"master_node_1"});
 
-    g_detachFailAfter.store(0);  // 1st call fails
+    g_detachFailAfter.store(0); // 1st call fails
     g_detachFailRet.store(SSU_ERR_UNAUTHORIZED);
 
     auto identity = MakeIdentity();
-    EXPECT_EQ(service_.DetachSpace(MakeSpaceReq("test_detach_denied", "", identity)),
-              UBSE_ERR_ACCESS_DENIED);
+    EXPECT_EQ(service_.DetachSpace(MakeSpaceReq("test_detach_denied", "", identity)), UBSE_ERR_ACCESS_DENIED);
 
     // Verify ledger state remains ATTACHED
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_detach_denied");
@@ -434,12 +429,11 @@ TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_PartialAccessDenied)
     result.nameSpaceList.push_back(UbseSsuServiceImpTestBase::MakeNameSpaceInfo(ns2));
     PutLedgerEntry("test_detach_partial_denied", UbseSsuNsState::ATTACHED, result, {"master_node_1"});
 
-    g_detachFailAfter.store(1);  // 2nd call fails
+    g_detachFailAfter.store(1); // 2nd call fails
     g_detachFailRet.store(SSU_ERR_UNAUTHORIZED);
 
     auto identity = MakeIdentity();
-    EXPECT_EQ(service_.DetachSpace(MakeSpaceReq("test_detach_partial_denied", "", identity)),
-              UBSE_ERR_ACCESS_DENIED);
+    EXPECT_EQ(service_.DetachSpace(MakeSpaceReq("test_detach_partial_denied", "", identity)), UBSE_ERR_ACCESS_DENIED);
 
     // Verify ledger state remains ATTACHED
     auto entry = UbseSsuDebtLedger::GetInstance().Get("test_detach_partial_denied");
@@ -740,8 +734,7 @@ TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Agent_VerifyEndpointNull)
     MOCKER(&UbseRpcEndpointFactory::GetRpcEndpoint).reset();
     MOCKER(&UbseRpcEndpointFactory::GetRpcEndpoint).stubs().will(returnValue(std::shared_ptr<UbseRpcEndpoint>()));
 
-    EXPECT_EQ(service_.DetachSpace(MakeSpaceReq("test_detach_agent_endpoint_null")),
-              UBSE_SSU_ERROR_RPC_SEND_FAILED);
+    EXPECT_EQ(service_.DetachSpace(MakeSpaceReq("test_detach_agent_endpoint_null")), UBSE_SSU_ERROR_RPC_SEND_FAILED);
 }
 
 /*

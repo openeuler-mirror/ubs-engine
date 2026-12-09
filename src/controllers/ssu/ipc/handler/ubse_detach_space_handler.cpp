@@ -9,17 +9,17 @@
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
  */
-#include "ubse_error.h"
 #include "ubse_detach_space_handler.h"
+#include "ubse_error.h"
 #include "ubse_logger.h"
-#include "../message/ubse_ssu_handler_message.h"
 #include "../../ubse_ssu_utils.h"
+#include "../message/ubse_ssu_handler_message.h"
 namespace ubse::ssu::ipc {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::plugin::service::ssu;
 using namespace common::def;
 
-UbseResult UbseDetachSpaceHandler::Pack(api::server::UbseIpcMessage &response)
+UbseResult UbseDetachSpaceHandler::Pack(api::server::UbseIpcMessage& response)
 {
     return UBSE_OK;
 }
@@ -43,8 +43,9 @@ UbseResult UbseDetachSpaceHandler::Handle()
 
 void UbseDetachSpaceHandler::LogRequest()
 {
-    UBSE_LOG_DEBUG << "DetachSpace req: name=" << req.name << ", nqn=" << utils::MaskNqn(req.nqn) << ", srcEid=" << req.srcEid
-                   << ", identity.userName=" << req.identity.userName << ", identity.uid=" << req.identity.uid;
+    UBSE_LOG_DEBUG << "DetachSpace req: name=" << req.name << ", nqn=" << utils::MaskNqn(req.nqn)
+                   << ", srcEid=" << req.srcEid << ", identity.userName=" << req.identity.userName
+                   << ", identity.uid=" << req.identity.uid;
 }
 
 UbseResult UbseDetachSpaceHandler::Unpack()

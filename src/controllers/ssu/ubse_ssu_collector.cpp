@@ -30,7 +30,7 @@ using namespace ubse::timer;
 UBSE_DEFINE_THIS_MODULE("ubse");
 
 constexpr uint32_t DEVICE_COLLECT_INTERVAL_SECONDS = 30;
-constexpr const char *DEVICE_COLLECT_TIMER_NAME = "SsuDeviceCollector";
+constexpr const char* DEVICE_COLLECT_TIMER_NAME = "SsuDeviceCollector";
 
 // 启动设备收集器，注册定时器，用于定期更新设备状态
 uint32_t UbseSsuCollector::Start()
@@ -106,12 +106,12 @@ uint32_t UbseSsuCollector::CollectDeviceList()
     }
     std::unordered_map<std::string, UbseSsuDevInfoPtr> newMap;
     newMap.reserve(devList.size());
-    for (auto &dev : devList) {
+    for (auto& dev : devList) {
         std::string eid = dev.subSystem.eid;
         // 拷贝而非move：devList随后还要传给onCollectSuccess_回调（周期增量对账消费）
         newMap[eid] = std::make_shared<const UbseSsuDevInfo>(dev);
     }
-    
+
     {
         std::unique_lock<std::shared_mutex> lock(devListCacheMtx_);
         // 当采集到空列表时，且缓存不为空时，保持缓存不变
@@ -159,7 +159,7 @@ std::vector<UbseSsuDevInfo> UbseSsuCollector::GetCachedDevList()
     std::shared_lock<std::shared_mutex> lock(devListCacheMtx_);
     std::vector<UbseSsuDevInfo> result;
     result.reserve(cachedDevMap_.size());
-    for (const auto &[_, devPtr] : cachedDevMap_) {
+    for (const auto& [_, devPtr] : cachedDevMap_) {
         result.push_back(*devPtr);
     }
     return result;
@@ -172,7 +172,7 @@ std::vector<UbseSsuDevInfo> UbseSsuCollector::GetDevListWithReservations()
     std::shared_lock<std::shared_mutex> lock(devListCacheMtx_);
     std::vector<UbseSsuDevInfo> result;
     result.reserve(cachedDevMap_.size());
-    for (const auto &[_, devPtr] : cachedDevMap_) {
+    for (const auto& [_, devPtr] : cachedDevMap_) {
         UbseSsuDevInfo dev = *devPtr;
         int64_t adjustment = reservationMgr_.GetPendingAdjustment(dev.subSystem.eid);
         if (adjustment >= 0) {
@@ -191,20 +191,19 @@ std::vector<UbseSsuDevInfo> UbseSsuCollector::GetDevListWithReservations()
 // 容量维度由reservationMgr_预留覆盖至下次采集（采集后硬件usedBytes接管并Clear预留），
 // 此处叠加usedBytes会与预留双算导致可用容量偏小。
 // 周期采集可能已抢先拿到新NS，按namespaceId判重避免重复插入。
-void UbseSsuCollector::UpdateDevNameSpaces(const std::vector<UbseSsuDevNameSpace> &nsList)
+void UbseSsuCollector::UpdateDevNameSpaces(const std::vector<UbseSsuDevNameSpace>& nsList)
 {
     std::unique_lock<std::shared_mutex> lock(devListCacheMtx_);
-    for (const auto &ns : nsList) {
+    for (const auto& ns : nsList) {
         auto it = cachedDevMap_.find(ns.subSystem.eid);
         if (it == cachedDevMap_.end() || it->second == nullptr) {
             UBSE_LOG_WARN << "UpdateDevNameSpaces: dev not in cache, eid=" << ns.subSystem.eid;
             continue;
         }
-        const UbseSsuDevInfo &cached = *(it->second);
-        bool exists = std::any_of(cached.nameSpaces.begin(), cached.nameSpaces.end(),
-                                  [&ns](const UbseSsuDevNameSpace &cachedNs) {
-                                      return cachedNs.namespaceId == ns.namespaceId;
-                                  });
+        const UbseSsuDevInfo& cached = *(it->second);
+        bool exists =
+            std::any_of(cached.nameSpaces.begin(), cached.nameSpaces.end(),
+                        [&ns](const UbseSsuDevNameSpace& cachedNs) { return cachedNs.namespaceId == ns.namespaceId; });
         if (exists) {
             continue;
         }
@@ -214,7 +213,7 @@ void UbseSsuCollector::UpdateDevNameSpaces(const std::vector<UbseSsuDevNameSpace
     }
 }
 
-void UbseSsuCollector::AddReserveSpace(const std::vector<std::pair<std::string, uint64_t>> &eidBytesList)
+void UbseSsuCollector::AddReserveSpace(const std::vector<std::pair<std::string, uint64_t>>& eidBytesList)
 {
     reservationMgr_.AddReserveSpace(eidBytesList);
 }
@@ -223,12 +222,12 @@ void UbseSsuCollector::AddReserveSpace(const std::vector<std::pair<std::string, 
 // 仅移除nameSpaces条目（租户/nsCount对调度器即时可见），不修改usedBytes——
 // 容量维度由reservationMgr_预释放覆盖至下次采集，此处扣减usedBytes会与预释放双算。
 // 入参uuid为标准格式（36字符），缓存中为16字节二进制，转换后比对（与FindNsInDevice约定一致）。
-void UbseSsuCollector::RemoveDevNameSpaces(const std::vector<std::pair<std::string, std::string>> &eidUuidList)
+void UbseSsuCollector::RemoveDevNameSpaces(const std::vector<std::pair<std::string, std::string>>& eidUuidList)
 {
     std::unique_lock<std::shared_mutex> lock(devListCacheMtx_);
-    for (const auto &eidUuid : eidUuidList) {
-        const std::string &eid = eidUuid.first;
-        const std::string &uuidStr = eidUuid.second;
+    for (const auto& eidUuid : eidUuidList) {
+        const std::string& eid = eidUuid.first;
+        const std::string& uuidStr = eidUuid.second;
         if (uuidStr.empty()) {
             continue;
         }
@@ -236,11 +235,10 @@ void UbseSsuCollector::RemoveDevNameSpaces(const std::vector<std::pair<std::stri
         if (it == cachedDevMap_.end() || it->second == nullptr) {
             continue;
         }
-        const UbseSsuDevInfo &cached = *(it->second);
-        auto nsIt = std::find_if(cached.nameSpaces.begin(), cached.nameSpaces.end(),
-                                 [&uuidStr](const UbseSsuDevNameSpace &cachedNs) {
-                                     return utils::StrToUuid(cachedNs.uuid) == uuidStr;
-                                 });
+        const UbseSsuDevInfo& cached = *(it->second);
+        auto nsIt = std::find_if(
+            cached.nameSpaces.begin(), cached.nameSpaces.end(),
+            [&uuidStr](const UbseSsuDevNameSpace& cachedNs) { return utils::StrToUuid(cachedNs.uuid) == uuidStr; });
         if (nsIt == cached.nameSpaces.end()) {
             continue;
         }
@@ -251,12 +249,12 @@ void UbseSsuCollector::RemoveDevNameSpaces(const std::vector<std::pair<std::stri
 }
 
 // 释放预扣除容量，用于创建ns失败时回滚
-void UbseSsuCollector::ReleaseReservation(const std::vector<std::pair<std::string, uint64_t>> &eidBytesList)
+void UbseSsuCollector::ReleaseReservation(const std::vector<std::pair<std::string, uint64_t>>& eidBytesList)
 {
     reservationMgr_.ReleaseReservation(eidBytesList);
 }
 
-void UbseSsuCollector::AddReleasedSpace(const std::vector<std::pair<std::string, uint64_t>> &eidBytesList)
+void UbseSsuCollector::AddReleasedSpace(const std::vector<std::pair<std::string, uint64_t>>& eidBytesList)
 {
     reservationMgr_.AddReleasedSpace(eidBytesList);
 }
@@ -268,7 +266,7 @@ std::unordered_map<std::string, UbseSsuDevInfoPtr> UbseSsuCollector::GetCachedDe
 }
 
 // 设置首次采集失败后的恢复回调，用于首次采集失败时由定时器采集成功后触发账本重建
-void UbseSsuCollector::SetOnFirstCollectFailRecovery(const std::function<void()> &onFirstCollectFailRecovery)
+void UbseSsuCollector::SetOnFirstCollectFailRecovery(const std::function<void()>& onFirstCollectFailRecovery)
 {
     onFirstCollectFailRecovery_ = onFirstCollectFailRecovery;
 }
@@ -279,7 +277,8 @@ bool UbseSsuCollector::IsFirstCollectPending() const
 }
 
 // 设置周期采集成功回调，用于上层周期增量对账
-void UbseSsuCollector::SetOnCollectSuccess(const std::function<void(const std::vector<UbseSsuDevInfo> &)> &onCollectSuccess)
+void UbseSsuCollector::SetOnCollectSuccess(
+    const std::function<void(const std::vector<UbseSsuDevInfo>&)>& onCollectSuccess)
 {
     onCollectSuccess_ = onCollectSuccess;
 }

@@ -706,7 +706,8 @@ TEST_F(TestUbseSsuVmCache, FlushToDisk_SetsOwnerReadWriteOnlyPermission)
 {
     ASSERT_TRUE(cache_.FlushToDisk());
 
-    struct stat fileStat {};
+    struct stat fileStat {
+    };
     ASSERT_EQ(stat(tempFilePath_.c_str(), &fileStat), 0);
     EXPECT_EQ(fileStat.st_mode & 0777, S_IRUSR | S_IWUSR);
 }
@@ -732,7 +733,8 @@ TEST_F(TestUbseSsuVmCache, FlushToDisk_ExistingTmpFileResetsPermission)
     ASSERT_EQ(chmod(tmpPath.c_str(), S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH), 0);
 
     ASSERT_TRUE(cache_.FlushToDisk());
-    struct stat fileStat {};
+    struct stat fileStat {
+    };
     ASSERT_EQ(stat(tempFilePath_.c_str(), &fileStat), 0);
     EXPECT_EQ(fileStat.st_mode & 0777, S_IRUSR | S_IWUSR);
 }
@@ -771,7 +773,8 @@ TEST_F(TestUbseSsuVmCache, FlushToDisk_MissingParentDir_AutoCreated)
 {
     cache_.SetCacheFilePath(tempFilePath_ + "/cache.json");
     EXPECT_TRUE(cache_.FlushToDisk());
-    struct stat st{};
+    struct stat st {
+    };
     ASSERT_EQ(stat(tempFilePath_.c_str(), &st), 0);
     EXPECT_TRUE(S_ISDIR(st.st_mode));
     EXPECT_EQ(st.st_mode & static_cast<mode_t>(0777), static_cast<mode_t>(0700));

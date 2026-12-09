@@ -12,30 +12,30 @@
 #ifndef UBS_ENGINE_UBSE_SSU_IPC_HANDLER_H
 #define UBS_ENGINE_UBSE_SSU_IPC_HANDLER_H
 
-#include "plugin_services/ssu/ubse_ssu_service.h"
 #include "ubse_api_server_def.h"
 #include "ubse_common_def.h"
+#include "plugin_services/ssu/ubse_ssu_service.h"
 namespace ubse::ssu::ipc {
 class UbseSsuHandler {
 public:
     virtual ~UbseSsuHandler() = default;
-    common::def::UbseResult Execute(const api::server::UbseIpcMessage &buffer,
-                                    const api::server::UbseRequestContext &context);
+    common::def::UbseResult Execute(const api::server::UbseIpcMessage& buffer,
+                                    const api::server::UbseRequestContext& context);
 
 protected:
     virtual common::def::UbseResult Unpack() = 0;
 
     virtual common::def::UbseResult Handle() = 0;
-    virtual common::def::UbseResult Pack(api::server::UbseIpcMessage &response) = 0;
-    common::def::UbseResult Init(const api::server::UbseIpcMessage &buffer,
-                                 const api::server::UbseRequestContext &context);
+    virtual common::def::UbseResult Pack(api::server::UbseIpcMessage& response) = 0;
+    common::def::UbseResult Init(const api::server::UbseIpcMessage& buffer,
+                                 const api::server::UbseRequestContext& context);
 
 private:
     common::def::UbseResult PopulateIdentityInfo();
 
 protected:
-    const api::server::UbseIpcMessage *buffer_ = nullptr;
-    const api::server::UbseRequestContext *context_ = nullptr;
+    const api::server::UbseIpcMessage* buffer_ = nullptr;
+    const api::server::UbseRequestContext* context_ = nullptr;
     plugin::service::ssu::UbseSsuAllocIdentityInfo identity_{};
 };
 common::def::UbseResult RegisterSdkDispatcher();

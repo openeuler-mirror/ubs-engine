@@ -47,7 +47,7 @@ TEST_F(TestUbseSsuQueryVerifyMsg, GetNsStatsReqRoundTrip)
     UbseSsuGetNsStatsReqMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &req = deserialized.GetGetNsStatsReq();
+    const auto& req = deserialized.GetGetNsStatsReq();
     EXPECT_EQ("stats-req", req.requestId);
     EXPECT_EQ("node-4", req.requestNodeId);
     EXPECT_EQ("test_stats", req.name);
@@ -81,7 +81,7 @@ TEST_F(TestUbseSsuQueryVerifyMsg, GetNsStatsRespEmpty)
     UbseSsuGetNsStatsRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetGetNsStatsResp();
+    const auto& got = deserialized.GetGetNsStatsResp();
     EXPECT_EQ("stats-resp", got.requestId);
     EXPECT_EQ(0, got.errorCode);
     EXPECT_TRUE(got.statsList.empty());
@@ -105,7 +105,7 @@ TEST_F(TestUbseSsuQueryVerifyMsg, GetNsStatsRespWithStats)
     UbseSsuGetNsStatsRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetGetNsStatsResp();
+    const auto& got = deserialized.GetGetNsStatsResp();
     ASSERT_EQ(2, got.statsList.size());
     EXPECT_EQ("uuid-ns-1", got.statsList[0].nsUuid);
     EXPECT_EQ(1, got.statsList[0].nsId);
@@ -145,7 +145,7 @@ TEST_F(TestUbseSsuQueryVerifyMsg, ListAllocInfoReqRoundTrip)
     UbseSsuListAllocInfoReqMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &req = deserialized.GetListAllocInfoReq();
+    const auto& req = deserialized.GetListAllocInfoReq();
     EXPECT_EQ("list-req", req.requestId);
     EXPECT_EQ("node-5", req.requestNodeId);
     EXPECT_EQ("list_user", req.identityInfo.userName);
@@ -178,7 +178,7 @@ TEST_F(TestUbseSsuQueryVerifyMsg, ListAllocInfoRespEmpty)
     UbseSsuListAllocInfoRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetListAllocInfoResp();
+    const auto& got = deserialized.GetListAllocInfoResp();
     EXPECT_EQ("list-resp", got.requestId);
     EXPECT_EQ(0, got.errorCode);
     EXPECT_TRUE(got.results.empty());
@@ -210,7 +210,7 @@ TEST_F(TestUbseSsuQueryVerifyMsg, ListAllocInfoRespWithResults)
     UbseSsuListAllocInfoRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetListAllocInfoResp();
+    const auto& got = deserialized.GetListAllocInfoResp();
     ASSERT_EQ(1, got.results.size());
     EXPECT_EQ("result-1", got.results[0].name);
     EXPECT_EQ(UbseSsuAllocStrategy::LINEAR, got.results[0].strategy);
@@ -248,7 +248,7 @@ TEST_F(TestUbseSsuQueryVerifyMsg, GetAllocInfoReqRoundTrip)
     UbseSsuGetAllocInfoReqMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &req = deserialized.GetGetAllocInfoReq();
+    const auto& req = deserialized.GetGetAllocInfoReq();
     EXPECT_EQ("getinfo-req", req.requestId);
     EXPECT_EQ("node-6", req.requestNodeId);
     EXPECT_EQ("test_getinfo", req.name);
@@ -293,7 +293,7 @@ TEST_F(TestUbseSsuQueryVerifyMsg, GetAllocInfoRespRoundTrip)
     UbseSsuGetAllocInfoRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetGetAllocInfoResp();
+    const auto& got = deserialized.GetGetAllocInfoResp();
     EXPECT_EQ("getinfo-resp", got.requestId);
     ASSERT_EQ(1, got.results.size());
     EXPECT_EQ("getinfo_result", got.results[0].name);
@@ -329,7 +329,7 @@ TEST_F(TestUbseSsuQueryVerifyMsg, GetConnectInfoReqNoVfe)
     UbseSsuGetConnectInfoReqMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &req = deserialized.GetGetConnectInfoReq();
+    const auto& req = deserialized.GetGetConnectInfoReq();
     EXPECT_EQ("conn-req", req.requestId);
     EXPECT_FALSE(req.hasVfe);
 }
@@ -359,7 +359,7 @@ TEST_F(TestUbseSsuQueryVerifyMsg, GetConnectInfoReqWithVfe)
     UbseSsuGetConnectInfoReqMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &req = deserialized.GetGetConnectInfoReq();
+    const auto& req = deserialized.GetGetConnectInfoReq();
     EXPECT_TRUE(req.hasVfe);
     EXPECT_EQ(1, req.vfe.slotId);
     EXPECT_EQ(2, req.vfe.chipId);
@@ -396,7 +396,7 @@ TEST_F(TestUbseSsuQueryVerifyMsg, GetConnectInfoRespEmpty)
     UbseSsuGetConnectInfoRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetGetConnectInfoResp();
+    const auto& got = deserialized.GetGetConnectInfoResp();
     EXPECT_EQ("conn-resp", got.requestId);
     EXPECT_TRUE(got.connectInfoList.empty());
 }
@@ -419,7 +419,7 @@ TEST_F(TestUbseSsuQueryVerifyMsg, GetConnectInfoRespWithList)
     UbseSsuGetConnectInfoRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetGetConnectInfoResp();
+    const auto& got = deserialized.GetGetConnectInfoResp();
     ASSERT_EQ(2, got.connectInfoList.size());
     EXPECT_EQ("src-eid-1", got.connectInfoList[0].srcEid);
     EXPECT_EQ("tgt-eid-1", got.connectInfoList[0].tgtEid);

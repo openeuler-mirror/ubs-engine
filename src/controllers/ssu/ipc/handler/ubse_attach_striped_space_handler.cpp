@@ -10,16 +10,16 @@
  * See the Mulan PSL v2 for more details.
  */
 #include "ubse_attach_striped_space_handler.h"
-#include "../message/ubse_ssu_handler_message.h"
-#include "../../ubse_ssu_utils.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
+#include "../../ubse_ssu_utils.h"
+#include "../message/ubse_ssu_handler_message.h"
 namespace ubse::ssu::ipc {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::plugin::service::ssu;
 using namespace common::def;
 
-UbseResult UbseAttachStripedSpaceHandler::Pack(api::server::UbseIpcMessage &response)
+UbseResult UbseAttachStripedSpaceHandler::Pack(api::server::UbseIpcMessage& response)
 {
     return message::SsuAttachStripedSpacePack(nsDevPaths, devPath, response);
 }

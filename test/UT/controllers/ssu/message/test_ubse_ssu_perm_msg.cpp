@@ -45,7 +45,7 @@ TEST_F(TestUbseSsuPermMsg, ReqRoundTrip)
     UbseSsuPermReqMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &req = deserialized.GetSsuPermRequest();
+    const auto& req = deserialized.GetSsuPermRequest();
     EXPECT_EQ("perm-req", req.requestId);
     EXPECT_EQ("node-2", req.requestNodeId);
     EXPECT_EQ("test_perm", req.name);
@@ -80,7 +80,7 @@ TEST_F(TestUbseSsuPermMsg, RespRoundTrip)
     UbseSsuPermRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &got = deserialized.GetSsuPermResponse();
+    const auto& got = deserialized.GetSsuPermResponse();
     EXPECT_EQ("perm-resp", got.requestId);
     EXPECT_EQ(0, got.errorCode);
 }

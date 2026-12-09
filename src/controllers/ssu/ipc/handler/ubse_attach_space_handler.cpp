@@ -9,17 +9,17 @@
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
  */
-#include "ubse_error.h"
 #include "ubse_attach_space_handler.h"
+#include "ubse_error.h"
 #include "ubse_logger.h"
-#include "../message/ubse_ssu_handler_message.h"
 #include "../../ubse_ssu_utils.h"
+#include "../message/ubse_ssu_handler_message.h"
 namespace ubse::ssu::ipc {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::plugin::service::ssu;
 using namespace common::def;
 
-UbseResult UbseAttachSpaceHandler::Pack(api::server::UbseIpcMessage &response)
+UbseResult UbseAttachSpaceHandler::Pack(api::server::UbseIpcMessage& response)
 {
     return message::SsuAttachSpacePack(nsDevPaths, response);
 }
@@ -49,8 +49,9 @@ UbseResult UbseAttachSpaceHandler::Handle()
 
 void UbseAttachSpaceHandler::LogRequest()
 {
-    UBSE_LOG_DEBUG << "AttachSpace req: name=" << req.name << ", nqn=" << utils::MaskNqn(req.nqn) << ", srcEid=" << req.srcEid
-                   << ", identity.userName=" << req.identity.userName << ", identity.uid=" << req.identity.uid;
+    UBSE_LOG_DEBUG << "AttachSpace req: name=" << req.name << ", nqn=" << utils::MaskNqn(req.nqn)
+                   << ", srcEid=" << req.srcEid << ", identity.userName=" << req.identity.userName
+                   << ", identity.uid=" << req.identity.uid;
 }
 
 void UbseAttachSpaceHandler::LogResponse()

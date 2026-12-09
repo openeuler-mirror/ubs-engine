@@ -33,9 +33,7 @@ constexpr uint64_t TB = 1024ULL * GB;
 
 // ========== Helper 辅助函数 ==========
 
-UbseSsuDevInfo TestUbseSsuCollector::MakeDevInfo(const std::string &eid,
-                                                  uint64_t totalBytes,
-                                                  uint64_t usedBytes)
+UbseSsuDevInfo TestUbseSsuCollector::MakeDevInfo(const std::string& eid, uint64_t totalBytes, uint64_t usedBytes)
 {
     UbseSsuDevInfo info;
     info.subSystem.eid = eid;
@@ -53,12 +51,10 @@ UbseSsuDevInfo TestUbseSsuCollector::MakeDevInfo(const std::string &eid,
 // MOCKER_CPP_VIRTUAL 对引用类型 out 参数的 invoke 不兼容，
 // 因此测试中通过 -fno-access-control 直接填充 cachedDevMap_ 来模拟采集后的缓存
 
-static void PopulateCache(UbseSsuCollector &collector, const std::string &eid,
-                          uint64_t totalBytes = 1099511627776ULL,
+static void PopulateCache(UbseSsuCollector& collector, const std::string& eid, uint64_t totalBytes = 1099511627776ULL,
                           uint64_t usedBytes = 0)
 {
-    auto dev = std::make_shared<const UbseSsuDevInfo>(
-        TestUbseSsuCollector::MakeDevInfo(eid, totalBytes, usedBytes));
+    auto dev = std::make_shared<const UbseSsuDevInfo>(TestUbseSsuCollector::MakeDevInfo(eid, totalBytes, usedBytes));
     collector.cachedDevMap_[eid] = dev;
 }
 
@@ -90,11 +86,11 @@ void TestUbseSsuCollector::TearDown()
  */
 TEST_F(TestUbseSsuCollector, Start_Success)
 {
-    auto &adapter = UbseSsuAdapterInterface::GetInstance();
+    auto& adapter = UbseSsuAdapterInterface::GetInstance();
     MOCKER_CPP_VIRTUAL(adapter, &UbseSsuAdapterInterface::GetDevList)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
-    MOCKER(&ubse::timer::UbseTimerHandlerRegister)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+        .stubs()
+        .will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+    MOCKER(&ubse::timer::UbseTimerHandlerRegister).stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
 
     UbseSsuCollector collector;
     EXPECT_EQ(collector.Start(), UBSE_OK);
@@ -113,11 +109,11 @@ TEST_F(TestUbseSsuCollector, Start_Success)
  */
 TEST_F(TestUbseSsuCollector, Start_CollectFail)
 {
-    auto &adapter = UbseSsuAdapterInterface::GetInstance();
+    auto& adapter = UbseSsuAdapterInterface::GetInstance();
     MOCKER_CPP_VIRTUAL(adapter, &UbseSsuAdapterInterface::GetDevList)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_ERROR)));
-    MOCKER(&ubse::timer::UbseTimerHandlerRegister)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+        .stubs()
+        .will(returnValue(static_cast<uint32_t>(UBSE_ERROR)));
+    MOCKER(&ubse::timer::UbseTimerHandlerRegister).stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
 
     UbseSsuCollector collector;
     EXPECT_EQ(collector.Start(), UBSE_OK);
@@ -134,11 +130,11 @@ TEST_F(TestUbseSsuCollector, Start_CollectFail)
  */
 TEST_F(TestUbseSsuCollector, Start_TimerRegisterFail)
 {
-    auto &adapter = UbseSsuAdapterInterface::GetInstance();
+    auto& adapter = UbseSsuAdapterInterface::GetInstance();
     MOCKER_CPP_VIRTUAL(adapter, &UbseSsuAdapterInterface::GetDevList)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
-    MOCKER(&ubse::timer::UbseTimerHandlerRegister)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_ERROR)));
+        .stubs()
+        .will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+    MOCKER(&ubse::timer::UbseTimerHandlerRegister).stubs().will(returnValue(static_cast<uint32_t>(UBSE_ERROR)));
 
     UbseSsuCollector collector;
     EXPECT_NE(collector.Start(), UBSE_OK);
@@ -171,13 +167,12 @@ TEST_F(TestUbseSsuCollector, Stop_WithoutStartNoOp)
  */
 TEST_F(TestUbseSsuCollector, Stop_Normal)
 {
-    auto &adapter = UbseSsuAdapterInterface::GetInstance();
+    auto& adapter = UbseSsuAdapterInterface::GetInstance();
     MOCKER_CPP_VIRTUAL(adapter, &UbseSsuAdapterInterface::GetDevList)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
-    MOCKER(&ubse::timer::UbseTimerHandlerRegister)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
-    MOCKER(&ubse::timer::UbseTimerHandlerUnregister)
-        .expects(once());
+        .stubs()
+        .will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+    MOCKER(&ubse::timer::UbseTimerHandlerRegister).stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+    MOCKER(&ubse::timer::UbseTimerHandlerUnregister).expects(once());
 
     UbseSsuCollector collector;
     collector.Start();
@@ -196,13 +191,12 @@ TEST_F(TestUbseSsuCollector, Stop_Normal)
  */
 TEST_F(TestUbseSsuCollector, Stop_DoubleStopNoOp)
 {
-    auto &adapter = UbseSsuAdapterInterface::GetInstance();
+    auto& adapter = UbseSsuAdapterInterface::GetInstance();
     MOCKER_CPP_VIRTUAL(adapter, &UbseSsuAdapterInterface::GetDevList)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
-    MOCKER(&ubse::timer::UbseTimerHandlerRegister)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
-    MOCKER(&ubse::timer::UbseTimerHandlerUnregister)
-        .expects(once());
+        .stubs()
+        .will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+    MOCKER(&ubse::timer::UbseTimerHandlerRegister).stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+    MOCKER(&ubse::timer::UbseTimerHandlerUnregister).expects(once());
 
     UbseSsuCollector collector;
     collector.Start();
@@ -224,11 +218,9 @@ TEST_F(TestUbseSsuCollector, Stop_DoubleStopNoOp)
 TEST_F(TestUbseSsuCollector, CollectDeviceList_GlobalStop)
 {
     g_globalStop.store(true);
-    auto &adapter = UbseSsuAdapterInterface::GetInstance();
-    MOCKER_CPP_VIRTUAL(adapter, &UbseSsuAdapterInterface::GetDevList)
-        .expects(never());
-    MOCKER(&ubse::timer::UbseTimerHandlerRegister)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+    auto& adapter = UbseSsuAdapterInterface::GetInstance();
+    MOCKER_CPP_VIRTUAL(adapter, &UbseSsuAdapterInterface::GetDevList).expects(never());
+    MOCKER(&ubse::timer::UbseTimerHandlerRegister).stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
 
     UbseSsuCollector collector;
     EXPECT_EQ(collector.Start(), UBSE_OK);
@@ -448,9 +440,10 @@ TEST_F(TestUbseSsuCollector, GetCachedDevList_MultipleDevices)
     auto devList = collector.GetCachedDevList();
     ASSERT_EQ(devList.size(), 2);
     // unordered_map 不保证顺序，按 eid 索引验证
-    auto getByEid = [&](const std::string &eid) -> const UbseSsuDevInfo & {
-        for (const auto &d : devList) {
-            if (d.subSystem.eid == eid) return d;
+    auto getByEid = [&](const std::string& eid) -> const UbseSsuDevInfo& {
+        for (const auto& d : devList) {
+            if (d.subSystem.eid == eid)
+                return d;
         }
         return devList[0];
     };
@@ -479,9 +472,10 @@ TEST_F(TestUbseSsuCollector, GetDevListWithReservations_MultiDevice)
     collector.AddReserveSpace({{"eid1", 50}});
     auto result = collector.GetDevListWithReservations();
     ASSERT_EQ(result.size(), 2);
-    auto getByEid = [&](const std::string &eid) -> const UbseSsuDevInfo & {
-        for (const auto &d : result) {
-            if (d.subSystem.eid == eid) return d;
+    auto getByEid = [&](const std::string& eid) -> const UbseSsuDevInfo& {
+        for (const auto& d : result) {
+            if (d.subSystem.eid == eid)
+                return d;
         }
         return result[0];
     };
@@ -504,11 +498,11 @@ TEST_F(TestUbseSsuCollector, Collect_EmptyListDoesNotClearNonEmptyCache)
     PopulateCache(collector, "eid1", 1ULL * TB, 100);
     ASSERT_EQ(collector.GetCachedDevList().size(), 1);
 
-    auto &adapter = UbseSsuAdapterInterface::GetInstance();
+    auto& adapter = UbseSsuAdapterInterface::GetInstance();
     MOCKER_CPP_VIRTUAL(adapter, &UbseSsuAdapterInterface::GetDevList)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
-    MOCKER(&ubse::timer::UbseTimerHandlerRegister)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+        .stubs()
+        .will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+    MOCKER(&ubse::timer::UbseTimerHandlerRegister).stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
 
     EXPECT_EQ(collector.Start(), UBSE_OK);
     EXPECT_EQ(collector.GetCachedDevList().size(), 1);
@@ -533,9 +527,10 @@ TEST_F(TestUbseSsuCollector, CollectClearsReservationWhenNoPendingOps)
     // 验证预留已存在
     EXPECT_EQ(collector.reservationMgr_.GetPendingAdjustment("eid1"), 200);
 
-    auto &adapter = UbseSsuAdapterInterface::GetInstance();
+    auto& adapter = UbseSsuAdapterInterface::GetInstance();
     MOCKER_CPP_VIRTUAL(adapter, &UbseSsuAdapterInterface::GetDevList)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+        .stubs()
+        .will(returnValue(static_cast<uint32_t>(UBSE_OK)));
 
     auto ret = collector.CollectDeviceList();
     EXPECT_EQ(ret, UBSE_OK);
@@ -568,9 +563,10 @@ TEST_F(TestUbseSsuCollector, PendingOpsPreventsClearDuringReservation)
 
     collector.OnReserveBegin();
 
-    auto &adapter = UbseSsuAdapterInterface::GetInstance();
+    auto& adapter = UbseSsuAdapterInterface::GetInstance();
     MOCKER_CPP_VIRTUAL(adapter, &UbseSsuAdapterInterface::GetDevList)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+        .stubs()
+        .will(returnValue(static_cast<uint32_t>(UBSE_OK)));
 
     auto ret = collector.CollectDeviceList();
     EXPECT_EQ(ret, UBSE_OK);
@@ -592,15 +588,15 @@ TEST_F(TestUbseSsuCollector, PendingOpsPreventsClearDuringReservation)
  */
 TEST_F(TestUbseSsuCollector, CollectSuccessCallbackFired)
 {
-    auto &adapter = UbseSsuAdapterInterface::GetInstance();
+    auto& adapter = UbseSsuAdapterInterface::GetInstance();
     MOCKER_CPP_VIRTUAL(adapter, &UbseSsuAdapterInterface::GetDevList)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
-    MOCKER(&ubse::timer::UbseTimerHandlerRegister)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+        .stubs()
+        .will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+    MOCKER(&ubse::timer::UbseTimerHandlerRegister).stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
 
     UbseSsuCollector collector;
     int callbackCount = 0;
-    collector.SetOnCollectSuccess([&callbackCount](const std::vector<UbseSsuDevInfo> &devList) {
+    collector.SetOnCollectSuccess([&callbackCount](const std::vector<UbseSsuDevInfo>& devList) {
         (void)devList;
         ++callbackCount;
     });
@@ -625,16 +621,16 @@ TEST_F(TestUbseSsuCollector, CollectSuccessCallbackNotFiredWhenKeepCache)
     UbseSsuCollector collector;
     PopulateCache(collector, "eid1", 1ULL * TB, 100);
     int callbackCount = 0;
-    collector.SetOnCollectSuccess([&callbackCount](const std::vector<UbseSsuDevInfo> &devList) {
+    collector.SetOnCollectSuccess([&callbackCount](const std::vector<UbseSsuDevInfo>& devList) {
         (void)devList;
         ++callbackCount;
     });
 
-    auto &adapter = UbseSsuAdapterInterface::GetInstance();
+    auto& adapter = UbseSsuAdapterInterface::GetInstance();
     MOCKER_CPP_VIRTUAL(adapter, &UbseSsuAdapterInterface::GetDevList)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
-    MOCKER(&ubse::timer::UbseTimerHandlerRegister)
-        .stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+        .stubs()
+        .will(returnValue(static_cast<uint32_t>(UBSE_OK)));
+    MOCKER(&ubse::timer::UbseTimerHandlerRegister).stubs().will(returnValue(static_cast<uint32_t>(UBSE_OK)));
 
     EXPECT_EQ(collector.Start(), UBSE_OK);
     EXPECT_EQ(collector.GetCachedDevList().size(), 1);

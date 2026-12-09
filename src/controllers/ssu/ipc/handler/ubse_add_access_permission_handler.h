@@ -20,8 +20,9 @@ class UbseAddAccessPermissionHandler : public UbseSsuHandler {
 public:
     UbseAddAccessPermissionHandler() = default;
     ~UbseAddAccessPermissionHandler() override = default;
+
 protected:
-    common::def::UbseResult Pack(api::server::UbseIpcMessage &response) override;
+    common::def::UbseResult Pack(api::server::UbseIpcMessage& response) override;
     common::def::UbseResult Handle() override;
     common::def::UbseResult Unpack() override;
 
@@ -30,7 +31,6 @@ private:
 
     std::string name;
     std::string nqn;
-
 };
 
 } // namespace ubse::ssu::ipc

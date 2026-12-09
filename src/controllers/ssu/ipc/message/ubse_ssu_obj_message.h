@@ -13,9 +13,9 @@
 #ifndef UBS_ENGINE_UBSE_SSU_OBJ_MESSAGE_H
 #define UBS_ENGINE_UBSE_SSU_OBJ_MESSAGE_H
 
-#include "plugin_services/ssu/ubse_ssu_service.h"
 #include "ubse_common_def.h"
 #include "ubse_pack_util.h"
+#include "plugin_services/ssu/ubse_ssu_service.h"
 
 #include <array>
 
@@ -30,52 +30,51 @@ constexpr uint32_t MAX_EID_LEN = 17;
 constexpr uint32_t MAX_UUID_LEN = 37;
 constexpr uint32_t UBS_SSU_GUID_LENGTH = 32;
 
-common::def::UbseResult StringPack(ubse::utils::UbsePackUtil &packUtil, const std::string &str, uint32_t maxLen);
-common::def::UbseResult StringUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, std::string &str, uint32_t maxLen);
-uint32_t StringCalcSize(const std::string &str, uint32_t maxLen);
+common::def::UbseResult StringPack(ubse::utils::UbsePackUtil& packUtil, const std::string& str, uint32_t maxLen);
+common::def::UbseResult StringUnpack(ubse::utils::UbseUnpackUtil& unpackUtil, std::string& str, uint32_t maxLen);
+uint32_t StringCalcSize(const std::string& str, uint32_t maxLen);
 
 // 定长二进制32字节的GUID打包/解包, 结构体字段仍为std::string, 打包时零填充至32字节
-std::array<uint8_t, UBS_SSU_GUID_LENGTH> StringToArrayForGuid(const std::string &str);
-common::def::UbseResult GuidPack(ubse::utils::UbsePackUtil &packUtil, const std::string &guid);
-common::def::UbseResult GuidUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, std::string &guid);
+std::array<uint8_t, UBS_SSU_GUID_LENGTH> StringToArrayForGuid(const std::string& str);
+common::def::UbseResult GuidPack(ubse::utils::UbsePackUtil& packUtil, const std::string& guid);
+common::def::UbseResult GuidUnpack(ubse::utils::UbseUnpackUtil& unpackUtil, std::string& guid);
 
-common::def::UbseResult VfePack(ubse::utils::UbsePackUtil &packUtil, const plugin::service::ssu::UbseSsuVfe &vfe);
-common::def::UbseResult VfeUnpack(ubse::utils::UbseUnpackUtil &unpackUtil, plugin::service::ssu::UbseSsuVfe &vfe);
-uint32_t VfeCalcSize(const plugin::service::ssu::UbseSsuVfe &vfe);
+common::def::UbseResult VfePack(ubse::utils::UbsePackUtil& packUtil, const plugin::service::ssu::UbseSsuVfe& vfe);
+common::def::UbseResult VfeUnpack(ubse::utils::UbseUnpackUtil& unpackUtil, plugin::service::ssu::UbseSsuVfe& vfe);
+uint32_t VfeCalcSize(const plugin::service::ssu::UbseSsuVfe& vfe);
 
-common::def::UbseResult NameSpaceInfoPack(ubse::utils::UbsePackUtil &packUtil,
-                                          const plugin::service::ssu::UbseSsuNameSpaceInfo &info);
-common::def::UbseResult NameSpaceInfoUnpack(ubse::utils::UbseUnpackUtil &unpackUtil,
-                                            plugin::service::ssu::UbseSsuNameSpaceInfo &info);
-uint32_t NameSpaceInfoCalcSize(const plugin::service::ssu::UbseSsuNameSpaceInfo &info);
+common::def::UbseResult NameSpaceInfoPack(ubse::utils::UbsePackUtil& packUtil,
+                                          const plugin::service::ssu::UbseSsuNameSpaceInfo& info);
+common::def::UbseResult NameSpaceInfoUnpack(ubse::utils::UbseUnpackUtil& unpackUtil,
+                                            plugin::service::ssu::UbseSsuNameSpaceInfo& info);
+uint32_t NameSpaceInfoCalcSize(const plugin::service::ssu::UbseSsuNameSpaceInfo& info);
 
-common::def::UbseResult AllocResultPack(ubse::utils::UbsePackUtil &packUtil,
-                                        const plugin::service::ssu::UbseSsuAllocResult &result);
-uint32_t AllocResultCalcSize(const plugin::service::ssu::UbseSsuAllocResult &result);
+common::def::UbseResult AllocResultPack(ubse::utils::UbsePackUtil& packUtil,
+                                        const plugin::service::ssu::UbseSsuAllocResult& result);
+uint32_t AllocResultCalcSize(const plugin::service::ssu::UbseSsuAllocResult& result);
 
-common::def::UbseResult NsDevPathsPack(ubse::utils::UbsePackUtil &packUtil,
-                                       const std::vector<std::string> &nsDevPaths);
-size_t NsDevPathsCalcSize(const std::vector<std::string> &nsDevPaths);
+common::def::UbseResult NsDevPathsPack(ubse::utils::UbsePackUtil& packUtil, const std::vector<std::string>& nsDevPaths);
+size_t NsDevPathsCalcSize(const std::vector<std::string>& nsDevPaths);
 
-common::def::UbseResult ConnectInfoPack(ubse::utils::UbsePackUtil &packUtil,
-                                        const plugin::service::ssu::UbseSsuConnectInfo &info);
-uint32_t ConnectInfoCalcSize(const plugin::service::ssu::UbseSsuConnectInfo &info);
+common::def::UbseResult ConnectInfoPack(ubse::utils::UbsePackUtil& packUtil,
+                                        const plugin::service::ssu::UbseSsuConnectInfo& info);
+uint32_t ConnectInfoCalcSize(const plugin::service::ssu::UbseSsuConnectInfo& info);
 
-common::def::UbseResult NsStatsPack(ubse::utils::UbsePackUtil &packUtil,
-                                    const plugin::service::ssu::UbseSsuNsStats &stats);
-uint32_t NsStatsCalcSize(const plugin::service::ssu::UbseSsuNsStats &stats);
+common::def::UbseResult NsStatsPack(ubse::utils::UbsePackUtil& packUtil,
+                                    const plugin::service::ssu::UbseSsuNsStats& stats);
+uint32_t NsStatsCalcSize(const plugin::service::ssu::UbseSsuNsStats& stats);
 
-common::def::UbseResult FePack(ubse::utils::UbsePackUtil &packUtil, const plugin::service::ssu::UbseSsuFe &fe);
-uint32_t FeCalcSize(const plugin::service::ssu::UbseSsuFe &fe);
+common::def::UbseResult FePack(ubse::utils::UbsePackUtil& packUtil, const plugin::service::ssu::UbseSsuFe& fe);
+uint32_t FeCalcSize(const plugin::service::ssu::UbseSsuFe& fe);
 
-common::def::UbseResult SpaceReqUnpack(ubse::utils::UbseUnpackUtil &unpackUtil,
-                                       plugin::service::ssu::UbseSsuSpaceReq &req);
+common::def::UbseResult SpaceReqUnpack(ubse::utils::UbseUnpackUtil& unpackUtil,
+                                       plugin::service::ssu::UbseSsuSpaceReq& req);
 
-common::def::UbseResult LinearSpaceReqUnpack(ubse::utils::UbseUnpackUtil &unpackUtil,
-                                             plugin::service::ssu::UbseSsuLinearSpaceReq &req);
+common::def::UbseResult LinearSpaceReqUnpack(ubse::utils::UbseUnpackUtil& unpackUtil,
+                                             plugin::service::ssu::UbseSsuLinearSpaceReq& req);
 
-common::def::UbseResult StripedSpaceReqUnpack(ubse::utils::UbseUnpackUtil &unpackUtil,
-                                              plugin::service::ssu::UbseSsuStripedSpaceReq &req);
+common::def::UbseResult StripedSpaceReqUnpack(ubse::utils::UbseUnpackUtil& unpackUtil,
+                                              plugin::service::ssu::UbseSsuStripedSpaceReq& req);
 
 inline bool IsValidLBAFormat(uint32_t lbaFormat)
 {

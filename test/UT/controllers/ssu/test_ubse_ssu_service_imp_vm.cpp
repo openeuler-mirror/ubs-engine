@@ -15,8 +15,8 @@
 #include "test_ubse_ssu_service_imp_vm.h"
 
 #include <vector>
-#include "config/ubse_conf.h"
 #include "ubse_error.h"
+#include "config/ubse_conf.h"
 
 namespace ubse::ssu::service::ut {
 
@@ -48,7 +48,7 @@ void TestUbseSsuServiceImpVm::TearDown()
     UbseSsuServiceImpTestBase::TearDown();
 }
 
-UbseSsuAllocResult TestUbseSsuServiceImpVm::MakeVmAllocResult(const std::string &name, uint32_t nsCount)
+UbseSsuAllocResult TestUbseSsuServiceImpVm::MakeVmAllocResult(const std::string& name, uint32_t nsCount)
 {
     UbseSsuAllocResult r{};
     r.name = name;
@@ -61,14 +61,14 @@ UbseSsuAllocResult TestUbseSsuServiceImpVm::MakeVmAllocResult(const std::string 
         ns.nsUuid = "uuid-" + name + "-" + std::to_string(i);
         ns.namespaceId = i + 1;
         ns.nsDevPath = "/dev/nvme0n" + std::to_string(i + 1);
-        ns.nsSize = 1024 * 1024 * 1024;  // 1GiB
+        ns.nsSize = 1024 * 1024 * 1024; // 1GiB
         ns.lbaFormat = UbseSsuLBAFormat::LBA_FORMAT_512;
         r.nameSpaceList.push_back(std::move(ns));
     }
     return r;
 }
 
-UbseSsuConnectInfo TestUbseSsuServiceImpVm::MakeVmConnectInfo(const std::string &name, const std::string &tgtEid)
+UbseSsuConnectInfo TestUbseSsuServiceImpVm::MakeVmConnectInfo(const std::string& name, const std::string& tgtEid)
 {
     UbseSsuConnectInfo ci{};
     ci.srcEid = "src_" + name;
@@ -88,13 +88,13 @@ namespace {
 // 构造"适配器可见"的 namespace 并注入 ControllableAcquireDevInfo mock 返回列表,
 // 返回值可直接放入缓存条目(nsUuid 与适配器 ns.uuid 经 StrToUuid 转换后一致,
 // 使 FindNsInDevice 能按 (eid, nsUuid) 命中,身份校验走本地适配器 customData)
-UbseSsuNameSpaceInfo PushAdapterNs(const std::string &eid, const std::string &subNqn, uint32_t nsId,
-                                   const std::string &uuidByte, uid_t uid = 100,
-                                   const std::string &userName = "test_user")
+UbseSsuNameSpaceInfo PushAdapterNs(const std::string& eid, const std::string& subNqn, uint32_t nsId,
+                                   const std::string& uuidByte, uid_t uid = 100,
+                                   const std::string& userName = "test_user")
 {
     // guid/uuid 均为 16 字节二进制;uuid 用 uuidByte 区分不同 namespace
-    auto ns = TestUbseSsuServiceImpVm::MakeNsForCache(eid, subNqn, nsId, 4096, std::string(16, '\xAB'), uuidByte,
-                                                      uid, userName);
+    auto ns = TestUbseSsuServiceImpVm::MakeNsForCache(eid, subNqn, nsId, 4096, std::string(16, '\xAB'), uuidByte, uid,
+                                                      userName);
     g_acquireDevInfoNsList.push_back(ns);
     return TestUbseSsuServiceImpVm::MakeNameSpaceInfo(ns, 4096 * 512);
 }
@@ -114,7 +114,7 @@ void SetupAdapterDevQueryMock()
 // 返回值可直接 UpdateAllocInfo(nsUuid 与适配器 ns.uuid 经 StrToUuid 转换后一致)。
 // attach/detach 身份校验需要本地适配器 customData 与 req.identity 匹配,
 // 配合 MakeIdentity()(uid=100/"test_user",与 MakeNsForCache 默认 customData 一致)使用
-UbseSsuAllocResult MakeAdapterBackedAllocResult(const std::string &name, uint32_t nsCount,
+UbseSsuAllocResult MakeAdapterBackedAllocResult(const std::string& name, uint32_t nsCount,
                                                 UbseSsuAllocStrategy strategy = UbseSsuAllocStrategy::NORMAL)
 {
     g_acquireDevInfoNsList.clear();
@@ -247,8 +247,7 @@ TEST_F(TestUbseSsuServiceImpVm, GetAllocInfoByName_VmMode_IdentityMismatch_Retur
     UbseSsuAllocResult pushed{};
     pushed.name = "other_alloc";
     pushed.strategy = UbseSsuAllocStrategy::NORMAL;
-    pushed.nameSpaceList.push_back(
-        PushAdapterNs(eidB, "nqn.target.other", 1, std::string(16, 'Q'), 101, "other_user"));
+    pushed.nameSpaceList.push_back(PushAdapterNs(eidB, "nqn.target.other", 1, std::string(16, 'Q'), 101, "other_user"));
     vmCache_.UpdateAllocInfo(pushed);
 
     std::vector<UbseSsuAllocResult> results;
@@ -399,13 +398,13 @@ TEST_F(TestUbseSsuServiceImpVm, AttachSpace_VmMode_AlreadyAttached_Idempotent)
 TEST_F(TestUbseSsuServiceImpVm, DetachSpace_VmMode_Attached_Success)
 {
     vmCache_.UpdateAllocInfo(MakeAdapterBackedAllocResult("vm_detach_ok", 1));
-    auto attachReq = MakeSpaceReq("vm_detach_ok", "nqn.2024-01.org.nvmexpress:uuid:11111111-1111-1111-1111-111111111111",
-                                  MakeIdentity());
+    auto attachReq = MakeSpaceReq(
+        "vm_detach_ok", "nqn.2024-01.org.nvmexpress:uuid:11111111-1111-1111-1111-111111111111", MakeIdentity());
     std::vector<std::string> nsDevPaths;
     ASSERT_EQ(service_.AttachSpace(attachReq, nsDevPaths), UBSE_OK);
 
-    auto detachReq = MakeSpaceReq("vm_detach_ok", "nqn.2024-01.org.nvmexpress:uuid:11111111-1111-1111-1111-111111111111",
-                                  MakeIdentity());
+    auto detachReq = MakeSpaceReq(
+        "vm_detach_ok", "nqn.2024-01.org.nvmexpress:uuid:11111111-1111-1111-1111-111111111111", MakeIdentity());
     auto ret = service_.DetachSpace(detachReq);
 
     EXPECT_EQ(ret, UBSE_OK);
@@ -471,9 +470,8 @@ TEST_F(TestUbseSsuServiceImpVm, FreeSpace_VmMode_ReturnsNotSupported)
  */
 TEST_F(TestUbseSsuServiceImpVm, AddAccessPermission_VmMode_ReturnsNotSupported)
 {
-    auto ret = service_.AddAccessPermission("vm_perm",
-                                            "nqn.2024-01.org.nvmexpress:uuid:11111111-1111-1111-1111-111111111111",
-                                            MakeIdentity());
+    auto ret = service_.AddAccessPermission(
+        "vm_perm", "nqn.2024-01.org.nvmexpress:uuid:11111111-1111-1111-1111-111111111111", MakeIdentity());
     EXPECT_EQ(ret, UBSE_ERR_NOT_SUPPORTED);
 }
 
@@ -486,9 +484,8 @@ TEST_F(TestUbseSsuServiceImpVm, AddAccessPermission_VmMode_ReturnsNotSupported)
  */
 TEST_F(TestUbseSsuServiceImpVm, RemoveAccessPermission_VmMode_ReturnsNotSupported)
 {
-    auto ret = service_.RemoveAccessPermission("vm_perm",
-                                               "nqn.2024-01.org.nvmexpress:uuid:11111111-1111-1111-1111-111111111111",
-                                               MakeIdentity());
+    auto ret = service_.RemoveAccessPermission(
+        "vm_perm", "nqn.2024-01.org.nvmexpress:uuid:11111111-1111-1111-1111-111111111111", MakeIdentity());
     EXPECT_EQ(ret, UBSE_ERR_NOT_SUPPORTED);
 }
 
@@ -589,9 +586,9 @@ static std::atomic<int> g_createBlockDeviceCallCount{0};
 static UbseCreateBlockDeviceOptions g_lastCreateBlockDeviceOptions{};
 
 // CreateBlockDevice 捕获 mock:记录透传的 options,回填 devPath 并返回成功
-static uint32_t MockCreateBlockDeviceCaptureOptions(UbseSsuAdapterImpl *_mockClass, const std::string &deviceName,
-                                                    const std::vector<std::string> &devicePathList,
-                                                    const UbseCreateBlockDeviceOptions &options, std::string &devPath)
+static uint32_t MockCreateBlockDeviceCaptureOptions(UbseSsuAdapterImpl* _mockClass, const std::string& deviceName,
+                                                    const std::vector<std::string>& devicePathList,
+                                                    const UbseCreateBlockDeviceOptions& options, std::string& devPath)
 {
     (void)_mockClass;
     (void)devicePathList;
@@ -610,7 +607,7 @@ static void SetupCreateBlockDeviceCaptureMock()
         .will(invoke(MockCreateBlockDeviceCaptureOptions));
 }
 
-static UbseSsuStripedSpaceReq MakeStripedVmReq(const std::string &name, UbseSsuAggregationRaidLevel level,
+static UbseSsuStripedSpaceReq MakeStripedVmReq(const std::string& name, UbseSsuAggregationRaidLevel level,
                                                UbseSsuChunkSize chunkSize)
 {
     UbseSsuStripedSpaceReq req{};
@@ -624,7 +621,7 @@ static UbseSsuStripedSpaceReq MakeStripedVmReq(const std::string &name, UbseSsuA
     return req;
 }
 
-static UbseSsuLinearSpaceReq MakeLinearVmReq(const std::string &name)
+static UbseSsuLinearSpaceReq MakeLinearVmReq(const std::string& name)
 {
     UbseSsuLinearSpaceReq req{};
     req.name = name;
@@ -647,12 +644,11 @@ static UbseSsuLinearSpaceReq MakeLinearVmReq(const std::string &name)
  */
 TEST_F(TestUbseSsuServiceImpVm, AttachStripedSpace_VmMode_Success_PassesOptions)
 {
-    vmCache_.UpdateAllocInfo(
-        MakeAdapterBackedAllocResult("vm_striped_opts", 1, UbseSsuAllocStrategy::STRIPED));
+    vmCache_.UpdateAllocInfo(MakeAdapterBackedAllocResult("vm_striped_opts", 1, UbseSsuAllocStrategy::STRIPED));
     SetupCreateBlockDeviceCaptureMock();
 
-    auto req = MakeStripedVmReq("vm_striped_opts", UbseSsuAggregationRaidLevel::RAID5,
-                                UbseSsuChunkSize::CHUNK_SIZE_128K);
+    auto req =
+        MakeStripedVmReq("vm_striped_opts", UbseSsuAggregationRaidLevel::RAID5, UbseSsuChunkSize::CHUNK_SIZE_128K);
     std::vector<std::string> nsDevPaths;
     std::string devPath;
     auto ret = service_.AttachStripedSpace(req, nsDevPaths, devPath);
@@ -666,8 +662,7 @@ TEST_F(TestUbseSsuServiceImpVm, AttachStripedSpace_VmMode_Success_PassesOptions)
     EXPECT_EQ(g_createBlockDeviceCallCount.load(), 1);
     EXPECT_EQ(g_lastCreateBlockDeviceOptions.addressingType, UbseSsuAddressingType::STRIPED);
     EXPECT_EQ(g_lastCreateBlockDeviceOptions.raidLevel, UbseSsuRaidLevel::RAID5);
-    EXPECT_EQ(g_lastCreateBlockDeviceOptions.chunkSize,
-              static_cast<uint32_t>(UbseSsuChunkSize::CHUNK_SIZE_128K));
+    EXPECT_EQ(g_lastCreateBlockDeviceOptions.chunkSize, static_cast<uint32_t>(UbseSsuChunkSize::CHUNK_SIZE_128K));
 }
 
 /*
@@ -681,12 +676,11 @@ TEST_F(TestUbseSsuServiceImpVm, AttachStripedSpace_VmMode_Success_PassesOptions)
  */
 TEST_F(TestUbseSsuServiceImpVm, AttachStripedSpace_VmMode_RAID0_PassesChunkSize)
 {
-    vmCache_.UpdateAllocInfo(
-        MakeAdapterBackedAllocResult("vm_striped_raid0", 1, UbseSsuAllocStrategy::STRIPED));
+    vmCache_.UpdateAllocInfo(MakeAdapterBackedAllocResult("vm_striped_raid0", 1, UbseSsuAllocStrategy::STRIPED));
     SetupCreateBlockDeviceCaptureMock();
 
-    auto req = MakeStripedVmReq("vm_striped_raid0", UbseSsuAggregationRaidLevel::RAID0,
-                                UbseSsuChunkSize::CHUNK_SIZE_16K);
+    auto req =
+        MakeStripedVmReq("vm_striped_raid0", UbseSsuAggregationRaidLevel::RAID0, UbseSsuChunkSize::CHUNK_SIZE_16K);
     std::vector<std::string> nsDevPaths;
     std::string devPath;
     auto ret = service_.AttachStripedSpace(req, nsDevPaths, devPath);
@@ -695,8 +689,7 @@ TEST_F(TestUbseSsuServiceImpVm, AttachStripedSpace_VmMode_RAID0_PassesChunkSize)
     EXPECT_EQ(g_createBlockDeviceCallCount.load(), 1);
     EXPECT_EQ(g_lastCreateBlockDeviceOptions.addressingType, UbseSsuAddressingType::STRIPED);
     EXPECT_EQ(g_lastCreateBlockDeviceOptions.raidLevel, UbseSsuRaidLevel::RAID0);
-    EXPECT_EQ(g_lastCreateBlockDeviceOptions.chunkSize,
-              static_cast<uint32_t>(UbseSsuChunkSize::CHUNK_SIZE_16K));
+    EXPECT_EQ(g_lastCreateBlockDeviceOptions.chunkSize, static_cast<uint32_t>(UbseSsuChunkSize::CHUNK_SIZE_16K));
 }
 
 /*
@@ -742,12 +735,11 @@ TEST_F(TestUbseSsuServiceImpVm, AttachLinearSpace_VmMode_Success_PassesOptions)
  */
 TEST_F(TestUbseSsuServiceImpVm, AttachStripedSpace_VmMode_AlreadyAttached_Idempotent_NoRecreate)
 {
-    vmCache_.UpdateAllocInfo(
-        MakeAdapterBackedAllocResult("vm_striped_idem", 1, UbseSsuAllocStrategy::STRIPED));
+    vmCache_.UpdateAllocInfo(MakeAdapterBackedAllocResult("vm_striped_idem", 1, UbseSsuAllocStrategy::STRIPED));
     SetupCreateBlockDeviceCaptureMock();
 
-    auto req = MakeStripedVmReq("vm_striped_idem", UbseSsuAggregationRaidLevel::RAID5,
-                                UbseSsuChunkSize::CHUNK_SIZE_128K);
+    auto req =
+        MakeStripedVmReq("vm_striped_idem", UbseSsuAggregationRaidLevel::RAID5, UbseSsuChunkSize::CHUNK_SIZE_128K);
 
     std::vector<std::string> nsDevPaths1;
     std::string devPath1;
@@ -788,8 +780,8 @@ TEST_F(TestUbseSsuServiceImpVm, AttachSpace_VmMode_MidwayFail_RollsBackAttachedN
     // 第 3 次 attach(索引 2)失败
     g_attachFailAfter.store(2);
 
-    auto req = MakeSpaceReq("vm_attach_rollback", "nqn.2024-01.org.nvmexpress:uuid:11111111-1111-1111-1111-111111111111",
-                            MakeIdentity());
+    auto req = MakeSpaceReq("vm_attach_rollback",
+                            "nqn.2024-01.org.nvmexpress:uuid:11111111-1111-1111-1111-111111111111", MakeIdentity());
     std::vector<std::string> nsDevPaths;
     auto ret = service_.AttachSpace(req, nsDevPaths);
 
@@ -813,8 +805,7 @@ TEST_F(TestUbseSsuServiceImpVm, AttachSpace_VmMode_MidwayFail_RollsBackAttachedN
  */
 TEST_F(TestUbseSsuServiceImpVm, DetachLinearSpace_VmMode_DeleteBlockDeviceFail_NoNsDetach)
 {
-    vmCache_.UpdateAllocInfo(
-        MakeAdapterBackedAllocResult("vm_detach_del_fail", 1, UbseSsuAllocStrategy::LINEAR));
+    vmCache_.UpdateAllocInfo(MakeAdapterBackedAllocResult("vm_detach_del_fail", 1, UbseSsuAllocStrategy::LINEAR));
     SetupCreateBlockDeviceCaptureMock();
     auto attachReq = MakeLinearVmReq("vm_detach_del_fail");
     std::vector<std::string> nsDevPaths;
@@ -850,8 +841,7 @@ TEST_F(TestUbseSsuServiceImpVm, DetachLinearSpace_VmMode_DeleteBlockDeviceFail_N
  */
 TEST_F(TestUbseSsuServiceImpVm, DetachLinearSpace_VmMode_Success)
 {
-    vmCache_.UpdateAllocInfo(
-        MakeAdapterBackedAllocResult("vm_detach_linear_ok", 1, UbseSsuAllocStrategy::LINEAR));
+    vmCache_.UpdateAllocInfo(MakeAdapterBackedAllocResult("vm_detach_linear_ok", 1, UbseSsuAllocStrategy::LINEAR));
     SetupCreateBlockDeviceCaptureMock();
     auto attachReq = MakeLinearVmReq("vm_detach_linear_ok");
     std::vector<std::string> nsDevPaths;
@@ -883,11 +873,10 @@ TEST_F(TestUbseSsuServiceImpVm, DetachLinearSpace_VmMode_Success)
  */
 TEST_F(TestUbseSsuServiceImpVm, DetachStripedSpace_VmMode_Success)
 {
-    vmCache_.UpdateAllocInfo(
-        MakeAdapterBackedAllocResult("vm_detach_striped_ok", 1, UbseSsuAllocStrategy::STRIPED));
+    vmCache_.UpdateAllocInfo(MakeAdapterBackedAllocResult("vm_detach_striped_ok", 1, UbseSsuAllocStrategy::STRIPED));
     SetupCreateBlockDeviceCaptureMock();
-    auto attachReq = MakeStripedVmReq("vm_detach_striped_ok", UbseSsuAggregationRaidLevel::RAID0,
-                                      UbseSsuChunkSize::CHUNK_SIZE_128K);
+    auto attachReq =
+        MakeStripedVmReq("vm_detach_striped_ok", UbseSsuAggregationRaidLevel::RAID0, UbseSsuChunkSize::CHUNK_SIZE_128K);
     std::vector<std::string> nsDevPaths;
     std::string devPath;
     ASSERT_EQ(service_.AttachStripedSpace(attachReq, nsDevPaths, devPath), UBSE_OK);
@@ -896,8 +885,8 @@ TEST_F(TestUbseSsuServiceImpVm, DetachStripedSpace_VmMode_Success)
         .stubs()
         .will(returnValue(UBSE_OK));
 
-    auto detachReq = MakeStripedVmReq("vm_detach_striped_ok", UbseSsuAggregationRaidLevel::RAID0,
-                                      UbseSsuChunkSize::CHUNK_SIZE_128K);
+    auto detachReq =
+        MakeStripedVmReq("vm_detach_striped_ok", UbseSsuAggregationRaidLevel::RAID0, UbseSsuChunkSize::CHUNK_SIZE_128K);
     auto ret = service_.DetachStripedSpace(detachReq);
 
     EXPECT_EQ(ret, UBSE_OK);

@@ -9,17 +9,17 @@
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
  */
-#include "ubse_error.h"
 #include "ubse_alloc_space_handler.h"
+#include "ubse_error.h"
 #include "ubse_logger.h"
-#include "../message/ubse_ssu_handler_message.h"
 #include "../../ubse_ssu_utils.h"
+#include "../message/ubse_ssu_handler_message.h"
 namespace ubse::ssu::ipc {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::plugin::service::ssu;
 using namespace common::def;
 
-UbseResult UbseAllocSpaceHandler::Pack(api::server::UbseIpcMessage &response)
+UbseResult UbseAllocSpaceHandler::Pack(api::server::UbseIpcMessage& response)
 {
     return message::SsuAllocSpacePack(result, response);
 }
@@ -43,8 +43,8 @@ UbseResult UbseAllocSpaceHandler::Handle()
 
 void UbseAllocSpaceHandler::LogRequest()
 {
-    UBSE_LOG_DEBUG << "AllocSpace req: name=" << req.name << ", nsSize=" << req.nsSize
-                   << ", nsNum=" << req.nsNum << ", lbaFormat=" << static_cast<uint32_t>(req.lbaFormat)
+    UBSE_LOG_DEBUG << "AllocSpace req: name=" << req.name << ", nsSize=" << req.nsSize << ", nsNum=" << req.nsNum
+                   << ", lbaFormat=" << static_cast<uint32_t>(req.lbaFormat)
                    << ", strategy=" << static_cast<uint32_t>(req.strategy) << ", tenant=" << req.tenant
                    << ", identity.userName=" << identity_.userName << ", identity.uid=" << identity_.uid;
 }
@@ -55,7 +55,7 @@ void UbseAllocSpaceHandler::LogResponse()
                    << ", strategy=" << static_cast<uint32_t>(result.strategy)
                    << ", nameSpaceList.size=" << result.nameSpaceList.size();
     for (size_t i = 0; i < result.nameSpaceList.size(); i++) {
-        const auto &ns = result.nameSpaceList[i];
+        const auto& ns = result.nameSpaceList[i];
         UBSE_LOG_DEBUG << "  ns[" << i << "]: tgtEid=" << ns.tgtEid << ", tgtNqn=" << utils::MaskNqn(ns.tgtNqn)
                        << ", nsUuid=" << ns.nsUuid << ", namespaceId=" << ns.namespaceId
                        << ", nsDevPath=" << ns.nsDevPath << ", nsSize=" << ns.nsSize

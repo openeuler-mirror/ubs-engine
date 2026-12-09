@@ -16,15 +16,16 @@
 #include <string>
 #include <vector>
 namespace ubse::adapter_plugins::ssu::def {
-const uint8_t UBSE_SSU_MAX_NAME_LENGTH = 48; // 包含结尾'\0'
-const uint8_t UBSE_SSU_UUID_LENGTH = 37; // 包含结尾'\0'
+const uint8_t UBSE_SSU_MAX_NAME_LENGTH = 48;      // 包含结尾'\0'
+const uint8_t UBSE_SSU_UUID_LENGTH = 37;          // 包含结尾'\0'
 const uint8_t UBSE_SSU_MAX_USER_NAME_LENGTH = 65; // 包含结尾'\0'
-const uint8_t UBSE_SSU_MAX_NQN_LENGTH = 69; // 包含结尾'\0'
+const uint8_t UBSE_SSU_MAX_NQN_LENGTH = 69;       // 包含结尾'\0'
 const uint8_t UBSE_SSU_MAX_RACK_NUM = 2;
 const uint8_t UBSE_SSU_MAX_HOST_NUM = 128;
 const uint8_t UBS_SSU_MAX_TENANT_LENGTH = 17; // 包含结尾'\0'
 
-enum class UbseSsuState : uint32_t {
+enum class UbseSsuState : uint32_t
+{
     ONLINE = 0,
     OFFLINE = 1,
     UNKNOWN = 2,
@@ -60,13 +61,13 @@ struct UbseSsuDevNameSpaceCustomData {
         [UBSE_SSU_MAX_NQN_LENGTH]; // 默认NQN，例子：nqn.2024-01.org.nvmexpress:uuid:12345678-1234-1234-1234-1234567890ab
     uint32_t uid;                  // 使用方进程的运行用户的uid
     char userName[UBSE_SSU_MAX_USER_NAME_LENGTH]; // 使用方进程的运行用户的名称
-    char tenant[UBS_SSU_MAX_TENANT_LENGTH]; // 请求方tenant（租户隔离标识）
+    char tenant[UBS_SSU_MAX_TENANT_LENGTH];       // 请求方tenant（租户隔离标识）
     uint8_t allocStrategy;                        // 分配策略：0-条带化，1-线性编址
     uint8_t raidLevel;                            // raid级别
     uint8_t nsNum;                                // ns数量
     uint64_t totalBytes;                          // ns总容量（字节）
     uint32_t crc;                                 // crc校验
-    char resourceUuid[UBSE_SSU_UUID_LENGTH]; // 分配唯一标识，脑裂合并后区分同名多次分配
+    char resourceUuid[UBSE_SSU_UUID_LENGTH];      // 分配唯一标识，脑裂合并后区分同名多次分配
 } __attribute__((packed));
 
 // 参数	    缩写	说明	               默认值
@@ -109,22 +110,24 @@ struct UbseSsuDevCtrl {
 };
 
 struct UbseSsuDevInfo {
-    UbseSsuDevSubSystem subSystem;                             // 子系统信息
-    std::string serialNumber;                                  // 序列号（物理设备唯一标识）
-    std::string firmware;                                      // ssu物理设备固件版本
-    std::vector<UbseSsuDevCtrl> ctrlList;                      // ssu物理设备控制器信息
-    uint64_t totalBytes = 0;                                   // ssu物理设备总容量（字节）
-    uint64_t usedBytes = 0;                                    // ssu物理设备已用容量（字节）
-    std::vector<UbseSsuDevNameSpace> nameSpaces;               // ssu物理设备命名空间信息
-    UbseSsuState state;                                        // ssu物理设备状态
+    UbseSsuDevSubSystem subSystem;               // 子系统信息
+    std::string serialNumber;                    // 序列号（物理设备唯一标识）
+    std::string firmware;                        // ssu物理设备固件版本
+    std::vector<UbseSsuDevCtrl> ctrlList;        // ssu物理设备控制器信息
+    uint64_t totalBytes = 0;                     // ssu物理设备总容量（字节）
+    uint64_t usedBytes = 0;                      // ssu物理设备已用容量（字节）
+    std::vector<UbseSsuDevNameSpace> nameSpaces; // ssu物理设备命名空间信息
+    UbseSsuState state;                          // ssu物理设备状态
 };
 
-enum class UbseSsuRaidLevel : uint8_t {
+enum class UbseSsuRaidLevel : uint8_t
+{
     RAID0 = 0,
     RAID5 = 5,
 };
 
-enum class UbseSsuAddressingType : uint8_t {
+enum class UbseSsuAddressingType : uint8_t
+{
     STRIPED = 0, // 条带化编址
     LINEAR = 1,  // 线性编址
 };

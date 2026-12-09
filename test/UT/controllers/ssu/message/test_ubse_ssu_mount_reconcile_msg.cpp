@@ -117,7 +117,7 @@ TEST_F(TestUbseSsuMountReconcileMsg, SummaryRespRoundTrip)
     UbseSsuMountSummaryRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &out = deserialized.GetMountSummaryResp();
+    const auto& out = deserialized.GetMountSummaryResp();
     EXPECT_EQ(resp.errorCode, out.errorCode);
     ASSERT_EQ(3U, out.items.size());
     EXPECT_EQ("sp_attached", out.items[0].name);
@@ -141,7 +141,7 @@ TEST_F(TestUbseSsuMountReconcileMsg, ReconcileReqRoundTrip)
     UbseSsuReconcileItem light;
     light.name = "sp_light";
     light.resourceUuid = "0198f7a2-3b4c-7c5e-9f01-2a3b4c5d6e7f"; // master下发时已知的账本uuid
-    light.action = UbseSsuReconcileAction::REMOUNT; // 轻量首发
+    light.action = UbseSsuReconcileAction::REMOUNT;              // 轻量首发
     UbseSsuReconcileItem refill;
     refill.name = "sp_refill";
     refill.action = UbseSsuReconcileAction::REMOUNT;
@@ -164,17 +164,17 @@ TEST_F(TestUbseSsuMountReconcileMsg, ReconcileReqRoundTrip)
     UbseSsuReconcileReqMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &out = deserialized.GetReconcileReq();
+    const auto& out = deserialized.GetReconcileReq();
     ASSERT_EQ(4U, out.items.size());
     EXPECT_EQ("sp_light", out.items[0].name);
     EXPECT_EQ("0198f7a2-3b4c-7c5e-9f01-2a3b4c5d6e7f", out.items[0].resourceUuid);
     EXPECT_EQ(UbseSsuReconcileAction::REMOUNT, out.items[0].action);
     EXPECT_FALSE(out.items[0].hasRecord);
 
-    const auto &refillOut = out.items[1];
+    const auto& refillOut = out.items[1];
     EXPECT_EQ("sp_refill", refillOut.name);
     ASSERT_TRUE(refillOut.hasRecord);
-    const auto &record = refillOut.record;
+    const auto& record = refillOut.record;
     EXPECT_EQ(fullRecord.name, record.name);
     EXPECT_EQ(fullRecord.strategy, record.strategy);
     EXPECT_EQ(fullRecord.recordState, record.recordState);
@@ -228,7 +228,7 @@ TEST_F(TestUbseSsuMountReconcileMsg, ReconcileRespRoundTrip)
     UbseSsuReconcileRespMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &out = deserialized.GetReconcileResp();
+    const auto& out = deserialized.GetReconcileResp();
     EXPECT_EQ(resp.errorCode, out.errorCode);
     ASSERT_EQ(2U, out.items.size());
     EXPECT_EQ(UBSE_OK, out.items[0].result);

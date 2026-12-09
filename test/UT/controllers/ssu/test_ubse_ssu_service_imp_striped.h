@@ -10,7 +10,6 @@
  * See the Mulan PSL v2 for more details.
  */
 
-
 #ifndef TEST_UBSE_SSU_SERVICE_IMP_STRIPED_H
 #define TEST_UBSE_SSU_SERVICE_IMP_STRIPED_H
 
@@ -28,12 +27,12 @@ public:
 
 protected:
     // Helper: make a UbseSsuStripedSpaceReq
-    static UbseSsuStripedSpaceReq MakeStripedReq(const std::string &name = "test_striped",
-                                                 const std::string &devName = "md_striped",
+    static UbseSsuStripedSpaceReq MakeStripedReq(const std::string& name = "test_striped",
+                                                 const std::string& devName = "md_striped",
                                                  UbseSsuAggregationRaidLevel level = UbseSsuAggregationRaidLevel::RAID0,
                                                  UbseSsuChunkSize chunkSize = UbseSsuChunkSize::CHUNK_SIZE_4K,
-                                                 const std::string &nqn = "",
-                                                 const UbseSsuAllocIdentityInfo &identity = {});
+                                                 const std::string& nqn = "",
+                                                 const UbseSsuAllocIdentityInfo& identity = {});
 };
 
 } // namespace ubse::ssu::service::ut

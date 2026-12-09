@@ -28,12 +28,12 @@ namespace ubse::ssu::persist {
 // 两者通过恢复期重报对账收敛
 class UbseSsuAttachRecordStore {
 public:
-    static UbseSsuAttachRecordStore &GetInstance();
+    static UbseSsuAttachRecordStore& GetInstance();
 
-    UbseSsuAttachRecordStore(const UbseSsuAttachRecordStore &) = delete;
-    UbseSsuAttachRecordStore &operator=(const UbseSsuAttachRecordStore &) = delete;
-    UbseSsuAttachRecordStore(UbseSsuAttachRecordStore &&) = delete;
-    UbseSsuAttachRecordStore &operator=(UbseSsuAttachRecordStore &&) = delete;
+    UbseSsuAttachRecordStore(const UbseSsuAttachRecordStore&) = delete;
+    UbseSsuAttachRecordStore& operator=(const UbseSsuAttachRecordStore&) = delete;
+    UbseSsuAttachRecordStore(UbseSsuAttachRecordStore&&) = delete;
+    UbseSsuAttachRecordStore& operator=(UbseSsuAttachRecordStore&&) = delete;
 
     // 模块 Start 时调用；
     // 目录确保、Load 已有文件。可重复调用（重新解析路径并重载，便于测试）。
@@ -55,14 +55,14 @@ public:
     std::vector<UbseSsuAttachRecord> GetAll();
 
     // 读取单条记录；不存在返回std::nullopt（恢复流程锁内重取用，防快照过期）
-    std::optional<UbseSsuAttachRecord> Get(const std::string &name);
+    std::optional<UbseSsuAttachRecord> Get(const std::string& name);
 
     // Upsert：attach 入口写 PENDING，成功后转 ATTACHED；全量序列化 + 原子写。
     // 落盘失败返回错误但不回滚内存视图（挂载是主业务，记录是可靠性增强）
-    uint32_t Upsert(const UbseSsuAttachRecord &record);
+    uint32_t Upsert(const UbseSsuAttachRecord& record);
 
     // Remove：detach/free 成功后删除记录并落盘；记录不存在返回成功（幂等）
-    uint32_t Remove(const std::string &name);
+    uint32_t Remove(const std::string& name);
 
 private:
     UbseSsuAttachRecordStore() = default;
@@ -75,12 +75,12 @@ private:
     uint32_t PersistLocked();
 
     // 持有锁调用：将损坏文件 rename 为 .bad.<ts> 隔离留档
-    void IsolateBadFileLocked(const std::string &reason);
+    void IsolateBadFileLocked(const std::string& reason);
 
     mutable std::mutex mtx_;                             // 保护 records_ + 文件写
     std::map<std::string, UbseSsuAttachRecord> records_; // key: name
     std::string filePath_;
-    std::atomic<bool> inited_{false};                    // Init成功置位；失败保持false允许恢复流程重试
+    std::atomic<bool> inited_{false}; // Init成功置位；失败保持false允许恢复流程重试
 };
 
 } // namespace ubse::ssu::persist

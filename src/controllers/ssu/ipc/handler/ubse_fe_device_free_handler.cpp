@@ -9,8 +9,8 @@
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
  */
-#include "ubse_error.h"
 #include "ubse_fe_device_free_handler.h"
+#include "ubse_error.h"
 #include "ubse_logger.h"
 #include "../message/ubse_ssu_handler_message.h"
 namespace ubse::ssu::ipc {
@@ -18,7 +18,7 @@ UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::plugin::service::ssu;
 using namespace common::def;
 
-UbseResult UbseFeDeviceFreeHandler::Pack(api::server::UbseIpcMessage &response)
+UbseResult UbseFeDeviceFreeHandler::Pack(api::server::UbseIpcMessage& response)
 {
     return UBSE_OK;
 }
@@ -41,12 +41,10 @@ UbseResult UbseFeDeviceFreeHandler::Handle()
 
 void UbseFeDeviceFreeHandler::LogRequest()
 {
-    UBSE_LOG_DEBUG << "FeDeviceFree req: upi=" << upi
-                   << ", vfe.slotId=" << static_cast<uint32_t>(vfe.slotId)
+    UBSE_LOG_DEBUG << "FeDeviceFree req: upi=" << upi << ", vfe.slotId=" << static_cast<uint32_t>(vfe.slotId)
                    << ", vfe.chipId=" << static_cast<uint32_t>(vfe.chipId)
-                   << ", vfe.dieId=" << static_cast<uint32_t>(vfe.dieId)
-                   << ", vfe.pfeId=" << vfe.pfeId << ", vfe.vfeId=" << vfe.vfeId
-                   << ", vfe.vfeGuid=" << vfe.vfeGuid
+                   << ", vfe.dieId=" << static_cast<uint32_t>(vfe.dieId) << ", vfe.pfeId=" << vfe.pfeId
+                   << ", vfe.vfeId=" << vfe.vfeId << ", vfe.vfeGuid=" << vfe.vfeGuid
                    << ", vfe.bindBusInstanceGuid=" << vfe.bindBusInstanceGuid;
 }
 

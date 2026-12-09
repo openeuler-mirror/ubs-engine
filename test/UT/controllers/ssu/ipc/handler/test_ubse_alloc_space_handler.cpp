@@ -3,9 +3,9 @@
  * ubs-engine is licensed under Mulan PSL v2.
  */
 
-#include "test_ubse_ssu_ipc_helper.h"
 #include "ubse_alloc_space_handler.h"
 #include "ubse_service_registry.h"
+#include "test_ubse_ssu_ipc_helper.h"
 
 namespace ubse::ssu::ipc::ut {
 

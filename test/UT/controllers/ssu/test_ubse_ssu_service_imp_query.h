@@ -27,8 +27,7 @@ public:
 
 protected:
     // Helper: create a ledger entry with namespaces for query tests
-    static void SetupQueryLedger(const std::string &name,
-                                 const std::vector<UbseSsuDevNameSpace> &nsList,
+    static void SetupQueryLedger(const std::string& name, const std::vector<UbseSsuDevNameSpace>& nsList,
                                  UbseSsuNsState state = UbseSsuNsState::CREATED);
 };
 

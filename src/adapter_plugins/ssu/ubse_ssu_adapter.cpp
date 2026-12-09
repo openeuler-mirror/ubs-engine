@@ -10,12 +10,12 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include "ubse_ssu_adapter_interface.h"
 #include "ubse_ssu_adapter_impl.h"
+#include "ubse_ssu_adapter_interface.h"
 
 namespace ubse::adapter_plugins::ssu::def {
 
-UbseSsuAdapterInterface &UbseSsuAdapterInterface::GetInstance()
+UbseSsuAdapterInterface& UbseSsuAdapterInterface::GetInstance()
 {
     return UbseSsuAdapterImpl::GetInstance();
 }

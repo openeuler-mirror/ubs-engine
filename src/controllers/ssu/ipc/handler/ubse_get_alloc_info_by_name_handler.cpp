@@ -9,17 +9,17 @@
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
  */
-#include "ubse_error.h"
 #include "ubse_get_alloc_info_by_name_handler.h"
+#include "ubse_error.h"
 #include "ubse_logger.h"
-#include "../message/ubse_ssu_handler_message.h"
 #include "../../ubse_ssu_utils.h"
+#include "../message/ubse_ssu_handler_message.h"
 namespace ubse::ssu::ipc {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::plugin::service::ssu;
 using namespace common::def;
 
-UbseResult UbseGetAllocInfoByNameHandler::Pack(api::server::UbseIpcMessage &response)
+UbseResult UbseGetAllocInfoByNameHandler::Pack(api::server::UbseIpcMessage& response)
 {
     return message::SsuAllocResultListPack(result, response);
 }
@@ -43,20 +43,21 @@ UbseResult UbseGetAllocInfoByNameHandler::Handle()
 
 void UbseGetAllocInfoByNameHandler::LogRequest()
 {
-    UBSE_LOG_DEBUG << "GetAllocInfoByName req: name=" << name
-                   << ", identity.userName=" << identity_.userName << ", identity.uid=" << identity_.uid;
+    UBSE_LOG_DEBUG << "GetAllocInfoByName req: name=" << name << ", identity.userName=" << identity_.userName
+                   << ", identity.uid=" << identity_.uid;
 }
 
 void UbseGetAllocInfoByNameHandler::LogResponse()
 {
     UBSE_LOG_DEBUG << "GetAllocInfoByName resp: count=" << result.size();
     for (size_t i = 0; i < result.size(); i++) {
-        const auto &allocResult = result[i];
-        UBSE_LOG_DEBUG << "  result[" << i << "]: name=" << allocResult.name << ", resourceUuid=" << allocResult.resourceUuid
+        const auto& allocResult = result[i];
+        UBSE_LOG_DEBUG << "  result[" << i << "]: name=" << allocResult.name
+                       << ", resourceUuid=" << allocResult.resourceUuid
                        << ", strategy=" << static_cast<uint32_t>(allocResult.strategy)
                        << ", nameSpaceList.size=" << allocResult.nameSpaceList.size();
         for (size_t j = 0; j < allocResult.nameSpaceList.size(); j++) {
-            const auto &ns = allocResult.nameSpaceList[j];
+            const auto& ns = allocResult.nameSpaceList[j];
             UBSE_LOG_DEBUG << "    ns[" << j << "]: tgtEid=" << ns.tgtEid << ", tgtNqn=" << utils::MaskNqn(ns.tgtNqn)
                            << ", nsUuid=" << ns.nsUuid << ", namespaceId=" << ns.namespaceId
                            << ", nsDevPath=" << ns.nsDevPath << ", nsSize=" << ns.nsSize

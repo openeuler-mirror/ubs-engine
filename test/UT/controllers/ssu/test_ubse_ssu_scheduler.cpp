@@ -20,7 +20,7 @@ namespace ubse::ssu::scheduler::ut {
 
 using namespace ubse::adapter_plugins::ssu::def;
 
-UbseSsuDevInfo TestUbseSsuScheduler::MakeDev(const std::string &eid, uint64_t totalBytes, uint64_t usedBytes,
+UbseSsuDevInfo TestUbseSsuScheduler::MakeDev(const std::string& eid, uint64_t totalBytes, uint64_t usedBytes,
                                              uint32_t nsCount, UbseSsuState state)
 {
     UbseSsuDevInfo dev;
@@ -36,13 +36,13 @@ UbseSsuDevInfo TestUbseSsuScheduler::MakeDev(const std::string &eid, uint64_t to
     return dev;
 }
 
-UbseSsuDevInfo TestUbseSsuScheduler::MakeDevWithTenant(const std::string &eid, uint64_t totalBytes, uint64_t usedBytes,
-                                                       const std::string &tenant, uint32_t nsCount, UbseSsuState state)
+UbseSsuDevInfo TestUbseSsuScheduler::MakeDevWithTenant(const std::string& eid, uint64_t totalBytes, uint64_t usedBytes,
+                                                       const std::string& tenant, uint32_t nsCount, UbseSsuState state)
 {
     // 租户隔离的设备 nsCount至少要 >= 1（严格三态隔离要求全部NS的tenant一致）
     EXPECT_GE(nsCount, 1u);
     auto dev = MakeDev(eid, totalBytes, usedBytes, nsCount, state);
-    for (auto &ns : dev.nameSpaces) {
+    for (auto& ns : dev.nameSpaces) {
         strncpy_s(ns.customData.tenant, sizeof(ns.customData.tenant), tenant.c_str(), tenant.size());
     }
     return dev;
@@ -474,7 +474,7 @@ TEST_F(TestUbseSsuScheduler, AlgorithmLinearSuccess)
     ASSERT_EQ(ctx.result.eidNsSizeList.size(), 2u);
 
     uint64_t totalAllocated = 0;
-    for (const auto &p : ctx.result.eidNsSizeList) {
+    for (const auto& p : ctx.result.eidNsSizeList) {
         totalAllocated += p.second;
         EXPECT_EQ(p.second % 512, 0u);
     }
@@ -510,7 +510,7 @@ TEST_F(TestUbseSsuScheduler, AlgorithmLinearAlignUpToSector)
     EXPECT_TRUE(ok);
     EXPECT_EQ(ctx.result.ret, UbseSsuAllocRetCode::OK);
     uint64_t totalAllocated = 0;
-    for (const auto &p : ctx.result.eidNsSizeList) {
+    for (const auto& p : ctx.result.eidNsSizeList) {
         totalAllocated += p.second;
     }
     EXPECT_EQ(totalAllocated, 1024u);
@@ -544,7 +544,7 @@ TEST_F(TestUbseSsuScheduler, AlgorithmStripedSuccess)
     EXPECT_TRUE(ok);
     EXPECT_EQ(ctx.result.ret, UbseSsuAllocRetCode::OK);
     ASSERT_EQ(ctx.result.eidNsSizeList.size(), 2u);
-    for (const auto &p : ctx.result.eidNsSizeList) {
+    for (const auto& p : ctx.result.eidNsSizeList) {
         EXPECT_EQ(p.second, 512u);
     }
 }
@@ -606,7 +606,7 @@ TEST_F(TestUbseSsuScheduler, AlgorithmStripedEvenlyDivisible)
     EXPECT_TRUE(ok);
     EXPECT_EQ(ctx.result.ret, UbseSsuAllocRetCode::OK);
     ASSERT_EQ(ctx.result.eidNsSizeList.size(), 2u);
-    for (const auto &p : ctx.result.eidNsSizeList) {
+    for (const auto& p : ctx.result.eidNsSizeList) {
         EXPECT_EQ(p.second, 512u);
     }
 }
@@ -641,7 +641,7 @@ TEST_F(TestUbseSsuScheduler, AlgorithmSelectedDevsFilteredAfterSuccess)
 
     EXPECT_TRUE(ok);
     EXPECT_EQ(ctx.selectedDevs.size(), 2u);
-    for (const auto &d : ctx.selectedDevs) {
+    for (const auto& d : ctx.selectedDevs) {
         EXPECT_TRUE(d.eid == "eid-1" || d.eid == "eid-2");
     }
 }
@@ -887,7 +887,7 @@ TEST_F(TestUbseSsuScheduler, TenantIsolationFiltersMismatchedDevices)
 
     EXPECT_TRUE(ok);
     EXPECT_EQ(ctx.selectedDevs.size(), 2u);
-    for (const auto &dev : ctx.selectedDevs) {
+    for (const auto& dev : ctx.selectedDevs) {
         EXPECT_EQ(dev.tenant, "tenant-A");
     }
 }
@@ -1006,7 +1006,8 @@ TEST_F(TestUbseSsuScheduler, TenantIsolationTenantReqExcludesNonTenantOwnedDevic
  */
 TEST_F(TestUbseSsuScheduler, TenantIsolationEmptyReqTenantKeepsNonTenantOwnedDevices)
 {
-    std::vector<UbseSsuDevInfo> devs = {MakeDev("eid-1", 1024, 512, 1), MakeDevWithTenant("eid-2", 1024, 0, "tenant-A")};
+    std::vector<UbseSsuDevInfo> devs = {MakeDev("eid-1", 1024, 512, 1),
+                                        MakeDevWithTenant("eid-2", 1024, 0, "tenant-A")};
     UbseSsuAllocRequest req;
     req.allocSize = 1024;
     req.nsNum = 1;
@@ -1084,7 +1085,7 @@ TEST_F(TestUbseSsuScheduler, SchedulerTenantIsolationIntegration)
 
     EXPECT_EQ(ret, UbseSsuAllocRetCode::OK);
     ASSERT_EQ(ctx.result.eidNsSizeList.size(), 2u);
-    for (const auto &p : ctx.result.eidNsSizeList) {
+    for (const auto& p : ctx.result.eidNsSizeList) {
         EXPECT_TRUE(p.first == "eid-1" || p.first == "eid-2");
     }
 }
@@ -1122,7 +1123,7 @@ TEST_F(TestUbseSsuScheduler, AlgorithmNormalAllowMultiNsPerDev)
 
     uint64_t totalAllocated = 0;
     std::unordered_set<std::string> eidSet;
-    for (const auto &p : ctx.result.eidNsSizeList) {
+    for (const auto& p : ctx.result.eidNsSizeList) {
         eidSet.insert(p.first);
         totalAllocated += p.second;
         EXPECT_EQ(p.second % 512, 0u);
@@ -1163,7 +1164,7 @@ TEST_F(TestUbseSsuScheduler, AlgorithmNormalEqualNsSize)
     EXPECT_EQ(ctx.result.eidNsSizeList[1].second, 1024u);
     EXPECT_EQ(ctx.result.eidNsSizeList[2].second, 1024u);
     uint64_t totalAllocated = 0;
-    for (const auto &p : ctx.result.eidNsSizeList) {
+    for (const auto& p : ctx.result.eidNsSizeList) {
         totalAllocated += p.second;
     }
     EXPECT_EQ(totalAllocated, 3072u);
@@ -1229,7 +1230,7 @@ TEST_F(TestUbseSsuScheduler, AlgorithmNormalWeightedByFreeBytes)
     ASSERT_EQ(ctx.result.eidNsSizeList.size(), 4u);
     std::unordered_map<std::string, uint32_t> eidCnt;
     uint64_t totalAllocated = 0;
-    for (const auto &p : ctx.result.eidNsSizeList) {
+    for (const auto& p : ctx.result.eidNsSizeList) {
         eidCnt[p.first]++;
         totalAllocated += p.second;
         EXPECT_EQ(p.second % 512, 0u);
@@ -1266,7 +1267,7 @@ TEST_F(TestUbseSsuScheduler, SchedulerExecuteNormalMultiNsPerDev)
 
     EXPECT_EQ(ret, UbseSsuAllocRetCode::OK);
     ASSERT_EQ(ctx.result.eidNsSizeList.size(), 4u);
-    for (const auto &p : ctx.result.eidNsSizeList) {
+    for (const auto& p : ctx.result.eidNsSizeList) {
         EXPECT_EQ(p.first, "eid-1");
         EXPECT_EQ(p.second % 512, 0u);
     }
@@ -1287,8 +1288,7 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaPerTenantReachedStripsUnclaimed)
 {
     std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 0, "tenant-A"),
                                         MakeDevWithTenant("eid-2", 1024, 0, "tenant-A"),
-                                        MakeDevWithTenant("eid-3", 1024, 0, "tenant-B"),
-                                        MakeDev("eid-4", 1024, 0)};
+                                        MakeDevWithTenant("eid-3", 1024, 0, "tenant-B"), MakeDev("eid-4", 1024, 0)};
     UbseSsuAllocRequest req;
     req.allocSize = 1024;
     req.nsNum = 2;
@@ -1305,7 +1305,7 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaPerTenantReachedStripsUnclaimed)
 
     EXPECT_TRUE(ok);
     ASSERT_EQ(ctx.selectedDevs.size(), 2u);
-    for (const auto &dev : ctx.selectedDevs) {
+    for (const auto& dev : ctx.selectedDevs) {
         EXPECT_EQ(dev.tenant, "tenant-A");
     }
 }
@@ -1325,8 +1325,8 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaPerTenantReachedStripsUnclaimed)
 TEST_F(TestUbseSsuScheduler, TenantQuotaNotReachedKeepsUnclaimed)
 {
     std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 0, "tenant-A"),
-                                        MakeDevWithTenant("eid-2", 1024, 0, "tenant-B"),
-                                        MakeDev("eid-3", 1024, 0), MakeDev("eid-4", 1024, 0)};
+                                        MakeDevWithTenant("eid-2", 1024, 0, "tenant-B"), MakeDev("eid-3", 1024, 0),
+                                        MakeDev("eid-4", 1024, 0)};
     UbseSsuAllocRequest req;
     req.allocSize = 1024;
     req.nsNum = 2;
@@ -1359,9 +1359,8 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaNotReachedKeepsUnclaimed)
  */
 TEST_F(TestUbseSsuScheduler, TenantQuotaReachedInsufficientOwnedDevices)
 {
-    std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 0, "tenant-A"),
-                                        MakeDev("eid-2", 1024, 0), MakeDev("eid-3", 1024, 0),
-                                        MakeDev("eid-4", 1024, 0)};
+    std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 0, "tenant-A"), MakeDev("eid-2", 1024, 0),
+                                        MakeDev("eid-3", 1024, 0), MakeDev("eid-4", 1024, 0)};
     UbseSsuAllocRequest req;
     req.allocSize = 1024;
     req.nsNum = 2;
@@ -1458,8 +1457,8 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaPct100OwningAllDevicesNoop)
 TEST_F(TestUbseSsuScheduler, TenantQuotaCountsFullNsDevices)
 {
     std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 0, "tenant-A", 128),
-                                        MakeDevWithTenant("eid-2", 1024, 0, "tenant-A", 1),
-                                        MakeDev("eid-3", 1024, 0), MakeDev("eid-4", 1024, 0)};
+                                        MakeDevWithTenant("eid-2", 1024, 0, "tenant-A", 1), MakeDev("eid-3", 1024, 0),
+                                        MakeDev("eid-4", 1024, 0)};
     UbseSsuAllocRequest req;
     req.allocSize = 1024;
     req.nsNum = 1;
@@ -1568,9 +1567,8 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaCeilRoundingAllowsFirstDevice)
  */
 TEST_F(TestUbseSsuScheduler, TenantQuotaInvalidPctNormalized)
 {
-    std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 0, "tenant-A"),
-                                        MakeDev("eid-2", 1024, 0), MakeDev("eid-3", 1024, 0),
-                                        MakeDev("eid-4", 1024, 0)};
+    std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 0, "tenant-A"), MakeDev("eid-2", 1024, 0),
+                                        MakeDev("eid-3", 1024, 0), MakeDev("eid-4", 1024, 0)};
     UbseSsuAllocRequest req;
     req.allocSize = 1024;
     req.nsNum = 1;
@@ -1604,8 +1602,8 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaInvalidPctNormalized)
  */
 TEST_F(TestUbseSsuScheduler, TenantQuotaFirstRequestLargeNsNumBlocked)
 {
-    std::vector<UbseSsuDevInfo> devs = {MakeDev("eid-1", 1024, 0), MakeDev("eid-2", 1024, 0),
-                                        MakeDev("eid-3", 1024, 0), MakeDev("eid-4", 1024, 0)};
+    std::vector<UbseSsuDevInfo> devs = {MakeDev("eid-1", 1024, 0), MakeDev("eid-2", 1024, 0), MakeDev("eid-3", 1024, 0),
+                                        MakeDev("eid-4", 1024, 0)};
     UbseSsuAllocRequest req;
     req.allocSize = 4096;
     req.nsNum = 4;
@@ -1640,9 +1638,9 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaFirstRequestLargeNsNumBlocked)
  */
 TEST_F(TestUbseSsuScheduler, TenantQuotaBudgetTrimKeepsLargestFree)
 {
-    std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 0, "tenant-A"),
-                                        MakeDev("eid-2", 1024, 0), MakeDev("eid-3", 1024, 0),
-                                        MakeDev("eid-4", 1024, 0), MakeDev("eid-5", 1024, 0)};
+    std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 0, "tenant-A"), MakeDev("eid-2", 1024, 0),
+                                        MakeDev("eid-3", 1024, 0), MakeDev("eid-4", 1024, 0),
+                                        MakeDev("eid-5", 1024, 0)};
     UbseSsuAllocRequest req;
     req.allocSize = 1024;
     req.nsNum = 3;
@@ -1662,7 +1660,7 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaBudgetTrimKeepsLargestFree)
     EXPECT_TRUE(ok);
     ASSERT_EQ(ctx.selectedDevs.size(), 3u);
     std::unordered_set<std::string> eids;
-    for (const auto &dev : ctx.selectedDevs) {
+    for (const auto& dev : ctx.selectedDevs) {
         eids.insert(dev.eid);
     }
     EXPECT_TRUE(eids.count("eid-1") > 0);
@@ -1688,8 +1686,8 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaBudgetTrimKeepsLargestFree)
  */
 TEST_F(TestUbseSsuScheduler, TenantQuotaNormalPackingWithinBudget)
 {
-    std::vector<UbseSsuDevInfo> devs = {MakeDev("eid-1", 1024, 0), MakeDev("eid-2", 1024, 0),
-                                        MakeDev("eid-3", 1024, 0), MakeDev("eid-4", 1024, 0)};
+    std::vector<UbseSsuDevInfo> devs = {MakeDev("eid-1", 1024, 0), MakeDev("eid-2", 1024, 0), MakeDev("eid-3", 1024, 0),
+                                        MakeDev("eid-4", 1024, 0)};
     UbseSsuAllocRequest req;
     req.allocSize = 1024;
     req.nsNum = 4;
@@ -1728,12 +1726,10 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaNormalPackingWithinBudget)
  */
 TEST_F(TestUbseSsuScheduler, TenantQuotaPreFilterAllowsOwnedOvershootWhenDenominatorShrunk)
 {
-    std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 0, "tenant-A"),
-                                        MakeDevWithTenant("eid-2", 1024, 0, "tenant-A"),
-                                        MakeDevWithTenant("eid-3", 1024, 0, "tenant-A"),
-                                        MakeDevWithTenant("eid-4", 1024, 0, "tenant-A"),
-                                        MakeDev("eid-5", 1024, 0, 0, UbseSsuState::OFFLINE),
-                                        MakeDev("eid-6", 1024, 0, 0, UbseSsuState::OFFLINE)};
+    std::vector<UbseSsuDevInfo> devs = {
+        MakeDevWithTenant("eid-1", 1024, 0, "tenant-A"),     MakeDevWithTenant("eid-2", 1024, 0, "tenant-A"),
+        MakeDevWithTenant("eid-3", 1024, 0, "tenant-A"),     MakeDevWithTenant("eid-4", 1024, 0, "tenant-A"),
+        MakeDev("eid-5", 1024, 0, 0, UbseSsuState::OFFLINE), MakeDev("eid-6", 1024, 0, 0, UbseSsuState::OFFLINE)};
     UbseSsuAllocRequest req;
     req.allocSize = 1024;
     req.nsNum = 3;
@@ -1768,12 +1764,10 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaPreFilterAllowsOwnedOvershootWhenDenomin
  */
 TEST_F(TestUbseSsuScheduler, TenantQuotaPreFilterRejectsNsNumBeyondOwnedOvershoot)
 {
-    std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 0, "tenant-A"),
-                                        MakeDevWithTenant("eid-2", 1024, 0, "tenant-A"),
-                                        MakeDevWithTenant("eid-3", 1024, 0, "tenant-A"),
-                                        MakeDevWithTenant("eid-4", 1024, 0, "tenant-A"),
-                                        MakeDev("eid-5", 1024, 0, 0, UbseSsuState::OFFLINE),
-                                        MakeDev("eid-6", 1024, 0, 0, UbseSsuState::OFFLINE)};
+    std::vector<UbseSsuDevInfo> devs = {
+        MakeDevWithTenant("eid-1", 1024, 0, "tenant-A"),     MakeDevWithTenant("eid-2", 1024, 0, "tenant-A"),
+        MakeDevWithTenant("eid-3", 1024, 0, "tenant-A"),     MakeDevWithTenant("eid-4", 1024, 0, "tenant-A"),
+        MakeDev("eid-5", 1024, 0, 0, UbseSsuState::OFFLINE), MakeDev("eid-6", 1024, 0, 0, UbseSsuState::OFFLINE)};
     UbseSsuAllocRequest req;
     req.allocSize = 1024;
     req.nsNum = 5;
@@ -1813,8 +1807,7 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaOwnedOvershootTrimsUnclaimedKeepsOwned)
     std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 0, "tenant-A"),
                                         MakeDevWithTenant("eid-2", 1024, 0, "tenant-A"),
                                         MakeDevWithTenant("eid-3", 1024, 0, "tenant-A"),
-                                        MakeDevWithTenant("eid-4", 1024, 0, "tenant-A"),
-                                        MakeDev("eid-5", 1024, 0)};
+                                        MakeDevWithTenant("eid-4", 1024, 0, "tenant-A"), MakeDev("eid-5", 1024, 0)};
     UbseSsuAllocRequest req;
     req.allocSize = 1024;
     req.nsNum = 4;
@@ -1834,7 +1827,7 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaOwnedOvershootTrimsUnclaimedKeepsOwned)
     EXPECT_TRUE(ok);
     ASSERT_EQ(ctx.selectedDevs.size(), 4u);
     std::unordered_set<std::string> eids;
-    for (const auto &dev : ctx.selectedDevs) {
+    for (const auto& dev : ctx.selectedDevs) {
         eids.insert(dev.eid);
     }
     EXPECT_EQ(eids.count("eid-5"), 0u);
@@ -1858,8 +1851,8 @@ TEST_F(TestUbseSsuScheduler, TenantQuotaOwnedOvershootTrimsUnclaimedKeepsOwned)
  */
 TEST_F(TestUbseSsuScheduler, TenantQuotaBudgetTrimRestoresGlobalOrder)
 {
-    std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 824, "tenant-A"),
-                                        MakeDev("eid-2", 1024, 224), MakeDev("eid-3", 1024, 424)};
+    std::vector<UbseSsuDevInfo> devs = {MakeDevWithTenant("eid-1", 1024, 824, "tenant-A"), MakeDev("eid-2", 1024, 224),
+                                        MakeDev("eid-3", 1024, 424)};
     UbseSsuAllocRequest req;
     req.allocSize = 1024;
     req.nsNum = 2;

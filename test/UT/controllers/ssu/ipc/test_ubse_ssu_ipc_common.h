@@ -18,8 +18,8 @@
 #include "ubse_error.h"
 #include "ubse_os_util.h"
 #include "ubse_service_registry.h"
-#include "plugin_services/ssu/ubse_ssu_service.h"
 #include "ubse_ssu_ipc_handler.h"
+#include "plugin_services/ssu/ubse_ssu_service.h"
 
 namespace ubse::ssu::ipc::ut {
 
@@ -97,12 +97,11 @@ public:
     UbseSsuStripedSpaceReq lastStripedReq;
     UbseSsuVfe lastVfe;
     uint32_t lastUpi{0};
-    const UbseSsuVfe *lastGetConnectInfoVfe{nullptr};
+    const UbseSsuVfe* lastGetConnectInfoVfe{nullptr};
     std::string lastFeAllocBusInstanceGuid;
 
     // ====== 接口实现 ======
-    uint32_t ListAllocInfo(std::vector<UbseSsuAllocResult> &result,
-                           const UbseSsuAllocIdentityInfo &identity) override
+    uint32_t ListAllocInfo(std::vector<UbseSsuAllocResult>& result, const UbseSsuAllocIdentityInfo& identity) override
     {
         listCount++;
         lastIdentity = identity;
@@ -110,8 +109,8 @@ public:
         return listRet;
     }
 
-    uint32_t GetAllocInfoByName(const std::string &name, std::vector<UbseSsuAllocResult> &results,
-                                const UbseSsuAllocIdentityInfo &identity) override
+    uint32_t GetAllocInfoByName(const std::string& name, std::vector<UbseSsuAllocResult>& results,
+                                const UbseSsuAllocIdentityInfo& identity) override
     {
         getByNameCount++;
         lastName = name;
@@ -120,8 +119,8 @@ public:
         return getByNameRet;
     }
 
-    uint32_t GetNsStats(const std::string &name, std::vector<UbseSsuNsStats> &statsList,
-                        const UbseSsuAllocIdentityInfo &identity) override
+    uint32_t GetNsStats(const std::string& name, std::vector<UbseSsuNsStats>& statsList,
+                        const UbseSsuAllocIdentityInfo& identity) override
     {
         getNsStatsCount++;
         lastName = name;
@@ -130,9 +129,9 @@ public:
         return getNsStatsRet;
     }
 
-    uint32_t GetConnectInfo(const std::string &name, const UbseSsuVfe *vfe,
-                            std::vector<UbseSsuConnectInfo> &connectInfoList,
-                            const UbseSsuAllocIdentityInfo &identity) override
+    uint32_t GetConnectInfo(const std::string& name, const UbseSsuVfe* vfe,
+                            std::vector<UbseSsuConnectInfo>& connectInfoList,
+                            const UbseSsuAllocIdentityInfo& identity) override
     {
         getConnectInfoCount++;
         lastName = name;
@@ -145,8 +144,8 @@ public:
         return getConnectInfoRet;
     }
 
-    uint32_t AllocSpace(const UbseSsuAllocSpaceReq &req, const UbseSsuAllocIdentityInfo &identity,
-                        UbseSsuAllocResult &result) override
+    uint32_t AllocSpace(const UbseSsuAllocSpaceReq& req, const UbseSsuAllocIdentityInfo& identity,
+                        UbseSsuAllocResult& result) override
     {
         allocCount++;
         lastAllocReq = req;
@@ -155,8 +154,8 @@ public:
         return allocRet;
     }
 
-    uint32_t FreeSpace(const std::string &name, const std::string &resourceUuid,
-                       const UbseSsuAllocIdentityInfo &identity) override
+    uint32_t FreeSpace(const std::string& name, const std::string& resourceUuid,
+                       const UbseSsuAllocIdentityInfo& identity) override
     {
         freeCount++;
         lastName = name;
@@ -165,8 +164,8 @@ public:
         return freeRet;
     }
 
-    uint32_t AddAccessPermission(const std::string &name, const std::string &nqn,
-                                 const UbseSsuAllocIdentityInfo &identity) override
+    uint32_t AddAccessPermission(const std::string& name, const std::string& nqn,
+                                 const UbseSsuAllocIdentityInfo& identity) override
     {
         addPermCount++;
         lastName = name;
@@ -175,8 +174,8 @@ public:
         return addPermRet;
     }
 
-    uint32_t RemoveAccessPermission(const std::string &name, const std::string &nqn,
-                                    const UbseSsuAllocIdentityInfo &identity) override
+    uint32_t RemoveAccessPermission(const std::string& name, const std::string& nqn,
+                                    const UbseSsuAllocIdentityInfo& identity) override
     {
         removePermCount++;
         lastName = name;
@@ -185,7 +184,7 @@ public:
         return removePermRet;
     }
 
-    uint32_t AttachSpace(const UbseSsuSpaceReq &req, std::vector<std::string> &nsDevPaths) override
+    uint32_t AttachSpace(const UbseSsuSpaceReq& req, std::vector<std::string>& nsDevPaths) override
     {
         attachCount++;
         lastSpaceReq = req;
@@ -193,15 +192,15 @@ public:
         return attachRet;
     }
 
-    uint32_t DetachSpace(const UbseSsuSpaceReq &req) override
+    uint32_t DetachSpace(const UbseSsuSpaceReq& req) override
     {
         detachCount++;
         lastSpaceReq = req;
         return detachRet;
     }
 
-    uint32_t AttachLinearSpace(const UbseSsuLinearSpaceReq &req, std::vector<std::string> &nsDevPaths,
-                               std::string &devPath) override
+    uint32_t AttachLinearSpace(const UbseSsuLinearSpaceReq& req, std::vector<std::string>& nsDevPaths,
+                               std::string& devPath) override
     {
         attachLinearCount++;
         lastLinearReq = req;
@@ -210,15 +209,15 @@ public:
         return attachLinearRet;
     }
 
-    uint32_t DetachLinearSpace(const UbseSsuLinearSpaceReq &req) override
+    uint32_t DetachLinearSpace(const UbseSsuLinearSpaceReq& req) override
     {
         detachLinearCount++;
         lastLinearReq = req;
         return detachLinearRet;
     }
 
-    uint32_t AttachStripedSpace(const UbseSsuStripedSpaceReq &req, std::vector<std::string> &nsDevPaths,
-                                std::string &devPath) override
+    uint32_t AttachStripedSpace(const UbseSsuStripedSpaceReq& req, std::vector<std::string>& nsDevPaths,
+                                std::string& devPath) override
     {
         attachStripedCount++;
         lastStripedReq = req;
@@ -227,21 +226,21 @@ public:
         return attachStripedRet;
     }
 
-    uint32_t DetachStripedSpace(const UbseSsuStripedSpaceReq &req) override
+    uint32_t DetachStripedSpace(const UbseSsuStripedSpaceReq& req) override
     {
         detachStripedCount++;
         lastStripedReq = req;
         return detachStripedRet;
     }
 
-    uint32_t GetFeDeviceList(std::vector<UbseSsuFe> &feList) override
+    uint32_t GetFeDeviceList(std::vector<UbseSsuFe>& feList) override
     {
         getFeListCount++;
         feList = this->feList;
         return getFeListRet;
     }
 
-    uint32_t FeDeviceAlloc(uint32_t upi, const UbseSsuVfe &vfe, std::string &busInstanceGuid) override
+    uint32_t FeDeviceAlloc(uint32_t upi, const UbseSsuVfe& vfe, std::string& busInstanceGuid) override
     {
         feAllocCount++;
         lastUpi = upi;
@@ -251,7 +250,7 @@ public:
         return feAllocRet;
     }
 
-    uint32_t FeDeviceFree(uint32_t upi, const UbseSsuVfe &vfe) override
+    uint32_t FeDeviceFree(uint32_t upi, const UbseSsuVfe& vfe) override
     {
         feFreeCount++;
         lastUpi = upi;
@@ -288,11 +287,11 @@ class HandlerAccessor : public HandlerT {
 public:
     using HandlerT::buffer_;
     using HandlerT::context_;
+    using HandlerT::Handle;
     using HandlerT::identity_;
     using HandlerT::Init;
-    using HandlerT::Unpack;
-    using HandlerT::Handle;
     using HandlerT::Pack;
+    using HandlerT::Unpack;
 };
 
 } // namespace ubse::ssu::ipc::ut

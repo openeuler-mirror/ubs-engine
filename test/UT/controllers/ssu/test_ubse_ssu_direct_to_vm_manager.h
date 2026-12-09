@@ -21,8 +21,8 @@ public:
 
     UbseMtiIdevPfe MakePfe(uint8_t slotId, uint8_t chipId, uint8_t dieId, uint8_t pfeId);
     UbseMtiIdevVfe MakeVfe(uint8_t slotId, uint8_t chipId, uint8_t dieId, uint8_t pfeId, uint8_t vfeId);
-    UbseMtiBusInst MakeVmBusInst(uint16_t upi, const UbseMtiGuid &guid,
-                                 const std::vector<UbseMtiGuid> &subDeviceGuids = {});
+    UbseMtiBusInst MakeVmBusInst(uint16_t upi, const UbseMtiGuid& guid,
+                                 const std::vector<UbseMtiGuid>& subDeviceGuids = {});
     UbseMtiGuid MakeGuid(uint8_t val);
 };
 

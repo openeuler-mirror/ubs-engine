@@ -12,10 +12,10 @@
 
 #include "ubse_ssu_query_verify_msg.h"
 
-#include "ubse_ssu_alloc_msg.h"
 #include "ubse_error.h"
 #include "ubse_logger_module.h"
 #include "ubse_serial_util.h"
+#include "ubse_ssu_alloc_msg.h"
 
 namespace ubse::ssu::message {
 
@@ -25,13 +25,13 @@ using namespace ubse::serial;
 UBSE_DEFINE_THIS_MODULE("ubse");
 
 // UbseSsuNsStats 序列化/反序列化
-UbseSerialization &operator<<(UbseSerialization &serializer, const UbseSsuNsStats &stats)
+UbseSerialization& operator<<(UbseSerialization& serializer, const UbseSsuNsStats& stats)
 {
     serializer << stats.nsUuid << stats.nsId << stats.totalSize << stats.usedSize;
     return serializer;
 }
 
-UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuNsStats &stats)
+UbseDeSerialization& operator>>(UbseDeSerialization& deserializer, UbseSsuNsStats& stats)
 {
     deserializer >> stats.nsUuid >> stats.nsId >> stats.totalSize >> stats.usedSize;
     return deserializer;
@@ -39,20 +39,18 @@ UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuNsStat
 
 // ====== GetNsStats ======
 
-UbseSsuGetNsStatsReqMsg::UbseSsuGetNsStatsReqMsg(const std::string &requestId,
-                                                 const std::string &requestNodeId,
-                                                 const std::string &name,
-                                                 const UbseSsuAllocIdentityInfo &identity)
+UbseSsuGetNsStatsReqMsg::UbseSsuGetNsStatsReqMsg(const std::string& requestId, const std::string& requestNodeId,
+                                                 const std::string& name, const UbseSsuAllocIdentityInfo& identity)
     : req_{requestId, requestNodeId, name, identity}
 {
 }
 
-const UbseSsuGetNsStatsReq &UbseSsuGetNsStatsReqMsg::GetGetNsStatsReq() const
+const UbseSsuGetNsStatsReq& UbseSsuGetNsStatsReqMsg::GetGetNsStatsReq() const
 {
     return req_;
 }
 
-uint32_t UbseSsuGetNsStatsReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuGetNsStatsReqMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << req_.requestId << req_.requestNodeId << req_.name;
@@ -66,7 +64,7 @@ uint32_t UbseSsuGetNsStatsReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, 
     return UBSE_OK;
 }
 
-uint32_t UbseSsuGetNsStatsReqMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuGetNsStatsReqMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> req_.requestId >> req_.requestNodeId >> req_.name;
@@ -78,20 +76,20 @@ uint32_t UbseSsuGetNsStatsReqMsg::Deserialize(const uint8_t *data, uint32_t size
     return UBSE_OK;
 }
 
-UbseSsuGetNsStatsRespMsg::UbseSsuGetNsStatsRespMsg(const UbseSsuGetNsStatsResp &resp) : resp_(resp) {}
+UbseSsuGetNsStatsRespMsg::UbseSsuGetNsStatsRespMsg(const UbseSsuGetNsStatsResp& resp) : resp_(resp) {}
 
-const UbseSsuGetNsStatsResp &UbseSsuGetNsStatsRespMsg::GetGetNsStatsResp() const
+const UbseSsuGetNsStatsResp& UbseSsuGetNsStatsRespMsg::GetGetNsStatsResp() const
 {
     return resp_;
 }
 
-uint32_t UbseSsuGetNsStatsRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuGetNsStatsRespMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << resp_.requestId << resp_.errorCode;
     uint32_t cnt = resp_.statsList.size();
     out << cnt;
-    for (const auto &stats : resp_.statsList) {
+    for (const auto& stats : resp_.statsList) {
         out << stats;
     }
     if (!out.Check()) {
@@ -103,7 +101,7 @@ uint32_t UbseSsuGetNsStatsRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer,
     return UBSE_OK;
 }
 
-uint32_t UbseSsuGetNsStatsRespMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuGetNsStatsRespMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> resp_.requestId >> resp_.errorCode;
@@ -133,18 +131,18 @@ uint32_t UbseSsuGetNsStatsRespMsg::Deserialize(const uint8_t *data, uint32_t siz
 
 // ====== ListAllocInfo ======
 
-UbseSsuListAllocInfoReqMsg::UbseSsuListAllocInfoReqMsg(const std::string &requestId, const std::string &requestNodeId,
-                                                       const UbseSsuAllocIdentityInfo &identity)
+UbseSsuListAllocInfoReqMsg::UbseSsuListAllocInfoReqMsg(const std::string& requestId, const std::string& requestNodeId,
+                                                       const UbseSsuAllocIdentityInfo& identity)
     : req_{requestId, requestNodeId, identity}
 {
 }
 
-const UbseSsuListAllocInfoReq &UbseSsuListAllocInfoReqMsg::GetListAllocInfoReq() const
+const UbseSsuListAllocInfoReq& UbseSsuListAllocInfoReqMsg::GetListAllocInfoReq() const
 {
     return req_;
 }
 
-uint32_t UbseSsuListAllocInfoReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuListAllocInfoReqMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << req_.requestId << req_.requestNodeId;
@@ -158,7 +156,7 @@ uint32_t UbseSsuListAllocInfoReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffe
     return UBSE_OK;
 }
 
-uint32_t UbseSsuListAllocInfoReqMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuListAllocInfoReqMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> req_.requestId >> req_.requestNodeId;
@@ -170,20 +168,20 @@ uint32_t UbseSsuListAllocInfoReqMsg::Deserialize(const uint8_t *data, uint32_t s
     return UBSE_OK;
 }
 
-UbseSsuListAllocInfoRespMsg::UbseSsuListAllocInfoRespMsg(const UbseSsuListAllocInfoResp &resp) : resp_(resp) {}
+UbseSsuListAllocInfoRespMsg::UbseSsuListAllocInfoRespMsg(const UbseSsuListAllocInfoResp& resp) : resp_(resp) {}
 
-const UbseSsuListAllocInfoResp &UbseSsuListAllocInfoRespMsg::GetListAllocInfoResp() const
+const UbseSsuListAllocInfoResp& UbseSsuListAllocInfoRespMsg::GetListAllocInfoResp() const
 {
     return resp_;
 }
 
-uint32_t UbseSsuListAllocInfoRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuListAllocInfoRespMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << resp_.requestId << resp_.errorCode;
     uint32_t cnt = resp_.results.size();
     out << cnt;
-    for (const auto &result : resp_.results) {
+    for (const auto& result : resp_.results) {
         out << result;
     }
     if (!out.Check()) {
@@ -195,7 +193,7 @@ uint32_t UbseSsuListAllocInfoRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buff
     return UBSE_OK;
 }
 
-uint32_t UbseSsuListAllocInfoRespMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuListAllocInfoRespMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> resp_.requestId >> resp_.errorCode;
@@ -225,18 +223,18 @@ uint32_t UbseSsuListAllocInfoRespMsg::Deserialize(const uint8_t *data, uint32_t 
 
 // ====== GetAllocInfoByName ======
 
-UbseSsuGetAllocInfoReqMsg::UbseSsuGetAllocInfoReqMsg(const std::string &requestId, const std::string &requestNodeId,
-                                                     const std::string &name, const UbseSsuAllocIdentityInfo &identity)
+UbseSsuGetAllocInfoReqMsg::UbseSsuGetAllocInfoReqMsg(const std::string& requestId, const std::string& requestNodeId,
+                                                     const std::string& name, const UbseSsuAllocIdentityInfo& identity)
     : req_{requestId, requestNodeId, name, identity}
 {
 }
 
-const UbseSsuGetAllocInfoReq &UbseSsuGetAllocInfoReqMsg::GetGetAllocInfoReq() const
+const UbseSsuGetAllocInfoReq& UbseSsuGetAllocInfoReqMsg::GetGetAllocInfoReq() const
 {
     return req_;
 }
 
-uint32_t UbseSsuGetAllocInfoReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuGetAllocInfoReqMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << req_.requestId << req_.requestNodeId << req_.name;
@@ -250,7 +248,7 @@ uint32_t UbseSsuGetAllocInfoReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer
     return UBSE_OK;
 }
 
-uint32_t UbseSsuGetAllocInfoReqMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuGetAllocInfoReqMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> req_.requestId >> req_.requestNodeId >> req_.name;
@@ -262,20 +260,20 @@ uint32_t UbseSsuGetAllocInfoReqMsg::Deserialize(const uint8_t *data, uint32_t si
     return UBSE_OK;
 }
 
-UbseSsuGetAllocInfoRespMsg::UbseSsuGetAllocInfoRespMsg(const UbseSsuGetAllocInfoResp &resp) : resp_(resp) {}
+UbseSsuGetAllocInfoRespMsg::UbseSsuGetAllocInfoRespMsg(const UbseSsuGetAllocInfoResp& resp) : resp_(resp) {}
 
-const UbseSsuGetAllocInfoResp &UbseSsuGetAllocInfoRespMsg::GetGetAllocInfoResp() const
+const UbseSsuGetAllocInfoResp& UbseSsuGetAllocInfoRespMsg::GetGetAllocInfoResp() const
 {
     return resp_;
 }
 
-uint32_t UbseSsuGetAllocInfoRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuGetAllocInfoRespMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << resp_.requestId << resp_.errorCode;
     uint32_t cnt = resp_.results.size();
     out << cnt;
-    for (const auto &result : resp_.results) {
+    for (const auto& result : resp_.results) {
         out << result;
     }
     if (!out.Check()) {
@@ -287,7 +285,7 @@ uint32_t UbseSsuGetAllocInfoRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffe
     return UBSE_OK;
 }
 
-uint32_t UbseSsuGetAllocInfoRespMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuGetAllocInfoRespMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> resp_.requestId >> resp_.errorCode;
@@ -315,13 +313,13 @@ uint32_t UbseSsuGetAllocInfoRespMsg::Deserialize(const uint8_t *data, uint32_t s
 }
 
 // UbseSsuConnectInfo 序列化/反序列化
-UbseSerialization &operator<<(UbseSerialization &serializer, const UbseSsuConnectInfo &info)
+UbseSerialization& operator<<(UbseSerialization& serializer, const UbseSsuConnectInfo& info)
 {
     serializer << info.srcEid << info.tgtEid << info.tgtNqn << info.hostNqn << info.nsUuid << info.nsId;
     return serializer;
 }
 
-UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuConnectInfo &info)
+UbseDeSerialization& operator>>(UbseDeSerialization& deserializer, UbseSsuConnectInfo& info)
 {
     deserializer >> info.srcEid >> info.tgtEid >> info.tgtNqn >> info.hostNqn >> info.nsUuid >> info.nsId;
     return deserializer;
@@ -329,20 +327,20 @@ UbseDeSerialization &operator>>(UbseDeSerialization &deserializer, UbseSsuConnec
 
 // ====== GetConnectInfo ======
 
-UbseSsuGetConnectInfoReqMsg::UbseSsuGetConnectInfoReqMsg(const std::string &requestId, const std::string &requestNodeId,
-                                                         const std::string &name,
-                                                         const UbseSsuAllocIdentityInfo &identity,
-                                                         const UbseSsuVfe *vfe)
+UbseSsuGetConnectInfoReqMsg::UbseSsuGetConnectInfoReqMsg(const std::string& requestId, const std::string& requestNodeId,
+                                                         const std::string& name,
+                                                         const UbseSsuAllocIdentityInfo& identity,
+                                                         const UbseSsuVfe* vfe)
     : req_{requestId, requestNodeId, name, identity, vfe != nullptr, vfe != nullptr ? *vfe : UbseSsuVfe{}}
 {
 }
 
-const UbseSsuGetConnectInfoReq &UbseSsuGetConnectInfoReqMsg::GetGetConnectInfoReq() const
+const UbseSsuGetConnectInfoReq& UbseSsuGetConnectInfoReqMsg::GetGetConnectInfoReq() const
 {
     return req_;
 }
 
-uint32_t UbseSsuGetConnectInfoReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuGetConnectInfoReqMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << req_.requestId << req_.requestNodeId << req_.name;
@@ -362,7 +360,7 @@ uint32_t UbseSsuGetConnectInfoReqMsg::Serialize(std::unique_ptr<uint8_t[]> &buff
     return UBSE_OK;
 }
 
-uint32_t UbseSsuGetConnectInfoReqMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuGetConnectInfoReqMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> req_.requestId >> req_.requestNodeId >> req_.name;
@@ -381,20 +379,20 @@ uint32_t UbseSsuGetConnectInfoReqMsg::Deserialize(const uint8_t *data, uint32_t 
     return UBSE_OK;
 }
 
-UbseSsuGetConnectInfoRespMsg::UbseSsuGetConnectInfoRespMsg(const UbseSsuGetConnectInfoResp &resp) : resp_(resp) {}
+UbseSsuGetConnectInfoRespMsg::UbseSsuGetConnectInfoRespMsg(const UbseSsuGetConnectInfoResp& resp) : resp_(resp) {}
 
-const UbseSsuGetConnectInfoResp &UbseSsuGetConnectInfoRespMsg::GetGetConnectInfoResp() const
+const UbseSsuGetConnectInfoResp& UbseSsuGetConnectInfoRespMsg::GetGetConnectInfoResp() const
 {
     return resp_;
 }
 
-uint32_t UbseSsuGetConnectInfoRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const
+uint32_t UbseSsuGetConnectInfoRespMsg::Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const
 {
     UbseSerialization out;
     out << resp_.requestId << resp_.errorCode;
     uint32_t cnt = static_cast<uint32_t>(resp_.connectInfoList.size());
     out << cnt;
-    for (const auto &info : resp_.connectInfoList) {
+    for (const auto& info : resp_.connectInfoList) {
         out << info;
     }
     if (!out.Check()) {
@@ -406,7 +404,7 @@ uint32_t UbseSsuGetConnectInfoRespMsg::Serialize(std::unique_ptr<uint8_t[]> &buf
     return UBSE_OK;
 }
 
-uint32_t UbseSsuGetConnectInfoRespMsg::Deserialize(const uint8_t *data, uint32_t size)
+uint32_t UbseSsuGetConnectInfoRespMsg::Deserialize(const uint8_t* data, uint32_t size)
 {
     UbseDeSerialization in(data, size);
     in >> resp_.requestId >> resp_.errorCode;

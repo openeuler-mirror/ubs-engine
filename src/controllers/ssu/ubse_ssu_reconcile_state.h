@@ -30,15 +30,15 @@ class UbseSsuSuspectedMountTable {
 public:
     UbseSsuSuspectedMountTable() = default;
     ~UbseSsuSuspectedMountTable() = default;
-    UbseSsuSuspectedMountTable(const UbseSsuSuspectedMountTable &) = delete;
-    UbseSsuSuspectedMountTable &operator=(const UbseSsuSuspectedMountTable &) = delete;
+    UbseSsuSuspectedMountTable(const UbseSsuSuspectedMountTable&) = delete;
+    UbseSsuSuspectedMountTable& operator=(const UbseSsuSuspectedMountTable&) = delete;
 
     // 是否在疑似集合中
-    bool Contains(const std::string &name) const;
+    bool Contains(const std::string& name) const;
     // 全量重建替换（每次恢复整表重建）
-    void Swap(std::unordered_set<std::string> &&suspected);
+    void Swap(std::unordered_set<std::string>&& suspected);
     // 单个摘除（space被free后自愈出口）
-    void Erase(const std::string &name);
+    void Erase(const std::string& name);
 
 private:
     mutable std::mutex mtx_;
@@ -51,17 +51,17 @@ class UbseSsuFaultDebouncer {
 public:
     UbseSsuFaultDebouncer() = default;
     ~UbseSsuFaultDebouncer() = default;
-    UbseSsuFaultDebouncer(const UbseSsuFaultDebouncer &) = delete;
-    UbseSsuFaultDebouncer &operator=(const UbseSsuFaultDebouncer &) = delete;
+    UbseSsuFaultDebouncer(const UbseSsuFaultDebouncer&) = delete;
+    UbseSsuFaultDebouncer& operator=(const UbseSsuFaultDebouncer&) = delete;
 
     // 递增连续缺失计数，返回递增后的值
-    uint32_t Increment(const std::string &name);
+    uint32_t Increment(const std::string& name);
     // 查询当前计数（无记录返回0），供跨对账权责判断（如name级回正前检查身份级故障是否在途）
-    uint32_t GetCount(const std::string &name) const;
+    uint32_t GetCount(const std::string& name) const;
     // 空间恢复在线：计数清零
-    void Reset(const std::string &name);
+    void Reset(const std::string& name);
     // 清理已不在账本管理集合中的空间的残留计数（free/Remove后防抖表不泄漏）
-    void PruneStale(const std::unordered_set<std::string> &managedNames);
+    void PruneStale(const std::unordered_set<std::string>& managedNames);
 
 private:
     mutable std::mutex mtx_;
@@ -74,13 +74,13 @@ class UbseSsuRemountFailCounter {
 public:
     UbseSsuRemountFailCounter() = default;
     ~UbseSsuRemountFailCounter() = default;
-    UbseSsuRemountFailCounter(const UbseSsuRemountFailCounter &) = delete;
-    UbseSsuRemountFailCounter &operator=(const UbseSsuRemountFailCounter &) = delete;
+    UbseSsuRemountFailCounter(const UbseSsuRemountFailCounter&) = delete;
+    UbseSsuRemountFailCounter& operator=(const UbseSsuRemountFailCounter&) = delete;
 
     // 递增失败计数，返回递增后的值
-    uint32_t Increment(const std::string &name);
+    uint32_t Increment(const std::string& name);
     // 重挂成功即清零（偶发失败不累积）
-    void Reset(const std::string &name);
+    void Reset(const std::string& name);
 
 private:
     mutable std::mutex mtx_;
@@ -93,13 +93,13 @@ class UbseSsuNodeOfflineTracker {
 public:
     UbseSsuNodeOfflineTracker() = default;
     ~UbseSsuNodeOfflineTracker() = default;
-    UbseSsuNodeOfflineTracker(const UbseSsuNodeOfflineTracker &) = delete;
-    UbseSsuNodeOfflineTracker &operator=(const UbseSsuNodeOfflineTracker &) = delete;
+    UbseSsuNodeOfflineTracker(const UbseSsuNodeOfflineTracker&) = delete;
+    UbseSsuNodeOfflineTracker& operator=(const UbseSsuNodeOfflineTracker&) = delete;
 
     // 节点离线：记录首次离线时刻（已存在则保持原时刻）
-    void OnDown(const std::string &nodeId);
+    void OnDown(const std::string& nodeId);
     // 节点回归：清除离线与已处理记录（回归后重报自动补回挂载关系）
-    void OnUp(const std::string &nodeId);
+    void OnUp(const std::string& nodeId);
     // 当前处于离线记录中的节点数（日志观测用）
     size_t DownCount() const;
     // 锁内快照挑出离线持续超阈值且未处理过的节点并标记已处理，
@@ -118,8 +118,8 @@ class UbseSsuReconcileTimerFlags {
 public:
     UbseSsuReconcileTimerFlags() = default;
     ~UbseSsuReconcileTimerFlags() = default;
-    UbseSsuReconcileTimerFlags(const UbseSsuReconcileTimerFlags &) = delete;
-    UbseSsuReconcileTimerFlags &operator=(const UbseSsuReconcileTimerFlags &) = delete;
+    UbseSsuReconcileTimerFlags(const UbseSsuReconcileTimerFlags&) = delete;
+    UbseSsuReconcileTimerFlags& operator=(const UbseSsuReconcileTimerFlags&) = delete;
 
     // CAS标记已启动：返回true表示此前未启动（调用方应执行注册），false表示已启动跳过
     bool TryMarkStarted();
@@ -144,8 +144,8 @@ class UbseSsuReconcileBatchGuard {
 public:
     UbseSsuReconcileBatchGuard() = default;
     ~UbseSsuReconcileBatchGuard() = default;
-    UbseSsuReconcileBatchGuard(const UbseSsuReconcileBatchGuard &) = delete;
-    UbseSsuReconcileBatchGuard &operator=(const UbseSsuReconcileBatchGuard &) = delete;
+    UbseSsuReconcileBatchGuard(const UbseSsuReconcileBatchGuard&) = delete;
+    UbseSsuReconcileBatchGuard& operator=(const UbseSsuReconcileBatchGuard&) = delete;
 
     // CAS进入批量执行：返回true表示获得执行权，false表示上批仍在执行（应拒绝受理）
     bool TryEnter();

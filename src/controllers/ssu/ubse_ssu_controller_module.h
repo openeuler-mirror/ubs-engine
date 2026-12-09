@@ -19,8 +19,8 @@
 #include "ubse_module.h"
 #include "ubse_ssu_service.h"
 #include "ubse_ssu_vm_cache.h"
-#include "src/framework/vscok/ubse_vsock_server.h"
 #include "ubse_thread_pool.h"
+#include "src/framework/vscok/ubse_vsock_server.h"
 
 namespace ubse::ssu::controller {
 
@@ -29,12 +29,12 @@ using ubse::plugin::service::ssu::UbseSsuService;
 using ubse::vsock::UbseVsockServer;
 
 // SSU 模块配置段与 vm_mode 配置项名称
-constexpr const char *UBSE_SSU_CONF_SECTION = "ubse.ssu";
-constexpr const char *UBSE_SSU_CONF_VM_MODE_KEY = "vm_mode";
-constexpr const char *UBSE_SSU_CONF_VSOCK_PORT_KEY = "vsockServerPort";
-constexpr const char *UBSE_SSU_CONF_ENABLE_TLS_KEY = "enable_tls";
+constexpr const char* UBSE_SSU_CONF_SECTION = "ubse.ssu";
+constexpr const char* UBSE_SSU_CONF_VM_MODE_KEY = "vm_mode";
+constexpr const char* UBSE_SSU_CONF_VSOCK_PORT_KEY = "vsockServerPort";
+constexpr const char* UBSE_SSU_CONF_ENABLE_TLS_KEY = "enable_tls";
 // VM 模式缓存文件固定路径,不支持配置(证书目录固定为 UbseVsockConfig 默认值,同样不支持配置)
-constexpr const char *UBSE_SSU_DEFAULT_CACHE_FILE = "/var/lib/ubse/ssu_vm_cache.json";
+constexpr const char* UBSE_SSU_DEFAULT_CACHE_FILE = "/var/lib/ubse/ssu_vm_cache.json";
 
 // vsock 模块码:与 IPC ubse_ipc_module_code_t::UBSE_SSU=0x0007 对齐
 // (vsock server RegisterHandler 接受 uint16_t,无需引入 C enum 头文件)
@@ -46,8 +46,11 @@ std::vector<ubse::module::UbseOptionModule> GetSsuModuleDependencies();
 
 class UbseSsuControllerModule : public ubse::module::UbseModule {
 public:
-    static constexpr const char *kModuleName = "UbseSsuControllerModule";
-    std::string Name() const override { return kModuleName; }
+    static constexpr const char* kModuleName = "UbseSsuControllerModule";
+    std::string Name() const override
+    {
+        return kModuleName;
+    }
 
     UbseResult Initialize() override;
 
@@ -83,7 +86,7 @@ private:
     void ResetVmModeState();
 
     // 读取 vm_mode 配置(单次读取,后续只读)
-    UbseResult ReadVmModeConfig(bool &vmMode);
+    UbseResult ReadVmModeConfig(bool& vmMode);
 
     // 构造 vsock 配置(含 enableTls/certDir/port)
     ubse::vsock::UbseVsockConfig BuildVsockConfig();
@@ -92,12 +95,11 @@ private:
     UbseResult RegisterVsockHandlers();
 
     // vsock 推送处理函数(由 vsockServer_ 在线程池中回调)
-    uint32_t HandlePushAllocInfo(const ubse::vsock::UbseIpcMessage &request,
-                                 const ubse::vsock::UbseRequestContext &context);
-    uint32_t HandlePushConnectInfo(const ubse::vsock::UbseIpcMessage &request,
-                                   const ubse::vsock::UbseRequestContext &context);
-    uint32_t HandleFullSync(const ubse::vsock::UbseIpcMessage &request,
-                            const ubse::vsock::UbseRequestContext &context);
+    uint32_t HandlePushAllocInfo(const ubse::vsock::UbseIpcMessage& request,
+                                 const ubse::vsock::UbseRequestContext& context);
+    uint32_t HandlePushConnectInfo(const ubse::vsock::UbseIpcMessage& request,
+                                   const ubse::vsock::UbseRequestContext& context);
+    uint32_t HandleFullSync(const ubse::vsock::UbseIpcMessage& request, const ubse::vsock::UbseRequestContext& context);
 };
 
 } // namespace ubse::ssu::controller

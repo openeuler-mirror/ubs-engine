@@ -233,7 +233,7 @@ TEST_F(TestUbseSsuReservationMgr, ConcurrentSafety)
         });
     }
 
-    for (auto &th : threads) {
+    for (auto& th : threads) {
         th.join();
     }
 

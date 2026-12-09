@@ -38,10 +38,10 @@ void TestUbseSsuServiceImpStriped::TearDown()
     TestUbseSsuServiceImpLinear::TearDown();
 }
 
-UbseSsuStripedSpaceReq TestUbseSsuServiceImpStriped::MakeStripedReq(const std::string &name, const std::string &devName,
+UbseSsuStripedSpaceReq TestUbseSsuServiceImpStriped::MakeStripedReq(const std::string& name, const std::string& devName,
                                                                     UbseSsuAggregationRaidLevel level,
-                                                                    UbseSsuChunkSize chunkSize, const std::string &nqn,
-                                                                    const UbseSsuAllocIdentityInfo &identity)
+                                                                    UbseSsuChunkSize chunkSize, const std::string& nqn,
+                                                                    const UbseSsuAllocIdentityInfo& identity)
 {
     UbseSsuStripedSpaceReq req;
     req.name = name;
@@ -101,8 +101,7 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_AlreadyAttached)
     // 身份预校验需从collector缓存读取NS customData，幂等路径同样要求NS可见
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
-    SetupLedgerForAttach("test_striped_attached", UbseSsuNsState::ATTACHED, {ns1, ns2},
-                         UbseSsuAllocStrategy::STRIPED);
+    SetupLedgerForAttach("test_striped_attached", UbseSsuNsState::ATTACHED, {ns1, ns2}, UbseSsuAllocStrategy::STRIPED);
 
     std::vector<std::string> nsDevPaths;
     std::string devPath;
@@ -124,8 +123,7 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_AlreadyAttached_IdentityMisma
 {
     auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
-    SetupLedgerForAttach("test_striped_idem_mismatch", UbseSsuNsState::ATTACHED, {ns1},
-                         UbseSsuAllocStrategy::STRIPED);
+    SetupLedgerForAttach("test_striped_idem_mismatch", UbseSsuNsState::ATTACHED, {ns1}, UbseSsuAllocStrategy::STRIPED);
 
     std::vector<std::string> nsDevPaths;
     std::string devPath;
@@ -342,8 +340,7 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_NotAttached_Created)
     auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
     // 身份预校验需从collector缓存读取NS customData，幂等路径同样要求NS可见
     AddNsToCollectorCache(ns1);
-    SetupLedgerForAttach("test_detach_striped_created", UbseSsuNsState::CREATED, {ns1},
-                         UbseSsuAllocStrategy::STRIPED);
+    SetupLedgerForAttach("test_detach_striped_created", UbseSsuNsState::CREATED, {ns1}, UbseSsuAllocStrategy::STRIPED);
 
     EXPECT_EQ(service_.DetachStripedSpace(MakeStripedReq("test_detach_striped_created", "md_striped",
                                                          UbseSsuAggregationRaidLevel::RAID0,
@@ -551,8 +548,8 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Agent_DeleteBlockDevIdempoten
     auto verifyInfo = MakeNsVerifyInfo(std::string(16, 'A'));
     SetupAgentRoleAndRpcSuccess({nsInfo}, {verifyInfo});
 
-    auto req = MakeStripedReq("test_detach_striped_agent_blockdev_ok", "md_striped",
-                              UbseSsuAggregationRaidLevel::RAID0, UbseSsuChunkSize::CHUNK_SIZE_4K);
+    auto req = MakeStripedReq("test_detach_striped_agent_blockdev_ok", "md_striped", UbseSsuAggregationRaidLevel::RAID0,
+                              UbseSsuChunkSize::CHUNK_SIZE_4K);
     auto ret = service_.DetachStripedSpace(req);
 
     // DeleteBlockDevice is idempotent — device not found returns success
@@ -610,8 +607,8 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Agent_PartialDetachFail)
     g_detachFailAfter.store(1);
     g_detachCallCount.store(0);
 
-    auto req = MakeStripedReq("test_detach_striped_agent_partial", "md_striped",
-                              UbseSsuAggregationRaidLevel::RAID0, UbseSsuChunkSize::CHUNK_SIZE_4K);
+    auto req = MakeStripedReq("test_detach_striped_agent_partial", "md_striped", UbseSsuAggregationRaidLevel::RAID0,
+                              UbseSsuChunkSize::CHUNK_SIZE_4K);
     auto ret = service_.DetachStripedSpace(req);
     EXPECT_NE(ret, UBSE_OK);
 }

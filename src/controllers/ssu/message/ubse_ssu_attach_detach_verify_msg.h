@@ -38,10 +38,10 @@ struct UbseSsuNsVerifyInfo {
 // 禁止混用：AttachSpace/DetachSpace=NORMAL，AttachLinearSpace/DetachLinearSpace=LINEAR，
 // AttachStripedSpace/DetachStripedSpace=STRIPED
 struct UbseSsuAttachDetachVerifyOption {
-    bool isAttach{true};         // true=attach校验（含state），false=detach校验
+    bool isAttach{true}; // true=attach校验（含state），false=detach校验
     UbseSsuAllocStrategy expectedStrategy{UbseSsuAllocStrategy::NORMAL}; // 挂载/卸载方式对应的分配策略
-    uint32_t raidLevel{0};       // expectedStrategy==STRIPED且isAttach时有效：RAID0/RAID5
-    uint32_t chunkSize{0};       // expectedStrategy==STRIPED且isAttach时有效：chunk大小，单位KB
+    uint32_t raidLevel{0}; // expectedStrategy==STRIPED且isAttach时有效：RAID0/RAID5
+    uint32_t chunkSize{0}; // expectedStrategy==STRIPED且isAttach时有效：chunk大小，单位KB
 };
 
 struct UbseSsuAttachDetachVerifyReq {
@@ -57,12 +57,14 @@ struct UbseSsuAttachDetachVerifyReq {
 struct UbseSsuAttachDetachVerifyResp {
     std::string requestId;
     uint32_t errorCode{0};
-    bool alreadyAttached{false}; // attach重复：master校验本节点已挂载时置true，回填devPath后返回UBSE_ERR_ALREADY_ATTACHED
+    bool alreadyAttached{
+        false}; // attach重复：master校验本节点已挂载时置true，回填devPath后返回UBSE_ERR_ALREADY_ATTACHED
     bool alreadyDetached{false}; // detach重复：master校验本节点未挂载时置true，返回UBSE_ERR_NO_NEED_DETACH
     std::vector<UbseSsuNsVerifyInfo> nsVerifyList;
     // agent无本地账本，attach/detach时需从这里获取namespace列表
     std::vector<UbseSsuNameSpaceInfo> nameSpaceList;
-    std::string devName; // 聚合块设备名称（Linear/Striped场景），master账本记录；agent重复挂载时据此回填devPath，序列化在末尾
+    std::string
+        devName; // 聚合块设备名称（Linear/Striped场景），master账本记录；agent重复挂载时据此回填devPath，序列化在末尾
     std::string resourceUuid; // master从账本条目回填，agent据此写本地挂载记录并按复合键精确上报状态，序列化在末尾
 };
 
@@ -70,15 +72,15 @@ class UbseSsuAttachDetachVerifyReqMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuAttachDetachVerifyReqMsg() = default;
 
-    UbseSsuAttachDetachVerifyReqMsg(const std::string &requestId, const std::string &requestNodeId,
-                                    const std::string &name, const UbseSsuAllocIdentityInfo &identity,
-                                    const UbseSsuAttachDetachVerifyOption &option,
-                                    const std::string &resourceUuid = "");
+    UbseSsuAttachDetachVerifyReqMsg(const std::string& requestId, const std::string& requestNodeId,
+                                    const std::string& name, const UbseSsuAllocIdentityInfo& identity,
+                                    const UbseSsuAttachDetachVerifyOption& option,
+                                    const std::string& resourceUuid = "");
 
-    const UbseSsuAttachDetachVerifyReq &GetAttachDetachVerifyReq() const;
+    const UbseSsuAttachDetachVerifyReq& GetAttachDetachVerifyReq() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuAttachDetachVerifyReq req_{};
@@ -88,11 +90,11 @@ class UbseSsuAttachDetachVerifyRespMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuAttachDetachVerifyRespMsg() = default;
 
-    explicit UbseSsuAttachDetachVerifyRespMsg(const UbseSsuAttachDetachVerifyResp &resp);
-    const UbseSsuAttachDetachVerifyResp &GetAttachDetachVerifyResp() const;
+    explicit UbseSsuAttachDetachVerifyRespMsg(const UbseSsuAttachDetachVerifyResp& resp);
+    const UbseSsuAttachDetachVerifyResp& GetAttachDetachVerifyResp() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuAttachDetachVerifyResp resp_{};

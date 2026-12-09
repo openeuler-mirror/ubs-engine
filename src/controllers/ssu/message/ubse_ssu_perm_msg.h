@@ -39,12 +39,12 @@ class UbseSsuPermReqMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuPermReqMsg() = default;
 
-    UbseSsuPermReqMsg(const std::string &requestId, const std::string &requestNodeId, const std::string &name,
-                      const std::string &nqn, const UbseSsuAllocIdentityInfo &identity);
-    const UbseSsuPermReq &GetSsuPermRequest() const;
+    UbseSsuPermReqMsg(const std::string& requestId, const std::string& requestNodeId, const std::string& name,
+                      const std::string& nqn, const UbseSsuAllocIdentityInfo& identity);
+    const UbseSsuPermReq& GetSsuPermRequest() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuPermReq req_{};
@@ -54,11 +54,11 @@ class UbseSsuPermRespMsg : public ubse::com::UbseRpcMessage {
 public:
     UbseSsuPermRespMsg() = default;
 
-    explicit UbseSsuPermRespMsg(const UbseSsuPermResp &resp);
-    const UbseSsuPermResp &GetSsuPermResponse() const;
+    explicit UbseSsuPermRespMsg(const UbseSsuPermResp& resp);
+    const UbseSsuPermResp& GetSsuPermResponse() const;
 
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override;
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override;
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override;
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override;
 
 private:
     UbseSsuPermResp resp_{};

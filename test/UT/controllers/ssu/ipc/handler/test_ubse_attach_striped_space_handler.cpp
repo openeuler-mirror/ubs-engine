@@ -3,8 +3,8 @@
  * ubs-engine is licensed under Mulan PSL v2.
  */
 
-#include "test_ubse_ssu_ipc_helper.h"
 #include "ubse_attach_striped_space_handler.h"
+#include "test_ubse_ssu_ipc_helper.h"
 
 namespace ubse::ssu::ipc::ut {
 
@@ -43,8 +43,8 @@ TEST_F(IpcTestFixture, AttachStripedSpace_UnpackFailed_InvalidRaidLevel)
 
 TEST_F(IpcTestFixture, AttachStripedSpace_UnpackFailed_InvalidChunkSize)
 {
-    RequestGuard req(MakeStripedSpaceReq("striped_bad2", "dev_bad",
-                                         static_cast<uint8_t>(UbseSsuAggregationRaidLevel::RAID5), 8));
+    RequestGuard req(
+        MakeStripedSpaceReq("striped_bad2", "dev_bad", static_cast<uint8_t>(UbseSsuAggregationRaidLevel::RAID5), 8));
     auto ctx = MakeContext();
     HandlerAccessor<UbseAttachStripedSpaceHandler> handler;
     EXPECT_EQ(handler.Init(req.Ref(), ctx), UBSE_OK);

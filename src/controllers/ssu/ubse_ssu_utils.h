@@ -13,8 +13,8 @@
 #ifndef UBSE_SSU_UTILS_H
 #define UBSE_SSU_UTILS_H
 
-#include "ubse_thread_pool_module.h"
 #include <string>
+#include "ubse_thread_pool_module.h"
 
 namespace ubse::ssu::utils {
 
@@ -25,7 +25,7 @@ UbseTaskExecutorPtr GetSsuExecutor();
 
 // 将原始16字节二进制UUID转换为标准连字符格式（xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx）
 // 输入长度不是16字节时返回空串
-std::string StrToUuid(const std::string &id);
+std::string StrToUuid(const std::string& id);
 
 // 生成标准连字符格式UUID字符串（36字符），优先使用libuuid，加载失败时退化为随机数回退实现。
 // 生成失败（内部缓冲异常）返回空串，调用方须判空
@@ -39,20 +39,20 @@ std::string GenerateHostNqn();
 // 其中 reverse-domain 为反向域名，仅含 [a-zA-Z0-9.-]
 // 若子域中包含 :uuid:，则后续部分须为 8-4-4-4-12 UUID 十六进制格式
 // 长度上限校验：NQN 总长度不得超过序列化层上限 UBSE_SSU_MAX_NQN_LENGTH - 1 （68字节），
-bool IsValidHostNqn(const std::string &hostNqn);
+bool IsValidHostNqn(const std::string& hostNqn);
 
 // 校验可选NQN：空串表示使用defaultNqn（合法），非空串须为合法HostNqn格式
 // 封装了 attach/detach/权限入口共用的"空值跳过，非空则校验"模式
-bool IsOptionalNqnValid(const std::string &nqn);
+bool IsOptionalNqnValid(const std::string& nqn);
 
 // NQN日志脱敏：仅保留末尾4字符用于问题定位，其余以****掩码替代，
 // 长度不足等于4时整体返回****；与adapter插件侧MaskNqn行为一致
-std::string MaskNqn(const std::string &nqn);
+std::string MaskNqn(const std::string& nqn);
 
 // 校验聚合块设备名称：仅允许白名单字符[A-Za-z0-9_-]，且长度不超过协议上限32（MAX_DEV_NAME_LEN-1）。
 // 与adapter侧IsSafeDeviceName保持一致：该名字会拼接为/dev/ssu/{devName}路径返回，
 // 白名单天然阻断路径分隔符、路径穿越（..）及shell元字符，防止拼接后逃逸/dev/ssu/目录
-bool IsValidDevName(const std::string &devName);
+bool IsValidDevName(const std::string& devName);
 
 } // namespace ubse::ssu::utils
 

@@ -15,9 +15,9 @@
 #include <atomic>
 #include <condition_variable>
 #include <map>
-#include "plugin_services/ssu/ubse_ssu_service.h"
 #include "ubse_mti_bus_instance.h"
 #include "ubse_mti_urma.h"
+#include "plugin_services/ssu/ubse_ssu_service.h"
 
 namespace ubse::ssu::service {
 using namespace ubse::plugin::service::ssu;
@@ -34,12 +34,12 @@ public:
         CLEARING_BG,
     };
 
-    static UbseSsuDirectToVmManager &GetInstance();
+    static UbseSsuDirectToVmManager& GetInstance();
     SsuDirectToVmManagerState GetState();
     void SetState(SsuDirectToVmManagerState state);
-    uint32_t GetFeDeviceList(std::vector<UbseSsuFe> &feList);
-    uint32_t FeDeviceAlloc(uint32_t upi, const UbseSsuVfe &vfe, std::string &busInstanceGuid);
-    uint32_t FeDeviceFree(uint32_t upi, const UbseSsuVfe &vfe);
+    uint32_t GetFeDeviceList(std::vector<UbseSsuFe>& feList);
+    uint32_t FeDeviceAlloc(uint32_t upi, const UbseSsuVfe& vfe, std::string& busInstanceGuid);
+    uint32_t FeDeviceFree(uint32_t upi, const UbseSsuVfe& vfe);
     uint32_t StartClearTimer();
     void StopClearTimer();
 
@@ -50,33 +50,33 @@ private:
     std::mutex mtx_;
     std::atomic<bool> clearTimerStarted_{false};
 
-    static std::string GuidToStr(const UbseMtiGuid &guid);
-    static UbseSsuVfe ConvertVfe(const UbseMtiIdevVfe &vfe);
-    static UbseSsuFe ConvertFe(const UbseMtiIdevPfe &pfe);
-    static uint32_t QueryPfeList(std::vector<UbseMtiIdevPfe> &pfes);
-    static uint32_t FillBusInstanceGuid(std::vector<UbseSsuFe> &feList);
-    static UbseResult FindVmBusInst(const std::string &busInstanceGuid, UbseMtiBusInst &busInst);
-    static UbseResult FindVfeInPfeList(const UbseSsuVfe &vfe, const std::vector<UbseMtiIdevPfe> &pfes,
-                                       UbseMtiIdevVfe &mtiVfe);
-    static bool FindVfeByGuidInPfes(const std::string &vfeGuid, const std::vector<UbseMtiIdevPfe> &pfes,
-                                    UbseMtiIdevVfe &mtiVfe);
-    static UbseResult CheckVfeOccupied(const std::string &vfeGuid, std::string &occupiedBusInstanceGuid);
-    static bool HasOtherVfe(const UbseMtiBusInst &busInst, const std::string &vfeGuid);
-    UbseResult AllocPreparation(const UbseSsuVfe &vfe, std::vector<UbseMtiIdevPfe> &pfes, UbseMtiIdevVfe &mtiVfe,
-                                std::string &occupiedBusInstanceGuid);
-    UbseResult AllocExecution(uint32_t upi, const UbseSsuVfe &vfe, std::string &busInstanceGuid,
-                              const std::vector<UbseMtiIdevPfe> &pfes, const UbseMtiIdevVfe &mtiVfe,
-                              UbseMtiBusInst &busInst);
-    UbseResult FreePreparation(uint32_t upi, const UbseSsuVfe &vfe, const std::string &busInstanceGuid,
-                               UbseMtiBusInst &busInst, UbseMtiIdevVfe &mtiVfe);
-    UbseResult HandleOccupiedVfe(const UbseSsuVfe &vfe, const std::string &occupiedBusInstanceGuid,
-                                 const UbseMtiIdevVfe &mtiVfe);
-    UbseResult HandleExistingVfesOnTargetBusInst(const UbseMtiBusInst &busInst, const UbseSsuVfe &vfe,
-                                                 const std::vector<UbseMtiIdevPfe> &pfes);
-    UbseResult CreateVmBusInst(uint16_t upi, UbseMtiBusInst &busInst);
-    UbseResult DestroyVmBusInst(const UbseMtiBusInst &busInst);
-    UbseResult RegVfeToVmBusInst(const UbseMtiBusInst &busInst, const UbseMtiIdevVfe &mtiVfe);
-    UbseResult UnRegVfeFromVmBusInst(const UbseMtiBusInst &busInst, const UbseMtiIdevVfe &mtiVfe);
+    static std::string GuidToStr(const UbseMtiGuid& guid);
+    static UbseSsuVfe ConvertVfe(const UbseMtiIdevVfe& vfe);
+    static UbseSsuFe ConvertFe(const UbseMtiIdevPfe& pfe);
+    static uint32_t QueryPfeList(std::vector<UbseMtiIdevPfe>& pfes);
+    static uint32_t FillBusInstanceGuid(std::vector<UbseSsuFe>& feList);
+    static UbseResult FindVmBusInst(const std::string& busInstanceGuid, UbseMtiBusInst& busInst);
+    static UbseResult FindVfeInPfeList(const UbseSsuVfe& vfe, const std::vector<UbseMtiIdevPfe>& pfes,
+                                       UbseMtiIdevVfe& mtiVfe);
+    static bool FindVfeByGuidInPfes(const std::string& vfeGuid, const std::vector<UbseMtiIdevPfe>& pfes,
+                                    UbseMtiIdevVfe& mtiVfe);
+    static UbseResult CheckVfeOccupied(const std::string& vfeGuid, std::string& occupiedBusInstanceGuid);
+    static bool HasOtherVfe(const UbseMtiBusInst& busInst, const std::string& vfeGuid);
+    UbseResult AllocPreparation(const UbseSsuVfe& vfe, std::vector<UbseMtiIdevPfe>& pfes, UbseMtiIdevVfe& mtiVfe,
+                                std::string& occupiedBusInstanceGuid);
+    UbseResult AllocExecution(uint32_t upi, const UbseSsuVfe& vfe, std::string& busInstanceGuid,
+                              const std::vector<UbseMtiIdevPfe>& pfes, const UbseMtiIdevVfe& mtiVfe,
+                              UbseMtiBusInst& busInst);
+    UbseResult FreePreparation(uint32_t upi, const UbseSsuVfe& vfe, const std::string& busInstanceGuid,
+                               UbseMtiBusInst& busInst, UbseMtiIdevVfe& mtiVfe);
+    UbseResult HandleOccupiedVfe(const UbseSsuVfe& vfe, const std::string& occupiedBusInstanceGuid,
+                                 const UbseMtiIdevVfe& mtiVfe);
+    UbseResult HandleExistingVfesOnTargetBusInst(const UbseMtiBusInst& busInst, const UbseSsuVfe& vfe,
+                                                 const std::vector<UbseMtiIdevPfe>& pfes);
+    UbseResult CreateVmBusInst(uint16_t upi, UbseMtiBusInst& busInst);
+    UbseResult DestroyVmBusInst(const UbseMtiBusInst& busInst);
+    UbseResult RegVfeToVmBusInst(const UbseMtiBusInst& busInst, const UbseMtiIdevVfe& mtiVfe);
+    UbseResult UnRegVfeFromVmBusInst(const UbseMtiBusInst& busInst, const UbseMtiIdevVfe& mtiVfe);
     void ClearEmptyVMBusInstance();
 };
 } // namespace ubse::ssu::service

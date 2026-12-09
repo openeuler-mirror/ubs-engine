@@ -14,16 +14,16 @@
 // 注:本测试不验证 UbseVsockServer / UbseSsuVmCache 的实现
 
 #include <gtest/gtest.h>
-#include <mockcpp/mockcpp.hpp>
 #include <memory>
+#include <mockcpp/mockcpp.hpp>
 #include <string>
 #include <vector>
 
-#include "config/ubse_conf.h"
-#include "test_ubse_ssu_controller_module_vm_mock.h"
 #include "ubse_error.h"
 #include "ubse_ssu_controller_module.h"
 #include "ubse_ssu_service_imp.h"
+#include "config/ubse_conf.h"
+#include "test_ubse_ssu_controller_module_vm_mock.h"
 
 namespace ubse::ssu::controller::ut {
 
@@ -67,10 +67,16 @@ protected:
     }
 
     // 检查 ServiceImp 是否被标记为 VM 模式
-    static bool ServiceImpInVmMode() { return UbseSsuServiceImp::GetInstance().IsVmMode(); }
+    static bool ServiceImpInVmMode()
+    {
+        return UbseSsuServiceImp::GetInstance().IsVmMode();
+    }
 
     // UT 目标启用 -fno-access-control，用于验证 controller 未遗留 ServiceImp 缓存裸指针
-    static UbseSsuVmCache *ServiceImpVmCache() { return UbseSsuServiceImp::GetInstance().vmCache_; }
+    static UbseSsuVmCache* ServiceImpVmCache()
+    {
+        return UbseSsuServiceImp::GetInstance().vmCache_;
+    }
 };
 
 // ============================================================================
@@ -222,9 +228,7 @@ TEST_F(TestUbseSsuControllerModuleVmMode, UnInitialize_VmMode_ClearsServiceState
 TEST_F(TestUbseSsuControllerModuleVmMode, Init_VmMode_HandlerRegistrationFails_RollsBackServiceState)
 {
     SetConfigVmMode(true);
-    MOCKER(&ubse::vsock::UbseVsockServer::RegisterHandler)
-        .stubs()
-        .will(returnValue(UBSE_ERR_OPERATION_FAILED));
+    MOCKER(&ubse::vsock::UbseVsockServer::RegisterHandler).stubs().will(returnValue(UBSE_ERR_OPERATION_FAILED));
     UbseSsuControllerModule module;
 
     EXPECT_EQ(module.Initialize(), UBSE_ERR_OPERATION_FAILED);

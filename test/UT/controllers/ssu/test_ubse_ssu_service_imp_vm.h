@@ -16,8 +16,8 @@
 #define TEST_UBSE_SSU_SERVICE_IMP_VM_H
 
 #include <string>
-#include "test_ubse_ssu_service_imp_fixture.h"
 #include "ubse_ssu_vm_cache.h"
+#include "test_ubse_ssu_service_imp_fixture.h"
 
 namespace ubse::ssu::service::ut {
 
@@ -36,9 +36,9 @@ protected:
     ubse::ssu::controller::UbseSsuVmCache vmCache_;
 
     // 工厂方法:构造一条 UbseSsuAllocResult 用于推送缓存
-    static UbseSsuAllocResult MakeVmAllocResult(const std::string &name, uint32_t nsCount = 1);
+    static UbseSsuAllocResult MakeVmAllocResult(const std::string& name, uint32_t nsCount = 1);
     // 工厂方法:构造一条 UbseSsuConnectInfo 用于推送缓存
-    static UbseSsuConnectInfo MakeVmConnectInfo(const std::string &name, const std::string &tgtEid);
+    static UbseSsuConnectInfo MakeVmConnectInfo(const std::string& name, const std::string& tgtEid);
 };
 
 } // namespace ubse::ssu::service::ut

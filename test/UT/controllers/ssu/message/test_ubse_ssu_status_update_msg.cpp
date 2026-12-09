@@ -44,7 +44,7 @@ TEST_F(TestUbseSsuStatusUpdateMsg, ReqRoundTrip)
     UbseSsuStatusReqMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &req = deserialized.GetStatusUpdateReq();
+    const auto& req = deserialized.GetStatusUpdateReq();
     EXPECT_EQ("test_status", req.requestName);
     EXPECT_EQ(UbseSsuNsState::CREATED, req.state);
     EXPECT_EQ("dev_ssd0", req.devName);
@@ -70,7 +70,7 @@ TEST_F(TestUbseSsuStatusUpdateMsg, ReqRoundTripWithResourceUuid)
     UbseSsuStatusReqMsg deserialized;
     ASSERT_EQ(UBSE_OK, deserialized.Deserialize(buffer.get(), bufferSize));
 
-    const auto &req = deserialized.GetStatusUpdateReq();
+    const auto& req = deserialized.GetStatusUpdateReq();
     EXPECT_EQ("uuid_status", req.requestName);
     EXPECT_EQ(UbseSsuNsState::ATTACHED, req.state);
     EXPECT_EQ("dev_ssd0", req.devName);
@@ -85,11 +85,8 @@ TEST_F(TestUbseSsuStatusUpdateMsg, ReqRoundTripWithResourceUuid)
 TEST_F(TestUbseSsuStatusUpdateMsg, ReqAllStates)
 {
     const std::vector<UbseSsuNsState> states = {
-        UbseSsuNsState::IDLE,
-        UbseSsuNsState::CREATING,
-        UbseSsuNsState::CREATED,
-        UbseSsuNsState::ATTACHING,
-        UbseSsuNsState::ATTACHED,
+        UbseSsuNsState::IDLE,      UbseSsuNsState::CREATING, UbseSsuNsState::CREATED,
+        UbseSsuNsState::ATTACHING, UbseSsuNsState::ATTACHED,
     };
     for (auto state : states) {
         UbseSsuStatusReqMsg original("state_test", state);

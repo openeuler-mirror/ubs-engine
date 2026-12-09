@@ -51,7 +51,7 @@ uint32_t UbseSsuMasterOnlineHandler::MasterOnlineHandler(UbseElectionEventType& 
             UBSE_LOG_ERROR << "MasterOnlineHandler: StartCollecting failed, ret=" << FormatRetCode(collectRet);
         } else {
             // 立即重建账本；首次采集失败时缓存为空且采集未完成（跳过重建，保持未就绪），
- 	        // 由定时器采集成功后的恢复回调（SetOnFirstCollectFailRecovery）触发重建
+            // 由定时器采集成功后的恢复回调（SetOnFirstCollectFailRecovery）触发重建
             instance.RebuildLedgerFromDevList();
             UBSE_LOG_INFO << "MasterOnlineHandler: collector started and ledger rebuilt on master role";
         }
@@ -81,7 +81,7 @@ uint32_t UbseSsuMasterOnlineHandler::NodeStateHandler(UbseElectionEventType& typ
     if (nodeId.empty()) {
         return UBSE_OK;
     }
-    auto &instance = UbseSsuServiceImp::GetInstance();
+    auto& instance = UbseSsuServiceImp::GetInstance();
     if (type == UbseElectionEventType::NODE_DOWN) {
         instance.OnNodeDownEvent(nodeId);
     } else if (type == UbseElectionEventType::NODE_UP) {

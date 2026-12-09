@@ -13,15 +13,15 @@
 #include "ubse_ssu_http_handler.h"
 
 #include <string>
-#include "rapidjson/document.h"
-#include "rapidjson/stringbuffer.h"
-#include "rapidjson/writer.h"
 #include "ubse_error.h"
 #include "ubse_http_common.h"
 #include "ubse_json_util.h"
 #include "ubse_logger.h"
 #include "ubse_ssu_service.h"
 #include "framework/vip/ubse_vip_http_server.h"
+#include "rapidjson/document.h"
+#include "rapidjson/stringbuffer.h"
+#include "rapidjson/writer.h"
 
 UBSE_DEFINE_THIS_MODULE("ubse");
 
@@ -33,15 +33,15 @@ using namespace ubse::utils;
 using namespace ubse::plugin::service::ssu;
 
 namespace {
-constexpr const char *SSU_SPACES_URL = "/ubse/v1/ssu/spaces";
-constexpr const char *SSU_SPACES_PREFIX_URL = "/ubse/v1/ssu/spaces/";
+constexpr const char* SSU_SPACES_URL = "/ubse/v1/ssu/spaces";
+constexpr const char* SSU_SPACES_PREFIX_URL = "/ubse/v1/ssu/spaces/";
 // SSU_NAME_MAX_LEN/SSU_TENANT_MAX_LEN 为底层C风格缓冲区大小，含'\0'，实际有效字符数需减1
 constexpr uint32_t SSU_NAME_MAX_LEN = 48;
 constexpr uint32_t SSU_TENANT_MAX_LEN = 17;
 constexpr uint32_t SSU_CN_MAX_LEN = 64;
 
 // 校验cn(用户名)字符集：小写字母(a-z)、数字(0-9)、连字符(-)，最大64字符
-bool IsValidUserName(const std::string &name)
+bool IsValidUserName(const std::string& name)
 {
     if (name.empty() || name.size() > SSU_CN_MAX_LEN) {
         return false;
@@ -55,15 +55,15 @@ bool IsValidUserName(const std::string &name)
 }
 
 // 从mTLS对端证书中提取调用方身份信息
-bool BuildIdentityFromCert(const UbseHttpRequest &req, UbseSsuAllocIdentityInfo &identity)
+bool BuildIdentityFromCert(const UbseHttpRequest& req, UbseSsuAllocIdentityInfo& identity)
 {
     if (!req.peerCert.present) {
         UBSE_LOG_ERROR << "Peer certificate not present, cannot build identity";
         return false;
     }
 
-    const auto &cn = req.peerCert.cn;
-    const auto &ou = req.peerCert.ou;
+    const auto& cn = req.peerCert.cn;
+    const auto& ou = req.peerCert.ou;
     bool hasCn = !cn.empty();
     bool hasOu = !ou.empty();
 
@@ -94,11 +94,11 @@ bool BuildIdentityFromCert(const UbseHttpRequest &req, UbseSsuAllocIdentityInfo 
 }
 
 // 构建错误响应JSON: {"code":<code>, "msg":"<msg>"}
-void BuildErrorResponse(UbseHttpResponse &resp, int httpStatus, uint32_t code, const std::string &msg)
+void BuildErrorResponse(UbseHttpResponse& resp, int httpStatus, uint32_t code, const std::string& msg)
 {
     rapidjson::Document doc;
     doc.SetObject();
-    auto &allocator = doc.GetAllocator();
+    auto& allocator = doc.GetAllocator();
     doc.AddMember("code", code, allocator);
     doc.AddMember("msg", rapidjson::Value(msg.c_str(), allocator), allocator);
     rapidjson::StringBuffer buffer;
@@ -109,8 +109,8 @@ void BuildErrorResponse(UbseHttpResponse &resp, int httpStatus, uint32_t code, c
 }
 
 // 序列化命名空间信息为JSON对象
-void SerializeNameSpaceInfo(rapidjson::Value &nsObj, rapidjson::Document::AllocatorType &allocator,
-                            const UbseSsuNameSpaceInfo &ns)
+void SerializeNameSpaceInfo(rapidjson::Value& nsObj, rapidjson::Document::AllocatorType& allocator,
+                            const UbseSsuNameSpaceInfo& ns)
 {
     nsObj.AddMember("tgtEid", rapidjson::Value(ns.tgtEid.c_str(), allocator), allocator);
     nsObj.AddMember("tgtNqn", rapidjson::Value(ns.tgtNqn.c_str(), allocator), allocator);
@@ -128,7 +128,7 @@ void SerializeNameSpaceInfo(rapidjson::Value &nsObj, rapidjson::Document::Alloca
 }
 
 // 解析并校验AllocSpace请求体，成功返回UBSE_OK，失败返回错误码并填充errMsg
-uint32_t ParseAllocSpaceBody(const rapidjson::Document &doc, UbseSsuAllocSpaceReq &allocReq, std::string &errMsg)
+uint32_t ParseAllocSpaceBody(const rapidjson::Document& doc, UbseSsuAllocSpaceReq& allocReq, std::string& errMsg)
 {
     uint32_t lbaFormat = 0;
     uint8_t strategy = 0;
@@ -188,11 +188,11 @@ uint32_t ParseAllocSpaceBody(const rapidjson::Document &doc, UbseSsuAllocSpaceRe
 }
 
 // 构建AllocSpace成功响应: 201 Created
-void BuildAllocSpaceSuccessResp(UbseHttpResponse &resp, const UbseSsuAllocResult &result)
+void BuildAllocSpaceSuccessResp(UbseHttpResponse& resp, const UbseSsuAllocResult& result)
 {
     rapidjson::Document respDoc;
     respDoc.SetObject();
-    auto &allocator = respDoc.GetAllocator();
+    auto& allocator = respDoc.GetAllocator();
     respDoc.AddMember("code", static_cast<uint32_t>(UBSE_OK), allocator);
     respDoc.AddMember("msg", rapidjson::Value("success", allocator), allocator);
 
@@ -202,7 +202,7 @@ void BuildAllocSpaceSuccessResp(UbseHttpResponse &resp, const UbseSsuAllocResult
     data.AddMember("strategy", static_cast<uint8_t>(result.strategy), allocator);
 
     rapidjson::Value nsList(rapidjson::kArrayType);
-    for (const auto &ns : result.nameSpaceList) {
+    for (const auto& ns : result.nameSpaceList) {
         rapidjson::Value nsObj(rapidjson::kObjectType);
         SerializeNameSpaceInfo(nsObj, allocator, ns);
         nsList.PushBack(nsObj, allocator);
@@ -218,7 +218,7 @@ void BuildAllocSpaceSuccessResp(UbseHttpResponse &resp, const UbseSsuAllocResult
 }
 
 // AllocSpace: POST /ubse/v1/ssu/spaces
-uint32_t AllocSpaceHandler(const UbseHttpRequest &req, UbseHttpResponse &resp)
+uint32_t AllocSpaceHandler(const UbseHttpRequest& req, UbseHttpResponse& resp)
 {
     UBSE_LOG_INFO << "AllocSpace request received, path=" << req.path;
 
@@ -276,7 +276,7 @@ uint32_t AllocSpaceHandler(const UbseHttpRequest &req, UbseHttpResponse &resp)
 }
 
 // FreeSpace: DELETE /ubse/v1/ssu/spaces/{name}
-uint32_t FreeSpaceHandler(const UbseHttpRequest &req, UbseHttpResponse &resp)
+uint32_t FreeSpaceHandler(const UbseHttpRequest& req, UbseHttpResponse& resp)
 {
     // 从路径提取name: /ubse/v1/ssu/spaces/{name}
     std::string name;
@@ -319,15 +319,15 @@ uint32_t FreeSpaceHandler(const UbseHttpRequest &req, UbseHttpResponse &resp)
     // 释放不存在的空间返回成功（幂等性保证）
     if (ret != UBSE_OK && ret != UBSE_ERR_NOT_EXIST) {
         UBSE_LOG_ERROR << "FreeSpace failed, name=" << name << ", ret=" << ret;
-        BuildErrorResponse(resp, static_cast<int>(UbseHttpStatusCode::UBSE_HTTP_STATUS_CODE_INTERNAL_SVR_ERR),
-                           ret, "free space failed");
+        BuildErrorResponse(resp, static_cast<int>(UbseHttpStatusCode::UBSE_HTTP_STATUS_CODE_INTERNAL_SVR_ERR), ret,
+                           "free space failed");
         return ret;
     }
 
     // 构建成功响应: 200 OK
     rapidjson::Document respDoc;
     respDoc.SetObject();
-    auto &allocator = respDoc.GetAllocator();
+    auto& allocator = respDoc.GetAllocator();
     respDoc.AddMember("code", static_cast<uint32_t>(UBSE_OK), allocator);
     respDoc.AddMember("msg", rapidjson::Value("success", allocator), allocator);
     rapidjson::StringBuffer buffer;
@@ -352,8 +352,8 @@ UbseResult RegisterSsuHttpHandlers()
 
     // 注册释放存储空间接口: DELETE /ubse/v1/ssu/spaces/{name}
     // 使用前缀路由（路径以'/'结尾），由HTTP Server的prefix匹配机制处理动态路径参数
-    ret = ubse::vip::RegVipHttpService(UbseHttpMethod::UBSE_HTTP_METHOD_DELETE, SSU_SPACES_PREFIX_URL,
-                                       FreeSpaceHandler);
+    ret =
+        ubse::vip::RegVipHttpService(UbseHttpMethod::UBSE_HTTP_METHOD_DELETE, SSU_SPACES_PREFIX_URL, FreeSpaceHandler);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to register FreeSpace handler, ret=" << ret;
         return ret;

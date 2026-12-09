@@ -146,8 +146,7 @@ TEST_F(TestUbseSsuUtils, IsValidHostNqn_ValidGenericNqn)
  */
 TEST_F(TestUbseSsuUtils, IsValidHostNqn_UuidUppercase)
 {
-    EXPECT_TRUE(IsValidHostNqn(
-        "nqn.2024-01.org.nvmexpress:uuid:123E4567-E89B-12D3-A456-426614174000"));
+    EXPECT_TRUE(IsValidHostNqn("nqn.2024-01.org.nvmexpress:uuid:123E4567-E89B-12D3-A456-426614174000"));
 }
 
 /*
@@ -236,8 +235,7 @@ TEST_F(TestUbseSsuUtils, IsValidHostNqn_MissingDateHyphen)
  */
 TEST_F(TestUbseSsuUtils, IsValidHostNqn_UuidNonHex)
 {
-    EXPECT_FALSE(IsValidHostNqn(
-        "nqn.2024-01.org.nvmexpress:uuid:12345678-1234-1234-1234-1234567890ag"));
+    EXPECT_FALSE(IsValidHostNqn("nqn.2024-01.org.nvmexpress:uuid:12345678-1234-1234-1234-1234567890ag"));
 }
 
 /*
@@ -252,11 +250,9 @@ TEST_F(TestUbseSsuUtils, IsValidHostNqn_UuidNonHex)
 TEST_F(TestUbseSsuUtils, IsValidHostNqn_UuidLengthOffByOne)
 {
     // UUID 少末尾一字符
-    EXPECT_FALSE(IsValidHostNqn(
-        "nqn.2024-01.org.nvmexpress:uuid:12345678-1234-1234-1234-1234567890a"));
+    EXPECT_FALSE(IsValidHostNqn("nqn.2024-01.org.nvmexpress:uuid:12345678-1234-1234-1234-1234567890a"));
     // UUID 多末尾一字符
-    EXPECT_FALSE(IsValidHostNqn(
-        "nqn.2024-01.org.nvmexpress:uuid:12345678-1234-1234-1234-1234567890abc"));
+    EXPECT_FALSE(IsValidHostNqn("nqn.2024-01.org.nvmexpress:uuid:12345678-1234-1234-1234-1234567890abc"));
 }
 
 /*
@@ -268,8 +264,7 @@ TEST_F(TestUbseSsuUtils, IsValidHostNqn_UuidLengthOffByOne)
  */
 TEST_F(TestUbseSsuUtils, IsValidHostNqn_UuidMissingHyphen)
 {
-    EXPECT_FALSE(IsValidHostNqn(
-        "nqn.2024-01.org.nvmexpress:uuid:123456781234123412341234567890ab"));
+    EXPECT_FALSE(IsValidHostNqn("nqn.2024-01.org.nvmexpress:uuid:123456781234123412341234567890ab"));
 }
 
 /*
@@ -296,8 +291,7 @@ TEST_F(TestUbseSsuUtils, IsValidHostNqn_InvalidDomainChars)
  */
 TEST_F(TestUbseSsuUtils, IsValidHostNqn_UuidWrongHyphenPos)
 {
-    EXPECT_FALSE(IsValidHostNqn(
-        "nqn.2024-01.org.nvmexpress:uuid:1234567-81234-1234-1234-1234567890ab"));
+    EXPECT_FALSE(IsValidHostNqn("nqn.2024-01.org.nvmexpress:uuid:1234567-81234-1234-1234-1234567890ab"));
 }
 
 /*
@@ -309,8 +303,7 @@ TEST_F(TestUbseSsuUtils, IsValidHostNqn_UuidWrongHyphenPos)
  */
 TEST_F(TestUbseSsuUtils, IsValidHostNqn_NonOrgUuidInvalid)
 {
-    EXPECT_FALSE(IsValidHostNqn(
-        "nqn.2024-01.com.example:uuid:invalid-uuid-1234-5678"));
+    EXPECT_FALSE(IsValidHostNqn("nqn.2024-01.com.example:uuid:invalid-uuid-1234-5678"));
 }
 
 /*

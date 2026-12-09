@@ -38,10 +38,10 @@ using namespace ubse::common::def;
 using namespace ubse::context;
 using namespace ubse::task_executor;
 using ubse::plugin::service::ssu::UbseSsuService;
-using ubse::ssu::service::UbseSsuServiceImp;
 using ubse::ssu::service::UbseSsuMasterOnlineHandler;
+using ubse::ssu::service::UbseSsuServiceImp;
 
-constexpr const char *UBSE_SSU_VM_FLUSH_EXECUTOR_NAME = "ubseSsuVmFlush";
+constexpr const char* UBSE_SSU_VM_FLUSH_EXECUTOR_NAME = "ubseSsuVmFlush";
 
 // host 模式依赖保持不变；VM 模式在插件注册阶段返回空依赖集，避免依赖解析先于
 // Initialize 中的 vm_mode 分流而误激活 node/election/com/vip。
@@ -57,7 +57,7 @@ static constexpr auto G_UBSE_SSU_HOST_DEPS = std::array<UbseOptionModule, 4>{
 // 运行态分裂(如依赖按 VM 裁剪、运行却按 host)。
 // 插件 dlopen 发生在模块 Start 阶段(UbsePluginModule::Start),CORE 的 UbseConfModule 此时
 // 已就绪,故两次调用取到同一配置值;readRet 回传 UbseGetBool 错误码,失败按 host 模式回落。
-static bool IsSsuVmModeConfigured(uint32_t &readRet)
+static bool IsSsuVmModeConfigured(uint32_t& readRet)
 {
     bool vmMode = false;
     readRet = ubse::config::UbseGetBool(UBSE_SSU_CONF_SECTION, UBSE_SSU_CONF_VM_MODE_KEY, vmMode);
@@ -148,7 +148,7 @@ void UbseSsuControllerModule::ResetVmModeState()
     }
     vmFlushExecutor_ = nullptr;
 
-    auto &service = UbseSsuServiceImp::GetInstance();
+    auto& service = UbseSsuServiceImp::GetInstance();
     service.SetVmCache(nullptr);
     service.SetVmMode(false);
 
@@ -180,7 +180,7 @@ UbseResult UbseSsuControllerModule::Start()
     // 将SSU服务单例注册到服务注册表，使北向接口可通过GetSsuService()获取
     // 使用空删除器：单例由GetInstance管理，不应被shared_ptr析构释放
     // GetInstance()返回单例引用，地址永远非空，无需做空指针检查
-    ssuService_ = std::shared_ptr<UbseSsuService>(&UbseSsuServiceImp::GetInstance(), [](UbseSsuService *) {});
+    ssuService_ = std::shared_ptr<UbseSsuService>(&UbseSsuServiceImp::GetInstance(), [](UbseSsuService*) {});
     ubse::service::UbseServiceRegistry::GetInstance().RegisterService<UbseSsuService>(ssuService_);
 
     // collector的启动和账本重建移至UbseSsuMasterOnlineHandler中，
@@ -253,7 +253,7 @@ void UbseSsuControllerModule::Stop()
 // 仅按照 UbseVsockServer / UbseSsuVmCache 公开接口调用,不修改二者实现
 // ============================================================================
 
-UbseResult UbseSsuControllerModule::ReadVmModeConfig(bool &vmMode)
+UbseResult UbseSsuControllerModule::ReadVmModeConfig(bool& vmMode)
 {
     // 与 GetSsuModuleDependencies 共用 IsSsuVmModeConfigured:注册期依赖集与运行态分流
     // 取自同一判定入口,不会出现两侧逻辑漂移导致的分裂
@@ -335,8 +335,7 @@ ubse::vsock::UbseVsockConfig UbseSsuControllerModule::BuildVsockConfig()
     cfg.threadPoolSize = 1;
     // 端口:默认 UBSE_VSOCK_DEFAULT_PORT,可通过 vsockServerPort 配置覆盖
     uint32_t port = 0;
-    if (ubse::config::UbseGetUInt(UBSE_SSU_CONF_SECTION, UBSE_SSU_CONF_VSOCK_PORT_KEY, port) == UBSE_OK &&
-        port != 0) {
+    if (ubse::config::UbseGetUInt(UBSE_SSU_CONF_SECTION, UBSE_SSU_CONF_VSOCK_PORT_KEY, port) == UBSE_OK && port != 0) {
         cfg.port = port;
     }
 
@@ -359,27 +358,24 @@ UbseResult UbseSsuControllerModule::RegisterVsockHandlers()
     // UBSE_VSOCK_SSU_MODULE_CODE 与 IPC ubse_ipc_module_code_t::UBSE_SSU=0x0007 对齐
     // vsock 消息类型枚举详见 ubse_vsock_message.h
     auto ret = vsockServer_->RegisterHandler(
-        UBSE_VSOCK_SSU_MODULE_CODE,
-        static_cast<uint16_t>(ubse::vsock::UbseVsockMsgType::MSG_TYPE_PUSH_ALLOC_INFO),
-        [this](const ubse::vsock::UbseIpcMessage &req, const ubse::vsock::UbseRequestContext &ctx) {
+        UBSE_VSOCK_SSU_MODULE_CODE, static_cast<uint16_t>(ubse::vsock::UbseVsockMsgType::MSG_TYPE_PUSH_ALLOC_INFO),
+        [this](const ubse::vsock::UbseIpcMessage& req, const ubse::vsock::UbseRequestContext& ctx) {
             return HandlePushAllocInfo(req, ctx);
         });
     if (ret != UBSE_OK) {
         return ret;
     }
     ret = vsockServer_->RegisterHandler(
-        UBSE_VSOCK_SSU_MODULE_CODE,
-        static_cast<uint16_t>(ubse::vsock::UbseVsockMsgType::MSG_TYPE_PUSH_CONNECT_INFO),
-        [this](const ubse::vsock::UbseIpcMessage &req, const ubse::vsock::UbseRequestContext &ctx) {
+        UBSE_VSOCK_SSU_MODULE_CODE, static_cast<uint16_t>(ubse::vsock::UbseVsockMsgType::MSG_TYPE_PUSH_CONNECT_INFO),
+        [this](const ubse::vsock::UbseIpcMessage& req, const ubse::vsock::UbseRequestContext& ctx) {
             return HandlePushConnectInfo(req, ctx);
         });
     if (ret != UBSE_OK) {
         return ret;
     }
     ret = vsockServer_->RegisterHandler(
-        UBSE_VSOCK_SSU_MODULE_CODE,
-        static_cast<uint16_t>(ubse::vsock::UbseVsockMsgType::MSG_TYPE_FULL_SYNC_RESP),
-        [this](const ubse::vsock::UbseIpcMessage &req, const ubse::vsock::UbseRequestContext &ctx) {
+        UBSE_VSOCK_SSU_MODULE_CODE, static_cast<uint16_t>(ubse::vsock::UbseVsockMsgType::MSG_TYPE_FULL_SYNC_RESP),
+        [this](const ubse::vsock::UbseIpcMessage& req, const ubse::vsock::UbseRequestContext& ctx) {
             return HandleFullSync(req, ctx);
         });
     return ret;
@@ -388,7 +384,7 @@ UbseResult UbseSsuControllerModule::RegisterVsockHandlers()
 UbseResult UbseSsuControllerModule::StartVmMode()
 {
     // 1) 将 ServiceImp 单例注册到服务注册表(空删除器,与 host 模式一致)
-    ssuService_ = std::shared_ptr<UbseSsuService>(&UbseSsuServiceImp::GetInstance(), [](UbseSsuService *) {});
+    ssuService_ = std::shared_ptr<UbseSsuService>(&UbseSsuServiceImp::GetInstance(), [](UbseSsuService*) {});
     ubse::service::UbseServiceRegistry::GetInstance().RegisterService<UbseSsuService>(ssuService_);
 
     // 2) 注册 IPC dispatcher 子集(仅查询/attach/detach)
@@ -445,8 +441,8 @@ void UbseSsuControllerModule::StopVmMode()
 // 注意:本特性仅交付 handler 业务逻辑,连接/TLS/路由分发由通用框架负责
 // ============================================================================
 
-uint32_t UbseSsuControllerModule::HandlePushAllocInfo(const ubse::vsock::UbseIpcMessage &request,
-                                                       const ubse::vsock::UbseRequestContext &context)
+uint32_t UbseSsuControllerModule::HandlePushAllocInfo(const ubse::vsock::UbseIpcMessage& request,
+                                                      const ubse::vsock::UbseRequestContext& context)
 {
     if (vmCache_ == nullptr) {
         UBSE_LOG_ERROR << "HandlePushAllocInfo: vmCache_ is null";
@@ -493,8 +489,8 @@ uint32_t UbseSsuControllerModule::HandlePushAllocInfo(const ubse::vsock::UbseIpc
     return vsockServer_->SendResponse(UBSE_OK, context.requestId, emptyResp);
 }
 
-uint32_t UbseSsuControllerModule::HandlePushConnectInfo(const ubse::vsock::UbseIpcMessage &request,
-                                                         const ubse::vsock::UbseRequestContext &context)
+uint32_t UbseSsuControllerModule::HandlePushConnectInfo(const ubse::vsock::UbseIpcMessage& request,
+                                                        const ubse::vsock::UbseRequestContext& context)
 {
     if (vmCache_ == nullptr) {
         UBSE_LOG_ERROR << "HandlePushConnectInfo: vmCache_ is null";
@@ -551,8 +547,8 @@ uint32_t UbseSsuControllerModule::HandlePushConnectInfo(const ubse::vsock::UbseI
     return vsockServer_->SendResponse(UBSE_OK, context.requestId, emptyResp);
 }
 
-uint32_t UbseSsuControllerModule::HandleFullSync(const ubse::vsock::UbseIpcMessage &request,
-                                                  const ubse::vsock::UbseRequestContext &context)
+uint32_t UbseSsuControllerModule::HandleFullSync(const ubse::vsock::UbseIpcMessage& request,
+                                                 const ubse::vsock::UbseRequestContext& context)
 {
     if (vmCache_ == nullptr) {
         UBSE_LOG_ERROR << "HandleFullSync: vmCache_ is null";

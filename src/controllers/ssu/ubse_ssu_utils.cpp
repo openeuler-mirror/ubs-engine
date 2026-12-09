@@ -34,11 +34,11 @@ namespace ubse::ssu::utils {
 
 using uuid_t = unsigned char[16];
 using UuidGenerateRandom = void (*)(uuid_t);
-using UuidUnparse = void (*)(const uuid_t uu, char *out);
+using UuidUnparse = void (*)(const uuid_t uu, char* out);
 
 constexpr size_t UUID_STR_SIZE = 37;
 
-static std::atomic<void *> g_uuidLib{nullptr};
+static std::atomic<void*> g_uuidLib{nullptr};
 static std::atomic<UuidGenerateRandom> g_uuidGenerateRandomFunc{nullptr};
 static std::atomic<UuidUnparse> g_uuidUnparseFunc{nullptr};
 static std::atomic<bool> g_uuidInitialized{false};
@@ -55,7 +55,7 @@ UbseTaskExecutorPtr GetSsuExecutor()
     return taskExecutor->Get("ubseSsuController");
 }
 
-std::string StrToUuid(const std::string &id)
+std::string StrToUuid(const std::string& id)
 {
     // 原始二进制UUID固定为16字节
     constexpr size_t UUID_BIN_SIZE = 16;
@@ -77,8 +77,8 @@ std::string StrToUuid(const std::string &id)
         }
         for (size_t i = 0; i < groupSizes[g]; ++i) {
             unsigned char byte = static_cast<unsigned char>(id[offset++]);
-            uuidStr.push_back(hexDigits[byte >> 4]);       // 高 4 位
-            uuidStr.push_back(hexDigits[byte & 0x0F]);     // 低 4 位
+            uuidStr.push_back(hexDigits[byte >> 4]);   // 高 4 位
+            uuidStr.push_back(hexDigits[byte & 0x0F]); // 低 4 位
         }
     }
     return uuidStr;
@@ -91,7 +91,7 @@ uint32_t InitUuid()
         return 0;
     }
 
-    void *lib = dlopen("libuuid.so.1", RTLD_LAZY);
+    void* lib = dlopen("libuuid.so.1", RTLD_LAZY);
     if (lib == nullptr) {
         UBSE_LOG_WARN << "InitUuid: dlopen libuuid.so.1 failed, fallback to random generation";
         return 0;
@@ -170,7 +170,7 @@ std::string GenerateHostNqn()
     return oss.str();
 }
 
-bool IsValidHostNqn(const std::string &hostNqn)
+bool IsValidHostNqn(const std::string& hostNqn)
 {
     // NVMe 规范 NQN 格式：nqn.YYYY-MM.<reverse-domain>[:subdomain...]
     // 其中 reverse-domain 为反向域名，仅含 [a-zA-Z0-9.-]
@@ -183,7 +183,7 @@ bool IsValidHostNqn(const std::string &hostNqn)
     static constexpr int MONTH_MIN = 1;
     static constexpr int MONTH_MAX = 12;
     static const std::string UUID_SUBDOMAIN = ":uuid:";
-    static const size_t UUID_TOTAL = 36;  // 32 hex + 4 '-'
+    static const size_t UUID_TOTAL = 36; // 32 hex + 4 '-'
     static const size_t UUID_GROUP_NUM = 5;
     static const size_t UUID_GROUP_SIZES[] = {8, 4, 4, 4, 12};
 
@@ -220,7 +220,7 @@ bool IsValidHostNqn(const std::string &hostNqn)
     if (year < YEAR_MIN) {
         return false;
     }
-    
+
     if (hostNqn[pos + YEAR_LEN] != '-') {
         return false;
     }
@@ -233,8 +233,7 @@ bool IsValidHostNqn(const std::string &hostNqn)
         }
     }
     // 月份范围 MONTH_MIN-MONTH_MAX
-    int month = (hostNqn[pos + YEAR_LEN + 1 + 0] - '0') * 10
-              + (hostNqn[pos + YEAR_LEN + 1 + 1] - '0');
+    int month = (hostNqn[pos + YEAR_LEN + 1 + 0] - '0') * 10 + (hostNqn[pos + YEAR_LEN + 1 + 1] - '0');
     if (month < MONTH_MIN || month > MONTH_MAX) {
         return false;
     }
@@ -249,8 +248,8 @@ bool IsValidHostNqn(const std::string &hostNqn)
     // 通用 reverse-domain 校验：允许 [a-zA-Z0-9.-:]
     for (size_t i = pos; i < hostNqn.size(); ++i) {
         char c = hostNqn[i];
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-              (c >= '0' && c <= '9') || c == '.' || c == '-' || c == ':')) {
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' ||
+              c == ':')) {
             return false;
         }
     }
@@ -283,15 +282,14 @@ bool IsValidHostNqn(const std::string &hostNqn)
     return true;
 }
 
-bool IsValidDevName(const std::string &devName)
+bool IsValidDevName(const std::string& devName)
 {
     constexpr size_t MAX_DEV_NAME_LEN = 33; // 与ubse_ssu_obj_message.h中协议上限保持一致，含结尾'\0'
     if (devName.empty() || devName.size() >= MAX_DEV_NAME_LEN) {
         return false;
     }
     for (char c : devName) {
-        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                  (c >= '0' && c <= '9') || c == '_' || c == '-';
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
         if (!ok) {
             return false;
         }
@@ -299,12 +297,12 @@ bool IsValidDevName(const std::string &devName)
     return true;
 }
 
-bool IsOptionalNqnValid(const std::string &nqn)
+bool IsOptionalNqnValid(const std::string& nqn)
 {
     return nqn.empty() || IsValidHostNqn(nqn);
 }
 
-std::string MaskNqn(const std::string &nqn)
+std::string MaskNqn(const std::string& nqn)
 {
     constexpr size_t NQN_MASK_SUFFIX_LEN = 4;
     if (nqn.size() <= NQN_MASK_SUFFIX_LEN) {

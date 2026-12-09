@@ -11,9 +11,9 @@
  */
 
 #include "test_ubse_ssu_service_imp_fixture.h"
+#include <unistd.h>
 #include <cstdlib>
 #include <cstring>
-#include <unistd.h>
 #include "ubse_ssu_adapter_impl.h"
 #include "ubse_ssu_attach_record_store.h"
 #include "ubse_ssu_utils.h"
@@ -36,11 +36,11 @@ std::atomic<uint32_t> g_mockNextNsId{1};
 std::unordered_map<std::string, uint32_t> g_deviceNsCounters;
 std::mutex g_deviceNsMutex;
 
-uint32_t GetNextNsIdForDevice(const DevAddrT &devAddr)
+uint32_t GetNextNsIdForDevice(const DevAddrT& devAddr)
 {
-    std::string eid(reinterpret_cast<const char *>(devAddr.tgtEid.raw), EID_SIZE);
+    std::string eid(reinterpret_cast<const char*>(devAddr.tgtEid.raw), EID_SIZE);
     std::lock_guard<std::mutex> lock(g_deviceNsMutex);
-    auto &counter = g_deviceNsCounters[eid];
+    auto& counter = g_deviceNsCounters[eid];
     if (counter == 0) {
         counter = 1;
     }
@@ -53,7 +53,7 @@ void ResetDeviceNsCounters()
     g_deviceNsCounters.clear();
 }
 
-int MockCreateNamespace(const char *adminNqn, DevNamespaceInfoT *nsInfo)
+int MockCreateNamespace(const char* adminNqn, DevNamespaceInfoT* nsInfo)
 {
     (void)adminNqn;
     if (nsInfo == nullptr || nsInfo->baseAttr.nsze == 0 || nsInfo->baseAttr.ncap == 0) {
@@ -74,7 +74,7 @@ int MockCreateNamespace(const char *adminNqn, DevNamespaceInfoT *nsInfo)
     return 0;
 }
 
-int MockDeleteNamespace(const char *adminNqn, DevNamespaceInfoT *nsInfo)
+int MockDeleteNamespace(const char* adminNqn, DevNamespaceInfoT* nsInfo)
 {
     (void)adminNqn;
     (void)nsInfo;
@@ -85,7 +85,7 @@ std::atomic<int> g_attachFailAfter{-1};
 std::atomic<int> g_attachCallCount{0};
 std::atomic<int> g_attachFailRet{-1};
 
-int MockAttachNamespace(const char *hostNqn, DevNamespaceInfoT *nsInfo)
+int MockAttachNamespace(const char* hostNqn, DevNamespaceInfoT* nsInfo)
 {
     (void)hostNqn;
     (void)nsInfo;
@@ -98,7 +98,7 @@ std::atomic<int> g_detachFailAfter{-1};
 std::atomic<int> g_detachCallCount{0};
 std::atomic<int> g_detachFailRet{-1};
 
-int MockDetachNamespace(const char *hostNqn, DevNamespaceInfoT *nsInfo)
+int MockDetachNamespace(const char* hostNqn, DevNamespaceInfoT* nsInfo)
 {
     (void)hostNqn;
     (void)nsInfo;
@@ -130,14 +130,14 @@ void ResetAcquireDevInfoMockState()
     g_acquireDevInfoNsList.clear();
 }
 
-int ControllableAcquireDevInfo(const char *adminNqn, const DevAddrT *devList, int devCnt, DevInfoT *devInfoList)
+int ControllableAcquireDevInfo(const char* adminNqn, const DevAddrT* devList, int devCnt, DevInfoT* devInfoList)
 {
     (void)adminNqn;
     if (g_acquireDevInfoFail.load()) {
         return -1;
     }
     for (int i = 0; i < devCnt; ++i) {
-        auto &dev = devInfoList[i];
+        auto& dev = devInfoList[i];
         std::memset(&dev, 0, sizeof(dev));
         dev.state = DevStatusT::DEV_ONLINE;
         dev.tnvmcap = UbseSsuServiceImpTestBase::TERABYTE;
@@ -150,13 +150,13 @@ int ControllableAcquireDevInfo(const char *adminNqn, const DevAddrT *devList, in
         std::strncpy(dev.devAddr.subNqn, devList[i].subNqn, SUBNQN_SIZE - 1);
 
         // Populate namespaces from g_acquireDevInfoNsList (matching by eid)
-        std::string eidStr(reinterpret_cast<const char *>(devList[i].tgtEid.raw), EID_SIZE);
+        std::string eidStr(reinterpret_cast<const char*>(devList[i].tgtEid.raw), EID_SIZE);
         uint32_t nsIdx = 0;
-        for (const auto &ns : g_acquireDevInfoNsList) {
+        for (const auto& ns : g_acquireDevInfoNsList) {
             if (ns.subSystem.eid != eidStr || nsIdx >= MAX_NAMESPACES_PER_CTRL) {
                 continue;
             }
-            auto &devNs = dev.namespaces[nsIdx];
+            auto& devNs = dev.namespaces[nsIdx];
             std::memset(&devNs, 0, sizeof(devNs));
             devNs.namespaceId = ns.namespaceId;
             devNs.baseAttr.nsze = ns.nsze;
@@ -168,8 +168,7 @@ int ControllableAcquireDevInfo(const char *adminNqn, const DevAddrT *devList, in
             devNs.state = DevStatusT::DEV_ONLINE;
             std::memcpy(devNs.guid, ns.guid.data(), std::min(ns.guid.size(), sizeof(devNs.guid)));
             std::memcpy(devNs.uuid, ns.uuid.data(), std::min(ns.uuid.size(), sizeof(devNs.uuid)));
-            std::memcpy(devNs.userData, &ns.customData,
-                        std::min(sizeof(ns.customData), sizeof(devNs.userData)));
+            std::memcpy(devNs.userData, &ns.customData, std::min(sizeof(ns.customData), sizeof(devNs.userData)));
             std::strncpy(devNs.devPath, "/dev/nvme0n1", sizeof(devNs.devPath) - 1);
             nsIdx++;
         }
@@ -178,7 +177,7 @@ int ControllableAcquireDevInfo(const char *adminNqn, const DevAddrT *devList, in
     return 0;
 }
 
-int MockAddNamespaceAllowHost(const char *adminNqn, DevNamespaceInfoT *nsInfo, const char *hostNqn)
+int MockAddNamespaceAllowHost(const char* adminNqn, DevNamespaceInfoT* nsInfo, const char* hostNqn)
 {
     (void)adminNqn;
     (void)nsInfo;
@@ -186,7 +185,7 @@ int MockAddNamespaceAllowHost(const char *adminNqn, DevNamespaceInfoT *nsInfo, c
     return 0;
 }
 
-int MockRemoveNamespaceAllowHost(const char *adminNqn, DevNamespaceInfoT *nsInfo, const char *hostNqn)
+int MockRemoveNamespaceAllowHost(const char* adminNqn, DevNamespaceInfoT* nsInfo, const char* hostNqn)
 {
     (void)adminNqn;
     (void)nsInfo;
@@ -194,7 +193,7 @@ int MockRemoveNamespaceAllowHost(const char *adminNqn, DevNamespaceInfoT *nsInfo
     return 0;
 }
 
-int MockGetNamespaceAllowHosts(const char *adminNqn, DevNamespaceInfoT *nsInfo, char ***list, uint32_t *count)
+int MockGetNamespaceAllowHosts(const char* adminNqn, DevNamespaceInfoT* nsInfo, char*** list, uint32_t* count)
 {
     (void)adminNqn;
     (void)nsInfo;
@@ -207,7 +206,7 @@ int MockGetNamespaceAllowHosts(const char *adminNqn, DevNamespaceInfoT *nsInfo, 
     return 0;
 }
 
-void MockFreeAllowHostsMem(char **list, uint32_t count)
+void MockFreeAllowHostsMem(char** list, uint32_t count)
 {
     (void)count;
     if (list == nullptr) {
@@ -234,8 +233,7 @@ void ResetAllowHostsMockState()
     g_allowHostsMap.clear();
 }
 
-int ControllableGetNamespaceAllowHosts(const char *adminNqn, DevNamespaceInfoT *nsInfo, char ***list,
-                                       uint32_t *count)
+int ControllableGetNamespaceAllowHosts(const char* adminNqn, DevNamespaceInfoT* nsInfo, char*** list, uint32_t* count)
 {
     (void)adminNqn;
     if (g_allowHostsGetFail.load()) {
@@ -250,9 +248,9 @@ int ControllableGetNamespaceAllowHosts(const char *adminNqn, DevNamespaceInfoT *
     if (it == g_allowHostsMap.end() || it->second.empty()) {
         return 0;
     }
-    *list = new char *[it->second.size()];
+    *list = new char*[it->second.size()];
     uint32_t idx = 0;
-    for (const auto &nqn : it->second) {
+    for (const auto& nqn : it->second) {
         (*list)[idx] = new char[nqn.size() + 1];
         std::strncpy((*list)[idx], nqn.c_str(), nqn.size());
         (*list)[idx][nqn.size()] = '\0';
@@ -262,11 +260,11 @@ int ControllableGetNamespaceAllowHosts(const char *adminNqn, DevNamespaceInfoT *
     return 0;
 }
 
-int MockAcquireDevInfo(const char *adminNqn, const DevAddrT *devList, int devCnt, DevInfoT *devInfoList)
+int MockAcquireDevInfo(const char* adminNqn, const DevAddrT* devList, int devCnt, DevInfoT* devInfoList)
 {
     (void)adminNqn;
     for (int i = 0; i < devCnt; ++i) {
-        auto &dev = devInfoList[i];
+        auto& dev = devInfoList[i];
         std::memset(&dev, 0, sizeof(dev));
         dev.state = DevStatusT::DEV_ONLINE;
         dev.nsCount = 0;
@@ -284,9 +282,9 @@ int MockAcquireDevInfo(const char *adminNqn, const DevAddrT *devList, int devCnt
 
 void SetupAdapterFuncs()
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
     // bypass DlOpenLib check
-    impl.dlManager_.handle_ = reinterpret_cast<void *>(0x1);
+    impl.dlManager_.handle_ = reinterpret_cast<void*>(0x1);
     impl.createNamespace_ = MockCreateNamespace;
     impl.deleteNamespace_ = MockDeleteNamespace;
     impl.attachNamespace_ = MockAttachNamespace;
@@ -332,8 +330,7 @@ void UbseSsuServiceImpTestBase::SetUp()
     // 挂载记录store重定向到本测试独立临时文件并清空内存记录：
     // attach/detach成功路径的记录hook会经store单例写文件，若沿用上一套件遗留的filePath_
     // 会"复活"已删除的临时文件，造成跨套件/跨运行串扰（下次运行的store/recover套件误加载）
-    const std::string recordFile =
-        "/tmp/ubse_ssut_base_records_" + std::to_string(++g_baseRecordFileSeq) + ".json";
+    const std::string recordFile = "/tmp/ubse_ssut_base_records_" + std::to_string(++g_baseRecordFileSeq) + ".json";
     setenv("UBSE_SSU_ATTACH_RECORD_FILE", recordFile.c_str(), 1);
     ubse::ssu::persist::UbseSsuAttachRecordStore::GetInstance().Init();
 }
@@ -342,7 +339,7 @@ void UbseSsuServiceImpTestBase::TearDown()
 {
     GlobalMockObject::verify();
     // 清理本测试的挂载记录临时文件并复位env，杜绝后续测试经单例残留filePath_续写
-    if (const char *envPath = getenv("UBSE_SSU_ATTACH_RECORD_FILE"); envPath != nullptr) {
+    if (const char* envPath = getenv("UBSE_SSU_ATTACH_RECORD_FILE"); envPath != nullptr) {
         unlink(envPath);
         unlink((std::string(envPath) + ".tmp").c_str());
         unsetenv("UBSE_SSU_ATTACH_RECORD_FILE");
@@ -355,31 +352,31 @@ void UbseSsuServiceImpTestBase::TearDown()
 // Role mock helpers
 // -----------------------------------------------------------------------
 
-uint32_t UbseSsuServiceImpTestBase::MockGetRole_Master(std::string &role)
+uint32_t UbseSsuServiceImpTestBase::MockGetRole_Master(std::string& role)
 {
     role = ELECTION_ROLE_MASTER;
     return UBSE_OK;
 }
 
-uint32_t UbseSsuServiceImpTestBase::MockGetCurrentNodeInfo_Master(UbseRoleInfo &info)
+uint32_t UbseSsuServiceImpTestBase::MockGetCurrentNodeInfo_Master(UbseRoleInfo& info)
 {
     info.nodeId = "master_node_1";
     return UBSE_OK;
 }
 
-uint32_t UbseSsuServiceImpTestBase::MockGetRole_Agent(std::string &role)
+uint32_t UbseSsuServiceImpTestBase::MockGetRole_Agent(std::string& role)
 {
     role = ELECTION_ROLE_AGENT;
     return UBSE_OK;
 }
 
-uint32_t UbseSsuServiceImpTestBase::MockGetRole_Standby(std::string &role)
+uint32_t UbseSsuServiceImpTestBase::MockGetRole_Standby(std::string& role)
 {
     role = ELECTION_ROLE_STANDBY;
     return UBSE_OK;
 }
 
-uint32_t UbseSsuServiceImpTestBase::MockGetRole_Unsupported(std::string &role)
+uint32_t UbseSsuServiceImpTestBase::MockGetRole_Unsupported(std::string& role)
 {
     role = "unknown_role";
     return UBSE_OK;
@@ -389,8 +386,8 @@ uint32_t UbseSsuServiceImpTestBase::MockGetRole_Unsupported(std::string &role)
 // Config mock helper
 // -----------------------------------------------------------------------
 
-uint32_t UbseSsuServiceImpTestBase::MockUbseGetStr(const std::string &section, const std::string &configKey,
-                                                   std::string &configVal)
+uint32_t UbseSsuServiceImpTestBase::MockUbseGetStr(const std::string& section, const std::string& configKey,
+                                                   std::string& configVal)
 {
     (void)section;
     (void)configKey;
@@ -402,9 +399,9 @@ uint32_t UbseSsuServiceImpTestBase::MockUbseGetStr(const std::string &section, c
 // Request builders
 // -----------------------------------------------------------------------
 
-UbseSsuAllocSpaceReq UbseSsuServiceImpTestBase::MakeAllocReq(const std::string &name, uint64_t nsSize, uint32_t nsNum,
+UbseSsuAllocSpaceReq UbseSsuServiceImpTestBase::MakeAllocReq(const std::string& name, uint64_t nsSize, uint32_t nsNum,
                                                              UbseSsuLBAFormat lbaFormat, UbseSsuAllocStrategy strategy,
-                                                             const std::string &tenant)
+                                                             const std::string& tenant)
 {
     UbseSsuAllocSpaceReq req;
     req.name = name;
@@ -416,8 +413,8 @@ UbseSsuAllocSpaceReq UbseSsuServiceImpTestBase::MakeAllocReq(const std::string &
     return req;
 }
 
-UbseSsuSpaceReq UbseSsuServiceImpTestBase::MakeSpaceReq(const std::string &name, const std::string &nqn,
-                                                        const UbseSsuAllocIdentityInfo &identity)
+UbseSsuSpaceReq UbseSsuServiceImpTestBase::MakeSpaceReq(const std::string& name, const std::string& nqn,
+                                                        const UbseSsuAllocIdentityInfo& identity)
 {
     UbseSsuSpaceReq req;
     req.name = name;
@@ -427,7 +424,7 @@ UbseSsuSpaceReq UbseSsuServiceImpTestBase::MakeSpaceReq(const std::string &name,
     return req;
 }
 
-UbseSsuAllocIdentityInfo UbseSsuServiceImpTestBase::MakeIdentity(const std::string &userName, uid_t uid)
+UbseSsuAllocIdentityInfo UbseSsuServiceImpTestBase::MakeIdentity(const std::string& userName, uid_t uid)
 {
     UbseSsuAllocIdentityInfo identity;
     identity.userName = userName;
@@ -439,7 +436,7 @@ UbseSsuAllocIdentityInfo UbseSsuServiceImpTestBase::MakeIdentity(const std::stri
 // Device builders
 // -----------------------------------------------------------------------
 
-UbseSsuDevInfo UbseSsuServiceImpTestBase::MakeDev(const std::string &eid, const std::string &subNqn,
+UbseSsuDevInfo UbseSsuServiceImpTestBase::MakeDev(const std::string& eid, const std::string& subNqn,
                                                   uint64_t totalBytes, uint64_t usedBytes, uint32_t nsCount,
                                                   UbseSsuState state)
 {
@@ -458,11 +455,11 @@ UbseSsuDevInfo UbseSsuServiceImpTestBase::MakeDev(const std::string &eid, const 
     return dev;
 }
 
-void UbseSsuServiceImpTestBase::PopulateCollectorCache(const std::vector<UbseSsuDevInfo> &devices)
+void UbseSsuServiceImpTestBase::PopulateCollectorCache(const std::vector<UbseSsuDevInfo>& devices)
 {
-    auto &svc = UbseSsuServiceImp::GetInstance();
+    auto& svc = UbseSsuServiceImp::GetInstance();
     svc.collector_.cachedDevMap_.clear();
-    for (const auto &dev : devices) {
+    for (const auto& dev : devices) {
         svc.collector_.cachedDevMap_[dev.subSystem.eid] = std::make_shared<const UbseSsuDevInfo>(dev);
     }
 }
@@ -471,9 +468,9 @@ void UbseSsuServiceImpTestBase::PopulateCollectorCache(const std::vector<UbseSsu
 // Ledger helpers
 // -----------------------------------------------------------------------
 
-void UbseSsuServiceImpTestBase::PutLedgerEntry(const std::string &name, UbseSsuNsState state,
-                                               const UbseSsuAllocResult &result,
-                                               const std::unordered_set<std::string> &attachNodes)
+void UbseSsuServiceImpTestBase::PutLedgerEntry(const std::string& name, UbseSsuNsState state,
+                                               const UbseSsuAllocResult& result,
+                                               const std::unordered_set<std::string>& attachNodes)
 {
     auto entry = std::make_shared<UbseSsuLedgerEntry>();
     entry->name = name;
@@ -483,7 +480,7 @@ void UbseSsuServiceImpTestBase::PutLedgerEntry(const std::string &name, UbseSsuN
     UbseSsuDebtLedger::GetInstance().Put(name, entry);
 }
 
-bool UbseSsuServiceImpTestBase::LedgerEntryExists(const std::string &name)
+bool UbseSsuServiceImpTestBase::LedgerEntryExists(const std::string& name)
 {
     return UbseSsuDebtLedger::GetInstance().Get(name) != nullptr;
 }
@@ -493,11 +490,11 @@ bool UbseSsuServiceImpTestBase::LedgerEntryExists(const std::string &name)
 // ========================================================================
 
 // Create a UbseSsuDevNameSpace for the collector cache
-UbseSsuDevNameSpace UbseSsuServiceImpTestBase::MakeNsForCache(const std::string &eid, const std::string &subNqn,
-                                                              uint32_t nsId, uint64_t nsze, const std::string &guid,
-                                                              const std::string &uuid, uid_t uid,
-                                                              const std::string &userName,
-                                                              const std::string &defaultNqn)
+UbseSsuDevNameSpace UbseSsuServiceImpTestBase::MakeNsForCache(const std::string& eid, const std::string& subNqn,
+                                                              uint32_t nsId, uint64_t nsze, const std::string& guid,
+                                                              const std::string& uuid, uid_t uid,
+                                                              const std::string& userName,
+                                                              const std::string& defaultNqn)
 {
     UbseSsuDevNameSpace ns;
     ns.namespaceId = nsId;
@@ -520,9 +517,9 @@ UbseSsuDevNameSpace UbseSsuServiceImpTestBase::MakeNsForCache(const std::string 
 
 // Add a namespace to a specific device in the collector cache.
 // If the device (by eid) does not exist, creates a new device entry.
-void UbseSsuServiceImpTestBase::AddNsToCollectorCache(const UbseSsuDevNameSpace &ns)
+void UbseSsuServiceImpTestBase::AddNsToCollectorCache(const UbseSsuDevNameSpace& ns)
 {
-    auto &svc = UbseSsuServiceImp::GetInstance();
+    auto& svc = UbseSsuServiceImp::GetInstance();
     // cachedDevMap_ is std::unordered_map<std::string, std::shared_ptr<const UbseSsuDevInfo>>
     // We need a mutable copy to add the namespace
     auto it = svc.collector_.cachedDevMap_.find(ns.subSystem.eid);
@@ -542,7 +539,7 @@ void UbseSsuServiceImpTestBase::AddNsToCollectorCache(const UbseSsuDevNameSpace 
 }
 
 // Build a UbseSsuNameSpaceInfo from a UbseSsuDevNameSpace (for ledger entries)
-UbseSsuNameSpaceInfo UbseSsuServiceImpTestBase::MakeNameSpaceInfo(const UbseSsuDevNameSpace &ns, uint64_t nsSize)
+UbseSsuNameSpaceInfo UbseSsuServiceImpTestBase::MakeNameSpaceInfo(const UbseSsuDevNameSpace& ns, uint64_t nsSize)
 {
     UbseSsuNameSpaceInfo info;
     info.tgtEid = ns.subSystem.eid;
@@ -561,9 +558,9 @@ UbseSsuNameSpaceInfo UbseSsuServiceImpTestBase::MakeNameSpaceInfo(const UbseSsuD
 
 void UbseSsuServiceImpTestBase::CleanupLedger()
 {
-    auto &ledger = UbseSsuDebtLedger::GetInstance();
+    auto& ledger = UbseSsuDebtLedger::GetInstance();
     auto entries = ledger.GetAll();
-    for (const auto &entry : entries) {
+    for (const auto& entry : entries) {
         // 复合键条目按 (name, resourceUuid) 精确删除
         ledger.Remove(entry->name, entry->allocResult.resourceUuid);
     }
@@ -573,7 +570,7 @@ void UbseSsuServiceImpTestBase::CleanupLedger()
 
 void UbseSsuServiceImpTestBase::ResetCollectorCache()
 {
-    auto &svc = UbseSsuServiceImp::GetInstance();
+    auto& svc = UbseSsuServiceImp::GetInstance();
     svc.collector_.cachedDevMap_.clear();
 }
 
@@ -601,8 +598,8 @@ void ResetStatusUpdateMockState()
     g_mockVerifyDevName.clear();
 }
 
-uint32_t MockVerifyRpcSend(UbseRpcEndpoint *self, const std::string &targetNodeId,
-                           const UbseRpcMessage &req, UbseRpcMessage &resp)
+uint32_t MockVerifyRpcSend(UbseRpcEndpoint* self, const std::string& targetNodeId, const UbseRpcMessage& req,
+                           UbseRpcMessage& resp)
 {
     (void)self;
     (void)targetNodeId;
@@ -610,7 +607,7 @@ uint32_t MockVerifyRpcSend(UbseRpcEndpoint *self, const std::string &targetNodeI
     // Dispatch by actual message type via RTTI.
     // Verify requests (VerifyAttachDetachIdentityViaRpc) use UbseSsuAttachDetachVerifyReqMsg,
     // while status update requests (SendStatusUpdate) use UbseSsuStatusReqMsg.
-    const auto *verifyReq = dynamic_cast<const UbseSsuAttachDetachVerifyReqMsg *>(&req);
+    const auto* verifyReq = dynamic_cast<const UbseSsuAttachDetachVerifyReqMsg*>(&req);
     if (verifyReq != nullptr) {
         // Build verify response (same as before)
         UbseSsuAttachDetachVerifyResp respData;
@@ -628,9 +625,9 @@ uint32_t MockVerifyRpcSend(UbseRpcEndpoint *self, const std::string &targetNodeI
     }
 
     // Otherwise, treat as status update request
-    const auto *statusReq = dynamic_cast<const UbseSsuStatusReqMsg *>(&req);
+    const auto* statusReq = dynamic_cast<const UbseSsuStatusReqMsg*>(&req);
     if (statusReq != nullptr) {
-        const auto &statusUpdate = statusReq->GetStatusUpdateReq();
+        const auto& statusUpdate = statusReq->GetStatusUpdateReq();
         g_lastStatusUpdateName = statusUpdate.requestName;
         g_lastStatusUpdateState = statusUpdate.state;
         g_statusUpdateCallCount++;
@@ -647,10 +644,8 @@ uint32_t MockVerifyRpcSend(UbseRpcEndpoint *self, const std::string &targetNodeI
     return UBSE_ERROR;
 }
 
-void SetupAgentRoleAndRpcSuccess(
-    const std::vector<UbseSsuNameSpaceInfo> &nameSpaceList,
-    const std::vector<UbseSsuNsVerifyInfo> &nsVerifyList,
-    uint32_t verifyErrorCode)
+void SetupAgentRoleAndRpcSuccess(const std::vector<UbseSsuNameSpaceInfo>& nameSpaceList,
+                                 const std::vector<UbseSsuNsVerifyInfo>& nsVerifyList, uint32_t verifyErrorCode)
 {
     g_mockNsList = nameSpaceList;
     g_mockNsVerifyList = nsVerifyList;
@@ -682,8 +677,8 @@ void SetupAgentRoleAndRpcFail()
     MOCKER_CPP(&UbseRpcEndpoint::UbseRpcSend).stubs().will(returnValue(UBSE_ERROR));
 }
 
-UbseSsuNameSpaceInfo MakeNsAgentInfo(const std::string &eid, const std::string &nqn,
-                                     uint32_t nsId, const std::string &devPath)
+UbseSsuNameSpaceInfo MakeNsAgentInfo(const std::string& eid, const std::string& nqn, uint32_t nsId,
+                                     const std::string& devPath)
 {
     UbseSsuNameSpaceInfo info;
     info.tgtEid = eid;
@@ -695,7 +690,7 @@ UbseSsuNameSpaceInfo MakeNsAgentInfo(const std::string &eid, const std::string &
     return info;
 }
 
-UbseSsuNsVerifyInfo MakeNsVerifyInfo(const std::string &guid)
+UbseSsuNsVerifyInfo MakeNsVerifyInfo(const std::string& guid)
 {
     UbseSsuNsVerifyInfo info;
     info.guid = guid;
@@ -706,10 +701,8 @@ UbseSsuNsVerifyInfo MakeNsVerifyInfo(const std::string &guid)
 
 void MockCreateBlockDeviceSuccess()
 {
-    auto &impl = UbseSsuAdapterImpl::GetInstance();
-    MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::CreateBlockDevice)
-        .stubs()
-        .will(returnValue(UBSE_OK));
+    auto& impl = UbseSsuAdapterImpl::GetInstance();
+    MOCKER_CPP_VIRTUAL(impl, &UbseSsuAdapterImpl::CreateBlockDevice).stubs().will(returnValue(UBSE_OK));
 }
 
 } // namespace ubse::ssu::service::ut
