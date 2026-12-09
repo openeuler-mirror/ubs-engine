@@ -23,6 +23,8 @@
 #include "ubse_obmm_utils.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_prehandle_manager.h"
 
+#include <cstdlib>
+#include <memory>
 #include <shared_mutex>
 #include <sstream>
 
@@ -43,6 +45,8 @@ using ubse::adapter_plugins::mmi::UbseMemShareBorrowReq;
 using ubse::adapter_plugins::mmi::UbseMemShmSwitchExportObj;
 using ubse::adapter_plugins::mmi::UbseMemShmSwitchObj;
 using ubse::common::def::UbseResult;
+
+using ObmmPreImportInfoPtr = std::unique_ptr<obmm_preimport_info, decltype(&std::free)>;
 
 struct PreImportHandleRecord {
     mem::decoder::utils::DecoderEntryLoc loc;

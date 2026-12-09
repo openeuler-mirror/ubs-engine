@@ -21,13 +21,14 @@
 #include "ubse_mmi_interface.h"
 #include "ubse_node_controller.h"
 #include "ubse_obmm_executor.h"
+#include "ubse_obmm_utils.h"
 #include "ubse_security_module.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_prehandle_manager.h"
 
 namespace ubse::mmi {
 UbseResult GetDcna(const nodeController::UbsePortInfo portInfo, const adapter_plugins::mmi::SocketCnaInfo cnaTopoInfo,
-                   std::vector<obmm_preimport_info>& obmmPreImportInfos,
+                   std::vector<ObmmPreImportInfoPtr>& obmmPreImportInfos,
                    std::vector<PreImportHandleRecord>& preImportHandleRecords, uint64_t preImportSize);
 UbseResult PreOnlineHandler(const std::vector<adapter_plugins::mmi::SocketCnaInfo>& cnaTopoInfos,
                             uint64_t preImportSize);
@@ -54,11 +55,16 @@ mem_id MockAddrImportWithUpdatedNuma(RmObmmExecutor* mockClass, const ubse_mem_o
 }
 
 UbseResult MockGetDcnaWithPreImport(const UbsePortInfo portInfo, const SocketCnaInfo cnaTopoInfo,
-                                    std::vector<obmm_preimport_info>& obmmPreImportInfos,
+                                    std::vector<ObmmPreImportInfoPtr>& obmmPreImportInfos,
                                     std::vector<PreImportHandleRecord>& preImportHandleRecords, uint64_t preImportSize)
 {
     mem::decoder::utils::DecoderEntryLoc loc{1, 2, 3, 0};
-    obmmPreImportInfos.emplace_back();
+    ObmmPreImportInfoPtr info(ConstructPreImportInfo(BasicPreImportInfo{}), std::free);
+    if (!info) {
+        return UBSE_ERROR;
+    }
+    info->priv[0] = 0x5a;
+    obmmPreImportInfos.push_back(std::move(info));
     preImportHandleRecords.push_back({loc, 4});
     return UBSE_OK;
 }
@@ -72,6 +78,8 @@ UbseResult MockObmmUnImport(RmObmmExecutor* mockClass, mem_id memId)
 UbseResult MockObmmUnPreImport(RmObmmExecutor* mockClass, obmm_preimport_info* preImportInfo, unsigned long flags)
 {
     ++gUnPreImportCount;
+    EXPECT_EQ(preImportInfo->priv_len, sizeof(UbMemPrivData));
+    EXPECT_EQ(preImportInfo->priv[0], 0x5a);
     return UBSE_OK;
 }
 using namespace ubse::adapter_plugins::mmi;
@@ -375,7 +383,7 @@ TEST_F(TestMemInstanceInner, GetDcna_InvalidNuma)
     UbsePortInfo portInfo{};
     portInfo.portId = "1";
     SocketCnaInfo cnaInfo{};
-    std::vector<obmm_preimport_info> obmmPreImportInfos{};
+    std::vector<ObmmPreImportInfoPtr> obmmPreImportInfos{};
     std::vector<PreImportHandleRecord> preImportHandleRecords{};
 
     EXPECT_EQ(GetDcna(portInfo, cnaInfo, obmmPreImportInfos, preImportHandleRecords, 1024), UBSE_ERROR_INVAL);
