@@ -72,6 +72,10 @@ static UbseResult ProcessPf(UbseCtrlQMsgReadHelper& readHelper, UbseMti1825Pf& p
     }
 
     const auto vfNum = readHelper.Read<uint16_t>();
+    if (vfNum > readHelper.Remaining() / sizeof(uint16_t)) {
+        UBSE_LOG_ERROR << "Invalid vfNum: " << vfNum << ", remaining bytes: " << readHelper.Remaining();
+        return UBSE_ERROR;
+    }
     pf.vfList.reserve(vfNum);
     for (uint16_t vfIdx = 0; vfIdx < vfNum; ++vfIdx) {
         ret = ProcessVf(readHelper, pf);

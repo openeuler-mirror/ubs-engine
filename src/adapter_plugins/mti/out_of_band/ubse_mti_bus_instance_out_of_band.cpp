@@ -50,7 +50,7 @@ void ParseLsubBusInstanceOutput(std::vector<UbseMtiBusInst>& busInstanceList, co
             continue;
         }
         std::istringstream lineStream(line);
-        UbseMtiBusInst info;
+        UbseMtiBusInst info{};
         std::string eidStr;
         std::string guidStr;
         std::string typeStr;
