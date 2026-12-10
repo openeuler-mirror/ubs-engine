@@ -11,6 +11,9 @@
  */
 
 #include "ubse_urma_controller_module.h"
+
+#include <ubse_smbios.h>
+
 #include "ubse_com_module.h"
 #include "ubse_common_def.h"
 #include "ubse_conf.h"
@@ -108,9 +111,11 @@ UbseResult UbseUrmaControllerModule::Initialize()
     if (taskExecutor == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
-    ret = taskExecutor->Create("UrmaExecutor", NO_4, NO_128);
+    bool isClos = adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType();
+    uint16_t threadNum = isClos ? 1 : 4;
+    ret = taskExecutor->Create("UrmaExecutor", threadNum, NO_128);
     if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Fail to create HeartBeat Executor";
+        UBSE_LOG_ERROR << "Fail to create UrmaController Executor";
         return UBSE_ERROR_CONF_INVALID;
     }
     if (RpcReg() != UBSE_OK) {
