@@ -10,6 +10,7 @@ add_executable(${CMAKE_PROJECT_NAME}_process_mem_ut EXCLUDE_FROM_ALL
                ${SRC_DIR}/process_mem_pid_config_manager.cpp ${SRC_DIR}/process_mem_pid_info_manager.cpp
                ${SRC_DIR}/process_mem_pid_decision.cpp
                ${SRC_DIR}/process_mem_plugin.cpp
+               ${PROJECT_SOURCE_DIR}/src/framework/log/ubse_logger_audit.cpp
                ${PROJECT_SOURCE_DIR}/test/UT/main.cpp)
 set_target_properties(${CMAKE_PROJECT_NAME}_process_mem_ut PROPERTIES LINK_FLAGS "-Wl,--as-needed")
 target_compile_options(${CMAKE_PROJECT_NAME}_process_mem_ut PRIVATE

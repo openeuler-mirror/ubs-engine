@@ -13,6 +13,8 @@
 #ifndef UBSE_IPC_COMMON_H
 #define UBSE_IPC_COMMON_H
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -25,7 +27,30 @@ typedef enum
     UBSE_LONG_LINK_REGISTER = 0x0004, // moduleCode 为向服务端注册监听长连接事件
     UBSE_URMA = 0x0005,
     UBSE_NPU = 0x0006,
+    UBSE_AUDIT = 0x0007, // moduleCode 为客户端入口层(CLI/SDK)审计上报
 } ubse_ipc_module_code_t;
+
+/* clientRequestId 最高位标记：该请求已由客户端入口层(CLI/SDK)完成审计，daemon分发层不再重复记录 */
+#define UBSE_IPC_CLIENT_AUDITED_FLAG 0x8000000000000000ULL
+
+#define UBSE_AUDIT_INTERFACE_MAX_LEN 64
+#define UBSE_AUDIT_CONTENT_MAX_LEN 512
+
+/* 客户端入口层审计上报消息体：一次操作(一条CLI命令/一次SDK调用)对应一条上报 */
+typedef struct {
+    uint16_t moduleCode;                              /* 业务请求模块号，命令级审计填0 */
+    uint16_t opCode;                                  /* 业务请求操作码，命令级审计填0 */
+    int32_t errCode;                                  /* 操作结果码，成功为0 */
+    uint8_t success;                                  /* 1：成功，0：失败 */
+    uint8_t reserved[3];                              /* 对齐保留 */
+    char interfaceName[UBSE_AUDIT_INTERFACE_MAX_LEN]; /* 审计接口名 */
+    char content[UBSE_AUDIT_CONTENT_MAX_LEN];         /* 审计内容 */
+} ubse_audit_report_t;
+
+typedef enum
+{
+    UBSE_AUDIT_REPORT = 0x0001,
+} ubse_ipc_audit_op_code_t;
 
 typedef enum
 {
@@ -136,6 +161,11 @@ typedef enum
     UBSE_NPU_QUERY_UBA_TID_SIZE = 0x0005,
     UBSE_NPU_QUERY_PRODUCT_TYPE = 0x0006,
 } ubse_ipc_npu_op_code_t;
+
+/* 返回(moduleCode, opCode)对应的可读接口名(如"mem.fd_create"), 未收录的组合返回"unknown";
+ * 仅用于审计日志, SDK调用级与daemon直连IPC审计共用; 新增操作码时需同步维护ubse_ipc_common.cpp中的映射表 */
+const char* UbseIpcApiName(uint16_t moduleCode, uint16_t opCode);
+
 #ifdef __cplusplus
 }
 #endif

@@ -14,7 +14,10 @@
 #define UBSE_IPC_SERVER_H
 
 #include <cstdint>
+#include <deque>
 #include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <utility>
 
 #include "ubse_api_server.h"
@@ -76,6 +79,22 @@ public:
                                UbseAsyncResponseHandler handler, std::vector<uint64_t>& reqList);
 
 private:
+    // 请求级审计上下文: 分发时暂存, 响应实际发出时按响应状态码落审计
+    // handler返回值不代表最终结果(异步接口或handler内部直接回错误响应时handlerRet仍可能为UBSE_OK)
+    struct IpcAuditContext {
+        uint16_t moduleCode;
+        uint16_t opCode;
+        uint64_t requestId;
+        uint32_t uid;
+        int32_t pid;
+        uint32_t bodyLen;
+    };
+    void StashAuditContext(const UbseRequestMessage& request, const UbseRequestContext& context);
+    void AuditResponse(uint64_t requestId, uint32_t statusCode);
+    std::mutex auditMutex_{};
+    std::unordered_map<uint64_t, IpcAuditContext> auditContextMap_{};
+    std::deque<uint64_t> auditContextOrder_{}; // 暂存顺序, 超限时淘汰最旧者
+
     std::unique_ptr<UbseUDSServer> server_;
     std::mutex handlersMutex_{};
     UbseIpcHandlerMap apiInterfaceMap_{};
