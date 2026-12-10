@@ -1542,9 +1542,14 @@ void RunP1FaultLogShareChipNotSupported(ubse::it::infra::ItCluster& cluster)
         const char* name = "it_p1_fl_share_chip_not_supported";
 
         // SDK尝试attach共享内存
-        IT_LOG_INFO << "[ShareAttachAuthFailed-01] Attaching SHM name=" << name;
-        auto ret = sdk.MemShmAttach(name, nullptr, 0, nullptr);
+        IT_LOG_INFO << "[ShareChipNotSupported-01] Attaching SHM name=" << name;
+        ubs_mem_shm_desc_t* attachDesc = nullptr;
+        auto ret = sdk.MemShmAttach(name, nullptr, 0, &attachDesc);
+        // desc需传有效指针，否则SDK客户端空指针校验直接拦截，请求无法到达服务端触发故障日志
         EXPECT_IT_ERROR(ret, UBS_ERR_NOT_SUPPORTED);
+        if (attachDesc != nullptr) {
+            free(attachDesc);
+        }
 
         // CLI尝试attach共享内存
         IT_LOG_INFO << "[ShareChipNotSupported-01] Attaching SHM name=" << name;

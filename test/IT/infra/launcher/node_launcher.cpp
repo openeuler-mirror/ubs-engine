@@ -27,7 +27,9 @@ void BindMount(const std::string& source, const std::string& target)
 void SetupMountNamespace(const std::string& workDir)
 {
     if (unshare(CLONE_NEWNS) != 0) {
-        std::cerr << "[WARN] unshare(CLONE_NEWNS) failed, errno=" << errno << std::endl;
+        std::cerr << "[WARN] unshare(CLONE_NEWNS) failed, errno=" << errno
+                  << " (restricted container without CAP_SYS_ADMIN; skip bind mounts, daemon relies on"
+                  << " LD_PRELOAD path redirection for /var/run/ubse, /etc/ubse and /var/log/ubse)" << std::endl;
         return;
     }
     if (mount("none", "/", nullptr, MS_PRIVATE | MS_REC, nullptr) != 0) {
@@ -35,7 +37,9 @@ void SetupMountNamespace(const std::string& workDir)
     }
     BindMount(workDir + "/run", "/var/run/ubse");
     BindMount(workDir + "/log", "/var/log/ubse");
-    BindMount(workDir + "/run/ubm/socket/ubm_nuds", "/run/ubm/socket/ubm_nuds");
+    // 源目录已缩短（UDS 路径长度约束），挂载目标保持生产路径约定不变：
+    // daemon 侧仍按 /run/ubm/socket/ubm_nuds/restconf.sock 访问，映射到 workdir/run/ubm/restconf.sock
+    BindMount(workDir + "/run/ubm", "/run/ubm/socket/ubm_nuds");
 }
 
 } // namespace

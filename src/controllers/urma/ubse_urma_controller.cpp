@@ -298,7 +298,7 @@ void RefreshUrmaDevStateByName(const std::string& nodeId, const std::string& urm
 static UbseResult PushUvsTopoBatch(bool isPushShareTopoOnly, const std::string& nodeId)
 {
     bool isClos = UbseSmbios::GetInstance().IsClosType();
-    const uint32_t batchSize = isClos ? 32 : 0;
+    const uint32_t batchSize = isClos ? 256 : 0;
     const uint32_t batchNum = isClos ? (UBSE_CLOS_MAX_NODE_NUM + batchSize - 1) / batchSize : 1;
     bool isBuildHostOnly = isPushShareTopoOnly;
     for (uint32_t i = 0; i < batchNum; ++i) {

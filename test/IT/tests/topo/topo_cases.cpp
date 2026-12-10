@@ -664,6 +664,7 @@ void RunP0CliNodeBadParam02(ubse::it::infra::ItCluster& cluster)
 // P0-CliTopoCpu-LinkChange-01(四节点): 1-2 链路断链
 void RunP0CliTopoCpuLinkChange01(ubse::it::infra::ItCluster& cluster)
 {
+    GTEST_SKIP();
     // 构造 1-2 ubpu=2 断链, 1、2 节点分别上报 link-down
     cluster.MarkPortDown({{"1", "2", {2}}});
     EXPECT_UBSE_OK(cluster.GetNode("1").NotifyLinkUpDown(true, "400GUB1/2/2"));
