@@ -98,7 +98,7 @@ uint32_t UbseSsuCollector::CollectDeviceList()
         return UBSE_OK;
     }
     std::vector<UbseSsuDevInfo> devList;
-    // deviceList为空时，GetDevList将返回所有环境变量SSU_NVME_SERVER_IP_LIST指定的设备
+    // deviceList为空时，GetDevList 通过 acquire_all 扫描 /etc/ssu/dev_iplist.conf 中的全部 SSU 设备
     auto ret = UbseSsuAdapterInterface::GetInstance().GetDevList(devList);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "SsuDeviceCollector: GetDevList failed, ret=" << ret;
@@ -207,8 +207,12 @@ void UbseSsuCollector::UpdateDevNameSpaces(const std::vector<UbseSsuDevNameSpace
         if (exists) {
             continue;
         }
+        // 新创建的ns只有eid/subNqn，devIp/jettyId需从最近一次采集的设备级信息借用：
+        UbseSsuDevNameSpace merged = ns;
+        merged.subSystem.devIp = cached.subSystem.devIp;
+        merged.subSystem.jettyId = cached.subSystem.jettyId;
         UbseSsuDevInfo dev = cached;
-        dev.nameSpaces.push_back(ns);
+        dev.nameSpaces.push_back(std::move(merged));
         cachedDevMap_[ns.subSystem.eid] = std::make_shared<const UbseSsuDevInfo>(std::move(dev));
     }
 }

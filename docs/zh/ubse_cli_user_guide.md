@@ -2101,7 +2101,7 @@ ubsectl-ssu attach -n <name> [-q <host_nqn>] [-e <src_eid>]
 | -------------- | ---------------- | ------------------------------------------ |
 | -n/--name      | **必选**，分配空间标识名称 | 字符串，1-47字符，仅支持大小写字母、数字、`.`、`:`、`-`和`_` |
 | -q/--host\_nqn | 可选参数，Host NQN | 字符串，1-68字符；不指定时，使用创建namespace时默认分配的NQN |
-| -e/--src\_eid  | 可选参数，源端EID    | 字符串，1-16字符；不指定时，使用host侧特定FE的EID          |
+| -e/--src\_eid  | 可选参数，源端EID    | 字符串，39字符EID冒号格式（8段4位十六进制，如 be10:0123:4567:003f:89ab:890a:0123:4567）；不指定时，由服务端自动获取本节点EID          |
 
 **约束限制**
 
@@ -2122,7 +2122,7 @@ ubsectl-ssu attach -n <name> [-q <host_nqn>] [-e <src_eid>]
 | ERROR: The option -n or --name is required.    | 缺少必选参数name          |
 | ERROR: Invalid name. The value must be 1-47 characters and contain only letters, digits, '.', ':', '-' or '_'. | name格式不合法 |
 | ERROR: Invalid host_nqn. The value must be 1-68 characters. | host_nqn格式不合法 |
-| ERROR: Invalid src_eid. The value must be 1-16 characters. | src_eid格式不合法 |
+| ERROR: Invalid src_eid. The value must be 1-39 characters. | src_eid格式不合法 |
 | ERROR: The option --dev_name, --level or --chunk_size requires --type Linear or Striped. | 未指定Linear或Striped类型时携带了聚合参数 |
 | ERROR: The SSU request contains invalid arguments. | SSU请求包含非法参数 |
 | ERROR: Access to the SSU allocation is denied. | 无权访问指定的SSU存储空间 |
@@ -2225,7 +2225,7 @@ ubsectl-ssu attach -t Linear -n <name> -d <dev_name> [-q <host_nqn>] [-e <src_ei
 | -n/--name      | **必选**，分配空间标识名称 | 字符串，1-47字符，仅支持大小写字母、数字、`.`、`:`、`-`和`_` |
 | -d/--dev\_name | **必选**，聚合设备名称    | 字符串，1-32字符，仅支持大小写字母、数字、`_`、`-`和`.` |
 | -q/--host\_nqn | 可选参数，Host NQN | 字符串，1-68字符；不指定时，使用创建namespace时默认分配的NQN |
-| -e/--src\_eid  | 可选参数，源端EID    | 字符串，1-16字符；不指定时，使用host侧特定FE的EID          |
+| -e/--src\_eid  | 可选参数，源端EID    | 字符串，39字符EID冒号格式（8段4位十六进制，如 be10:0123:4567:003f:89ab:890a:0123:4567）；不指定时，由服务端自动获取本节点EID          |
 
 **约束限制**
 
@@ -2249,7 +2249,7 @@ ubsectl-ssu attach -t Linear -n <name> -d <dev_name> [-q <host_nqn>] [-e <src_ei
 | ERROR: The option -n or --name is required.    | 缺少必选参数name          |
 | ERROR: Invalid name. The value must be 1-47 characters and contain only letters, digits, '.', ':', '-' or '_'. | name格式不合法 |
 | ERROR: Invalid host_nqn. The value must be 1-68 characters. | host_nqn格式不合法 |
-| ERROR: Invalid src_eid. The value must be 1-16 characters. | src_eid格式不合法 |
+| ERROR: Invalid src_eid. The value must be 1-39 characters. | src_eid格式不合法 |
 | ERROR: Invalid type. The value must be Linear or Striped. | type取值不合法 |
 | ERROR: The option -d or --dev_name is required when --type is Linear. | Linear模式缺少dev_name |
 | ERROR: Invalid dev_name. The value must be 1-32 characters and contain only letters, digits, '_', '-' or '.'. | dev_name格式不合法 |
@@ -2364,7 +2364,7 @@ ubsectl-ssu attach -t Striped -n <name> -d <dev_name> -l <level> -c <chunk_size>
 | -l/--level        | **必选**，RAID级别     | 可选值：`raid0`、`raid5`                                                |
 | -c/--chunk\_size  | **必选**，条带Chunk大小 | 可选值：`4K`、`16K`、`32K`、`64K`、`128K`、`256K`、`512K`                   |
 | -q/--host\_nqn    | 可选参数，Host NQN  | 字符串，1-68字符；不指定时，使用创建namespace时默认分配的NQN                         |
-| -e/--src\_eid     | 可选参数，源端EID     | 字符串，1-16字符；不指定时，使用host侧特定FE的EID                                |
+| -e/--src\_eid     | 可选参数，源端EID     | 字符串，39字符EID冒号格式（8段4位十六进制，如 be10:0123:4567:003f:89ab:890a:0123:4567）；不指定时，由服务端自动获取本节点EID                                |
 
 **约束限制**
 
@@ -2376,6 +2376,7 @@ ubsectl-ssu attach -t Striped -n <name> -d <dev_name> -l <level> -c <chunk_size>
 6. chunk_size必须使用支持列表中的大写`K`格式，不接受小写`k`或裸数字
 7. RAID0至少需要2个命名空间（成员设备），命名空间数量不足时挂载失败
 8. RAID5至少需要3个命名空间（成员设备），命名空间数量不足时挂载失败
+9. RAID5时chunk_size必须为节点系统页大小的整数倍且为2的幂（64K页环境下仅64K/128K/256K/512K可用），4K/16K/32K会因不满足页对齐而挂载失败（错误码1，提示 ERROR: The SSU request contains invalid arguments.）
 
 **输出信息说明**
 
@@ -2391,7 +2392,7 @@ ubsectl-ssu attach -t Striped -n <name> -d <dev_name> -l <level> -c <chunk_size>
 | ERROR: The option -n or --name is required.    | 缺少必选参数name          |
 | ERROR: Invalid name. The value must be 1-47 characters and contain only letters, digits, '.', ':', '-' or '_'. | name格式不合法 |
 | ERROR: Invalid host_nqn. The value must be 1-68 characters. | host_nqn格式不合法 |
-| ERROR: Invalid src_eid. The value must be 1-16 characters. | src_eid格式不合法 |
+| ERROR: Invalid src_eid. The value must be 1-39 characters. | src_eid格式不合法 |
 | ERROR: Invalid type. The value must be Linear or Striped. | type取值不合法 |
 | ERROR: The option -d or --dev_name is required when --type is Striped. | Striped模式缺少dev_name |
 | ERROR: Invalid dev_name. The value must be 1-32 characters and contain only letters, digits, '_', '-' or '.'. | dev_name格式不合法 |

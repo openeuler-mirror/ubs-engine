@@ -113,7 +113,7 @@ func unpackVfe(u *pack.BinaryUnpacker) (UbsUbVfe, error) {
 
 // unpackNamespaceInfo 从解包器中读取命名空间信息
 //
-// 字段顺序: tgtEid(string,17), tgtNqn(string,69), nsUuid(string,37),
+// 字段顺序: tgtEid(string,40), tgtNqn(string,69), nsUuid(string,37),
 //
 //	namespaceId(u32), nsDevPath(string,63), nsSize(u64),
 //	lbaFormat(u32), nqnCount(u32), allowHostNqnList[](string,69)
@@ -244,7 +244,7 @@ func unpackFe(u *pack.BinaryUnpacker) (UbsSsuFe, error) {
 
 // unpackConnectInfo 从解包器中读取连接信息(对象级别, 对齐C++ ConnectInfoPack)。
 //
-// 字段顺序: srcEid(string,17), tgtEid(string,17), tgtNqn(string,69),
+// 字段顺序: srcEid(string,40), tgtEid(string,40), tgtNqn(string,69),
 //
 //	hostNqn(string,69), nsUuid(string,37), nsId(u32)
 func unpackConnectInfo(u *pack.BinaryUnpacker) (UbsSsuConnectInfo, error) {
@@ -332,7 +332,7 @@ func packAllocSpaceReq(req UbsSsuAllocSpaceReq) []byte {
 
 // packSpaceReq 将挂载|卸载存储空间请求参数打包为字节数组
 //
-// 字段顺序: name(string,48), nqn(string,69), srcEid(string,17)
+// 字段顺序: name(string,48), nqn(string,69), srcEid(string,40)
 func packSpaceReq(req UbsSsuSpaceReq) []byte {
 	return pack.NewBinaryPacker().
 		PackString(req.Name, UbsSsuMaxNameLength).
@@ -369,7 +369,7 @@ func packStripedSpaceReq(req UbsSsuStripedSpaceReq) []byte {
 
 // packDetachSpaceReq 将卸载存储空间请求参数打包为字节数组
 //
-// 字段顺序: name(string,48), nqn(string,69), srcEid(string,17), [可选]resourceUuid(string,37)
+// 字段顺序: name(string,48), nqn(string,69), srcEid(string,40), [可选]resourceUuid(string,37)
 // resourceUuid为尾部追加字段, 非空时追加(精确卸载), 空串不追加(服务端兼容旧格式)
 func packDetachSpaceReq(req UbsSsuSpaceReq) []byte {
 	packer := pack.NewBinaryPacker().

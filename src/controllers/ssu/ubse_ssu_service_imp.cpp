@@ -13,8 +13,11 @@
 
 #include <securec.h>
 #include <unistd.h>
+#include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
@@ -25,6 +28,7 @@
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_node_controller.h"
+#include "ubse_node_mgr.h"
 #include "ubse_ssu_adapter_interface.h"
 #include "ubse_ssu_attach_record_store.h"
 #include "ubse_ssu_direct_to_vm_manager.h"
@@ -33,6 +37,7 @@
 #include "ubse_ssu_utils.h"
 #include "ubse_ssu_vm_cache.h"
 #include "ubse_timer.h"
+#include "adapter_plugins/mti/ubse_mti_interface.h"
 #include "debt/ubse_ssu_debt_ledger.h"
 #include "framework/misc/ubse_future_mgr.h"
 #include "framework/misc/ubse_logging_lock_guard.h"
@@ -884,6 +889,7 @@ static void UpsertLocalAttachRecordFromDevMap(const LocalAttachRecordCtx& ctx,
                                         strnlen(targetNs->customData.defaultNqn, UBSE_SSU_MAX_NQN_LENGTH));
         verify.jettyId = targetNs->subSystem.jettyId;
         verify.guid = targetNs->guid;
+        verify.devIp = targetNs->subSystem.devIp;
         nsVerifyList.emplace_back(std::move(verify));
     }
     UpsertLocalAttachRecord(ctx, nsVerifyList, UbseSsuAttachRecordState::ATTACHED);
@@ -1449,7 +1455,7 @@ static uint32_t AgentAttach(const UbseSsuSpaceReq& req, const std::string& devNa
     for (size_t i = 0; i < nameSpaceList.size(); ++i) {
         const auto& nsInfo = nameSpaceList[i];
         const auto& verifyInfo = verifyResp.nsVerifyList[i];
-        auto nsRet = AgentAttachNs(nsInfo, verifyInfo, req.nqn);
+        auto nsRet = AgentAttachNs(nsInfo, verifyInfo, req.nqn, req.srcEid);
         if (nsRet != UBSE_OK) {
             UBSE_LOG_ERROR << "AgentAttach: AttachSingleNsVerified failed, eid=" << nsInfo.tgtEid
                            << ", nsId=" << nsInfo.namespaceId;
@@ -1541,7 +1547,7 @@ static uint32_t AgentDetach(const UbseSsuSpaceReq& req, const std::string& devNa
     for (size_t i = 0; i < nameSpaceList.size(); ++i) {
         const auto& nsInfo = nameSpaceList[i];
         const auto& verifyInfo = verifyResp.nsVerifyList[i];
-        auto nsRet = AgentDetachNs(nsInfo, verifyInfo, req.nqn);
+        auto nsRet = AgentDetachNs(nsInfo, verifyInfo, req.nqn, req.srcEid);
         if (nsRet != UBSE_OK) {
             UBSE_LOG_ERROR << "AgentDetach: DetachSingleNsVerified failed, eid=" << nsInfo.tgtEid
                            << ", nsId=" << nsInfo.namespaceId << ", ret=" << nsRet;
@@ -1749,6 +1755,7 @@ uint32_t UbseSsuServiceImp::VerifyAttachDetachPrecondition(const std::string& na
                         strnlen(targetNs->customData.defaultNqn, sizeof(targetNs->customData.defaultNqn)));
         verifyInfo.jettyId = targetNs->subSystem.jettyId;
         verifyInfo.guid = targetNs->guid;
+        verifyInfo.devIp = targetNs->subSystem.devIp;
         nsVerifyList.push_back(std::move(verifyInfo));
     }
     UBSE_LOG_INFO << "VerifyAttachDetachPrecondition success: name=" << name << ", nsCount=" << nsVerifyList.size();
@@ -1756,8 +1763,10 @@ uint32_t UbseSsuServiceImp::VerifyAttachDetachPrecondition(const std::string& na
 }
 
 // master端attach单个命名空间
+// srcEid：请求显式携带的建链方EID透传给适配器（空=本节点自动获取）；缓存对象做副本附加，不污染collector缓存
 static uint32_t AttachSingleNs(const UbseSsuNameSpaceInfo& nsInfo, const UbseSsuAllocIdentityInfo& identity,
-                               const std::string& nqn, std::unordered_map<std::string, UbseSsuDevInfoPtr>& devMap)
+                               const std::string& nqn, const std::string& srcEid,
+                               std::unordered_map<std::string, UbseSsuDevInfoPtr>& devMap)
 {
     auto targetNs = FindNsInDevice(devMap, nsInfo.tgtEid, nsInfo.nsUuid);
     if (targetNs == nullptr) {
@@ -1777,7 +1786,9 @@ static uint32_t AttachSingleNs(const UbseSsuNameSpaceInfo& nsInfo, const UbseSsu
         return UBSE_ERR_ACCESS_DENIED;
     }
     auto nqnFinal = ResolveNqn(nqn, targetNs->customData.defaultNqn);
-    auto attachRet = UbseSsuAdapterInterface::GetInstance().AttachDevNameSpace(nqnFinal, *targetNs);
+    auto nsWithSrc = *targetNs;
+    nsWithSrc.srcEid = srcEid;
+    auto attachRet = UbseSsuAdapterInterface::GetInstance().AttachDevNameSpace(nqnFinal, nsWithSrc);
     if (attachRet != UBSE_OK) {
         UBSE_LOG_ERROR << "AttachSingleNs: AttachDevNameSpace failed, eid=" << nsInfo.tgtEid
                        << ", nsId=" << nsInfo.namespaceId << ", ret=" << attachRet;
@@ -1787,8 +1798,10 @@ static uint32_t AttachSingleNs(const UbseSsuNameSpaceInfo& nsInfo, const UbseSsu
 }
 
 // master端detach单个命名空间
+// srcEid：请求显式携带的建链方EID透传给适配器（空=本节点自动获取）；缓存对象做副本附加，不污染collector缓存
 static uint32_t DetachSingleNs(const UbseSsuNameSpaceInfo& nsInfo, const UbseSsuAllocIdentityInfo& identity,
-                               const std::string& nqn, std::unordered_map<std::string, UbseSsuDevInfoPtr>& devMap)
+                               const std::string& nqn, const std::string& srcEid,
+                               std::unordered_map<std::string, UbseSsuDevInfoPtr>& devMap)
 {
     auto targetNs = FindNsInDevice(devMap, nsInfo.tgtEid, nsInfo.nsUuid);
     if (targetNs == nullptr) {
@@ -1809,7 +1822,9 @@ static uint32_t DetachSingleNs(const UbseSsuNameSpaceInfo& nsInfo, const UbseSsu
         return UBSE_ERR_ACCESS_DENIED;
     }
     auto nqnFinal = ResolveNqn(nqn, targetNs->customData.defaultNqn);
-    auto detachRet = UbseSsuAdapterInterface::GetInstance().DetachDevNameSpace(nqnFinal, *targetNs);
+    auto nsWithSrc = *targetNs;
+    nsWithSrc.srcEid = srcEid;
+    auto detachRet = UbseSsuAdapterInterface::GetInstance().DetachDevNameSpace(nqnFinal, nsWithSrc);
     if (detachRet != UBSE_OK) {
         UBSE_LOG_ERROR << "DetachSingleNs: DetachDevNameSpace failed, eid=" << nsInfo.tgtEid
                        << ", nsId=" << nsInfo.namespaceId << ", ret=" << detachRet;
@@ -1829,8 +1844,9 @@ static uint32_t RollbackAttachedNsAndLedger(const std::vector<UbseSsuNameSpaceIn
     bool isMaster = verifyResp == nullptr ? true : false;
     uint32_t ret = UBSE_OK;
     for (size_t i = 0; i < attachedNsList.size(); ++i) {
-        auto rollbackRet = isMaster ? DetachSingleNs(attachedNsList[i], req.identity, req.nqn, devMap) :
-                                      AgentDetachNs(attachedNsList[i], verifyResp->nsVerifyList[i], req.nqn);
+        auto rollbackRet = isMaster ?
+                               DetachSingleNs(attachedNsList[i], req.identity, req.nqn, req.srcEid, devMap) :
+                               AgentDetachNs(attachedNsList[i], verifyResp->nsVerifyList[i], req.nqn, req.srcEid);
 
         if (rollbackRet != UBSE_OK) {
             UBSE_LOG_ERROR << "RollbackAttachedNsAndLedger: DetachDevNameSpace failed, eid=" << attachedNsList[i].tgtEid
@@ -1924,6 +1940,7 @@ uint32_t UbseSsuServiceImp::VmAttachSpace(const UbseSsuSpaceReq& req, std::vecto
         auto nqnFinal = (targetNs != nullptr) ? ResolveNqn(req.nqn, targetNs->customData.defaultNqn) : req.nqn;
         UbseSsuDevNameSpace ns{};
         ns.subSystem = {.eid = nsInfo.tgtEid, .subNqn = nsInfo.tgtNqn};
+        ns.srcEid = req.srcEid;
         ns.guid = nsInfo.nsUuid;
         ns.namespaceId = nsInfo.namespaceId;
         ns.nsDevPath = nsInfo.nsDevPath;
@@ -1937,6 +1954,7 @@ uint32_t UbseSsuServiceImp::VmAttachSpace(const UbseSsuSpaceReq& req, std::vecto
                 const auto& doneInfo = allocResult.nameSpaceList[j - 1];
                 UbseSsuDevNameSpace doneNs{};
                 doneNs.subSystem = {.eid = doneInfo.tgtEid, .subNqn = doneInfo.tgtNqn};
+                doneNs.srcEid = req.srcEid;
                 doneNs.guid = doneInfo.nsUuid;
                 doneNs.namespaceId = doneInfo.namespaceId;
                 doneNs.nsDevPath = doneInfo.nsDevPath;
@@ -2014,6 +2032,7 @@ uint32_t UbseSsuServiceImp::VmDetachSpace(const UbseSsuSpaceReq& req)
         auto nqnFinal = (targetNs != nullptr) ? ResolveNqn(req.nqn, targetNs->customData.defaultNqn) : req.nqn;
         UbseSsuDevNameSpace ns{};
         ns.subSystem = {.eid = nsInfo.tgtEid, .subNqn = nsInfo.tgtNqn};
+        ns.srcEid = req.srcEid;
         ns.guid = nsInfo.nsUuid;
         ns.namespaceId = nsInfo.namespaceId;
         ns.nsDevPath = nsInfo.nsDevPath;
@@ -2195,6 +2214,10 @@ uint32_t UbseSsuServiceImp::AttachSpace(const UbseSsuSpaceReq& req, std::vector<
         UBSE_LOG_ERROR << "AttachSpace: invalid nqn format, nqn=" << MaskNqn(req.nqn);
         return UBSE_ERR_INVALID_ARG;
     }
+    if (!IsOptionalEidValid(req.srcEid)) {
+        UBSE_LOG_ERROR << "AttachSpace: invalid srcEid format, srcEid=" << req.srcEid;
+        return UBSE_ERR_INVALID_ARG;
+    }
 
     UBSE_LOG_INFO << "AttachSpace: name=" << req.name << ", nqn=" << MaskNqn(req.nqn);
     auto resourceLock = ubse::utils::UbseLoggingLockGuard(req.name);
@@ -2289,7 +2312,7 @@ uint32_t UbseSsuServiceImp::AttachSpace(const UbseSsuSpaceReq& req, std::vector<
     std::vector<UbseSsuNameSpaceInfo> attachedNsList;
     attachedNsList.reserve(entryPtr->allocResult.nameSpaceList.size());
     for (const auto& nsInfo : entryPtr->allocResult.nameSpaceList) {
-        auto ret = AttachSingleNs(nsInfo, req.identity, req.nqn, devMap);
+        auto ret = AttachSingleNs(nsInfo, req.identity, req.nqn, req.srcEid, devMap);
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << "AttachSpace: AttachSingleNs failed, eid=" << nsInfo.tgtEid
                            << ", nsId=" << nsInfo.namespaceId;
@@ -2329,6 +2352,10 @@ uint32_t UbseSsuServiceImp::DetachSpace(const UbseSsuSpaceReq& req)
     }
     if (!IsOptionalNqnValid(req.nqn)) {
         UBSE_LOG_ERROR << "DetachSpace: invalid nqn format, nqn=" << MaskNqn(req.nqn);
+        return UBSE_ERR_INVALID_ARG;
+    }
+    if (!IsOptionalEidValid(req.srcEid)) {
+        UBSE_LOG_ERROR << "DetachSpace: invalid srcEid format, srcEid=" << req.srcEid;
         return UBSE_ERR_INVALID_ARG;
     }
 
@@ -2404,7 +2431,7 @@ uint32_t UbseSsuServiceImp::DetachSpace(const UbseSsuSpaceReq& req)
 
     uint32_t detachRet = UBSE_OK;
     for (const auto& nsInfo : entryPtr->allocResult.nameSpaceList) {
-        auto ret = DetachSingleNs(nsInfo, req.identity, req.nqn, devMap);
+        auto ret = DetachSingleNs(nsInfo, req.identity, req.nqn, req.srcEid, devMap);
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << "DetachSpace: DetachSingleNs failed, eid=" << nsInfo.tgtEid
                            << ", nsId=" << nsInfo.namespaceId << ", ret=" << ret;
@@ -2478,7 +2505,7 @@ static uint32_t AttachNsAndCreateBlockDevice(const UbseSsuLinearSpaceReq& req,
     output.nsDevPaths.clear();
     output.nsDevPaths.reserve(nameSpaceList.size());
     for (const auto& nsInfo : nameSpaceList) {
-        auto ret = AttachSingleNs(nsInfo, req.identity, req.nqn, devMap);
+        auto ret = AttachSingleNs(nsInfo, req.identity, req.nqn, req.srcEid, devMap);
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << tag << ": AttachSingleNs failed, eid=" << nsInfo.tgtEid
                            << ", nsId=" << nsInfo.namespaceId;
@@ -2520,6 +2547,10 @@ uint32_t UbseSsuServiceImp::AttachLinearSpace(const UbseSsuLinearSpaceReq& req, 
     }
     if (!IsOptionalNqnValid(req.nqn)) {
         UBSE_LOG_ERROR << "AttachLinearSpace: invalid nqn format, nqn=" << MaskNqn(req.nqn);
+        return UBSE_ERR_INVALID_ARG;
+    }
+    if (!IsOptionalEidValid(req.srcEid)) {
+        UBSE_LOG_ERROR << "AttachLinearSpace: invalid srcEid format, srcEid=" << req.srcEid;
         return UBSE_ERR_INVALID_ARG;
     }
 
@@ -2656,6 +2687,10 @@ uint32_t UbseSsuServiceImp::AttachStripedSpace(const UbseSsuStripedSpaceReq& req
     }
     if (!IsOptionalNqnValid(req.nqn)) {
         UBSE_LOG_ERROR << "AttachStripedSpace: invalid nqn format, nqn=" << MaskNqn(req.nqn);
+        return UBSE_ERR_INVALID_ARG;
+    }
+    if (!IsOptionalEidValid(req.srcEid)) {
+        UBSE_LOG_ERROR << "AttachStripedSpace: invalid srcEid format, srcEid=" << req.srcEid;
         return UBSE_ERR_INVALID_ARG;
     }
 
@@ -2815,7 +2850,7 @@ static uint32_t DetachNsAndStopBlockDevice(const std::string& tag, const UbseSsu
 
     uint32_t ret = UBSE_OK;
     for (const auto& nsInfo : nameSpaceList) {
-        auto detachRet = DetachSingleNs(nsInfo, req.identity, req.nqn, devMap);
+        auto detachRet = DetachSingleNs(nsInfo, req.identity, req.nqn, req.srcEid, devMap);
         if (detachRet != UBSE_OK) {
             UBSE_LOG_ERROR << tag << ": DetachSingleNs failed, eid=" << nsInfo.tgtEid << ", nsId=" << nsInfo.namespaceId
                            << ", ret=" << detachRet;
@@ -2859,6 +2894,10 @@ uint32_t UbseSsuServiceImp::DetachLinearSpace(const UbseSsuLinearSpaceReq& req)
     }
     if (!IsOptionalNqnValid(req.nqn)) {
         UBSE_LOG_ERROR << "DetachLinearSpace: invalid nqn format, nqn=" << MaskNqn(req.nqn);
+        return UBSE_ERR_INVALID_ARG;
+    }
+    if (!IsOptionalEidValid(req.srcEid)) {
+        UBSE_LOG_ERROR << "DetachLinearSpace: invalid srcEid format, srcEid=" << req.srcEid;
         return UBSE_ERR_INVALID_ARG;
     }
 
@@ -2949,6 +2988,10 @@ uint32_t UbseSsuServiceImp::DetachStripedSpace(const UbseSsuStripedSpaceReq& req
     }
     if (!IsOptionalNqnValid(req.nqn)) {
         UBSE_LOG_ERROR << "DetachStripedSpace: invalid nqn format, nqn=" << MaskNqn(req.nqn);
+        return UBSE_ERR_INVALID_ARG;
+    }
+    if (!IsOptionalEidValid(req.srcEid)) {
+        UBSE_LOG_ERROR << "DetachStripedSpace: invalid srcEid format, srcEid=" << req.srcEid;
         return UBSE_ERR_INVALID_ARG;
     }
 
@@ -3919,23 +3962,48 @@ static uint32_t GetConnectInfoViaRpc(const std::string& name, const UbseSsuVfe* 
     return UBSE_OK;
 }
 
-// 设置连接信息中的srcEid字段，从ubse.service环境变量SSU_SRC_EID读取源端EID
-// 校验逻辑：与适配器GetSrcEid保持一致
+// 设置连接信息中的srcEid字段：通过mti的GetMtiComEid获取本节点urma com eid作为源端EID
+// 筛选规则：slotId为本节点nodeId且ubpuId==1、iouId==1的表项，取其primaryEid（该组合在map中唯一）
+// 展示形态与tgtEid统一为URMA EID同款冒号格式（8段4位hex，39字符，归一小写）
 static uint32_t SetSrcEidInfo(const UbseSsuVfe* vfe, std::vector<UbseSsuConnectInfo>& connectInfoList)
 {
     (void)vfe;
-    constexpr size_t maxEidStrLen = ipc::message::MAX_EID_LEN - 1;
-    // 从ubse.service环境变量SSU_SRC_EID读取源端EID
-    std::string eidStr = ubse::utils::GetEnv<std::string>("SSU_SRC_EID", "");
-    if (eidStr.empty()) {
-        return UBSE_OK;
-    }
-    // 与适配器GetSrcEid保持一致：超长时截断到EID_SIZE，不返回错误
-    if (eidStr.size() > maxEidStrLen) {
-        eidStr.resize(maxEidStrLen);
-    }
+    // 先清空对端/历史srcEid：本函数任一失败路径均保持为空由客户端兜底，
+    // 避免RPC响应中master侧填充的srcEid在降级路径透出（真实建链方是本节点）
     for (auto& info : connectInfoList) {
-        info.srcEid = eidStr;
+        info.srcEid.clear();
+    }
+    const auto currentNode = ubse::nodeMgr::GetCurrentNode();
+    if (currentNode.nodeId.empty()) {
+        UBSE_LOG_WARN << "SetSrcEidInfo: current node static info not ready, srcEid left empty for client fallback";
+        return UBSE_ERROR;
+    }
+    std::map<ubse::adapter_plugins::mti::UbseMtiIouInfo, ubse::adapter_plugins::mti::UbseMtiEidGroup> comUrmaInfoMap{};
+    auto ret = ubse::adapter_plugins::mti::UbseMtiInterface::GetInstance().GetMtiComEid(comUrmaInfoMap);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_WARN << "SetSrcEidInfo: get mti com eid failed, srcEid left empty for client fallback, "
+                      << FormatRetCode(ret);
+        return ret;
+    }
+    std::string srcEid;
+    for (const auto& socketComEid : comUrmaInfoMap) {
+        if (currentNode.nodeId == socketComEid.first.slotId && socketComEid.first.ubpuId == "1" &&
+            socketComEid.first.iouId == "1") {
+            // key为slotId+ubpuId+iouId，命中组合唯一，取第一个primaryEid
+            srcEid = socketComEid.second.primaryEid;
+            break;
+        }
+    }
+    if (srcEid.empty()) {
+        UBSE_LOG_WARN << "SetSrcEidInfo: primary eid not found, srcEid left empty for client fallback, nodeId="
+                      << currentNode.nodeId;
+        return UBSE_ERROR;
+    }
+    // 归一小写，与tgtEid展示形态统一
+    std::transform(srcEid.begin(), srcEid.end(), srcEid.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    for (auto& info : connectInfoList) {
+        info.srcEid = srcEid;
     }
     return UBSE_OK;
 }
@@ -3992,13 +4060,6 @@ uint32_t UbseSsuServiceImp::ExecuteGetConnectInfo(const std::string& name, const
         connectInfoList.push_back(std::move(info));
     }
 
-    auto ret = SetSrcEidInfo(vfe, connectInfoList);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "ExecuteGetConnectInfo: failed to set srcEid info, name=" << name << ", ret=" << ret;
-        connectInfoList.clear();
-        return ret;
-    }
-
     UBSE_LOG_INFO << "ExecuteGetConnectInfo success: name=" << name << ", count=" << connectInfoList.size();
     return UBSE_OK;
 }
@@ -4042,15 +4103,27 @@ uint32_t UbseSsuServiceImp::GetConnectInfo(const std::string& name, const UbseSs
     }
 
     if (role == ELECTION_ROLE_MASTER) {
-        return ExecuteGetConnectInfo(name, vfe, connectInfoList, identity);
+        ret = ExecuteGetConnectInfo(name, vfe, connectInfoList, identity);
+    } else if (role == ELECTION_ROLE_AGENT || role == ELECTION_ROLE_STANDBY) {
+        ret = GetConnectInfoViaRpc(name, vfe, connectInfoList, identity);
+    } else {
+        UBSE_LOG_ERROR << "GetConnectInfo: unsupported node role=" << role;
+        return UBSE_SSU_ERROR_ROLE_INVALID;
+    }
+    if (ret != UBSE_OK) {
+        return ret;
     }
 
-    if (role == ELECTION_ROLE_AGENT || role == ELECTION_ROLE_STANDBY) {
-        return GetConnectInfoViaRpc(name, vfe, connectInfoList, identity);
+    // srcEid由本节点填充 SetSrcEidInfo入口统一清空后由本侧重新填充。
+    // 尽力而为：srcEid为建链辅助字段，获取失败（mti未就绪、静态节点信息未加载、非URMA组网等）
+    // 不阻断主查询——不清空已成功获取的connectInfoList，保持srcEid为空由客户端兜底，
+    // 与适配器侧GetSrcEid"由调用方决定降级"的契约一致
+    const auto srcRet = SetSrcEidInfo(vfe, connectInfoList);
+    if (srcRet != UBSE_OK) {
+        UBSE_LOG_WARN << "GetConnectInfo: set srcEid failed, degrade with empty srcEid, name=" << name
+                      << ", ret=" << srcRet;
     }
-
-    UBSE_LOG_ERROR << "GetConnectInfo: unsupported node role=" << role;
-    return UBSE_SSU_ERROR_ROLE_INVALID;
+    return UBSE_OK;
 }
 
 // 疑似本地残留挂载集合构建：master账本恢复后对本机反查探测——
@@ -4664,14 +4737,22 @@ void UbseSsuServiceImp::StopMountReconcileTimer()
 void UbseSsuServiceImp::ReconcileSelfLocalMounts(const std::string& selfNodeId)
 {
     auto& ledger = UbseSsuDebtLedger::GetInstance();
-    auto records = UbseSsuAttachRecordStore::GetInstance().GetAll();
+    auto records = UbseSsuAttachRecordStore::GetInstance().GetAll(); // 快照仅确定处理范围
     std::unordered_set<std::string> localNames;
-    for (const auto& record : records) {
+    for (const auto& snapshot : records) {
+        auto resourceLock = ubse::utils::UbseLoggingLockGuard(snapshot.name);
+        // 锁内重取守卫（与RunLocalMountReconcile/恢复流程同款）：遍历期间记录可能被SDK detach/free
+        // 并发删除；沿用过期快照会把已卸载空间在账本里复活为ATTACHED，导致后续free被状态门禁拦截
+        auto recordOpt = UbseSsuAttachRecordStore::GetInstance().Get(snapshot.name);
+        if (!recordOpt.has_value()) {
+            UBSE_LOG_INFO << "MountReconcile: record gone before reconcile, skip, name=" << snapshot.name;
+            continue;
+        }
+        const auto& record = *recordOpt;
         localNames.insert(record.name);
         if (record.recordState == UbseSsuAttachRecordState::PENDING) {
             continue; // 在途挂载，主流程收敛
         }
-        auto resourceLock = ubse::utils::UbseLoggingLockGuard(record.name);
         auto entries = ledger.GetByName(record.name);
         if (entries.empty()) {
             // 账本无（已free）：残留清理（复用SPACE_NOT_FOUND清理语义）
@@ -4730,8 +4811,21 @@ void UbseSsuServiceImp::ReconcileSelfLocalMounts(const std::string& selfNodeId)
             continue;
         }
         auto resourceLock = ubse::utils::UbseLoggingLockGuard(entry->name);
+        // 锁内重取守卫（与正向循环同款）：GetAll快照之后该空间可能被并发attach/detach/free，
+        // 锁内重读账本与本地记录——账本已不再期望本机挂载则放弃重挂（避免复活已卸载空间）；
+        // 本地记录已存在则放弃（避免无谓回放并用账本重建记录覆盖attach刚写入的记录）
+        auto latest = ledger.Get(entry->name, entry->allocResult.resourceUuid);
+        if (latest == nullptr || latest->state == UbseSsuNsState::FAULTED ||
+            latest->attachNodes.count(selfNodeId) == 0) {
+            UBSE_LOG_INFO << "MountReconcile: ledger no longer expects local mount, skip, name=" << entry->name;
+            continue;
+        }
+        if (UbseSsuAttachRecordStore::GetInstance().Get(entry->name).has_value()) {
+            UBSE_LOG_INFO << "MountReconcile: record already exists, skip, name=" << entry->name;
+            continue;
+        }
         UbseSsuAttachRecord record;
-        if (!BuildRecordFromLedger(*entry, collector_.GetCachedDevMap(), record)) {
+        if (!BuildRecordFromLedger(*latest, collector_.GetCachedDevMap(), record)) {
             UBSE_LOG_WARN << "MountReconcile: build record from ledger failed, retry next round, name=" << entry->name;
             continue;
         }

@@ -317,7 +317,7 @@ struct UbseSsuAllocResult {
 | resourceUuid | string | detach 可选 | 精确卸载该 resourceUuid 对应空间（脑裂合并同名多份场景）；空串按 name 解析（同名多份时拒绝 `UBSE_SSU_ERROR_NAME_DUPLICATED`）；attach 忽略该字段 |
 | devName | string | 线性/条带化必填 | 聚合后的块设备名称 |
 | level | enum | 条带化必填 | RAID0 或 RAID5 |
-| chunkSize | enum | 条带化必填 | 4K/16K/32K/64K/128K/256K/512K |
+| chunkSize | enum | 条带化必填 | 4K/16K/32K/64K/128K/256K/512K；RAID5 还须为系统页大小的整数倍且为 2 的幂，64K 页环境仅 64K/128K/256K/512K 可用 |
 
 #### 4.3.3 功能规则
 
@@ -346,7 +346,7 @@ struct UbseSsuAllocResult {
 **FR-ATTACH-04 聚合挂载**
 
 - **线性聚合**：将多个 namespace 设备按顺序拼接为一个逻辑块设备，数据按顺序填充。
-- **条带化聚合**：将多个 namespace 设备按 chunkSize 分片轮流写入，支持 RAID0（无校验）和 RAID5（含校验，至少 3 个成员设备）。
+- **条带化聚合**：将多个 namespace 设备按 chunkSize 分片轮流写入，支持 RAID0（无校验）和 RAID5（含校验，至少 3 个成员设备）。RAID5 还要求 chunkSize 为系统页大小（PAGE_SIZE）的整数倍且为 2 的幂，64K 页环境下 4K/16K/32K 不可用，创建块设备时返回 `UBSE_ERR_INVALID_ARG`（1）。
 
 #### 4.3.4 验收标准
 
@@ -1283,6 +1283,7 @@ CLI 不显式认证，依赖 UDS peercred + daemon 侧 RBAC 完成鉴权。
 | CON-BIZ-15 (CLI) | 策略显式指定仅支持 Linear/Striped（`ParseStrategy` 精确匹配），缺省 Normal（请求结构默认值） |
 | CON-BIZ-16 (CLI) | RAID 级别仅支持 raid0/raid5（`ParseLevel` 精确匹配） |
 | CON-BIZ-17 (CLI) | chunk_size 仅支持 4K~512K（`ParseChunkSize` 精确匹配） |
+| CON-BIZ-18 | RAID5 聚合时 chunkSize 必须为系统页大小的整数倍且为 2 的幂；64K 页环境下仅 64K/128K/256K/512K 可用，否则创建块设备返回 `UBSE_ERR_INVALID_ARG`（1） |
 
 > 注：CLI 文档的 name 最大长度约束与 CON-BIZ-01 重复、LBA 仅支持 512B/4K 与 CON-BIZ-06 重复，均不重复添加。
 

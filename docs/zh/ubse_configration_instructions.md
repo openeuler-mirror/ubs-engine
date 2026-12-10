@@ -241,9 +241,22 @@ sudo vi /etc/ubse/ubse_plugin_admission.conf
 ssu_plugin=780
 ```
 
-**3. 修改 systemd 服务环境变量与设备权限**
+**3. 配置 SSU server 地址列表与设备权限**
 
-SSU 插件通过环境变量 `SSU_NVME_SERVER_IP_LIST` 获取 SSU NVMe target 的 IP:PORT/EID 列表，用于设备发现与建链。同时需要给 `ubse` 用户授予 `/dev/` 和 `/dev/disk/by-id/` 的读写执行权限，以便访问聚合块设备。
+SSU 插件通过 `/etc/ssu/dev_iplist.conf`（每行 `IP:端口`，支持 `#` 注释与空行）获取 SSU server 地址列表：空输入的 `GetDevList` 会逐个查询列表中的 server 完成设备发现，server 响应会回填 eid 及寻址信息（devIp/jettyId）并用于后续建链。同时需要给 `ubse` 用户授予 `/dev/` 和 `/dev/disk/by-id/` 的读写执行权限，以便访问聚合块设备。
+
+编辑 `/etc/ssu/dev_iplist.conf`（不存在则创建）：
+
+```bash
+sudo mkdir -p /etc/ssu
+sudo vi /etc/ssu/dev_iplist.conf
+```
+
+```text
+# SSU server 地址列表，每行一条 IP:端口
+192.168.100.100:18086
+192.168.100.203:18088
+```
 
 编辑 `/usr/lib/systemd/system/ubse.service`，在 `[Service]` 段中添加环境变量与 `ExecStartPre` 钩子：
 
@@ -253,16 +266,15 @@ sudo vi /usr/lib/systemd/system/ubse.service
 
 ```ini
 [Service]
-Environment=SSU_NVME_SERVER_IP_LIST=192.168.100.100:18080/0123456789ABCDEF,192.168.100.101:18082/1123456789ABCDEF
-Environment=SSU_SRC_EID=0123456789ABCDEF
 ExecStartPre=/bin/sh -c "/usr/bin/setfacl -m u:ubse:rwx /dev/disk/by-id/  &>/dev/null || echo 'Unable to set /dev/disk/by-id/ acl'"
 ExecStartPre=/bin/sh -c "/usr/bin/setfacl -m u:ubse:rwx /dev/  &>/dev/null || echo 'Unable to set /dev/ acl'"
 ```
 
 > [!NOTE]说明
 >
-> - `SSU_NVME_SERVER_IP_LIST` 格式为 `IP:PORT/EID`，多条以逗号分隔。其中 `PORT` 对应 SSU target 的监听端口，`EID` 对应 target 的 EID（16 字节十六进制字符串）。
-> - `SSU_SRC_EID` 为本节点（源端）的 EID，用于 SSU 建链时标识自身；取值为 16 字节十六进制字符串，需与 SSU target 侧为本节点登记的 EID 一致。未配置时源端 EID 置零，可能导致 target 侧鉴权失败。
+> - `/etc/ssu/dev_iplist.conf` 每行一条 `IP:端口`，端口对应 SSU server 的监听端口；格式非法的行会被跳过。
+> - 设备的 EID 由 SSU server 在查询时派生并回填，客户端无需配置。
+> - 源端 EID（srcEid）无需配置：UBSE 在建链与 connect info 查询时自动经 mti 获取本节点 urma 通信 primaryEid（urma com eid，`urma_admin show -a` 可查询，8 段 4 位十六进制、冒号分隔）；本节点 urma 信息不可用时源端 EID 置零，可能导致 target 侧鉴权失败。
 > - `ExecStartPre` 中的 `setfacl` 命令需要系统已安装 `acl` 包；若未安装，可执行 `sudo dnf install -y acl`。
 > - 修改 systemd 服务文件后，需执行 `sudo systemctl daemon-reload` 重新加载单元配置。
 

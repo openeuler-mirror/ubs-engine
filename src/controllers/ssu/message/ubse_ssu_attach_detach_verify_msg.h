@@ -30,6 +30,7 @@ struct UbseSsuNsVerifyInfo {
     std::string defaultNqn; // 默认NQN
     uint32_t jettyId{0};    // jetty id，BuildNamespaceInfoForBasic需要
     std::string guid;       // 命名空间GUID，AttachDevNameSpace的GUID验证需要
+    std::string devIp; // 子系统所在server的IP，与jettyId配合供agent免缓存/env寻址；序列化尾部追加
 };
 
 // agent端提交verify的意图与挂载/卸载方式对应策略

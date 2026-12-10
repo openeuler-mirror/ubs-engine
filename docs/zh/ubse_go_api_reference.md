@@ -60,7 +60,7 @@ import "atomgit.com/openeuler/ubs-engine.git/src/sdk/go/ssu"
 | `UbsSsuMaxNameLength` | int | 48 | 请求标识最大 48 个字符，含结尾字符 `'\0'` |
 | `UbsSsuMaxTenantLength` | int | 17 | 请求方 UPI（租户隔离标识）最大长度，含结尾字符 `'\0'` |
 | `UbsSsuMaxNqnLength` | int | 69 | NVMe NQN 最大长度 69 个字符，含结尾字符 `'\0'` |
-| `UbsSsuMaxEidLength` | int | 17 | EID 最大长度，含结尾字符 `'\0'` |
+| `UbsSsuMaxEidLength` | int | 40 | EID 最大长度（URMA EID 同款冒号格式：8 段 4 位 hex 冒号分隔，39 字符），含结尾字符 `'\0'` |
 | `UbsSsuMaxUuidLength` | int | 37 | UUID 标准长度 37 个字符，含结尾字符 `'\0'` |
 | `UbsSsuMaxDevPathLength` | int | 63 | 设备路径最大长度，含结尾字符 `'\0'` |
 | `UbsSsuMaxDevNameLength` | int | 33 | 聚合块设备名称最大长度，含结尾字符 `'\0'` |
@@ -144,6 +144,7 @@ type UbsSsuAllocSpaceReq struct {
 type UbsSsuSpaceReq struct {
     Name   string
     Nqn    string
+    // SrcEid 可选：留空由服务端自动获取本节点EID；非空时为39字符冒号格式EID（虚机场景填虚机EID）
     SrcEid string
     // 卸载可选: 精确卸载该resourceUuid对应空间(脑裂合并同名多份场景);
     // 空串按name解析(同名多份时拒绝); 挂载忽略该字段
@@ -154,6 +155,7 @@ type UbsSsuSpaceReq struct {
 type UbsSsuLinearSpaceReq struct {
     Name    string
     Nqn     string
+    // SrcEid 可选：留空由服务端自动获取本节点EID；非空时为39字符冒号格式EID（虚机场景填虚机EID）
     SrcEid  string
     DevName string
     // 卸载可选: 精确卸载该resourceUuid对应空间(脑裂合并同名多份场景);
@@ -165,6 +167,7 @@ type UbsSsuLinearSpaceReq struct {
 type UbsSsuStripedSpaceReq struct {
     Name      string
     Nqn       string
+    // SrcEid 可选：留空由服务端自动获取本节点EID；非空时为39字符冒号格式EID（虚机场景填虚机EID）
     SrcEid    string
     DevName   string
     Level     UbsSsuAggregationRaidLevel
@@ -610,7 +613,7 @@ func UbsSsuAttachSpace(req UbsSsuSpaceReq) ([]string, error)
 
 - `req.Name` 不能为空，长度不超过 `UbsSsuMaxNameLength - 1` 个字符，仅允许字符 `[a-zA-Z0-9_-.:]`。
 - `req.Nqn` 允许为空；非空时长度不超过 `UbsSsuMaxNqnLength - 1` 个字符。
-- `req.SrcEid` 允许为空；非空时长度不超过 `UbsSsuMaxEidLength - 1` 个字符。
+- `req.SrcEid` 允许为空；留空时由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 SrcEid）。
 
 **附注 NOTES**
 
@@ -632,7 +635,7 @@ func main() {
     req := ssu.UbsSsuSpaceReq{
         Name:   "space-001",
         Nqn:    "nqn.2024-01.com.huawei:host1",
-        SrcEid: "eid-source-01",
+        SrcEid: "be10:0123:4567:003f:89ab:cdef:0123:4567",
     }
     paths, err := ssu.UbsSsuAttachSpace(req)
     if err != nil {
@@ -696,7 +699,7 @@ func UbsSsuDetachSpace(req UbsSsuSpaceReq) error
 
 - `req.Name` 不能为空，长度不超过 `UbsSsuMaxNameLength - 1` 个字符，仅允许字符 `[a-zA-Z0-9_-.:]`。
 - `req.Nqn` 允许为空；非空时长度不超过 `UbsSsuMaxNqnLength - 1` 个字符。
-- `req.SrcEid` 允许为空；非空时长度不超过 `UbsSsuMaxEidLength - 1` 个字符。
+- `req.SrcEid` 允许为空；留空时由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 SrcEid）。
 - `req.ResourceUUID` 可选；空串按 name 解析（同名多份时拒绝）；非空时长度不超过 `UbsSsuMaxUuidLength - 1` 个字符，仅允许字符 `[0-9a-f-]`（与服务端 GenerateUuid 输出格式对齐）。
 - 卸载前需确保没有进程正在使用该存储空间。
 
@@ -754,7 +757,7 @@ func UbsSsuAttachLinearSpace(req UbsSsuLinearSpaceReq) ([]string, string, error)
 
 - `req.Name` 不能为空，长度不超过 `UbsSsuMaxNameLength - 1` 个字符，仅允许字符 `[a-zA-Z0-9_-.:]`。
 - `req.Nqn` 允许为空；非空时长度不超过 `UbsSsuMaxNqnLength - 1` 个字符。
-- `req.SrcEid` 允许为空；非空时长度不超过 `UbsSsuMaxEidLength - 1` 个字符。
+- `req.SrcEid` 允许为空；留空时由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 SrcEid）。
 - `req.DevName` 不能为空，长度不超过 `UbsSsuMaxDevNameLength - 1` 个字符，仅允许字符 `[a-zA-Z0-9_/.-]`。
 - 线性编址模式下，数据按顺序填充各成员设备。
 
@@ -810,7 +813,7 @@ func UbsSsuDetachLinearSpace(req UbsSsuLinearSpaceReq) error
 
 - `req.Name` 不能为空，长度不超过 `UbsSsuMaxNameLength - 1` 个字符，仅允许字符 `[a-zA-Z0-9_-.:]`。
 - `req.Nqn` 允许为空；非空时长度不超过 `UbsSsuMaxNqnLength - 1` 个字符。
-- `req.SrcEid` 允许为空；非空时长度不超过 `UbsSsuMaxEidLength - 1` 个字符。
+- `req.SrcEid` 允许为空；留空时由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 SrcEid）。
 - `req.DevName` 不能为空，长度不超过 `UbsSsuMaxDevNameLength - 1` 个字符，仅允许字符 `[a-zA-Z0-9_/.-]`。
 - `req.ResourceUUID` 可选；空串按 name 解析（同名多份时拒绝）；非空时长度不超过 `UbsSsuMaxUuidLength - 1` 个字符，仅允许字符 `[0-9a-f-]`（与服务端 GenerateUuid 输出格式对齐）。
 
@@ -867,11 +870,12 @@ func UbsSsuAttachStripedSpace(req UbsSsuStripedSpaceReq) ([]string, string, erro
 
 - `req.Name` 不能为空，长度不超过 `UbsSsuMaxNameLength - 1` 个字符，仅允许字符 `[a-zA-Z0-9_-.:]`。
 - `req.Nqn` 允许为空；非空时长度不超过 `UbsSsuMaxNqnLength - 1` 个字符。
-- `req.SrcEid` 允许为空；非空时长度不超过 `UbsSsuMaxEidLength - 1` 个字符。
+- `req.SrcEid` 允许为空；留空时由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 SrcEid）。
 - `req.DevName` 不能为空，长度不超过 `UbsSsuMaxDevNameLength - 1` 个字符，仅允许字符 `[a-zA-Z0-9_/.-]`。
 - `req.Level` 必须为 `Raid0`（0）或 `Raid5`（5）。
 - `req.ChunkSize` 必须为 `Size4K`（4）、`Size16K`（16）、`Size32K`（32）、`Size64K`（64）、`Size128K`（128）、`Size256K`（256）或 `Size512K`（512）。
 - RAID5 至少需要 `UbsSsuRaid5MinMemberNum`（3）个成员设备。
+- 当 `req.Level` 为 `Raid5` 时，`req.ChunkSize` 还须为系统页大小的整数倍且为 2 的幂；64K 页环境下仅 `Size64K`/`Size128K`/`Size256K`/`Size512K` 可用，否则返回 `ErrInvalidArg`（错误码 1）。
 
 **附注 NOTES**
 
@@ -925,7 +929,7 @@ func UbsSsuDetachStripedSpace(req UbsSsuStripedSpaceReq) error
 
 - `req.Name` 不能为空，长度不超过 `UbsSsuMaxNameLength - 1` 个字符，仅允许字符 `[a-zA-Z0-9_-.:]`。
 - `req.Nqn` 允许为空；非空时长度不超过 `UbsSsuMaxNqnLength - 1` 个字符。
-- `req.SrcEid` 允许为空；非空时长度不超过 `UbsSsuMaxEidLength - 1` 个字符。
+- `req.SrcEid` 允许为空；留空时由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 SrcEid）。
 - `req.DevName` 不能为空，长度不超过 `UbsSsuMaxDevNameLength - 1` 个字符，仅允许字符 `[a-zA-Z0-9_/.-]`。
 - `req.ResourceUUID` 可选；空串按 name 解析（同名多份时拒绝）；非空时长度不超过 `UbsSsuMaxUuidLength - 1` 个字符，仅允许字符 `[0-9a-f-]`（与服务端 GenerateUuid 输出格式对齐）。
 - 卸载操作不校验 `Level` 和 `ChunkSize`。

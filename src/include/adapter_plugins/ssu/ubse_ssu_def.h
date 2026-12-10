@@ -85,14 +85,16 @@ struct UbseSsuNamespaceOptions {
 };
 
 struct UbseSsuDevSubSystem {
-    std::string eid;     // ssu物理设备eid
+    std::string eid; // ssu物理设备eid，8段4位小写hex冒号分隔，与URMA EID同款；底层为16字节二进制传输，适配器边界转换
     std::string subNqn;  // 子系统NQN
     uint32_t jettyId{0}; // jetty id
+    std::string devIp; // 子系统所在server的IP（GetDevList由server地址回填；attach/detach由master经verify回传）
 };
 
 struct UbseSsuDevNameSpace {
-    uint32_t namespaceId;                     // 命名空间 ID（1, 2, 3...）
-    UbseSsuDevSubSystem subSystem;            // ns所在的子系统信息
+    uint32_t namespaceId;          // 命名空间 ID（1, 2, 3...）
+    UbseSsuDevSubSystem subSystem; // ns所在的子系统信息
+    std::string srcEid; // 建链方源EID，可选：空=本节点自动获取；虚机场景为虚机EID（不校验归属）
     std::string guid;                         // 命名空间 GUID
     std::string uuid;                         // 命名空间 UUID
     std::string nsDevPath;                    // by-id 或 by-path 路径，ns持久化标识（重启不变）

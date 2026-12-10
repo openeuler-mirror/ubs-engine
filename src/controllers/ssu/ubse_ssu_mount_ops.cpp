@@ -70,12 +70,17 @@ std::string ResolveNqn(const std::string& nqn, const char* defaultNqn)
 }
 
 // agent端attach/detach单个命名空间：使用master验证后返回的字段构造UbseSsuDevNameSpace并调用相应adapter接口
+// srcEid：挂载/卸载请求显式携带的建链方EID，透传给适配器（空=本节点自动获取）
 static uint32_t AgentAttachDetachNs(bool isAttach, const UbseSsuNameSpaceInfo& nsInfo,
-                                    const UbseSsuNsVerifyInfo& verifyInfo, const std::string& nqn)
+                                    const UbseSsuNsVerifyInfo& verifyInfo, const std::string& nqn,
+                                    const std::string& srcEid)
 {
     UbseSsuDevNameSpace nameSpace{};
     nameSpace.namespaceId = nsInfo.namespaceId;
-    nameSpace.subSystem = {nsInfo.tgtEid, nsInfo.tgtNqn, verifyInfo.jettyId};
+    // devIp+jettyId由master回传，agent执行attach/detach无需本地寻址缓存/env
+    nameSpace.subSystem = {
+        .eid = nsInfo.tgtEid, .subNqn = nsInfo.tgtNqn, .jettyId = verifyInfo.jettyId, .devIp = verifyInfo.devIp};
+    nameSpace.srcEid = srcEid;
     nameSpace.guid = verifyInfo.guid;
 
     auto nqnFinal = ResolveNqn(nqn, verifyInfo.defaultNqn.c_str());
@@ -96,16 +101,16 @@ static uint32_t AgentAttachDetachNs(bool isAttach, const UbseSsuNameSpaceInfo& n
 
 // agent端attach单个命名空间
 uint32_t AgentAttachNs(const UbseSsuNameSpaceInfo& nsInfo, const UbseSsuNsVerifyInfo& verifyInfo,
-                       const std::string& nqn)
+                       const std::string& nqn, const std::string& srcEid)
 {
-    return AgentAttachDetachNs(true, nsInfo, verifyInfo, nqn);
+    return AgentAttachDetachNs(true, nsInfo, verifyInfo, nqn, srcEid);
 }
 
 // agent端detach单个命名空间
 uint32_t AgentDetachNs(const UbseSsuNameSpaceInfo& nsInfo, const UbseSsuNsVerifyInfo& verifyInfo,
-                       const std::string& nqn)
+                       const std::string& nqn, const std::string& srcEid)
 {
-    return AgentAttachDetachNs(false, nsInfo, verifyInfo, nqn);
+    return AgentAttachDetachNs(false, nsInfo, verifyInfo, nqn, srcEid);
 }
 
 uint32_t SetupBlockDeviceWithProbe(const std::string& tag, const std::string& reqDevName,
@@ -304,6 +309,7 @@ bool BuildRecordFromLedger(const UbseSsuLedgerEntry& entry,
                                         strnlen(targetNs->customData.defaultNqn, UBSE_SSU_MAX_NQN_LENGTH));
         verify.jettyId = targetNs->subSystem.jettyId;
         verify.guid = targetNs->guid;
+        verify.devIp = targetNs->subSystem.devIp;
         record.nsVerifyList.emplace_back(std::move(verify));
         // identity从NS customData恢复（分配时写入，同空间NS一致）：
         std::string userName(targetNs->customData.userName,

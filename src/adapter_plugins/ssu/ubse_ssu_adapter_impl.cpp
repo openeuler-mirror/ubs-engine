@@ -20,6 +20,7 @@
 #include <unistd.h>
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cerrno>
 #include <chrono>
 #include <climits>
@@ -29,8 +30,9 @@
 #include <sstream>
 #include <thread>
 #include "ubse_conf.h"
+#include "ubse_node_mgr.h"
 #include "ubse_security_module.h"
-#include "src/framework/misc/ubse_env_util.h"
+#include "adapter_plugins/mti/ubse_mti_interface.h"
 #include "src/framework/misc/ubse_os_util.h"
 
 namespace ubse::adapter_plugins::ssu::def {
@@ -39,16 +41,6 @@ UBSE_DEFINE_THIS_MODULE("ubse");
 using ubse::security::UbseSecurityModule;
 
 namespace {
-struct GStrFreevDeleter {
-    void operator()(gchar** p) const
-    {
-        if (p) {
-            g_strfreev(p);
-        }
-    }
-};
-using GStrvGuard = std::unique_ptr<gchar*, GStrFreevDeleter>;
-
 constexpr int NQN_MASK_SUFFIX_LEN = 4;
 // LBA Size by flbas: flbas=0对应512B，flbas=1对应4K（与UbseSsuLBAFormat一致）
 constexpr uint64_t LBA_SIZE_512 = 512;
@@ -92,6 +84,79 @@ std::string BytesToHex(const std::string& bytes)
         out.push_back(hex[c & 0xF]);
     }
     return out;
+}
+
+// EID 二进制/可视化边界转换：server 派生的 tgtEid 为 16 字节原始二进制（与 URMA EID 语义对齐），
+// ubse 内部统一使用 URMA EID 同款冒号格式可视化字符串（8 段 4 位小写 hex，冒号分隔，
+// 形如 "be10:0123:4567:003f:89ab:cdef:0123:4567"，总长 39 字符）流转——
+// 出适配器（ConvertDevInfo）转文本，进底层库（Build*）还原二进制
+constexpr size_t EID_TEXT_LEN = static_cast<size_t>(EID_SIZE) * 2 + 7; // 8段×4hex + 7冒号 = 39
+
+std::string EidToHex(const unsigned char* raw)
+{
+    static const char hex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(EID_TEXT_LEN);
+    for (int i = 0; i < EID_SIZE; ++i) {
+        if (i != 0 && i % 2 == 0) {
+            out.push_back(':');
+        }
+        out.push_back(hex[raw[i] >> 4]);
+        out.push_back(hex[raw[i] & 0x0F]);
+    }
+    return out;
+}
+
+int HexNibble(char c)
+{
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    return -1;
+}
+
+// 解析冒号格式（8段4位hex）为 16 字节二进制；长度、冒号位置或字符非法返回 false，
+// hex 字符大小写均接受（归一化输出统一小写）
+bool HexToEid(const std::string& hexStr, unsigned char* out)
+{
+    if (hexStr.size() != EID_TEXT_LEN) {
+        return false;
+    }
+    for (int i = 0; i < EID_SIZE; ++i) {
+        size_t pos = static_cast<size_t>(i) * 2 + static_cast<size_t>(i) / 2; // 跳过冒号：每2字节补1个
+        if (i % 2 == 0 && i != 0) {
+            if (hexStr[pos - 1] != ':') {
+                return false;
+            }
+        }
+        int hi = HexNibble(hexStr[pos]);
+        int lo = HexNibble(hexStr[pos + 1]);
+        if (hi < 0 || lo < 0) {
+            return false;
+        }
+        out[i] = static_cast<unsigned char>((hi << 4) | lo);
+    }
+    return true;
+}
+
+// 显式srcEid（来自挂载/卸载请求）校验并填充；空串不处理（由调用方走本节点自证），非法格式返回false
+bool FillExplicitSrcEid(const std::string& explicitEid, DevEidT& out)
+{
+    if (explicitEid.empty()) {
+        return true;
+    }
+    if (!HexToEid(explicitEid, out.raw)) {
+        UBSE_LOG_ERROR << "Invalid srcEid format: " << explicitEid;
+        return false;
+    }
+    UBSE_LOG_INFO << "Explicit srcEid: " << explicitEid;
+    return true;
 }
 
 uint32_t GetAdminNqn(std::string& adminNqn)
@@ -386,50 +451,6 @@ void StopMdHoldersOnMembers(const std::vector<std::string>& devicePathList)
     }
 }
 
-// 解析 SSU_NVME_SERVER_IP_LIST 的单条条目（格式: IP:PORT/EID）。
-// 成功返回 true 并输出 ip/port/eid；失败返回 false 并已记录日志。
-// 用 rfind(':') 分离 IP 和 PORT，兼容 IPv6 地址。
-bool ParseSsuIpEntry(const std::string& entry, std::string& ip, uint32_t& port, std::string& eid)
-{
-    GStrvGuard parts(g_strsplit(entry.c_str(), "/", 2));
-    if (!parts || !*parts || !*(parts.get() + 1)) {
-        UBSE_LOG_ERROR << "Invalid SSU_NVME_SERVER_IP_LIST entry, expected IP:PORT/EID: " << entry;
-        return false;
-    }
-    std::string ipAndPort(*parts.get());
-    eid = std::string(*(parts.get() + 1));
-
-    size_t colonPos = ipAndPort.rfind(':');
-    if (colonPos == std::string::npos) {
-        UBSE_LOG_ERROR << "Invalid SSU_NVME_SERVER_IP_LIST entry, missing PORT, "
-                       << "expected IP:PORT/EID: " << entry;
-        return false;
-    }
-    ip = ipAndPort.substr(0, colonPos);
-    std::string portStr = ipAndPort.substr(colonPos + 1);
-    if (portStr.empty()) {
-        UBSE_LOG_ERROR << "Invalid SSU_NVME_SERVER_IP_LIST entry, empty PORT: " << entry;
-        return false;
-    }
-    try {
-        unsigned long portVal = std::stoul(portStr);
-        if (portVal == 0 || portVal > 0xFFFFFFFFu) {
-            UBSE_LOG_ERROR << "Invalid SSU_NVME_SERVER_IP_LIST entry, PORT out of range: " << entry;
-            return false;
-        }
-        port = static_cast<uint32_t>(portVal);
-    } catch (const std::exception& e) {
-        UBSE_LOG_ERROR << "Invalid SSU_NVME_SERVER_IP_LIST entry, PORT not numeric: " << entry
-                       << ", error: " << e.what();
-        return false;
-    }
-    if (ip.empty()) {
-        UBSE_LOG_ERROR << "Invalid SSU_NVME_SERVER_IP_LIST entry, empty IP: " << entry;
-        return false;
-    }
-    return true;
-}
-
 } // namespace
 
 UbseSsuAdapterImpl::UbseSsuAdapterImpl() : dlManager_(SSU_PATH) {}
@@ -464,6 +485,14 @@ UbseResult UbseSsuAdapterImpl::DlOpenLib()
     };
 
     ret = loadFunc(acquireDevInfo_, "acquire_dev_info");
+    if (ret != UBSE_OK) {
+        return ret;
+    }
+    ret = loadFunc(acquireAllDevInfo_, "acquire_all_dev_info");
+    if (ret != UBSE_OK) {
+        return ret;
+    }
+    ret = loadFunc(freeAllDevInfoListMem_, "free_all_dev_info_list_mem");
     if (ret != UBSE_OK) {
         return ret;
     }
@@ -507,62 +536,40 @@ UbseResult UbseSsuAdapterImpl::DlOpenLib()
 uint32_t UbseSsuAdapterImpl::GetSrcEid(DevEidT& srcEid)
 {
     memset_s(srcEid.raw, EID_SIZE, 0, EID_SIZE);
-    // 从ubse.service环境变量SSU_SRC_EID读取源端EID
-    std::string eidStr = ubse::utils::GetEnv<std::string>("SSU_SRC_EID", "");
-    if (eidStr.empty()) {
-        return UBSE_OK;
+    // 经 mti GetMtiComEid 自动获取本节点 urma com primaryEid（slotId为本节点nodeId、ubpuId=1、
+    // iouId=1，该组合在map中唯一），替代原 SSU_SRC_EID env 配置面；HexToEid 还原为 16 字节
+    // 二进制。失败时置零并返回具体错误码，由调用方决定降级（尽力而为）或中止
+    const auto currentNode = ubse::nodeMgr::GetCurrentNode();
+    if (currentNode.nodeId.empty()) {
+        UBSE_LOG_WARN << "GetSrcEid: current node static info not ready, nodeId is empty";
+        return UBSE_ERR_INTERNAL;
     }
-    size_t copyLen = std::min(eidStr.size(), static_cast<size_t>(EID_SIZE));
-    memcpy_s(srcEid.raw, EID_SIZE, eidStr.c_str(), copyLen);
-    return UBSE_OK;
-}
-
-uint32_t UbseSsuAdapterImpl::GetDevAddrByEid(const std::string& eid, char devIp[DEV_IP_SIZE], uint32_t& jettyId)
-{
-    devIp[0] = 0;
-    jettyId = 0;
-    // 从环境变量SSU_NVME_SERVER_IP_LIST（格式: IP:PORT/EID，多条以逗号分隔）中
-    // 按EID一次性查找对应的IP和PORT，IP 通过 strncpy_s 写入调用方提供的固定数组。
-    std::string ipListStr = ubse::utils::GetEnv<std::string>("SSU_NVME_SERVER_IP_LIST", "");
-    if (ipListStr.empty()) {
-        UBSE_LOG_WARN << "SSU_NVME_SERVER_IP_LIST is not set, cannot resolve devAddr for eid=" << eid;
-        return UBSE_SSU_ERROR_DEV_ADDR_NOT_FOUND;
+    std::map<ubse::adapter_plugins::mti::UbseMtiIouInfo, ubse::adapter_plugins::mti::UbseMtiEidGroup> comUrmaInfoMap{};
+    auto ret = ubse::adapter_plugins::mti::UbseMtiInterface::GetInstance().GetMtiComEid(comUrmaInfoMap);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_WARN << "GetSrcEid: get mti com eid failed, ret=" << ret;
+        return ret;
     }
-    GStrvGuard entries(g_strsplit(ipListStr.c_str(), ",", -1));
-    if (!entries || !*entries) {
-        UBSE_LOG_ERROR << "Failed to parse SSU_NVME_SERVER_IP_LIST: " << ipListStr;
-        return UBSE_ERROR_INVAL;
+    for (const auto& socketComEid : comUrmaInfoMap) {
+        if (currentNode.nodeId == socketComEid.first.slotId && socketComEid.first.ubpuId == "1" &&
+            socketComEid.first.iouId == "1") {
+            if (!HexToEid(socketComEid.second.primaryEid, srcEid.raw)) {
+                UBSE_LOG_ERROR << "GetSrcEid: invalid primary eid, value=" << socketComEid.second.primaryEid;
+                memset_s(srcEid.raw, EID_SIZE, 0, EID_SIZE);
+                return UBSE_ERROR_INVAL;
+            }
+            UBSE_LOG_INFO << "GetSrcEid: srcEid=" << socketComEid.second.primaryEid;
+            return UBSE_OK;
+        }
     }
-    for (gchar** it = entries.get(); *it != nullptr; ++it) {
-        std::string entry(*it);
-        std::string ip;
-        uint32_t port = 0;
-        std::string entryEid;
-        if (!ParseSsuIpEntry(entry, ip, port, entryEid)) {
-            // 单条格式错误不应影响其它正确条目的查找，跳过并继续遍历
-            UBSE_LOG_WARN << "Skipping malformed SSU_NVME_SERVER_IP_LIST entry: " << entry;
-            continue;
-        }
-        if (entryEid != eid) {
-            continue;
-        }
-        if (ip.size() >= DEV_IP_SIZE) {
-            UBSE_LOG_ERROR << "ip too long, size=" << ip.size() << ", max=" << DEV_IP_SIZE - 1;
-            return UBSE_ERROR_INVAL;
-        }
-        if (strncpy_s(devIp, DEV_IP_SIZE, ip.c_str(), ip.size()) != EOK) {
-            UBSE_LOG_ERROR << "strncpy_s failed for ip: " << ip;
-            return UBSE_ERROR_IO;
-        }
-        jettyId = port;
-        return UBSE_OK;
-    }
-    UBSE_LOG_WARN << "No matching entry found for eid=" << eid << " in SSU_NVME_SERVER_IP_LIST";
-    return UBSE_SSU_ERROR_DEV_ADDR_NOT_FOUND;
+    UBSE_LOG_WARN << "GetSrcEid: primary eid not found, nodeId=" << currentNode.nodeId;
+    return UBSE_ERR_NOT_EXIST;
 }
 
 /**
  * @brief 从输入的设备信息列表中提取EID信息，构建底层库所需的DevAddrT列表
+ * @details 仅用于GetDevList非空输入（按eid指定查询）路径；空输入批量查询已改由
+ *          acquire_all_dev_info（读/etc/ssu/dev_iplist.conf）承担。
  * @param ssuInfoList 输入的设备信息列表（包含EID）
  * @param devList 输出的设备地址列表
  * @return 0表示成功，非0表示失败
@@ -570,68 +577,29 @@ uint32_t UbseSsuAdapterImpl::GetDevAddrByEid(const std::string& eid, char devIp[
 uint32_t UbseSsuAdapterImpl::BuildDevAddrList(const std::vector<UbseSsuDevInfo>& ssuInfoList,
                                               std::vector<DevAddrT>& devList)
 {
-    // 当输入列表为空时，从ubse.service环境变量SSU_NVME_SERVER_IP_LIST读取
-    // 格式: IP:PORT/EID，多条以逗号分隔，例如: 192.168.100.100:18080/EID,192.168.100.101:18081/EID
-    // 其中 PORT 用于填充 DevAddrT.jettyId，devIp 只存纯 IP
-    if (ssuInfoList.empty()) {
-        std::string ipListStr = ubse::utils::GetEnv<std::string>("SSU_NVME_SERVER_IP_LIST", "");
-        if (ipListStr.empty()) {
-            UBSE_LOG_ERROR << "ssuInfoList is empty and SSU_NVME_SERVER_IP_LIST is not set";
-            return UBSE_SSU_ERROR_CONFIG_INVALID;
-        }
-        GStrvGuard entries(g_strsplit(ipListStr.c_str(), ",", -1));
-        if (!entries || !*entries) {
-            UBSE_LOG_ERROR << "Failed to parse SSU_NVME_SERVER_IP_LIST: " << ipListStr;
-            return UBSE_ERROR_INVAL;
-        }
-        for (gchar** it = entries.get(); *it != nullptr; ++it) {
-            std::string entry(*it);
-            std::string ip;
-            uint32_t jettyId = 0;
-            std::string eid;
-            if (!ParseSsuIpEntry(entry, ip, jettyId, eid)) {
-                return UBSE_ERROR_INVAL; // 解析错误已记录日志
-            }
-            if (ip.size() >= DEV_IP_SIZE) {
-                UBSE_LOG_ERROR << "ip too long, size=" << ip.size() << ", max=" << DEV_IP_SIZE - 1;
-                return UBSE_ERROR_INVAL;
-            }
-            DevAddrT addr{};
-            memset_s(&addr.srcEid.raw, EID_SIZE, 0, EID_SIZE);
-            if (GetSrcEid(addr.srcEid) != UBSE_OK) {
-                return UBSE_ERROR_INVAL;
-            }
-            memset_s(&addr.tgtEid.raw, EID_SIZE, 0, EID_SIZE);
-            size_t copyLen = std::min(eid.size(), static_cast<size_t>(EID_SIZE));
-            memcpy_s(addr.tgtEid.raw, EID_SIZE, eid.c_str(), copyLen);
-            if (strncpy_s(addr.devIp, DEV_IP_SIZE, ip.c_str(), ip.size()) != EOK) {
-                UBSE_LOG_ERROR << "strncpy_s failed for ip: " << ip;
-                return UBSE_ERROR_IO;
-            }
-            addr.useUb = false;
-            memset_s(addr.subNqn, SUBNQN_SIZE, 0, SUBNQN_SIZE);
-            addr.jettyId = jettyId;
-            devList.push_back(addr);
-        }
-        return UBSE_OK;
-    }
-
     devList.resize(ssuInfoList.size());
+    DevEidT srcEid{};
+    const auto srcRet = GetSrcEid(srcEid);
+    if (srcRet != UBSE_OK) {
+        // 尽力而为：获取失败保持全零交由底层处理，不阻断批量查询
+        UBSE_LOG_WARN << "BuildDevAddrList: get srcEid failed, ret=" << srcRet;
+    }
     for (size_t i = 0; i < ssuInfoList.size(); ++i) {
         const std::string& eid = ssuInfoList[i].subSystem.eid;
         const std::string& subNqn = ssuInfoList[i].subSystem.subNqn;
-        memset_s(&devList[i].srcEid.raw, EID_SIZE, 0, EID_SIZE);
-        if (GetSrcEid(devList[i].srcEid) != UBSE_OK) {
+        devList[i].srcEid = srcEid;
+        memset_s(&devList[i].tgtEid.raw, EID_SIZE, 0, EID_SIZE);
+        // 上层 eid 为冒号格式可视化字符串（8段4位小写hex），进底层库还原为 16 字节二进制
+        if (!HexToEid(eid, devList[i].tgtEid.raw)) {
+            UBSE_LOG_ERROR << "BuildDevAddrList: invalid eid, size=" << eid.size();
             return UBSE_ERROR_INVAL;
         }
-        memset_s(&devList[i].tgtEid.raw, EID_SIZE, 0, EID_SIZE);
-        // 按 eid 实际长度拷贝，避免 eid.size() < EID_SIZE 时越界读取 eid 字符串缓冲区
-        size_t eidCopyLen = std::min(eid.size(), static_cast<size_t>(EID_SIZE));
-        memcpy_s(devList[i].tgtEid.raw, EID_SIZE, eid.c_str(), eidCopyLen);
-        // 按EID从环境变量SSU_NVME_SERVER_IP_LIST一次性查找IP和PORT（查不到保持空字符串/0）
+        // 缓存寻址（未命中时惰性全量刷新）；查不到保持空字符串/0。
+        // 显式寻址由 GetDevList 返回的 devIp/jettyId（server 回填）经 master verify 回传承担，
+        // 本地不再有 env 配置面
         memset_s(devList[i].devIp, DEV_IP_SIZE, 0, DEV_IP_SIZE);
         uint32_t jettyId = 0;
-        if (GetDevAddrByEid(eid, devList[i].devIp, jettyId) == UBSE_OK) {
+        if (EnsureDevAddrFromCache(eid, devList[i].devIp, jettyId)) {
             devList[i].jettyId = jettyId;
         } else {
             devList[i].devIp[0] = 0;
@@ -639,7 +607,11 @@ uint32_t UbseSsuAdapterImpl::BuildDevAddrList(const std::vector<UbseSsuDevInfo>&
         }
         devList[i].useUb = false;
         memset_s(&devList[i].subNqn, SUBNQN_SIZE, 0, SUBNQN_SIZE);
-        strncpy_s(devList[i].subNqn, SUBNQN_SIZE, subNqn.c_str(), subNqn.size());
+        if (strncpy_s(devList[i].subNqn, SUBNQN_SIZE, subNqn.c_str(), subNqn.size()) != EOK) {
+            UBSE_LOG_ERROR << "BuildDevAddrList: subNqn copy failed, len=" << subNqn.size()
+                           << ", max=" << SUBNQN_SIZE - 1;
+            return UBSE_ERROR_INVAL;
+        }
     }
     return UBSE_OK;
 }
@@ -652,9 +624,13 @@ uint32_t UbseSsuAdapterImpl::BuildDevAddrList(const std::vector<UbseSsuDevInfo>&
  */
 void UbseSsuAdapterImpl::ConvertDevInfo(const DevInfoT& devInfo, UbseSsuDevInfo& info)
 {
-    info.subSystem.eid = std::string(reinterpret_cast<const char*>(devInfo.devAddr.tgtEid.raw),
-                                     strnlen(reinterpret_cast<const char*>(devInfo.devAddr.tgtEid.raw), EID_SIZE));
+    // tgtEid 为 16 字节二进制，出适配器统一转冒号格式可视化字符串（8段4位小写hex）
+    info.subSystem.eid = EidToHex(devInfo.devAddr.tgtEid.raw);
     info.subSystem.subNqn = std::string(devInfo.devAddr.subNqn);
+    info.subSystem.jettyId = devInfo.devAddr.jettyId;
+    // devIp由libssu回填，无NUL结尾契约：按DEV_IP_SIZE-1边界截断构造，避免越界读；
+    // 同时保证下游按C字符串写入char[DEV_IP_SIZE]（strncpy_s）时始终有NUL空间
+    info.subSystem.devIp = std::string(devInfo.devAddr.devIp, strnlen(devInfo.devAddr.devIp, DEV_IP_SIZE - 1));
     info.serialNumber = std::string(devInfo.sn);
     info.firmware = std::string(devInfo.mn);
     info.totalBytes = devInfo.tnvmcap;
@@ -681,6 +657,8 @@ void UbseSsuAdapterImpl::ConvertDevInfo(const DevInfoT& devInfo, UbseSsuDevInfo&
         nsInfo.subSystem.eid = info.subSystem.eid;
         // 回写ns级subNqn， attach/detach 需用它连接对应 subsystem；为空时回退设备级 subNqn
         nsInfo.subSystem.subNqn = (ns.devAddr.subNqn[0] != 0) ? std::string(ns.devAddr.subNqn) : info.subSystem.subNqn;
+        nsInfo.subSystem.jettyId = info.subSystem.jettyId;
+        nsInfo.subSystem.devIp = info.subSystem.devIp;
         nsInfo.guid = std::string(reinterpret_cast<const char*>(ns.guid), GUID_SIZE);
         nsInfo.uuid = std::string(reinterpret_cast<const char*>(ns.uuid), UUID_SIZE);
         nsInfo.nsDevPath = std::string(ns.devPath);
@@ -707,11 +685,67 @@ void UbseSsuAdapterImpl::ConvertDevInfo(const DevInfoT& devInfo, UbseSsuDevInfo&
     info.ctrlList.push_back(ctrl);
 }
 
+void UbseSsuAdapterImpl::UpdateDevAddrCache(const DevInfoT& devInfo)
+{
+    if (devInfo.devAddr.devIp[0] == 0 || devInfo.devAddr.jettyId == 0) {
+        return;
+    }
+    std::string eid = EidToHex(devInfo.devAddr.tgtEid.raw);
+    if (eid == "0000:0000:0000:0000:0000:0000:0000:0000") { // 空EID不缓存
+        return;
+    }
+    std::lock_guard<std::mutex> lock(devAddrCacheMutex_);
+    // devIp无NUL结尾契约，按DEV_IP_SIZE-1边界截断构造，避免越界读，
+    // 且GetDevAddrFromCache按C字符串回写char[DEV_IP_SIZE]时始终有NUL空间
+    devAddrCache_[eid] = {std::string(devInfo.devAddr.devIp, strnlen(devInfo.devAddr.devIp, DEV_IP_SIZE - 1)),
+                          devInfo.devAddr.jettyId};
+}
+
+bool UbseSsuAdapterImpl::GetDevAddrFromCache(const std::string& eid, char devIp[DEV_IP_SIZE], uint32_t& jettyId)
+{
+    // 查找前统一转小写，避免传大写EID时大小写敏感漏命中
+    std::string key = eid;
+    std::transform(key.begin(), key.end(), key.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::lock_guard<std::mutex> lock(devAddrCacheMutex_);
+    auto it = devAddrCache_.find(key);
+    if (it == devAddrCache_.end()) {
+        return false;
+    }
+    if (strncpy_s(devIp, DEV_IP_SIZE, it->second.first.c_str(), it->second.first.size()) != EOK) {
+        UBSE_LOG_ERROR << "GetDevAddrFromCache: devIp copy failed, len=" << it->second.first.size()
+                       << ", max=" << DEV_IP_SIZE - 1;
+        return false;
+    }
+    jettyId = it->second.second;
+    return true;
+}
+
+bool UbseSsuAdapterImpl::EnsureDevAddrFromCache(const std::string& eid, char devIp[DEV_IP_SIZE], uint32_t& jettyId)
+{
+    if (GetDevAddrFromCache(eid, devIp, jettyId)) {
+        return true;
+    }
+    // 缓存未命中（如 HA 非主节点从未做过全量查询）时触发一次全量查询刷新缓存后重查；
+    // 刷新串行化：并发未命中请求排队，锁内二次查缓存命中即返回，避免并行发起多份全量扫描
+    std::lock_guard<std::mutex> refreshLock(refreshMutex_);
+    if (GetDevAddrFromCache(eid, devIp, jettyId)) {
+        return true;
+    }
+    std::vector<UbseSsuDevInfo> refresh;
+    if (GetDevList(refresh) != UBSE_OK) {
+        UBSE_LOG_WARN << "EnsureDevAddrFromCache: refresh GetDevList failed, eid=" << eid;
+        return false;
+    }
+    return GetDevAddrFromCache(eid, devIp, jettyId);
+}
+
 /**
  * @brief 获取SSU物理设备信息列表
- * @details 扫描系统中所有NVMe SSD设备，返回设备详细信息。
- *          输入参数ssuInfoList包含要查询的设备eid信息，输出时填充完整设备信息。
- * @param ssuInfoList [inout] 输入SSU物理设备的eid信息，返回的设备信息列表
+ * @details 空输入时通过 acquire_all_dev_info 从 /etc/ssu/dev_iplist.conf 配置的
+ *          目标设备批量查询全部设备信息；非空输入时按输入的 eid 走 acquire_dev_info 查询。
+ *          输出时填充完整设备信息（eid 取 server 回传的 tgtEid）。
+ * @param ssuInfoList [inout] 空输入表示批量查询；非空时包含要查询的设备eid信息，输出填充完整设备信息
  * @return 0表示成功，非0表示失败
  */
 uint32_t UbseSsuAdapterImpl::GetDevList(std::vector<UbseSsuDevInfo>& ssuInfoList)
@@ -726,14 +760,50 @@ uint32_t UbseSsuAdapterImpl::GetDevList(std::vector<UbseSsuDevInfo>& ssuInfoList
         return ret;
     }
 
-    // 允许ssuInfoList为空，此时BuildDevAddrList会从环境变量SSU_NVME_SERVER_IP_LIST读取
+    if (ssuInfoList.empty()) {
+        // 空输入：读 /etc/ssu/dev_iplist.conf 批量查询全部设备，
+        // 结果数组由 libssu 分配，用 free_all_dev_info_list_mem 释放
+        int devCount = 0;
+        DevInfoT* outDevInfoList = nullptr;
+        int acqRet = acquireAllDevInfo_(adminNqn.c_str(), &devCount, &outDevInfoList);
+        if (acqRet != 0) {
+            UBSE_LOG_ERROR << "acquire_all_dev_info failed, adminNqn=" << MaskNqn(adminNqn) << ", ret=" << acqRet;
+            return UBSE_SSU_ERROR_ACQUIRE_DEV_INFO_FAILED;
+        }
+        // devCount为负值（错误码风格返回）或count>0但列表指针缺失均视为采集失败，
+        // 避免上层拿到空列表却当采集成功（如collector误判设备全量丢失）
+        if (devCount < 0 || (devCount > 0 && outDevInfoList == nullptr)) {
+            UBSE_LOG_ERROR << "acquire_all_dev_info invalid result, adminNqn=" << MaskNqn(adminNqn)
+                           << ", devCount=" << devCount << ", listNull=" << (outDevInfoList == nullptr);
+            if (outDevInfoList != nullptr) {
+                freeAllDevInfoListMem_(outDevInfoList);
+            }
+            return UBSE_SSU_ERROR_ACQUIRE_DEV_INFO_FAILED;
+        }
+        if (devCount > 0) {
+            ssuInfoList.reserve(devCount);
+            for (int i = 0; i < devCount; ++i) {
+                UbseSsuDevInfo info;
+                UpdateDevAddrCache(outDevInfoList[i]);
+                ConvertDevInfo(outDevInfoList[i], info);
+                ssuInfoList.push_back(info);
+            }
+        }
+        // 空列表场景libssu可能未分配数组，释放前判空
+        if (outDevInfoList != nullptr) {
+            freeAllDevInfoListMem_(outDevInfoList);
+        }
+        return UBSE_OK;
+    }
+
+    // 非空输入：按输入 eid 构建 DevAddrT 列表后逐设备查询
     std::vector<DevAddrT> devList;
     ret = BuildDevAddrList(ssuInfoList, devList);
     if (ret != UBSE_OK) {
         return ret;
     }
 
-    // devInfoList大小需与devList一致（环境变量分支下可能与ssuInfoList大小不同）
+    // devInfoList大小需与devList一致（与ssuInfoList大小相同）
     std::vector<DevInfoT> devInfoList(devList.size());
     int acqRet =
         acquireDevInfo_(adminNqn.c_str(), devList.data(), static_cast<int>(devList.size()), devInfoList.data());
@@ -745,6 +815,7 @@ uint32_t UbseSsuAdapterImpl::GetDevList(std::vector<UbseSsuDevInfo>& ssuInfoList
     ssuInfoList.clear();
     for (const auto& devInfo : devInfoList) {
         UbseSsuDevInfo info;
+        UpdateDevAddrCache(devInfo);
         ConvertDevInfo(devInfo, info);
         ssuInfoList.push_back(info);
     }
@@ -757,9 +828,9 @@ uint32_t UbseSsuAdapterImpl::BuildNamespaceInfoForCreate(const UbseSsuDevNameSpa
 {
     memset_s(&nsInfo, sizeof(nsInfo), 0, sizeof(nsInfo));
 
-    // EID必须是固定长度
-    if (nameSpace.subSystem.eid.size() != EID_SIZE) {
-        UBSE_LOG_ERROR << "Invalid EID length: " << nameSpace.subSystem.eid.size() << ", expected " << EID_SIZE;
+    // EID 必须是冒号格式可视化字符串（8段4位hex，16 字节二进制的展示形式）
+    if (nameSpace.subSystem.eid.size() != EID_TEXT_LEN) {
+        UBSE_LOG_ERROR << "Invalid EID length: " << nameSpace.subSystem.eid.size() << ", expected " << EID_TEXT_LEN;
         return UBSE_ERROR_INVAL;
     }
 
@@ -779,18 +850,28 @@ uint32_t UbseSsuAdapterImpl::BuildNamespaceInfoForCreate(const UbseSsuDevNameSpa
         return UBSE_ERROR_INVAL;
     }
 
-    // 设置设备地址
+    // 设置srcEid：请求显式指定优先（格式非法拒绝），为空时本节点自动获取（mti自证）
     memset_s(&nsInfo.devAddr.srcEid.raw, EID_SIZE, 0, EID_SIZE);
-    if (GetSrcEid(nsInfo.devAddr.srcEid) != UBSE_OK) {
+    if (!FillExplicitSrcEid(nameSpace.srcEid, nsInfo.devAddr.srcEid)) {
         return UBSE_ERROR_INVAL;
     }
+    if (nameSpace.srcEid.empty()) {
+        const auto ret = GetSrcEid(nsInfo.devAddr.srcEid);
+        if (ret != UBSE_OK) {
+            // 尽力而为：获取失败保持全零由底层处理，不阻断创建流程
+            UBSE_LOG_WARN << "BuildNamespaceInfoForCreate: get srcEid failed, ret=" << ret;
+        }
+    }
     memset_s(&nsInfo.devAddr.tgtEid.raw, EID_SIZE, 0, EID_SIZE);
-    memcpy_s(nsInfo.devAddr.tgtEid.raw, EID_SIZE, nameSpace.subSystem.eid.c_str(), EID_SIZE);
-    // 按EID从环境变量SSU_NVME_SERVER_IP_LIST一次性查找IP和PORT（attach场景必需；
-    // 查不到保持nullptr/0，由底层库处理）
+    if (!HexToEid(nameSpace.subSystem.eid, nsInfo.devAddr.tgtEid.raw)) {
+        UBSE_LOG_ERROR << "Invalid EID format: " << nameSpace.subSystem.eid;
+        return UBSE_ERROR_INVAL;
+    }
+    // create 仅在 master 执行：寻址走缓存（周期采集保证命中，未命中惰性全量刷新一次）；
+    // 查不到保持空/0，由底层库处理
     memset_s(nsInfo.devAddr.devIp, DEV_IP_SIZE, 0, DEV_IP_SIZE);
     uint32_t jettyId = 0;
-    if (GetDevAddrByEid(nameSpace.subSystem.eid, nsInfo.devAddr.devIp, jettyId) == UBSE_OK) {
+    if (EnsureDevAddrFromCache(nameSpace.subSystem.eid, nsInfo.devAddr.devIp, jettyId)) {
         nsInfo.devAddr.jettyId = jettyId;
     } else {
         nsInfo.devAddr.devIp[0] = 0;
@@ -798,8 +879,12 @@ uint32_t UbseSsuAdapterImpl::BuildNamespaceInfoForCreate(const UbseSsuDevNameSpa
     }
     nsInfo.devAddr.useUb = false;
     memset_s(&nsInfo.devAddr.subNqn, SUBNQN_SIZE, 0, SUBNQN_SIZE);
-    strncpy_s(nsInfo.devAddr.subNqn, SUBNQN_SIZE, nameSpace.subSystem.subNqn.c_str(),
-              nameSpace.subSystem.subNqn.size());
+    if (strncpy_s(nsInfo.devAddr.subNqn, SUBNQN_SIZE, nameSpace.subSystem.subNqn.c_str(),
+                  nameSpace.subSystem.subNqn.size()) != EOK) {
+        UBSE_LOG_ERROR << "BuildNamespaceInfoForCreate: subNqn copy failed, len=" << nameSpace.subSystem.subNqn.size()
+                       << ", max=" << SUBNQN_SIZE - 1;
+        return UBSE_ERROR_INVAL;
+    }
 
     // 设置基础属性
     nsInfo.baseAttr.ncap = nameSpace.ncap;
@@ -819,9 +904,9 @@ uint32_t UbseSsuAdapterImpl::BuildNamespaceInfoForBasic(const UbseSsuDevNameSpac
 {
     memset_s(&nsInfo, sizeof(nsInfo), 0, sizeof(nsInfo));
 
-    // EID必须是固定长度
-    if (nameSpace.subSystem.eid.size() != EID_SIZE) {
-        UBSE_LOG_ERROR << "Invalid EID length: " << nameSpace.subSystem.eid.size() << ", expected " << EID_SIZE;
+    // EID 必须是冒号格式可视化字符串（8段4位hex，16 字节二进制的展示形式）
+    if (nameSpace.subSystem.eid.size() != EID_TEXT_LEN) {
+        UBSE_LOG_ERROR << "Invalid EID length: " << nameSpace.subSystem.eid.size() << ", expected " << EID_TEXT_LEN;
         return UBSE_ERROR_INVAL;
     }
 
@@ -831,28 +916,60 @@ uint32_t UbseSsuAdapterImpl::BuildNamespaceInfoForBasic(const UbseSsuDevNameSpac
         return UBSE_ERROR_INVAL;
     }
 
-    // 设置设备地址
+    // 设置srcEid：请求显式指定优先（格式非法拒绝），为空时本节点自动获取（mti自证）
     memset_s(&nsInfo.devAddr.srcEid.raw, EID_SIZE, 0, EID_SIZE);
-    if (GetSrcEid(nsInfo.devAddr.srcEid) != UBSE_OK) {
+    if (!FillExplicitSrcEid(nameSpace.srcEid, nsInfo.devAddr.srcEid)) {
         return UBSE_ERROR_INVAL;
     }
+    if (nameSpace.srcEid.empty()) {
+        const auto ret = GetSrcEid(nsInfo.devAddr.srcEid);
+        if (ret != UBSE_OK) {
+            // 尽力而为：获取失败保持全零由底层处理，不阻断attach/detach主流程
+            UBSE_LOG_WARN << "BuildNamespaceInfoForBasic: get srcEid failed, ret=" << ret;
+        }
+    }
     memset_s(&nsInfo.devAddr.tgtEid.raw, EID_SIZE, 0, EID_SIZE);
-    memcpy_s(nsInfo.devAddr.tgtEid.raw, EID_SIZE, nameSpace.subSystem.eid.c_str(), EID_SIZE);
-    // 按EID从环境变量SSU_NVME_SERVER_IP_LIST一次性查找IP和PORT（attach场景必需；
-    // 查不到保持空字符串/0，由底层库处理）
+    if (!HexToEid(nameSpace.subSystem.eid, nsInfo.devAddr.tgtEid.raw)) {
+        UBSE_LOG_ERROR << "Invalid EID format: " << nameSpace.subSystem.eid;
+        return UBSE_ERROR_INVAL;
+    }
+    // 寻址优先级：上层显式携带（master 经 verify 回传 devIp+jettyId，agent 无需本地缓存/env）
+    // > 缓存寻址（未命中惰性全量刷新）；均未命中保持nullptr/0，由底层库处理
     memset_s(nsInfo.devAddr.devIp, DEV_IP_SIZE, 0, DEV_IP_SIZE);
     uint32_t jettyId = 0;
-    if (GetDevAddrByEid(nameSpace.subSystem.eid, nsInfo.devAddr.devIp, jettyId) == UBSE_OK) {
+    const bool hasExplicitDevIp = !nameSpace.subSystem.devIp.empty();
+    const bool hasExplicitJettyId = nameSpace.subSystem.jettyId != 0;
+    if (hasExplicitDevIp != hasExplicitJettyId) {
+        // 显式地址不完整（devIp与jettyId必须成对）时整体丢弃并回退缓存，此处留痕便于定位
+        UBSE_LOG_WARN << "BuildNamespaceInfoForBasic: incomplete explicit dev addr, devIp empty=" << !hasExplicitDevIp
+                      << ", jettyId=" << nameSpace.subSystem.jettyId << ", fallback to local cache";
+    }
+    if (hasExplicitDevIp && hasExplicitJettyId) {
+        if (strncpy_s(nsInfo.devAddr.devIp, DEV_IP_SIZE, nameSpace.subSystem.devIp.c_str(),
+                      nameSpace.subSystem.devIp.size()) != EOK) {
+            UBSE_LOG_ERROR << "BuildNamespaceInfoForBasic: devIp copy failed, len=" << nameSpace.subSystem.devIp.size()
+                           << ", max=" << DEV_IP_SIZE - 1;
+            return UBSE_ERROR_INVAL;
+        }
+        nsInfo.devAddr.jettyId = nameSpace.subSystem.jettyId;
+    } else if (EnsureDevAddrFromCache(nameSpace.subSystem.eid, nsInfo.devAddr.devIp, jettyId)) {
         nsInfo.devAddr.jettyId = jettyId;
     } else {
+        // 显式地址与缓存均未命中：地址留空交底层库处理（detach可仅凭subNqn定位本地设备），此处留痕便于定位
+        UBSE_LOG_WARN << "BuildNamespaceInfoForBasic: no explicit or cached dev addr, eid=" << nameSpace.subSystem.eid
+                      << ", devIp/jettyId left empty for underlying library";
         nsInfo.devAddr.devIp[0] = 0;
         nsInfo.devAddr.jettyId = 0;
     }
     nsInfo.devAddr.useUb = false;
     // subNqn在attach/detach场景必需：attach用其执行nvme connect，detach用其查找本地nvme设备
     memset_s(&nsInfo.devAddr.subNqn, SUBNQN_SIZE, 0, SUBNQN_SIZE);
-    strncpy_s(nsInfo.devAddr.subNqn, SUBNQN_SIZE, nameSpace.subSystem.subNqn.c_str(),
-              nameSpace.subSystem.subNqn.size());
+    if (strncpy_s(nsInfo.devAddr.subNqn, SUBNQN_SIZE, nameSpace.subSystem.subNqn.c_str(),
+                  nameSpace.subSystem.subNqn.size()) != EOK) {
+        UBSE_LOG_ERROR << "BuildNamespaceInfoForBasic: subNqn copy failed, len=" << nameSpace.subSystem.subNqn.size()
+                       << ", max=" << SUBNQN_SIZE - 1;
+        return UBSE_ERROR_INVAL;
+    }
 
     // 设置namespaceId
     nsInfo.namespaceId = nameSpace.namespaceId;
@@ -1289,6 +1406,16 @@ uint32_t UbseSsuAdapterImpl::CreateStripedBlockDevice(const std::string& deviceN
     const char* md_level_str = "raid0";
     if (options.raidLevel == UbseSsuRaidLevel::RAID5) {
         md_level_str = "raid5";
+        // 内核 raid5_run() 要求 chunk 为 PAGE_SIZE 的整数倍且为 2 的幂，否则 RUN_ARRAY 返回 EINVAL。
+        // 例如 64K 页环境下 4K/16K/32K chunk 无法创建 RAID5，提前拦截以返回明确错误。
+        const uint64_t chunkBytes = static_cast<uint64_t>(options.chunkSize) * 1024;
+        const long pageSize = sysconf(_SC_PAGESIZE);
+        if (chunkBytes != 0 && pageSize > 0 &&
+            ((chunkBytes % static_cast<uint64_t>(pageSize)) != 0 || (chunkBytes & (chunkBytes - 1)) != 0)) {
+            UBSE_LOG_ERROR << "Invalid RAID5 chunk size " << options.chunkSize
+                           << "KB, must be a power of 2 and a multiple of page size " << pageSize;
+            return UBSE_ERR_INVALID_ARG;
+        }
     }
 
     std::string mdPath = "/dev/md/" + deviceName;

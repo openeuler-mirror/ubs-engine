@@ -55,18 +55,20 @@ public:
      * 返回当前进程中唯一的 UbseSsuAdapter 实例引用。
      * 实际类型由具体实现决定，通常在初始化阶段通过工厂方法注册。
      */
-    static UbseSsuAdapterInterface &GetInstance();
+    static UbseSsuAdapterInterface& GetInstance();
 
     /*
      * 获取 SSU 物理设备信息列表
-     * 只有Master节点可以调用此接口
+     * 全量扫描（空输入）仅由 Master 节点的 collector 周期调用；
+     * 非主节点执行 NS 操作需要寻址时，适配器内部会触发一次性全量查询填充寻址缓存，
+     * 不维护设备扫描状态。
      *
      * 扫描系统中所有 NVMe SSD 设备，返回指定 eid 列表对应的设备详细信息。
      *
      * @param ssuInfoList [inout] 输入SSU物理设备的eid信息，返回的设备信息列表，含控制器、NS、容量等
      * @return 0 成功，非零失败
      */
-    virtual uint32_t GetDevList(std::vector<UbseSsuDevInfo> &ssuInfoList) = 0;
+    virtual uint32_t GetDevList(std::vector<UbseSsuDevInfo>& ssuInfoList) = 0;
 
     /*
      * 在指定 SSU 设备上创建命名空间
@@ -83,7 +85,7 @@ public:
      * @param nameSpace  [inout] eid，guid，nsze，ncap，nsOptions，customData必填，返回的namespaceId等信息
      * @return 0 成功，非零失败
      */
-    virtual uint32_t CreateDevNameSpace(UbseSsuDevNameSpace &nameSpace) = 0;
+    virtual uint32_t CreateDevNameSpace(UbseSsuDevNameSpace& nameSpace) = 0;
 
     /*
      * 删除指定 SSU 设备上的命名空间
@@ -100,7 +102,7 @@ public:
      * @param nameSpace  要删除的命名空间信息，guid 用于防误删验证
      * @return 0 成功，非零失败
      */
-    virtual uint32_t DeleteDevNameSpace(const UbseSsuDevNameSpace &nameSpace) = 0;
+    virtual uint32_t DeleteDevNameSpace(const UbseSsuDevNameSpace& nameSpace) = 0;
 
     /*
      * 将namespace attach到host节点，由host节点调用，执行后，host节点会生成nvme设备
@@ -115,7 +117,7 @@ public:
      * @param nameSpace  要挂载的命名空间信息，guid 用于验证
      * @return 0 成功，非零失败
      */
-    virtual uint32_t AttachDevNameSpace(const std::string &hostNqn, const UbseSsuDevNameSpace &nameSpace) = 0;
+    virtual uint32_t AttachDevNameSpace(const std::string& hostNqn, const UbseSsuDevNameSpace& nameSpace) = 0;
 
     /*
      * 将namespace 从host节点detach，由host节点调用，执行后，host节点会删除nvme设备
@@ -128,7 +130,7 @@ public:
      * @param nameSpace  要detach的命名空间信息
      * @return 0 成功，非零失败
      */
-    virtual uint32_t DetachDevNameSpace(const std::string &hostNqn, const UbseSsuDevNameSpace &nameSpace) = 0;
+    virtual uint32_t DetachDevNameSpace(const std::string& hostNqn, const UbseSsuDevNameSpace& nameSpace) = 0;
 
     /*
      * 将 Host 添加到命名空间的允许主机列表
@@ -145,8 +147,7 @@ public:
      * @param hostNqn    被授权主机的 NVMe Qualified Name
      * @return 0 成功，非零失败
      */
-    virtual uint32_t AddNameSpaceAllowHost(const UbseSsuDevNameSpace &nameSpace,
-                                           const std::string &hostNqn) = 0;
+    virtual uint32_t AddNameSpaceAllowHost(const UbseSsuDevNameSpace& nameSpace, const std::string& hostNqn) = 0;
 
     /*
      * 将 Host 从命名空间的允许主机列表中移除
@@ -163,8 +164,7 @@ public:
      * @param hostNqn    被撤销权限主机的 NVMe Qualified Name
      * @return 0 成功，非零失败
      */
-    virtual uint32_t RemoveNameSpaceAllowHost(const UbseSsuDevNameSpace &nameSpace,
-                                              const std::string &hostNqn) = 0;
+    virtual uint32_t RemoveNameSpaceAllowHost(const UbseSsuDevNameSpace& nameSpace, const std::string& hostNqn) = 0;
 
     /*
      * 查询命名空间的允许主机列表
@@ -177,8 +177,8 @@ public:
      * @param allowHostList [out] 返回已授权的 Host NQN 列表
      * @return 0 成功，非零失败
      */
-    virtual uint32_t GetNameSpaceAllowHostList(const UbseSsuDevNameSpace &nameSpace,
-                                               std::vector<std::string> &allowHostList) = 0;
+    virtual uint32_t GetNameSpaceAllowHostList(const UbseSsuDevNameSpace& nameSpace,
+                                               std::vector<std::string>& allowHostList) = 0;
 
     /*
      * 创建块设备
@@ -201,8 +201,8 @@ public:
      * @param devicePath   [out] 返回创建的块设备路径（如 /dev/md/ubse-pool-0）
      * @return 0 成功，非零失败
      */
-    virtual uint32_t CreateBlockDevice(const std::string &deviceName, const std::vector<std::string> &devicePathList,
-                                       const UbseCreateBlockDeviceOptions &options, std::string &devicePath) = 0;
+    virtual uint32_t CreateBlockDevice(const std::string& deviceName, const std::vector<std::string>& devicePathList,
+                                       const UbseCreateBlockDeviceOptions& options, std::string& devicePath) = 0;
 
     /*
      * 探测聚合块设备元数据是否残留在硬件上
@@ -225,8 +225,7 @@ public:
      *     仅探测对应类型的元数据，避免对另一种编址类型执行不必要的全盘扫描命令
      * @return 1 元数据残留（可走 Assemble 重挂）；0 无残留（需走 Create）；-1 探测失败（调用方应中止）
      */
-    virtual int ProbeBlockDevice(const std::string &deviceName,
-                                 UbseSsuAddressingType addressingType) = 0;
+    virtual int ProbeBlockDevice(const std::string& deviceName, UbseSsuAddressingType addressingType) = 0;
 
     /*
      * 重组已有元数据的聚合块设备（不破坏元数据）
@@ -252,10 +251,8 @@ public:
      * @param devicePath [out] 返回重组后的块设备路径（如 /dev/md/ubse-pool-0）
      * @return 0 成功，非零失败（具体见 UBSE_SSU_ERROR_BLOCK_DEVICE_ASSEMBLE_FAILED 等）
      */
-    virtual uint32_t AssembleBlockDevice(const std::string &deviceName,
-                                         const std::vector<std::string> &devicePathList,
-                                         std::string &devicePath,
-                                         UbseSsuAddressingType addressingType) = 0;
+    virtual uint32_t AssembleBlockDevice(const std::string& deviceName, const std::vector<std::string>& devicePathList,
+                                         std::string& devicePath, UbseSsuAddressingType addressingType) = 0;
 
     /*
      * 停止聚合块设备运行态（保留元数据）
@@ -276,7 +273,7 @@ public:
      * @param deviceName 要停止的块设备名
      * @return 0 成功，非零失败
      */
-    virtual uint32_t StopBlockDevice(const std::string &deviceName) = 0;
+    virtual uint32_t StopBlockDevice(const std::string& deviceName) = 0;
 
     /*
      * 删除块设备
@@ -289,7 +286,7 @@ public:
      * @param deviceName 要删除的块设备名
      * @return 0 成功，非零失败
      */
-    virtual uint32_t DeleteBlockDevice(const std::string &deviceName) = 0;
+    virtual uint32_t DeleteBlockDevice(const std::string& deviceName) = 0;
 };
 
 } // namespace ubse::adapter_plugins::ssu::def
