@@ -23,6 +23,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "ubse_error.h"
@@ -176,7 +177,8 @@ struct SocketViewStorage {
     UbseSchedExtSocketView view{};
 };
 
-// 返回 false 表示调度缓存中缺少该 socket 数据: 过滤器保持候选不变, 评分器视为评分失败
+// 返回 false 表示调度缓存中缺少该 socket 数据: 三处使用点统一按"跳过该 socket 的扩展评估"处理,
+// 不因单个 socket 缓存缺失而否决整次调度请求
 bool BuildSocketView(const SchedulerNodeManager& nodeInfo, const NodeId& nodeId, SocketId socketId,
                      SocketViewStorage& storage)
 {
@@ -232,48 +234,59 @@ bool BuildSocketView(const SchedulerNodeManager& nodeInfo, const NodeId& nodeId,
     return true;
 }
 
-// 返回 true 表示保留; active 已置 false(插件已注销)时按保留处理
-bool InvokeFilter(const std::shared_ptr<sched_ext::ExtFilterEntry>& entry, const UbseSchedExtRequestView& request,
-                  const UbseSchedExtSocketView& socket, std::string& reason)
+// 回调执行结果: kRan=已执行, kInactive=条目已注销(active=false), kFailed=回调返回失败
+enum class ExtInvokeResult
+{
+    kRan,
+    kInactive,
+    kFailed
+};
+
+// 返回 kRan 表示保留; active 已置 false(插件注销竞态窗口)时返回 kInactive, 按保留处理
+ExtInvokeResult InvokeFilter(const std::shared_ptr<sched_ext::ExtFilterEntry>& entry,
+                             const UbseSchedExtRequestView& request, const UbseSchedExtSocketView& socket,
+                             std::string& reason)
 {
     std::shared_lock<std::shared_mutex> callLock(entry->callMutex);
-    if (!entry->active) {
-        return true;
+    if (!entry->active.load()) {
+        return ExtInvokeResult::kInactive;
     }
     std::array<char, UBSE_SCHED_EXT_REASON_MAX> buf{};
     int ret = entry->fn(entry->ctx, &request, &socket, buf.data(), buf.size());
     // 插件回调契约未强制 NUL 终止, 按有界长度读取避免越界
     reason.assign(buf.data(), strnlen(buf.data(), buf.size()));
-    return ret == 0;
+    return ret == 0 ? ExtInvokeResult::kRan : ExtInvokeResult::kFailed;
 }
 
-bool InvokeScore(const std::shared_ptr<sched_ext::ExtScoreEntry>& entry, const UbseSchedExtRequestView& request,
-                 const UbseSchedExtSocketView& socket, double& cost, std::string& reason)
+// 返回 kRan 表示已写入 cost; kInactive(插件注销竞态窗口)时调用方应跳过该评分器, 不得把初值当最优
+ExtInvokeResult InvokeScore(const std::shared_ptr<sched_ext::ExtScoreEntry>& entry,
+                            const UbseSchedExtRequestView& request, const UbseSchedExtSocketView& socket, double& cost,
+                            std::string& reason)
 {
     std::shared_lock<std::shared_mutex> callLock(entry->callMutex);
-    if (!entry->active) {
-        return true;
+    if (!entry->active.load()) {
+        return ExtInvokeResult::kInactive;
     }
     std::array<char, UBSE_SCHED_EXT_REASON_MAX> buf{};
     int ret = entry->fn(entry->ctx, &request, &socket, &cost, buf.data(), buf.size());
     // 插件回调契约未强制 NUL 终止, 按有界长度读取避免越界
     reason.assign(buf.data(), strnlen(buf.data(), buf.size()));
-    return ret == 0;
+    return ret == 0 ? ExtInvokeResult::kRan : ExtInvokeResult::kFailed;
 }
 
-bool InvokeNumaScore(const std::shared_ptr<sched_ext::ExtNumaScoreEntry>& entry, const UbseSchedExtRequestView& request,
-                     const UbseSchedExtSocketView& socket, const UbseSchedExtNumaView& numa, double& cost,
-                     std::string& reason)
+ExtInvokeResult InvokeNumaScore(const std::shared_ptr<sched_ext::ExtNumaScoreEntry>& entry,
+                                const UbseSchedExtRequestView& request, const UbseSchedExtSocketView& socket,
+                                const UbseSchedExtNumaView& numa, double& cost, std::string& reason)
 {
     std::shared_lock<std::shared_mutex> callLock(entry->callMutex);
-    if (!entry->active) {
-        return true;
+    if (!entry->active.load()) {
+        return ExtInvokeResult::kInactive;
     }
     std::array<char, UBSE_SCHED_EXT_REASON_MAX> buf{};
     int ret = entry->fn(entry->ctx, &request, &socket, &numa, &cost, buf.data(), buf.size());
     // 插件回调契约未强制 NUL 终止, 按有界长度读取避免越界
     reason.assign(buf.data(), strnlen(buf.data(), buf.size()));
-    return ret == 0;
+    return ret == 0 ? ExtInvokeResult::kRan : ExtInvokeResult::kFailed;
 }
 
 class ExtSchedulerFilter : public SchedulerFilter {
@@ -296,13 +309,15 @@ public:
             for (const auto& socket : node.socketInfos) {
                 SocketViewStorage storage;
                 if (!BuildSocketView(nodeInfo, node.nodeId, socket.socketId, storage)) {
+                    RecordWarning("ext filter '" + name_ + "' missing socket cache, keep candidate nodeId=" +
+                                  node.nodeId + ", socketId=" + std::to_string(socket.socketId));
                     kept.push_back(socket);
                     continue;
                 }
                 std::string reason;
                 bool keep = false;
                 try {
-                    keep = InvokeFilter(entry, requestView, storage.view, reason);
+                    keep = InvokeFilter(entry, requestView, storage.view, reason) != ExtInvokeResult::kFailed;
                 } catch (const std::exception& e) {
                     RecordError("ext filter '" + name_ + "' exception: " + e.what());
                     return UBSE_SCHEDULER_ERROR_INVAL;
@@ -355,15 +370,16 @@ public:
                 }
                 SocketViewStorage storage;
                 if (!BuildSocketView(nodeInfo, node.nodeId, socket.socketId, storage)) {
-                    RecordError("ext score '" + name_ + "' missing socket cache, nodeId=" + node.nodeId +
-                                ", socketId=" + std::to_string(socket.socketId));
-                    return UBSE_ERROR;
+                    RecordWarning("ext score '" + name_ + "' missing socket cache, skip nodeId=" + node.nodeId +
+                                  ", socketId=" + std::to_string(socket.socketId));
+                    ++idx;
+                    continue;
                 }
                 double cost = 0.0;
                 std::string reason;
-                bool ok = false;
+                ExtInvokeResult result = ExtInvokeResult::kInactive;
                 try {
-                    ok = InvokeScore(entry, requestView, storage.view, cost, reason);
+                    result = InvokeScore(entry, requestView, storage.view, cost, reason);
                 } catch (const std::exception& e) {
                     RecordError("ext score '" + name_ + "' exception: " + e.what());
                     return UBSE_ERROR;
@@ -371,7 +387,12 @@ public:
                     RecordError("ext score '" + name_ + "' unknown exception");
                     return UBSE_ERROR;
                 }
-                if (!ok) {
+                if (result == ExtInvokeResult::kInactive) {
+                    // 注销竞态窗口: 跳过该评分器, 不得把 cost 初值当"最优"写入
+                    ++idx;
+                    continue;
+                }
+                if (result == ExtInvokeResult::kFailed) {
                     RecordError("ext score '" + name_ + "' failed" + (reason.empty() ? "" : ": " + reason));
                     return UBSE_ERROR;
                 }
@@ -379,7 +400,11 @@ public:
                     RecordError("ext score '" + name_ + "' non-finite cost: " + std::to_string(cost));
                     return UBSE_ERROR;
                 }
-                scores[idx] = cost;
+                if (cost < 0.0 || cost > 1.0) {
+                    UBSE_LOG_WARN << "ext score '" << name_ << "' cost out of [0,1]: " << cost << ", clamped to "
+                                  << std::clamp(cost, 0.0, 1.0);
+                }
+                scores[idx] = std::clamp(cost, 0.0, 1.0);
                 RecordScore(node.nodeId,
                             "socket=" + std::to_string(socket.socketId) + ", cost=" + std::to_string(cost));
                 ++idx;
@@ -436,6 +461,11 @@ double GetExtScoreWeight(const std::string& name)
     return (entry != nullptr) ? entry->defaultWeight : 0.0;
 }
 
+bool IsExtNumaScoreRegistered(const std::string& name)
+{
+    return sched_ext::SchedExtRegistry::GetInstance().FindNumaScore(name) != nullptr;
+}
+
 ExtNumaSortResult SortNumasByExtScore(const SchedulerNodeManager& nodeInfo, const NodeId& nodeId, SocketId socketId,
                                       const SchedulerRequest& request, std::vector<SchedulerNumaInfo*>& numaList)
 {
@@ -445,13 +475,20 @@ ExtNumaSortResult SortNumasByExtScore(const SchedulerNodeManager& nodeInfo, cons
     }
     SocketViewStorage storage;
     if (!BuildSocketView(nodeInfo, nodeId, socketId, storage)) {
+        UBSE_LOG_WARN << "ext numa score missing socket cache, skip nodeId=" << nodeId << ", socketId=" << socketId;
         return ExtNumaSortResult::kNone;
     }
     RequestViewStorage requestStorage;
     const auto requestView = MakeRequestView(request, requestStorage);
     // numaId -> 加权总代价; 未评分的 NUMA 视为代价无穷大排最后
     std::unordered_map<uint32_t, double> totalCost;
+    // 同名评分器只执行一次, 避免重复累加 defaultWeight 导致权重翻倍
+    std::unordered_set<std::string> seenNames;
     for (const auto& name : *namesOpt) {
+        if (!seenNames.insert(name).second) {
+            UBSE_LOG_WARN << "ext numa score '" << name << "' duplicated in extraNumaScoreNames, skipped";
+            continue;
+        }
         auto entry = sched_ext::SchedExtRegistry::GetInstance().FindNumaScore(name);
         if (entry == nullptr) {
             UBSE_LOG_WARN << "ext numa score '" << name << "' not registered, skipped";
@@ -461,9 +498,9 @@ ExtNumaSortResult SortNumasByExtScore(const SchedulerNodeManager& nodeInfo, cons
             const auto& numaView = storage.view.numas[i];
             double cost = 0.0;
             std::string reason;
-            bool ok = false;
+            ExtInvokeResult result = ExtInvokeResult::kInactive;
             try {
-                ok = InvokeNumaScore(entry, requestView, storage.view, numaView, cost, reason);
+                result = InvokeNumaScore(entry, requestView, storage.view, numaView, cost, reason);
             } catch (const std::exception& e) {
                 UBSE_LOG_ERROR << "ext numa score '" << name << "' exception: " << e.what();
                 return ExtNumaSortResult::kError;
@@ -471,7 +508,11 @@ ExtNumaSortResult SortNumasByExtScore(const SchedulerNodeManager& nodeInfo, cons
                 UBSE_LOG_ERROR << "ext numa score '" << name << "' unknown exception";
                 return ExtNumaSortResult::kError;
             }
-            if (!ok) {
+            if (result == ExtInvokeResult::kInactive) {
+                // 注销竞态窗口: 该 NUMA 不计入本评分器代价
+                continue;
+            }
+            if (result == ExtInvokeResult::kFailed) {
                 UBSE_LOG_ERROR << "ext numa score '" << name << "' failed" << (reason.empty() ? "" : ": " + reason);
                 return ExtNumaSortResult::kError;
             }
@@ -480,7 +521,11 @@ ExtNumaSortResult SortNumasByExtScore(const SchedulerNodeManager& nodeInfo, cons
                                << ", defaultWeight=" << entry->defaultWeight;
                 return ExtNumaSortResult::kError;
             }
-            totalCost[numaView.numaId] += entry->defaultWeight * cost;
+            if (cost < 0.0 || cost > 1.0) {
+                UBSE_LOG_WARN << "ext numa score '" << name << "' cost out of [0,1]: " << cost << ", clamped to "
+                              << std::clamp(cost, 0.0, 1.0);
+            }
+            totalCost[numaView.numaId] += entry->defaultWeight * std::clamp(cost, 0.0, 1.0);
         }
     }
     if (totalCost.empty()) {

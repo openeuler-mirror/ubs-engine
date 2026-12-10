@@ -57,6 +57,8 @@ bool UbseIpAddrDe(serial::UbseDeSerialization& in, UbseIpAddr& addr)
     return in.Check();
 }
 
+// 节点信息报文逐 NUMA 记录尾部新增 extMetrics(模块扩展指标)为结构性变更, 无版本门控,
+// 旧 reader 会错位解析后续 NUMA; 要求全集群同版本切换, 不支持新老混跑(见 UbseNumaInfoSer)。
 void UbseNumaInfoSer(serial::UbseSerialization& out, const UbseNumaInfo& info)
 {
     UbseNumaLocationSer(out, info.location);

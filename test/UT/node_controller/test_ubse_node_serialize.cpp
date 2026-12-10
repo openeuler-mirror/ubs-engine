@@ -64,6 +64,7 @@ TEST_F(TestUbseNodeSerialize, Serialize)
     numaInfo.nr_hugepages_2M = 50;
     numaInfo.free_hugepages_2M = 50;
     numaInfo.hugepage_pool_bytes = 100ULL * 1024 * 1024;
+    numaInfo.extMetrics[0x1234] = "ext-metric-payload";
     nodeInfo.numaInfos = {{numaLocation, numaInfo}};
 
     UbseNodeInfoSerialize serializer{};
@@ -104,5 +105,6 @@ TEST_F(TestUbseNodeSerialize, Serialize)
     EXPECT_EQ(50, result.numaInfos[numaLocation].nr_hugepages_2M);
     EXPECT_EQ(50, result.numaInfos[numaLocation].free_hugepages_2M);
     EXPECT_EQ(100ULL * 1024 * 1024, result.numaInfos[numaLocation].hugepage_pool_bytes);
+    EXPECT_EQ("ext-metric-payload", result.numaInfos[numaLocation].extMetrics[0x1234]);
 }
 } // namespace ubse::node_controller::ut

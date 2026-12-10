@@ -26,6 +26,7 @@ extern "C" {
 #define UBSE_SCHED_EXT_NAME_CONFLICT 2
 #define UBSE_SCHED_EXT_NOT_SUPPORTED 3
 
+/* 扩展名缓冲区上限(含 '\0'); 合法名最长 63 字符, 校验为长度 >= 64 即拒绝 */
 #define UBSE_SCHED_EXT_NAME_MAX 64
 #define UBSE_SCHED_EXT_REASON_MAX 256
 /* 单个插件指标载荷上限: 随节点信息按 2 秒周期上报, 过大会放大广播开销 */
@@ -41,10 +42,10 @@ typedef struct UbseSchedExtNumaMetric {
 /* 回调视角的 NUMA 只读视图, 由 ubse 在回调期间构造并持有, 回调返回后失效 */
 typedef struct UbseSchedExtNumaView {
     uint32_t numaId;
-    uint64_t memTotal;                     /* 可借出内存总量, 单位 byte */
-    uint64_t memUsed;                      /* 已使用量, 单位 byte */
-    uint64_t memFree;                      /* 可借出空闲量, 单位 byte */
-    uint64_t memLent;                      /* 已借出量, 单位 byte */
+    uint64_t memTotal; /* 本 NUMA 可借出内存总量(allocator 池容量, 按 pmd 映射比例折算), 单位 byte */
+    uint64_t memUsed;  /* 已使用量, 单位 byte */
+    uint64_t memFree;  /* 可借出空闲量, 单位 byte */
+    uint64_t memLent;  /* 已借出量, 单位 byte */
     uint64_t memShared;                    /* 共享借出量, 单位 byte */
     const UbseSchedExtNumaMetric* metrics; /* 本 NUMA 上报的插件指标数组 */
     size_t metricCount;
@@ -111,15 +112,15 @@ typedef int (*UbseSchedExtFilterFn)(void* ctx, const UbseSchedExtRequestView* re
                                     const UbseSchedExtSocketView* socket, char* reason, size_t reasonLen);
 
 /*
- * 自定义评分器回调: 返回 0 且写入 cost(越小越优); 返回非 0 表示评分失败, 调度请求失败。
- * 权重取注册时传入的 defaultWeight。
+ * 自定义评分器回调: 返回 0 且写入 cost(越小越优, 须归一化到 [0,1], 越界会被 clamp 并告警);
+ * 返回非 0 表示评分失败, 调度请求失败。权重取注册时传入的 defaultWeight。
  */
 typedef int (*UbseSchedExtScoreFn)(void* ctx, const UbseSchedExtRequestView* request,
                                    const UbseSchedExtSocketView* socket, double* cost, char* reason, size_t reasonLen);
 
 /*
- * 自定义 NUMA 评分器回调: 按单个 NUMA 视图评分, 返回 0 且写入 cost(越小越优);
- * 返回非 0 表示评分失败, 调度请求失败。用于影响 socket 内 NUMA 的选择顺序,
+ * 自定义 NUMA 评分器回调: 按单个 NUMA 视图评分, 返回 0 且写入 cost(越小越优, 须归一化到 [0,1],
+ * 越界会被 clamp 并告警); 返回非 0 表示评分失败, 调度请求失败。用于影响 socket 内 NUMA 的选择顺序,
  * 权重取注册时传入的 defaultWeight, numa 视图的 metrics 为插件自身上报的数据。
  */
 typedef int (*UbseSchedExtNumaScoreFn)(void* ctx, const UbseSchedExtRequestView* request,
@@ -139,6 +140,8 @@ typedef struct UbseSchedExtLenderNumaInput {
  * 通用 NUMA 指标提供者: 将插件自定义编码的载荷写入 buf 并返回写入长度(不得超过 bufLen),
  * 随节点信息上报后由调度扩展回调通过 NumaView.metrics 按 moduleCode 读取;
  * 返回 0 表示本 NUMA 无该指标。buf 容量为 UBSE_SCHED_EXT_METRIC_MAX_BYTES。
+ * 数据分级提示: 载荷随节点信息上报到主节点并广播到集群其他节点, 属全集群可见面,
+ * 只应编码数值/度量等非敏感数据, 不得放入进程名、路径、身份标识等敏感信息。
  */
 typedef uint32_t (*UbseSchedExtNumaPayloadFn)(void* ctx, const UbseSchedExtLenderNumaInput* numa, char* buf,
                                               size_t bufLen);
@@ -150,11 +153,17 @@ typedef uint32_t (*UbseSchedExtNumaPayloadFn)(void* ctx, const UbseSchedExtLende
  * 过滤器/评分器/NUMA 评分器需由请求方通过 UbseMemNumaCreateOpt.extraFilterNames/
  * extraScoreNames/extraNumaScoreNames opt-in 后才参与对应请求; NUMA 评分器在
  * 请求 opt-in 后影响已选 socket 内各 NUMA 的选择顺序。指标提供者的载荷在本节点
- * 逐 NUMA 采集时以 moduleCode 为键写入节点信息 extMetrics, 随节点信息上报主节点,
- * ubse 只透传不解释, 由插件自己的过滤器/评分器读回使用; 注册后即生效, 无需请求 opt-in。
+ * 逐 NUMA 采集时以 moduleCode 为键写入节点信息 extMetrics, 随节点信息上报主节点并广播到
+ * 集群其他节点(全集群可见面), ubse 只透传不解释, 由插件自己的过滤器/评分器读回使用;
+ * 注册后即生效, 无需请求 opt-in。
  * 回调的 request 视图携带决策相关全量请求参数(params 数组, 扁平编码见 UbseSchedExtParam),
  * 插件可按 key 读取, 例如 affinitySocketId/samePlanePrefer/lenderInfos/linkInfo/schedulerMode 等。
- * 回调在 ubse 调度/采集线程执行, 不得在回调内再次调用注册/注销接口。
+ * 回调在 ubse 调度/采集线程执行, 回调契约(违反会导致调度/采集停摆或错误):
+ *   1. 回调必须非阻塞、快速返回; 框架无超时保护, 一次卡死即拖停调度与节点状态处理;
+ *   2. 过滤器/评分器/NUMA 评分器与指标提供者可能被调度线程与采集线程并发调用,
+ *      ctx 指向的插件数据需插件自行加锁;
+ *   3. 禁止在回调内调用任何 ubse 借用/调度/注册/注销/查询集群状态接口; 调度入口已做
+ *      重入保护(重入返回错误而非死锁), 但插件不应依赖该保护。
  */
 uint32_t UbseSchedExtRegisterFilter(uint16_t moduleCode, const char* name, UbseSchedExtFilterFn fn, void* ctx);
 uint32_t UbseSchedExtRegisterScore(uint16_t moduleCode, const char* name, double defaultWeight, UbseSchedExtScoreFn fn,

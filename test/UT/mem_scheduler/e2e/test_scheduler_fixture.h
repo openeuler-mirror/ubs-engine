@@ -13,10 +13,18 @@
 #define TEST_SCHEDULER_FIXTURE_H
 
 #include <gtest/gtest.h>
+#include <cstdint>
 
 #include "test_scheduler_mock_data.h"
 
 namespace ubse::mem::scheduler::ut {
+
+// 测试专用插件模块码: 用例注册后必须清理, 否则 SchedExtRegistry 进程级单例泄漏,
+// 后续用例同名注册 NAME_CONFLICT 形成级联失败(ASSERT 中途失败也不泄漏)
+inline constexpr uint16_t kExtNumaScoreModuleCode = 0x7001;
+inline constexpr uint16_t kExtParamModuleCode = 0x7002;
+inline constexpr uint16_t kPressureModuleCode = 0x7003;
+inline constexpr uint16_t kExtFilterModuleCode = 0x7004;
 
 class TestSchedulerEndToEnd : public testing::Test {
 protected:

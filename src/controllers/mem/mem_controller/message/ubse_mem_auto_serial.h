@@ -219,6 +219,9 @@ UBSE_SERIALIZE(::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq, ::ubse::adapter
                &::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::candidateNodeList,
                &::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::owner)
 
+// 节点信息报文(UbseNumaInfo 新增 extMetrics)与本借用请求新增 extra*Names 字段均为结构性变更,
+// 无版本门控且反序列化严格 Check(): 新老版本混跑会导致对方解析错位/失败。与节点信息一样要求
+// 全集群同版本切换(停集群再升级), 不支持滚动升级。
 UBSE_SERIALIZE(::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq, ::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq,
                &::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq::srcSocket,
                &::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq::srcNuma,

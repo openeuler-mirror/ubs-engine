@@ -529,7 +529,9 @@ UbseResult CollectSingleNumaInfo(UbseNumaInfo& info, const std::string& nodeId, 
     return UBSE_OK;
 }
 
-// 逐 NUMA 采集插件指标(通用透传, 核心不解释含义)
+// 逐 NUMA 采集插件指标(通用透传, 核心不解释含义)。
+// 权限隔离是有意的: 本函数在 CollectNumaInfo 返回后执行, 不在其 CAP_DAC_OVERRIDE 提权作用域内,
+// 插件提供者无特权读受限文件; 需要提权数据的插件应自行获取, 框架不代行提权
 UbseResult CollectNumaExtMetrics(UbseNodeInfo& ubseNodeInfo, const std::string& nodeId)
 {
     uint64_t nodeTotalKb = 0;

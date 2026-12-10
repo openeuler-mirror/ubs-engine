@@ -37,6 +37,11 @@ uint32_t SchedExtRegistry::RegisterFilter(uint16_t moduleCode, const std::string
         return UBSE_SCHED_EXT_INVALID_ARG;
     }
     std::unique_lock<std::shared_mutex> lock(mutex_);
+    if (reservedFilterNames_.find(name) != reservedFilterNames_.end()) {
+        UBSE_LOG_ERROR << "[sched_ext] filter name reserved by builtin, rejected, name=" << name
+                       << ", moduleCode=" << moduleCode;
+        return UBSE_SCHED_EXT_NAME_CONFLICT;
+    }
     if (filters_.find(name) != filters_.end()) {
         UBSE_LOG_WARN << "[sched_ext] filter name conflict, name=" << name << ", moduleCode=" << moduleCode;
         return UBSE_SCHED_EXT_NAME_CONFLICT;
@@ -58,6 +63,11 @@ uint32_t SchedExtRegistry::RegisterScore(uint16_t moduleCode, const std::string&
         return UBSE_SCHED_EXT_INVALID_ARG;
     }
     std::unique_lock<std::shared_mutex> lock(mutex_);
+    if (reservedScoreNames_.find(name) != reservedScoreNames_.end()) {
+        UBSE_LOG_ERROR << "[sched_ext] score name reserved by builtin, rejected, name=" << name
+                       << ", moduleCode=" << moduleCode;
+        return UBSE_SCHED_EXT_NAME_CONFLICT;
+    }
     if (scores_.find(name) != scores_.end()) {
         UBSE_LOG_WARN << "[sched_ext] score name conflict, name=" << name << ", moduleCode=" << moduleCode;
         return UBSE_SCHED_EXT_NAME_CONFLICT;
@@ -81,6 +91,11 @@ uint32_t SchedExtRegistry::RegisterNumaScore(uint16_t moduleCode, const std::str
         return UBSE_SCHED_EXT_INVALID_ARG;
     }
     std::unique_lock<std::shared_mutex> lock(mutex_);
+    if (reservedNumaScoreNames_.find(name) != reservedNumaScoreNames_.end()) {
+        UBSE_LOG_ERROR << "[sched_ext] numa score name reserved by builtin, rejected, name=" << name
+                       << ", moduleCode=" << moduleCode;
+        return UBSE_SCHED_EXT_NAME_CONFLICT;
+    }
     if (numaScores_.find(name) != numaScores_.end()) {
         UBSE_LOG_WARN << "[sched_ext] numa score name conflict, name=" << name << ", moduleCode=" << moduleCode;
         return UBSE_SCHED_EXT_NAME_CONFLICT;
@@ -99,7 +114,7 @@ uint32_t SchedExtRegistry::RegisterNumaScore(uint16_t moduleCode, const std::str
 
 uint32_t SchedExtRegistry::RegisterNumaPayload(uint16_t moduleCode, UbseSchedExtNumaPayloadFn fn, void* ctx)
 {
-    if (fn == nullptr) {
+    if (moduleCode == 0 || fn == nullptr) {
         return UBSE_SCHED_EXT_INVALID_ARG;
     }
     std::unique_lock<std::shared_mutex> lock(mutex_);
@@ -113,9 +128,30 @@ uint32_t SchedExtRegistry::RegisterNumaPayload(uint16_t moduleCode, UbseSchedExt
     return UBSE_SCHED_EXT_OK;
 }
 
+void SchedExtRegistry::ReserveFilterName(const std::string& name)
+{
+    std::unique_lock<std::shared_mutex> lock(mutex_);
+    reservedFilterNames_.insert(name);
+}
+
+void SchedExtRegistry::ReserveScoreName(const std::string& name)
+{
+    std::unique_lock<std::shared_mutex> lock(mutex_);
+    reservedScoreNames_.insert(name);
+}
+
+void SchedExtRegistry::ReserveNumaScoreName(const std::string& name)
+{
+    std::unique_lock<std::shared_mutex> lock(mutex_);
+    reservedNumaScoreNames_.insert(name);
+}
+
 uint32_t SchedExtRegistry::UnregisterAll(uint16_t moduleCode)
 {
-    // 持有的 shared_ptr 让条目在注销后仍存活到本函数返回, 避免在途引用悬垂
+    // 两阶段注销:
+    // 阶段1: 仅在全局锁内把目标条目 active 置 false 并从 map 移除(shared_ptr 保活, 无在途引用悬垂),
+    //         立即释放全局锁, 避免注销期间注册表整体停摆与锁序反转;
+    // 阶段2: 再逐个取 callMutex 写锁等在途回调退出, 保持"函数返回后无在途回调"语义。
     std::vector<std::shared_ptr<ExtFilterEntry>> retiredFilters;
     std::vector<std::shared_ptr<ExtScoreEntry>> retiredScores;
     std::vector<std::shared_ptr<ExtNumaScoreEntry>> retiredNumaScores;
@@ -127,8 +163,7 @@ uint32_t SchedExtRegistry::UnregisterAll(uint16_t moduleCode)
                 ++it;
                 continue;
             }
-            std::unique_lock<std::shared_mutex> callLock(it->second->callMutex);
-            it->second->active = false;
+            it->second->active.store(false);
             retiredFilters.push_back(it->second);
             it = filters_.erase(it);
         }
@@ -137,8 +172,7 @@ uint32_t SchedExtRegistry::UnregisterAll(uint16_t moduleCode)
                 ++it;
                 continue;
             }
-            std::unique_lock<std::shared_mutex> callLock(it->second->callMutex);
-            it->second->active = false;
+            it->second->active.store(false);
             retiredScores.push_back(it->second);
             it = scores_.erase(it);
         }
@@ -147,17 +181,28 @@ uint32_t SchedExtRegistry::UnregisterAll(uint16_t moduleCode)
                 ++it;
                 continue;
             }
-            std::unique_lock<std::shared_mutex> callLock(it->second->callMutex);
-            it->second->active = false;
+            it->second->active.store(false);
             retiredNumaScores.push_back(it->second);
             it = numaScores_.erase(it);
         }
         if (auto it = metricProviders_.find(moduleCode); it != metricProviders_.end()) {
-            std::unique_lock<std::shared_mutex> callLock(it->second->callMutex);
-            it->second->active = false;
+            it->second->active.store(false);
             retiredMetrics.push_back(it->second);
             metricProviders_.erase(it);
         }
+    }
+    // 阶段2: 等在途回调退出(空写锁体)
+    for (const auto& entry : retiredFilters) {
+        std::unique_lock<std::shared_mutex> callLock(entry->callMutex);
+    }
+    for (const auto& entry : retiredScores) {
+        std::unique_lock<std::shared_mutex> callLock(entry->callMutex);
+    }
+    for (const auto& entry : retiredNumaScores) {
+        std::unique_lock<std::shared_mutex> callLock(entry->callMutex);
+    }
+    for (const auto& entry : retiredMetrics) {
+        std::unique_lock<std::shared_mutex> callLock(entry->callMutex);
     }
     if (!retiredFilters.empty() || !retiredScores.empty() || !retiredNumaScores.empty() || !retiredMetrics.empty()) {
         UBSE_LOG_INFO << "[sched_ext] unregister all done, moduleCode=" << moduleCode

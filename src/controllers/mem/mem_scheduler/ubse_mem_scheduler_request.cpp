@@ -162,7 +162,8 @@ SchedulerRequest SchedulerRequest::BuildFromNumaBorrow(const adapter_plugins::mm
             schedulerReq.filterNames_.emplace_back("SocketAffinityFilter");
         }
     }
-    // 插件自定义过滤器追加在默认链末尾; 与已有过滤器重名的(含内置名)跳过, 避免重复执行
+    // 插件自定义过滤器追加在默认链末尾; 与已有过滤器重名的(含内置名)跳过, 避免重复执行。
+    // 内置名是否混入扩展名单由 ScheduleBorrow 校验拒绝(扩展名必须是插件命名空间)
     for (const auto& filterName : req.extraFilterNames) {
         if (std::find(schedulerReq.filterNames_.begin(), schedulerReq.filterNames_.end(), filterName) !=
             schedulerReq.filterNames_.end()) {
@@ -170,6 +171,10 @@ SchedulerRequest SchedulerRequest::BuildFromNumaBorrow(const adapter_plugins::mm
             continue;
         }
         schedulerReq.filterNames_.emplace_back(filterName);
+    }
+    // 原始扩展名单入参, 供 ScheduleBorrow 做扩展命名空间校验
+    if (!req.extraFilterNames.empty()) {
+        schedulerReq.params_["extraFilterNames"] = req.extraFilterNames;
     }
     if (!req.extraScoreNames.empty()) {
         schedulerReq.params_["extraScoreNames"] = req.extraScoreNames;

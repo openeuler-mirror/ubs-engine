@@ -978,7 +978,7 @@ TEST_F(TestSchedulerEndToEnd, NumaBorrowPerformancePriority_ModePrecedence)
 
 namespace {
 
-constexpr uint16_t kExtNumaScoreModuleCode = 0x7001;
+// 模块码在 test_scheduler_fixture.h 中统一定义, TearDown 据此清理注册
 constexpr char kExtNumaScoreName[] = "TestNumaScorePenalizeNuma0";
 
 // 使 numaId==0 代价最高、其余为 0，用于验证 SortNumasByExtScore 将受罚 NUMA 排后
@@ -1075,7 +1075,6 @@ TEST_F(TestSchedulerEndToEnd, NumaBorrowWithNumaScorePenalizesNuma0)
 
 namespace {
 
-constexpr uint16_t kExtParamModuleCode = 0x7002;
 constexpr char kExtParamScoreName[] = "TestScoreReadsRequestParams";
 
 struct CapturedRequestParams {
@@ -1200,7 +1199,6 @@ TEST_F(TestSchedulerEndToEnd, ExtScoreReadsRequestParams)
 
 namespace {
 
-constexpr uint16_t kPressureModuleCode = 0x7003;
 // 与 process_mem::decision::kProcessMemNumaScoreName / kProcessMemPressureScoreName 同名同语义。
 // 使用字面量而非包含 process_mem 决策头: 该插件为 dlopen SHARED 插件, 其头文件依赖
 // IPC/RPC/mempooling 运行时而无法在 mem_scheduler UT 内实例化, 这里注册同公式的忠实副本。

@@ -16,6 +16,7 @@
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_mem_scheduler_ext_adapter.h"
+#include "ubse_sched_ext_registry.h"
 
 #include "scheduler_filter/ubse_mem_scheduler_config_consistency_filter.h"
 #include "scheduler_filter/ubse_mem_scheduler_free_memory_filter.h"
@@ -62,6 +63,11 @@ UbseResult SchedulerFilterManager::Init()
     RegisterFilter(std::make_unique<FreeMemoryFilter>());
     RegisterFilter(std::make_unique<SharedPoolFilter>());
     UBSE_LOG_INFO << "Register filters: " << filterMap_.size();
+    // 预占内置过滤器名, 插件注册同名回调返回 NAME_CONFLICT, 避免"注册成功但被内置名遮蔽"
+    auto& extRegistry = ubse::sched_ext::SchedExtRegistry::GetInstance();
+    for (const auto& [name, filter] : filterMap_) {
+        extRegistry.ReserveFilterName(name);
+    }
 
     return UBSE_OK;
 }
@@ -85,6 +91,11 @@ SchedulerFilter* SchedulerFilterManager::FindFilterByName(const std::string& nam
     }
     // 内置链未命中时回退到插件扩展注册表
     return FindExtFilter(name);
+}
+
+bool SchedulerFilterManager::IsBuiltinFilter(const std::string& name) const
+{
+    return filterMap_.find(name) != filterMap_.end();
 }
 
 UbseResult SchedulerFilterManager::FilterNodes(std::vector<NodeInfo>& nodes, const SchedulerRequest& request)

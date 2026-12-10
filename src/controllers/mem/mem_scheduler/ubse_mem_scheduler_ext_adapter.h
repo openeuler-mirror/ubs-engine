@@ -27,6 +27,8 @@ SchedulerFilter* FindExtFilter(const std::string& name);
 SchedulerScore* FindExtScore(const std::string& name);
 // 扩展评分器注册时声明的默认权重, 未注册返回 0
 double GetExtScoreWeight(const std::string& name);
+// 扩展 NUMA 评分器是否已注册(请求 opt-in 名称校验用)
+bool IsExtNumaScoreRegistered(const std::string& name);
 
 // 插件 NUMA 评分对 socket 内 NUMA 列表的重排结果
 enum class ExtNumaSortResult

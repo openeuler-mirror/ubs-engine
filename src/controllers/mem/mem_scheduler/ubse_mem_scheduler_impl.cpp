@@ -22,6 +22,9 @@ UBSE_DEFINE_THIS_MODULE("ubse_mem_scheduler");
 
 using ubse::common::def::UbseResult;
 
+// 与头文件 extern 声明对齐的唯一定义点; 不能放匿名命名空间, 否则与命名空间作用域声明在 TU 内形成二义
+thread_local bool g_inSchedulerCallback = false;
+
 namespace {
 
 using NumaInfoPtr = SchedulerNumaInfo*;
@@ -139,6 +142,11 @@ void SchedulerImpl::ClearCache()
 
 UbseResult SchedulerImpl::NodeObjChangeHandler(const UbseNodeInfo& nodeInfo)
 {
+    if (g_inSchedulerCallback) {
+        UBSE_LOG_ERROR << "reentrant node update call detected, skip to avoid self-deadlock";
+        return UBSE_SCHEDULER_ERROR_REENTRANT;
+    }
+    SchedulerCallbackGuard cbGuard;
     std::lock_guard<std::mutex> lock{lock_};
     auto ret = nodeInfo_->UpdateNodeInfo(nodeInfo);
     return ret;
@@ -155,6 +163,49 @@ UbseResult SchedulerImpl::ScheduleBorrow(const SchedulerRequest& request,
 {
     UBSE_LOG_INFO << "Schedule borrow request begin, name=" << request.name_
                   << ", requestNodeId=" << request.requestNodeId_;
+    // 请求侧 opt-in 校验: 扩展名既非内置也非插件注册时 fail-fast,
+    // 避免"拼错/插件未加载却静默按默认链执行"的隐性降级
+    for (const auto& name : request.filterNames_) {
+        if (!filterManager_->IsBuiltinFilter(name) && FindExtFilter(name) == nullptr) {
+            UBSE_LOG_ERROR << "Request filter name '" << name << "' not builtin and not registered, reject request";
+            return UBSE_SCHEDULER_ERROR_INVAL;
+        }
+    }
+    for (const auto& name : request.scoreNames_) {
+        if (!scoreManager_->IsBuiltinScore(name) && FindExtScore(name) == nullptr) {
+            UBSE_LOG_ERROR << "Request score name '" << name << "' not builtin and not registered, reject request";
+            return UBSE_SCHEDULER_ERROR_INVAL;
+        }
+    }
+    auto numaScoreNames = request.GetParamOpt<std::vector<std::string>>("extraNumaScoreNames");
+    if (numaScoreNames.has_value()) {
+        for (const auto& name : *numaScoreNames) {
+            if (!IsExtNumaScoreRegistered(name)) {
+                UBSE_LOG_ERROR << "Request numa score name '" << name << "' not registered, reject request";
+                return UBSE_SCHEDULER_ERROR_INVAL;
+            }
+        }
+    }
+    // 扩展名单必须是插件命名空间: 内置名只能由请求字段/默认链启用, 混入 extras 视为配置错误拒绝。
+    // 注册器已预留内置名(ReserveFilterName/ReserveScoreName), 插件不可能注册到内置名, 拒绝是安全的
+    auto extraFilterNames = request.GetParamOpt<std::vector<std::string>>("extraFilterNames");
+    if (extraFilterNames.has_value()) {
+        for (const auto& name : *extraFilterNames) {
+            if (filterManager_->IsBuiltinFilter(name)) {
+                UBSE_LOG_ERROR << "Extra filter name '" << name << "' is a builtin filter, reject request";
+                return UBSE_SCHEDULER_ERROR_INVAL;
+            }
+        }
+    }
+    auto extraScoreNames = request.GetParamOpt<std::vector<std::string>>("extraScoreNames");
+    if (extraScoreNames.has_value()) {
+        for (const auto& name : *extraScoreNames) {
+            if (scoreManager_->IsBuiltinScore(name)) {
+                UBSE_LOG_ERROR << "Extra score name '" << name << "' is a builtin score, reject request";
+                return UBSE_SCHEDULER_ERROR_INVAL;
+            }
+        }
+    }
     auto nodeMap = nodeController::UbseNodeController::GetInstance().GetAllNodes();
     auto ret = nodeInfo_->UpdateAllNumaMemInfo(nodeMap);
     if (ret != UBSE_OK) {

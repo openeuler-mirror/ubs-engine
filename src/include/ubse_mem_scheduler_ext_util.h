@@ -38,7 +38,8 @@ static inline const UbseSchedExtParam* UbseSchedExtFindParam(const UbseSchedExtR
     return NULL;
 }
 
-/* 类型化取值: 参数不存在或类型不符返回默认值 */
+/* 类型化取值: 参数不存在、类型不符或数值非法时一律返回 0, 与合法 0 不可区分;
+ * 需区分"缺失"时应先 UbseSchedExtFindParam 判空, 再按 param->type 校验类型。 */
 static inline int UbseSchedExtParamToInt(const UbseSchedExtParam* param)
 {
     if (param == NULL || param->type != UBSE_SCHED_EXT_PARAM_INT || param->value == NULL) {
@@ -47,6 +48,8 @@ static inline int UbseSchedExtParamToInt(const UbseSchedExtParam* param)
     return (int)strtol(param->value, NULL, 10);
 }
 
+/* 类型化取值: 参数不存在、类型不符或数值非法时一律返回 0, 与合法 0 不可区分; 语义同
+ * UbseSchedExtParamToInt, 需区分"缺失"时应先 UbseSchedExtFindParam 判空。 */
 static inline uint64_t UbseSchedExtParamToUint64(const UbseSchedExtParam* param)
 {
     if (param == NULL || param->type != UBSE_SCHED_EXT_PARAM_UINT64 || param->value == NULL) {
@@ -55,6 +58,8 @@ static inline uint64_t UbseSchedExtParamToUint64(const UbseSchedExtParam* param)
     return (uint64_t)strtoull(param->value, NULL, 10);
 }
 
+/* 类型化取值: 参数不存在、类型不符或数值非法时一律返回 false, 与合法 false 不可区分;
+ * 需区分"缺失"时应先 UbseSchedExtFindParam 判空, 再按 param->type 校验类型。 */
 static inline bool UbseSchedExtParamToBool(const UbseSchedExtParam* param)
 {
     if (param == NULL || param->type != UBSE_SCHED_EXT_PARAM_BOOL || param->value == NULL) {
@@ -80,6 +85,8 @@ typedef struct UbseSchedExtToken {
 
 /* 按单个分隔符切割 value[0,valueLen), 至多 cap 个 token, 返回实际数。
  * token 指向原缓冲区(零拷贝); 连续分隔符产生空 token(len==0), 与"无效字段编码为空"一致。
+ * 截断语义: token 数超过 cap 时静默截断, 返回值恒为 cap, 与"恰好 cap 个"不可区分;
+ * 调用方需防截断时应令 cap 取预期上限+1 并检查返回 == cap+1。空串返回 1 个空 token。
  * 用法: STR_LIST/LENDER_INFO_LIST 先按 '\n' 切记录, 记录内再按 '\t' 切字段。 */
 static inline size_t UbseSchedExtSplit(const char* value, size_t valueLen, char sep, UbseSchedExtToken* tokens,
                                        size_t cap)

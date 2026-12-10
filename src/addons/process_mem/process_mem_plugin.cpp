@@ -24,7 +24,8 @@ UBSE_DEFINE_THIS_MODULE("process_mem");
 namespace process_mem::decision {
 namespace {
 
-// 压力评分权重: 高于同平面权重(0.1), 用于把借出方压力量抬到平衡评分之上
+// 压力评分权重: 高于同平面权重(0.1), 用于把借出方压力量抬到平衡评分之上;
+// 固定常量不新增配置项, 调权需改代码重编
 constexpr double PRESSURE_SCORE_WEIGHT = 0.3;
 
 // 本插件 moduleCode: 采集载荷与决策侧读取共用同一键
@@ -79,7 +80,9 @@ uint64_t GetNumaReserveGap(const UbseSchedExtNumaView& numa)
     return 0;
 }
 
-// cost = 预留缺口 / 压力阈值(均折算到总缺口+空闲), 越接近压力线的 socket 代价越高
+// cost = 预留缺口 / (总缺口 + 空闲), 越接近压力线的 socket 代价越高。
+// 口径说明: 分子 reserve 由采集侧 numaFreeKb(节点 MemFree)折算, 分母 free 是可借出池
+// memFree(buddy/hugepage 换算), 两者在 hugepage 部署下不同源, 公式是启发式近似而非精确容量判定
 int ProcessMemPressureScore(void* ctx, const UbseSchedExtRequestView* request, const UbseSchedExtSocketView* socket,
                             double* cost, char* reason, size_t reasonLen)
 {
@@ -100,7 +103,9 @@ int ProcessMemPressureScore(void* ctx, const UbseSchedExtRequestView* request, c
     return UBSE_SCHED_EXT_OK;
 }
 
-// 单 NUMA 压力代价: 缺口 / (缺口 + 本 NUMA 空闲), 越高越先被排后, 影响 socket 内 NUMA 选择顺序
+// 单 NUMA 压力代价: 缺口 / (缺口 + 本 NUMA 空闲), 越高越先被排后, 影响 socket 内 NUMA 选择顺序。
+// 口径说明: 分子 gap 按节点 MemFree 采集(numaFreeKb)折算, 分母 numa->memFree 是可借出池,
+// 与 gap 不同源, 公式是"缺口/(缺口+空闲)"的启发式近似而非精确容量判定
 int ProcessMemNumaScore(void* ctx, const UbseSchedExtRequestView* request, const UbseSchedExtSocketView* socket,
                         const UbseSchedExtNumaView* numa, double* cost, char* reason, size_t reasonLen)
 {

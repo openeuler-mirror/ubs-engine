@@ -13,11 +13,13 @@
 #ifndef UBSE_SCHED_EXT_REGISTRY_H
 #define UBSE_SCHED_EXT_REGISTRY_H
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <shared_mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "ubse_mem_scheduler_ext.h"
@@ -32,7 +34,7 @@ struct ExtFilterEntry {
     UbseSchedExtFilterFn fn{nullptr};
     void* ctx{nullptr};
     std::shared_mutex callMutex;
-    bool active{true};
+    std::atomic<bool> active{true};
 };
 
 struct ExtScoreEntry {
@@ -42,7 +44,7 @@ struct ExtScoreEntry {
     UbseSchedExtScoreFn fn{nullptr};
     void* ctx{nullptr};
     std::shared_mutex callMutex;
-    bool active{true};
+    std::atomic<bool> active{true};
 };
 
 // 按 NUMA 评分的回调条目, 与 ExtScoreEntry 同构; 名称寻址, 请求经 extraNumaScoreNames opt-in
@@ -53,7 +55,7 @@ struct ExtNumaScoreEntry {
     UbseSchedExtNumaScoreFn fn{nullptr};
     void* ctx{nullptr};
     std::shared_mutex callMutex;
-    bool active{true};
+    std::atomic<bool> active{true};
 };
 
 // 通用 NUMA 指标条目: 不透明字节载荷随节点信息上报, 核心不解释
@@ -62,7 +64,7 @@ struct ExtMetricEntry {
     UbseSchedExtNumaPayloadFn fn{nullptr};
     void* ctx{nullptr};
     std::shared_mutex callMutex;
-    bool active{true};
+    std::atomic<bool> active{true};
 };
 
 struct NumaMetricValue {
@@ -82,6 +84,12 @@ public:
     uint32_t RegisterNumaPayload(uint16_t moduleCode, UbseSchedExtNumaPayloadFn fn, void* ctx);
     uint32_t UnregisterAll(uint16_t moduleCode);
 
+    // 预占内置过滤器/评分器/NUMA 评分器名称: 插件注册同名回调返回 NAME_CONFLICT,
+    // 避免"注册成功但被内置名遮蔽、永远不生效"的静默失效
+    void ReserveFilterName(const std::string& name);
+    void ReserveScoreName(const std::string& name);
+    void ReserveNumaScoreName(const std::string& name);
+
     std::shared_ptr<ExtFilterEntry> FindFilter(const std::string& name) const;
     std::shared_ptr<ExtScoreEntry> FindScore(const std::string& name) const;
     std::shared_ptr<ExtNumaScoreEntry> FindNumaScore(const std::string& name) const;
@@ -96,6 +104,9 @@ private:
     std::unordered_map<std::string, std::shared_ptr<ExtScoreEntry>> scores_;
     std::unordered_map<std::string, std::shared_ptr<ExtNumaScoreEntry>> numaScores_;
     std::unordered_map<uint16_t, std::shared_ptr<ExtMetricEntry>> metricProviders_;
+    std::unordered_set<std::string> reservedFilterNames_;
+    std::unordered_set<std::string> reservedScoreNames_;
+    std::unordered_set<std::string> reservedNumaScoreNames_;
 };
 
 } // namespace ubse::sched_ext
