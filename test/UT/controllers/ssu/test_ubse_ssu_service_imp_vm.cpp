@@ -55,8 +55,9 @@ UbseSsuAllocResult TestUbseSsuServiceImpVm::MakeVmAllocResult(const std::string&
     r.strategy = UbseSsuAllocStrategy::NORMAL;
     for (uint32_t i = 0; i < nsCount; ++i) {
         UbseSsuNameSpaceInfo ns{};
-        // EID 必须为固定 16 字符,与适配器侧构造 namespace 信息的长度约束保持一致
-        ns.tgtEid = std::string(16, 'A' + static_cast<char>(i));
+        // EID 统一为 URMA EID 同款冒号格式可视化字符串（8段4位小写hex冒号分隔），
+        // 与适配器侧构造 namespace 信息的长度校验保持一致
+        ns.tgtEid = UbseSsuServiceImpTestBase::EidTextFromHex(std::string(32, 'A' + static_cast<char>(i)));
         ns.tgtNqn = "nqn.target." + name + "." + std::to_string(i);
         ns.nsUuid = "uuid-" + name + "-" + std::to_string(i);
         ns.namespaceId = i + 1;
@@ -123,7 +124,7 @@ UbseSsuAllocResult MakeAdapterBackedAllocResult(const std::string& name, uint32_
     r.name = name;
     r.strategy = strategy;
     for (uint32_t i = 0; i < nsCount; ++i) {
-        auto eid = std::string(16, 'A' + static_cast<char>(i));
+        auto eid = UbseSsuServiceImpTestBase::EidTextFromHex(std::string(32, 'A' + static_cast<char>(i)));
         r.nameSpaceList.push_back(PushAdapterNs(eid, "nqn.target." + name + "." + std::to_string(i), i + 1,
                                                 std::string(16, static_cast<char>('P' + i))));
     }
@@ -144,8 +145,8 @@ UbseSsuAllocResult MakeAdapterBackedAllocResult(const std::string& name, uint32_
 TEST_F(TestUbseSsuServiceImpVm, ListAllocInfo_VmMode_ReturnsCacheData)
 {
     SetupAdapterDevQueryMock();
-    const std::string eidA(16, 'A');
-    const std::string eidB(16, 'B');
+    const std::string eidA = "aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa";
+    const std::string eidB = "bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb";
 
     UbseSsuAllocResult r1{};
     r1.name = "vm_alloc_1";
@@ -197,7 +198,7 @@ TEST_F(TestUbseSsuServiceImpVm, ListAllocInfo_VmMode_EmptyCache_ReturnsEmpty)
 TEST_F(TestUbseSsuServiceImpVm, GetAllocInfoByName_VmMode_Exists_ReturnsResult)
 {
     SetupAdapterDevQueryMock();
-    const std::string eidA(16, 'A');
+    const std::string eidA = "aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa";
 
     UbseSsuAllocResult pushed{};
     pushed.name = "vm_query_ok";
@@ -242,7 +243,7 @@ TEST_F(TestUbseSsuServiceImpVm, GetAllocInfoByName_VmMode_NotExists_ReturnsError
 TEST_F(TestUbseSsuServiceImpVm, GetAllocInfoByName_VmMode_IdentityMismatch_ReturnsDenied)
 {
     SetupAdapterDevQueryMock();
-    const std::string eidB(16, 'B');
+    const std::string eidB = "bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb";
 
     UbseSsuAllocResult pushed{};
     pushed.name = "other_alloc";
@@ -269,7 +270,7 @@ TEST_F(TestUbseSsuServiceImpVm, GetAllocInfoByName_VmMode_IdentityMismatch_Retur
 TEST_F(TestUbseSsuServiceImpVm, GetConnectInfo_VmMode_ReturnsCacheData)
 {
     SetupAdapterDevQueryMock();
-    const std::string eidA(16, 'A');
+    const std::string eidA = "aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa";
 
     UbseSsuAllocResult pushed{};
     pushed.name = "vm_connect";
@@ -297,7 +298,7 @@ TEST_F(TestUbseSsuServiceImpVm, GetConnectInfo_VmMode_ReturnsCacheData)
 TEST_F(TestUbseSsuServiceImpVm, GetConnectInfo_VmMode_IdentityMismatch_ReturnsDenied)
 {
     SetupAdapterDevQueryMock();
-    const std::string eidB(16, 'B');
+    const std::string eidB = "bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb";
 
     UbseSsuAllocResult pushed{};
     pushed.name = "vm_connect_other";
@@ -532,7 +533,7 @@ TEST_F(TestUbseSsuServiceImpVm, FeDeviceAlloc_VmMode_ReturnsNotSupported)
  */
 TEST_F(TestUbseSsuServiceImpVm, GetNsStats_VmMode_ReturnsAdapterResult)
 {
-    const std::string eid = std::string(16, 'A');
+    const std::string eid = "aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa";
     auto ns1 = MakeNsForCache(eid, "nqn.target.vm_stats", 1, 4096);
     ns1.nuse = 1024; // 已用 1024 LBAs
 

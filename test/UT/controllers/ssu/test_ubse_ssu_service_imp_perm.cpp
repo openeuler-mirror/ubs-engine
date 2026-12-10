@@ -123,8 +123,8 @@ void TestUbseSsuServiceImpPerm::SetupStatsLedger(const std::string& name,
  */
 TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_Success)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
     SetupPermLedger("test_add_perm_success", UbseSsuNsState::CREATED, {ns1, ns2});
@@ -154,7 +154,7 @@ TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_RecordNotFound)
  */
 TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_InvalidState)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
     SetupPermLedger("test_invalid_state", UbseSsuNsState::IDLE, {ns1});
 
@@ -170,7 +170,7 @@ TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_InvalidState)
  */
 TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_IdentityNotMatch)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
     SetupPermLedger("test_identity_mismatch", UbseSsuNsState::CREATED, {ns1});
 
@@ -189,7 +189,7 @@ TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_IdentityNotMatch)
  */
 TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_IdentityCheckBeforeStateProbe)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
     SetupPermLedger("test_state_probe", UbseSsuNsState::IDLE, {ns1});
 
@@ -205,8 +205,8 @@ TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_IdentityCheckBeforeStatePr
  */
 TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_PartialFailAndRollback)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
     SetupPermLedger("test_partial_fail", UbseSsuNsState::CREATED, {ns1, ns2});
@@ -227,8 +227,8 @@ TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_PartialFailAndRollback)
  */
 TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_DefaultNqnSkip)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 4096, std::string(GUID_SIZE, '\xAB'),
-                              std::string(UUID_SIZE, '\xAB'), 100, "test_user",
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096,
+                              std::string(GUID_SIZE, '\xAB'), std::string(UUID_SIZE, '\xAB'), 100, "test_user",
                               "nqn.2024-01.org.nvmexpress:uuid:22222222-2222-2222-2222-222222222222");
     AddNsToCollectorCache(ns1);
     SetupPermLedger("test_default_nqn_skip", UbseSsuNsState::CREATED, {ns1});
@@ -246,7 +246,7 @@ TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_DefaultNqnSkip)
  */
 TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_NsNotFound)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     // Deliberately NOT adding ns1 to collector cache
     SetupPermLedger("test_ns_not_found", UbseSsuNsState::CREATED, {ns1});
 
@@ -287,8 +287,8 @@ TEST_F(TestUbseSsuServiceImpPerm, AddAccessPermission_AgentViaRpc)
  */
 TEST_F(TestUbseSsuServiceImpPerm, RemoveAccessPermission_Success)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
     SetupPermLedger("test_remove_perm_success", UbseSsuNsState::CREATED, {ns1, ns2});
@@ -306,7 +306,7 @@ TEST_F(TestUbseSsuServiceImpPerm, RemoveAccessPermission_Success)
  */
 TEST_F(TestUbseSsuServiceImpPerm, RemoveAccessPermission_NsNotFoundSkip)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     // Deliberately NOT adding ns1 to collector cache
     SetupPermLedger("test_remove_ns_not_found", UbseSsuNsState::CREATED, {ns1});
 
@@ -347,9 +347,9 @@ TEST_F(TestUbseSsuServiceImpPerm, RemoveAccessPermission_AgentViaRpc)
  */
 TEST_F(TestUbseSsuServiceImpPerm, GetNsStats_Success)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 4096);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096);
     ns1.nuse = 1024; // 已用 1024 LBAs
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 2, 8192);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 2, 8192);
     ns2.nuse = 2048;
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
@@ -395,7 +395,7 @@ TEST_F(TestUbseSsuServiceImpPerm, GetNsStats_RecordNotFound)
  */
 TEST_F(TestUbseSsuServiceImpPerm, GetNsStats_IdentityNotMatch)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
     SetupStatsLedger("test_stats_identity", {ns1});
 
@@ -433,7 +433,7 @@ TEST_F(TestUbseSsuServiceImpPerm, GetNsStats_AgentViaRpc)
  */
 TEST_F(TestUbseSsuServiceImpPerm, GetNsStats_CacheMissRefreshSuccess)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 4096);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096);
     ns1.nuse = 1024;
     // Deliberately NOT adding ns1 to collector cache; will be refreshed via acquireDevInfo_
 
@@ -462,7 +462,7 @@ TEST_F(TestUbseSsuServiceImpPerm, GetNsStats_CacheMissRefreshSuccess)
  */
 TEST_F(TestUbseSsuServiceImpPerm, GetNsStats_CacheMissRefreshFailed)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     // Deliberately NOT adding ns1 to collector cache
 
     // Configure controllable acquireDevInfo_ to fail on refresh
@@ -486,11 +486,11 @@ TEST_F(TestUbseSsuServiceImpPerm, GetNsStats_CacheMissRefreshFailed)
  */
 TEST_F(TestUbseSsuServiceImpPerm, VerifyAttachDetachPrecondition_Success)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 4096, std::string(GUID_SIZE, '\xAA'),
-                              std::string(UUID_SIZE, '\xAB'), 100, "test_user",
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096,
+                              std::string(GUID_SIZE, '\xAA'), std::string(UUID_SIZE, '\xAB'), 100, "test_user",
                               "nqn.2024-01.org.nvmexpress:uuid:22222222-2222-2222-2222-222222222222");
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 2, 4096, std::string(GUID_SIZE, '\xBB'),
-                              std::string(UUID_SIZE, '\xBC'), 100, "test_user",
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 2, 4096,
+                              std::string(GUID_SIZE, '\xBB'), std::string(UUID_SIZE, '\xBC'), 100, "test_user",
                               "nqn.2024-01.org.nvmexpress:uuid:33333333-3333-3333-3333-333333333333");
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
@@ -531,7 +531,7 @@ TEST_F(TestUbseSsuServiceImpPerm, VerifyAttachDetachPrecondition_NotFound)
  */
 TEST_F(TestUbseSsuServiceImpPerm, VerifyAttachDetachPrecondition_NsNotInCache)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     // Deliberately NOT adding ns1 to collector cache
     SetupPermLedger("test_verify_ns_missing", UbseSsuNsState::CREATED, {ns1});
 
@@ -550,7 +550,7 @@ TEST_F(TestUbseSsuServiceImpPerm, VerifyAttachDetachPrecondition_NsNotInCache)
  */
 TEST_F(TestUbseSsuServiceImpPerm, VerifyAttachDetachPrecondition_NotMatch)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
     UbseSsuAllocResult result;
     result.name = "test_verify_not_match";

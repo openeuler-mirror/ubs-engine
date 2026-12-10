@@ -130,6 +130,32 @@ void ResetAcquireDevInfoMockState()
     g_acquireDevInfoNsList.clear();
 }
 
+// 16字节二进制eid转32位hex字符，复用EidTextFromHex生成冒号格式文本（与适配器EidToHex一致）
+static std::string EidRawToHex(const unsigned char* raw, int len)
+{
+    static const char hex[] = "0123456789abcdef";
+    std::string hex32;
+    for (int i = 0; i < len; ++i) {
+        hex32.push_back(hex[(raw[i] >> 4) & 0x0F]);
+        hex32.push_back(hex[raw[i] & 0x0F]);
+    }
+    return UbseSsuServiceImpTestBase::EidTextFromHex(hex32);
+}
+
+std::string UbseSsuServiceImpTestBase::EidTextFromHex(const std::string& hex32)
+{
+    // 32位hex字符（大小写均可）→ 8段4位小写hex冒号分隔文本（39字符），与适配器边界转换语义一致
+    std::string out;
+    out.reserve(39);
+    for (size_t i = 0; i < hex32.size(); ++i) {
+        if (i != 0 && i % 4 == 0) {
+            out.push_back(':');
+        }
+        out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(hex32[i]))));
+    }
+    return out;
+}
+
 int ControllableAcquireDevInfo(const char* adminNqn, const DevAddrT* devList, int devCnt, DevInfoT* devInfoList)
 {
     (void)adminNqn;
@@ -150,7 +176,7 @@ int ControllableAcquireDevInfo(const char* adminNqn, const DevAddrT* devList, in
         std::strncpy(dev.devAddr.subNqn, devList[i].subNqn, SUBNQN_SIZE - 1);
 
         // Populate namespaces from g_acquireDevInfoNsList (matching by eid)
-        std::string eidStr(reinterpret_cast<const char*>(devList[i].tgtEid.raw), EID_SIZE);
+        std::string eidStr = EidRawToHex(devList[i].tgtEid.raw, EID_SIZE);
         uint32_t nsIdx = 0;
         for (const auto& ns : g_acquireDevInfoNsList) {
             if (ns.subSystem.eid != eidStr || nsIdx >= MAX_NAMESPACES_PER_CTRL) {
@@ -280,6 +306,40 @@ int MockAcquireDevInfo(const char* adminNqn, const DevAddrT* devList, int devCnt
     return 0;
 }
 
+// GetDevList 空输入路径（acquire_all_dev_info）的 mock：返回一台在线 mock 设备。
+// eid 以 0xAA 填充（经适配器 ConvertDevInfo 输出为 "aaaa:…:aaaa" 冒号格式文本）；
+// 如需特定设备，请在用例内替换 acquireAllDevInfo_ 注入。
+int MockAcquireAllDevInfo(const char* adminNqn, int* devCount, DevInfoT** outDevInfoList)
+{
+    (void)adminNqn;
+    if (devCount == nullptr || outDevInfoList == nullptr) {
+        return -1;
+    }
+    *devCount = 0;
+    *outDevInfoList = nullptr;
+    auto* dev = static_cast<DevInfoT*>(std::calloc(1, sizeof(DevInfoT)));
+    if (dev == nullptr) {
+        return -1;
+    }
+    dev->state = DevStatusT::DEV_ONLINE;
+    dev->nsCount = 0;
+    dev->tnvmcap = 1099511627776ULL;
+    dev->unvmcap = 1099511627776ULL;
+    dev->cntlId = 1;
+    std::strncpy(dev->devPath, "/dev/nvme0", sizeof(dev->devPath) - 1);
+    std::strncpy(dev->sn, "MOCKSN00001", sizeof(dev->sn) - 1);
+    std::strncpy(dev->mn, "MockSSU", sizeof(dev->mn) - 1);
+    std::memset(dev->devAddr.tgtEid.raw, '\xAA', EID_SIZE);
+    *devCount = 1;
+    *outDevInfoList = dev;
+    return 0;
+}
+
+void MockFreeAllDevInfoListMem(DevInfoT* devInfoList)
+{
+    std::free(devInfoList);
+}
+
 void SetupAdapterFuncs()
 {
     auto& impl = UbseSsuAdapterImpl::GetInstance();
@@ -294,6 +354,8 @@ void SetupAdapterFuncs()
     impl.getNamespaceAllowHosts_ = MockGetNamespaceAllowHosts;
     impl.freeAllowHostsMem_ = MockFreeAllowHostsMem;
     impl.acquireDevInfo_ = MockAcquireDevInfo;
+    impl.acquireAllDevInfo_ = MockAcquireAllDevInfo;
+    impl.freeAllDevInfoListMem_ = MockFreeAllDevInfoListMem;
 }
 
 // ============================================================================

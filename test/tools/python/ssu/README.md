@@ -177,7 +177,7 @@ detach 的可选 `[resource_uuid]` 用于脑裂合并后同名多份分配场景
 ```
 ubse_ssu_test_python> ssu_alloc_space myspace 81920 2 4096 0 ""
 ubse_ssu_test_python> ssu_add_access_permission myspace nqn.2024-01.example:host-a
-ubse_ssu_test_python> ssu_attach_space myspace nqn.2024-01.example:host-a 0000000000000001
+ubse_ssu_test_python> ssu_attach_space myspace nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001
 ```
 
 ### 6.2 查询状态
@@ -191,7 +191,7 @@ ubse_ssu_test_python> ssu_get_connect_info myspace 0 0 0 0 0 0 "" ""
 ### 6.3 卸载并释放
 
 ```
-ubse_ssu_test_python> ssu_detach_space myspace nqn.2024-01.example:host-a 0000000000000001
+ubse_ssu_test_python> ssu_detach_space myspace nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001
 ubse_ssu_test_python> ssu_remove_access_permission myspace nqn.2024-01.example:host-a
 ubse_ssu_test_python> ssu_free_space myspace
 ```
@@ -200,7 +200,7 @@ ubse_ssu_test_python> ssu_free_space myspace
 再带可选参数精确卸载并释放其中一份：
 
 ```
-ubse_ssu_test_python> ssu_detach_space myspace nqn.2024-01.example:host-a 0000000000000001 0123456789abcdef0123456789abcdef012
+ubse_ssu_test_python> ssu_detach_space myspace nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 0123456789abcdef0123456789abcdef012
 ubse_ssu_test_python> ssu_free_space_by_resource_uuid myspace 0123456789abcdef0123456789abcdef012
 ```
 
@@ -209,7 +209,7 @@ ubse_ssu_test_python> ssu_free_space_by_resource_uuid myspace 0123456789abcdef01
 ```
 ubse_ssu_test_python> ssu_alloc_space myspace 1073741824 2 4096 0 ""
 ubse_ssu_test_python> ssu_add_access_permission myspace nqn.2024-01.example:host-a
-ubse_ssu_test_python> ssu_attach_striped_space myspace nqn.2024-01.example:host-a 0000000000000001 mydev 0 64
+ubse_ssu_test_python> ssu_attach_striped_space myspace nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 mydev 0 64
 ```
 
 ### 6.5 FE 设备管理

@@ -86,8 +86,8 @@ const std::string TestUbseSsuServiceImpAlloc::kTestHostNqn =
 TEST_F(TestUbseSsuServiceImpAlloc, AllocSpace_Master_Success)
 {
     std::vector<UbseSsuDevInfo> devices = {
-        MakeDev(std::string(16, 'A'), "nqn.test.1"),
-        MakeDev(std::string(16, 'B'), "nqn.test.2"),
+        MakeDev("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1"),
+        MakeDev("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2"),
     };
     PopulateCollectorCache(devices);
     SetupAllocMocks();
@@ -199,8 +199,8 @@ TEST_F(TestUbseSsuServiceImpAlloc, AllocSpace_GetRoleFailed)
 TEST_F(TestUbseSsuServiceImpAlloc, ExecuteAlloc_Normal)
 {
     std::vector<UbseSsuDevInfo> devices = {
-        MakeDev(std::string(16, 'A'), "nqn.test.1"),
-        MakeDev(std::string(16, 'B'), "nqn.test.2"),
+        MakeDev("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1"),
+        MakeDev("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2"),
     };
     PopulateCollectorCache(devices);
     SetupAllocMocks();
@@ -245,7 +245,7 @@ TEST_F(TestUbseSsuServiceImpAlloc, ExecuteAlloc_Normal)
 TEST_F(TestUbseSsuServiceImpAlloc, ExecuteAlloc_TenantIsolationImmediateWindow)
 {
     PopulateCollectorCache({
-        MakeDev(std::string(16, 'A'), "nqn.test.1"),
+        MakeDev("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1"),
     });
     SetupAllocMocks();
     auto identity = MakeIdentity();
@@ -282,9 +282,9 @@ TEST_F(TestUbseSsuServiceImpAlloc, ExecuteAlloc_TenantIsolationImmediateWindow)
 TEST_F(TestUbseSsuServiceImpAlloc, ExecuteAlloc_Striped_Success)
 {
     PopulateCollectorCache({
-        MakeDev(std::string(16, 'A'), "nqn.test.1"),
-        MakeDev(std::string(16, 'B'), "nqn.test.2"),
-        MakeDev(std::string(16, 'C'), "nqn.test.3"),
+        MakeDev("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1"),
+        MakeDev("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2"),
+        MakeDev("cccc:cccc:cccc:cccc:cccc:cccc:cccc:cccc", "nqn.test.3"),
     });
     SetupAllocMocks();
 
@@ -316,7 +316,7 @@ TEST_F(TestUbseSsuServiceImpAlloc, ExecuteAlloc_Striped_Success)
  */
 TEST_F(TestUbseSsuServiceImpAlloc, ExecuteAlloc_SingleNs)
 {
-    PopulateCollectorCache({MakeDev(std::string(16, 'A'), "nqn.test.1")});
+    PopulateCollectorCache({MakeDev("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1")});
     SetupAllocMocks();
 
     UbseSsuAllocResult result;
@@ -344,7 +344,7 @@ TEST_F(TestUbseSsuServiceImpAlloc, ExecuteAlloc_SingleNs)
  */
 TEST_F(TestUbseSsuServiceImpAlloc, ExecuteAlloc_NormalMultiNsSingleDev)
 {
-    PopulateCollectorCache({MakeDev(std::string(16, 'A'), "nqn.test.1")});
+    PopulateCollectorCache({MakeDev("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1")});
     SetupAllocMocks();
 
     UbseSsuAllocResult result;
@@ -435,8 +435,9 @@ TEST_F(TestUbseSsuServiceImpAlloc, ExecuteAlloc_LedgerPutNonCreatedEntry)
  */
 TEST_F(TestUbseSsuServiceImpAlloc, ExecuteScheduler_StripedAlloc_ParamInvalid)
 {
-    PopulateCollectorCache({MakeDev(std::string(16, 'A'), "nqn.test.1"), MakeDev(std::string(16, 'B'), "nqn.test.2"),
-                            MakeDev(std::string(16, 'C'), "nqn.test.3")});
+    PopulateCollectorCache({MakeDev("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1"),
+                            MakeDev("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2"),
+                            MakeDev("cccc:cccc:cccc:cccc:cccc:cccc:cccc:cccc", "nqn.test.3")});
     UbseSsuAllocResult result;
     EXPECT_EQ(service_.AllocSpace(MakeAllocReq("striped_param_invalid", 2 * ONE_GIB, 3,
                                                UbseSsuLBAFormat::LBA_FORMAT_512, UbseSsuAllocStrategy::STRIPED),
@@ -457,7 +458,8 @@ TEST_F(TestUbseSsuServiceImpAlloc, ExecuteScheduler_StripedAlloc_ParamInvalid)
  */
 TEST_F(TestUbseSsuServiceImpAlloc, ExecuteScheduler_Striped_SizeNotDivisibleByLba)
 {
-    PopulateCollectorCache({MakeDev(std::string(16, 'A'), "nqn.test.1"), MakeDev(std::string(16, 'B'), "nqn.test.2")});
+    PopulateCollectorCache({MakeDev("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1"),
+                            MakeDev("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2")});
     UbseSsuAllocResult result;
     EXPECT_EQ(service_.AllocSpace(MakeAllocReq("striped_lba_invalid", 100, 2, UbseSsuLBAFormat::LBA_FORMAT_512,
                                                UbseSsuAllocStrategy::STRIPED),
@@ -493,7 +495,7 @@ TEST_F(TestUbseSsuServiceImpAlloc, ExecuteScheduler_NoDevices)
  */
 TEST_F(TestUbseSsuServiceImpAlloc, ExecuteScheduler_NsNumZero)
 {
-    PopulateCollectorCache({MakeDev(std::string(16, 'A'), "nqn.test.1")});
+    PopulateCollectorCache({MakeDev("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1")});
     UbseSsuAllocResult result;
     EXPECT_EQ(service_.AllocSpace(MakeAllocReq("sched_nsnum_zero", ONE_GIB, 0), MakeIdentity(), result),
               UBSE_ERR_INVALID_ARG);
@@ -516,8 +518,8 @@ TEST_F(TestUbseSsuServiceImpAlloc, ExecuteScheduler_NsNumZero)
 TEST_F(TestUbseSsuServiceImpAlloc, ExecuteScheduler_LockHeld)
 {
     std::vector<UbseSsuDevInfo> devices = {
-        MakeDev(std::string(16, 'A'), "nqn.test.1"),
-        MakeDev(std::string(16, 'B'), "nqn.test.2"),
+        MakeDev("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1"),
+        MakeDev("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2"),
     };
     PopulateCollectorCache(devices);
     SetupAllocMocks();

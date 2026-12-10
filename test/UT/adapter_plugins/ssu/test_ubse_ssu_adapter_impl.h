@@ -31,6 +31,8 @@ public:
     void TearDown() override;
 
     static std::string MakeEid(char c);
+    // 32 位 hex eid 还原为 16 字节二进制（与适配器 HexToEid 语义一致），用于断言注入 libssu 的 raw 值
+    static std::string EidHexToBytes(const std::string& eid);
     static UbseSsuDevInfo MakeDevInfo(const std::string& eid, const std::string& subNqn);
     static UbseSsuDevNameSpace MakeNameSpaceForCreate(const std::string& eid, const std::string& subNqn, uint64_t nsze,
                                                       uint64_t ncap);

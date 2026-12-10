@@ -54,8 +54,8 @@ void TestUbseSsuServiceImpNormal::TearDown()
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_AttachedIdempotent)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     // 身份预校验需从collector缓存读取NS customData，幂等路径同样要求NS可见
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
@@ -84,7 +84,7 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_AttachedIdempotent)
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_AttachedIdempotent_IdentityMismatch)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
     UbseSsuAllocResult result;
     result.name = "test_attach_idem_mismatch";
@@ -106,7 +106,7 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_AttachedIdempotent_Identi
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_NotCreated)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
     UbseSsuAllocResult result;
     result.name = "test_attach_not_created";
@@ -126,8 +126,8 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_NotCreated)
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_Success)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
 
@@ -159,8 +159,8 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_Success)
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_PartialFail)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
 
@@ -200,7 +200,7 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_RecordNotFound)
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Master_AccessDenied)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
 
     UbseSsuAllocResult result;
@@ -264,7 +264,7 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_RpcGetCurrentNodeInfoFaile
  */
 TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_NotAttached_Created)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     // 身份预校验需从collector缓存读取NS customData，幂等路径同样要求NS可见
     AddNsToCollectorCache(ns1);
     UbseSsuAllocResult result;
@@ -282,7 +282,7 @@ TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_NotAttached_Created)
  */
 TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_NotAttached_Other)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     // 身份预校验需从collector缓存读取NS customData，state校验路径同样要求NS可见
     AddNsToCollectorCache(ns1);
     UbseSsuAllocResult result;
@@ -302,7 +302,7 @@ TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_NotAttached_Other)
  */
 TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_IdentityMismatch)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
     UbseSsuAllocResult result;
     result.name = "test_detach_identity_mismatch";
@@ -324,8 +324,8 @@ TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_IdentityMismatch)
  */
 TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_Success)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
 
@@ -351,8 +351,8 @@ TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_Success)
  */
 TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_PartialFail)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
 
@@ -390,7 +390,7 @@ TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_RecordNotFound)
  */
 TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_AccessDenied)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
 
     UbseSsuAllocResult result;
@@ -417,8 +417,8 @@ TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_AccessDenied)
  */
 TEST_F(TestUbseSsuServiceImpNormal, DetachSpace_Master_PartialAccessDenied)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
 
@@ -514,8 +514,8 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_VerifyRpcSendFailed)
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_VerifyRejected)
 {
-    auto nsInfo = MakeNsAgentInfo(std::string(16, 'R'), "nqn.rej.1", 1, "/dev/nvme0n1");
-    auto verifyInfo = MakeNsVerifyInfo(std::string(16, 'R'));
+    auto nsInfo = MakeNsAgentInfo("dddd:dddd:dddd:dddd:dddd:dddd:dddd:dddd", "nqn.rej.1", 1, "/dev/nvme0n1");
+    auto verifyInfo = MakeNsVerifyInfo("dddd:dddd:dddd:dddd:dddd:dddd:dddd:dddd");
     SetupAgentRoleAndRpcSuccess({nsInfo}, {verifyInfo}, UBSE_ERR_ACCESS_DENIED);
 
     std::vector<std::string> nsDevPaths;
@@ -528,9 +528,9 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_VerifyRejected)
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_NsCountMismatch)
 {
-    auto ns1 = MakeNsAgentInfo(std::string(16, 'A'), "nqn.1", 1, "/dev/nvme0n1");
-    auto ns2 = MakeNsAgentInfo(std::string(16, 'B'), "nqn.2", 2, "/dev/nvme0n2");
-    auto verifyInfo = MakeNsVerifyInfo(std::string(16, 'A'));
+    auto ns1 = MakeNsAgentInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, "/dev/nvme0n1");
+    auto ns2 = MakeNsAgentInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.2", 2, "/dev/nvme0n2");
+    auto verifyInfo = MakeNsVerifyInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
     SetupAgentRoleAndRpcSuccess({ns1, ns2}, {verifyInfo});
 
     std::vector<std::string> nsDevPaths;
@@ -548,8 +548,8 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_NsCountMismatch)
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_SingleNsSuccess)
 {
-    auto nsInfo = MakeNsAgentInfo(std::string(16, 'S'), "nqn.test.1", 1, "/dev/nvme0n1");
-    auto verifyInfo = MakeNsVerifyInfo(std::string(16, 'A'));
+    auto nsInfo = MakeNsAgentInfo("eeee:eeee:eeee:eeee:eeee:eeee:eeee:eeee", "nqn.test.1", 1, "/dev/nvme0n1");
+    auto verifyInfo = MakeNsVerifyInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
     SetupAgentRoleAndRpcSuccess({nsInfo}, {verifyInfo});
 
     std::vector<std::string> nsDevPaths;
@@ -566,10 +566,10 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_SingleNsSuccess)
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_MultiNsSuccess)
 {
-    auto ns1 = MakeNsAgentInfo(std::string(16, 'A'), "nqn.1", 1, "/dev/nvme0n1");
-    auto ns2 = MakeNsAgentInfo(std::string(16, 'B'), "nqn.2", 2, "/dev/nvme0n2");
-    auto v1 = MakeNsVerifyInfo(std::string(16, 'A'));
-    auto v2 = MakeNsVerifyInfo(std::string(16, 'B'));
+    auto ns1 = MakeNsAgentInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, "/dev/nvme0n1");
+    auto ns2 = MakeNsAgentInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.2", 2, "/dev/nvme0n2");
+    auto v1 = MakeNsVerifyInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
+    auto v2 = MakeNsVerifyInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb");
     SetupAgentRoleAndRpcSuccess({ns1, ns2}, {v1, v2});
 
     std::vector<std::string> nsDevPaths;
@@ -587,10 +587,10 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_MultiNsSuccess)
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_PartialFail)
 {
-    auto ns1 = MakeNsAgentInfo(std::string(16, 'A'), "nqn.1", 1, "/dev/nvme0n1");
-    auto ns2 = MakeNsAgentInfo(std::string(16, 'B'), "nqn.2", 2, "/dev/nvme0n2");
-    auto v1 = MakeNsVerifyInfo(std::string(16, 'A'));
-    auto v2 = MakeNsVerifyInfo(std::string(16, 'B'));
+    auto ns1 = MakeNsAgentInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, "/dev/nvme0n1");
+    auto ns2 = MakeNsAgentInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.2", 2, "/dev/nvme0n2");
+    auto v1 = MakeNsVerifyInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
+    auto v2 = MakeNsVerifyInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb");
     SetupAgentRoleAndRpcSuccess({ns1, ns2}, {v1, v2});
 
     g_attachFailAfter.store(1);
@@ -623,8 +623,8 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_SuccessEmptyNs)
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_StatusUpdateOnSuccess)
 {
-    auto nsInfo = MakeNsAgentInfo(std::string(16, 'S'), "nqn.test.1", 1, "/dev/nvme0n1");
-    auto verifyInfo = MakeNsVerifyInfo(std::string(16, 'A'));
+    auto nsInfo = MakeNsAgentInfo("eeee:eeee:eeee:eeee:eeee:eeee:eeee:eeee", "nqn.test.1", 1, "/dev/nvme0n1");
+    auto verifyInfo = MakeNsVerifyInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
     SetupAgentRoleAndRpcSuccess({nsInfo}, {verifyInfo});
 
     std::vector<std::string> nsDevPaths;
@@ -642,8 +642,8 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_StatusUpdateOnSuccess)
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_StatusUpdateOnVerifyRejected)
 {
-    auto nsInfo = MakeNsAgentInfo(std::string(16, 'R'), "nqn.rej.1", 1, "/dev/nvme0n1");
-    auto verifyInfo = MakeNsVerifyInfo(std::string(16, 'R'));
+    auto nsInfo = MakeNsAgentInfo("dddd:dddd:dddd:dddd:dddd:dddd:dddd:dddd", "nqn.rej.1", 1, "/dev/nvme0n1");
+    auto verifyInfo = MakeNsVerifyInfo("dddd:dddd:dddd:dddd:dddd:dddd:dddd:dddd");
     SetupAgentRoleAndRpcSuccess({nsInfo}, {verifyInfo}, UBSE_ERR_ACCESS_DENIED);
 
     std::vector<std::string> nsDevPaths;
@@ -658,9 +658,9 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_StatusUpdateOnVerifyReject
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_StatusUpdateOnNsCountMismatch)
 {
-    auto ns1 = MakeNsAgentInfo(std::string(16, 'A'), "nqn.1", 1, "/dev/nvme0n1");
-    auto ns2 = MakeNsAgentInfo(std::string(16, 'B'), "nqn.2", 2, "/dev/nvme0n2");
-    auto verifyInfo = MakeNsVerifyInfo(std::string(16, 'A'));
+    auto ns1 = MakeNsAgentInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, "/dev/nvme0n1");
+    auto ns2 = MakeNsAgentInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.2", 2, "/dev/nvme0n2");
+    auto verifyInfo = MakeNsVerifyInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
     SetupAgentRoleAndRpcSuccess({ns1, ns2}, {verifyInfo});
 
     std::vector<std::string> nsDevPaths;
@@ -676,8 +676,8 @@ TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_StatusUpdateOnNsCountMisma
  */
 TEST_F(TestUbseSsuServiceImpNormal, AttachSpace_Agent_StatusUpdateRpcFailed)
 {
-    auto nsInfo = MakeNsAgentInfo(std::string(16, 'S'), "nqn.test.1", 1, "/dev/nvme0n1");
-    auto verifyInfo = MakeNsVerifyInfo(std::string(16, 'A'));
+    auto nsInfo = MakeNsAgentInfo("eeee:eeee:eeee:eeee:eeee:eeee:eeee:eeee", "nqn.test.1", 1, "/dev/nvme0n1");
+    auto verifyInfo = MakeNsVerifyInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
     g_mockStatusUpdateResult = UBSE_ERROR;
     SetupAgentRoleAndRpcSuccess({nsInfo}, {verifyInfo});
 

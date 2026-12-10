@@ -1,5 +1,3 @@
-# EID格式变更期间临时跳过，测试适配随独立测试提交恢复
-if(FALSE)
 add_ut(ubse_ssu)
 
 target_include_directories(${CMAKE_PROJECT_NAME}_ubse_ssu_ut PRIVATE
@@ -13,5 +11,6 @@ target_link_libraries(ubs-engine_ubse_ssu_ut
         ubse_utils
         ubse_config
         ubse_log
+        ubse_node_mgr
+        ubse_mti
 )
-endif()

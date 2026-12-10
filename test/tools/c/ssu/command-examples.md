@@ -70,10 +70,10 @@ ssu_detach_space <name> <nqn> <src_eid> [resource_uuid]
 示例：
 
 ```text
-ssu_attach_space test-space nqn.2024-01.example:host-a 0000000000000001
-ssu_detach_space test-space nqn.2024-01.example:host-a 0000000000000001
+ssu_attach_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001
+ssu_detach_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001
 # 精确卸载name下指定resource_uuid对应的那次分配（同名多次分配/脑裂合并遗留场景）
-ssu_detach_space test-space nqn.2024-01.example:host-a 0000000000000001 0123456789abcdef0123456789abcdef012
+ssu_detach_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 0123456789abcdef0123456789abcdef012
 ```
 
 ## 5. 线性空间挂卸载
@@ -86,10 +86,10 @@ ssu_detach_linear_space <name> <nqn> <src_eid> <dev_name> [resource_uuid]
 示例：
 
 ```text
-ssu_attach_linear_space test-space nqn.2024-01.example:host-a 0000000000000001 test-linear
-ssu_detach_linear_space test-space nqn.2024-01.example:host-a 0000000000000001 test-linear
+ssu_attach_linear_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-linear
+ssu_detach_linear_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-linear
 # 精确卸载其中一次分配
-ssu_detach_linear_space test-space nqn.2024-01.example:host-a 0000000000000001 test-linear \
+ssu_detach_linear_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-linear \
   0123456789abcdef0123456789abcdef012
 ```
 
@@ -104,10 +104,10 @@ ssu_detach_striped_space <name> <nqn> <src_eid> <dev_name> <level> <chunk_size> 
 
 ```text
 # level=0，chunk_size=64；CLI 直接强制转换为 SDK 枚举类型
-ssu_attach_striped_space test-space nqn.2024-01.example:host-a 0000000000000001 test-striped 0 64
-ssu_detach_striped_space test-space nqn.2024-01.example:host-a 0000000000000001 test-striped 0 64
+ssu_attach_striped_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-striped 0 64
+ssu_detach_striped_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-striped 0 64
 # 精确卸载其中一次分配
-ssu_detach_striped_space test-space nqn.2024-01.example:host-a 0000000000000001 test-striped 0 64 \
+ssu_detach_striped_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-striped 0 64 \
   0123456789abcdef0123456789abcdef012
 ```
 
