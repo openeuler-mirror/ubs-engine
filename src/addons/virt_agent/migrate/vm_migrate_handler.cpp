@@ -96,6 +96,9 @@ void VmMigrateHandler::FlushExpireVm(const VMNodeLocInfo& nodeLoc,
         UBSE_LOG_INFO << "[flush vm] currentTime = " << currentTime
                       << ", migrateTime = " << vmInfo.VMBasicInfoToKeep::vmMigrateInTime
                       << ", diff = " << currentTime - vmInfo.VMBasicInfoToKeep::vmMigrateInTime;
+        if (currentTime < vmInfo.VMBasicInfoToKeep::vmMigrateInTime) {
+            continue;
+        }
         if (currentTime - vmInfo.VMBasicInfoToKeep::vmMigrateInTime < MIGRATE_TIME_MAX_LIMIT) {
             continue;
         }

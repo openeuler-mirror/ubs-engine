@@ -1090,6 +1090,92 @@ TEST_F(TestMemFragmentationMsg, MemFragmentationPageSwapEnableMsg_Deserialize_Re
     EXPECT_EQ(dmsg.Deserialize(), VM_ERROR_INVAL);
 }
 
+TEST_F(TestMemFragmentationMsg, MemFragmentationMsg_Deserialize_RejectHugePageInfoCount)
+{
+    VmSerialization out;
+    const size_t numaCount = 1;
+    out << numaCount;
+    const time_t timestamp = 0;
+    out << timestamp;
+    out << std::string("n");
+    out << std::string("h");
+    const int16_t numaId = 0;
+    out << numaId;
+    const int16_t socketId = 0;
+    out << socketId;
+    const bool isLocal = true;
+    out << isLocal;
+    const uint64_t memTotal = 0;
+    out << memTotal;
+    const uint64_t memFree = 0;
+    out << memFree;
+    const size_t hugePageInfoCount = static_cast<size_t>(MAX_NUMA_NUM) + 1;
+    out << hugePageInfoCount;
+    ASSERT_TRUE(out.Check());
+    MemFragmentationMsg dmsg{out.GetBuffer(), static_cast<uint32_t>(out.GetLength())};
+    EXPECT_EQ(dmsg.Deserialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationMemBorrowExecuteOutputMsg_Deserialize_RejectHugeBorrowIdsCount)
+{
+    VmSerialization out;
+    const size_t hugeCount = static_cast<size_t>(MAX_BORROW_ID_COUNT) + 1;
+    out << hugeCount;
+    ASSERT_TRUE(out.Check());
+    MemFragmentationMemBorrowExecuteOutputMsg dmsg{out.GetBuffer(), static_cast<uint32_t>(out.GetLength())};
+    EXPECT_EQ(dmsg.Deserialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationMemBorrowExecuteOutputMsg_Deserialize_RejectHugePresentNumaIdsCount)
+{
+    VmSerialization out;
+    const size_t borrowIdsCount = 0;
+    out << borrowIdsCount;
+    const size_t hugeCount = static_cast<size_t>(MAX_BORROW_ID_COUNT) + 1;
+    out << hugeCount;
+    ASSERT_TRUE(out.Check());
+    MemFragmentationMemBorrowExecuteOutputMsg dmsg{out.GetBuffer(), static_cast<uint32_t>(out.GetLength())};
+    EXPECT_EQ(dmsg.Deserialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationNodeInfoListMsg_Deserialize_RejectHugeNumaPageInfoCount)
+{
+    using namespace ::vm::mem_fragmentation;
+    VmSerialization out;
+    const size_t nodeCount = 1;
+    out << nodeCount;
+    out << std::string("n");
+    const size_t numaCount = 1;
+    out << numaCount;
+    const time_t timestamp = 0;
+    out << timestamp;
+    out << std::string("n");
+    out << std::string("h");
+    const int16_t numaId = 0;
+    out << numaId;
+    const int16_t socketId = 0;
+    out << socketId;
+    const bool isLocal = true;
+    out << isLocal;
+    const uint64_t memTotal = 0;
+    out << memTotal;
+    const uint64_t memFree = 0;
+    out << memFree;
+    const size_t hugeNumaPageInfoCount = static_cast<size_t>(MAX_NUMA_NUM) + 1;
+    out << hugeNumaPageInfoCount;
+    ASSERT_TRUE(out.Check());
+    MemFragmentationNodeInfoListMsg dmsg{out.GetBuffer(), static_cast<uint32_t>(out.GetLength())};
+    EXPECT_EQ(dmsg.Deserialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationNodeInfoListMsg_Serialize_RejectHugeNodeCount)
+{
+    using namespace ::vm::mem_fragmentation;
+    std::vector<NodeInfo> nodeInfoList(static_cast<size_t>(MAX_NODE_NUM) + 1);
+    MemFragmentationNodeInfoListMsg msg{nodeInfoList};
+    EXPECT_EQ(msg.Serialize(), VM_ERROR_INVAL);
+}
+
 TEST_F(TestMemFragmentationMsg, MemMigrateStrategyOutputMsg_Deserialize_TruncatedWaitingTime)
 {
     MemMigrateStrategy srcParam{};
