@@ -12,6 +12,10 @@
 
 #include "test_container_sdk_server.h"
 
+#include <stdexcept>
+#include <unordered_map>
+#include <unordered_set>
+
 #include <mockcpp/GlobalMockObject.h>
 #include <mockcpp/mokc.h>
 #include <securec.h>
@@ -25,6 +29,19 @@
 
 using namespace vm;
 using namespace vm::overcommit;
+
+// Free helper functions are defined in container_sdk_server.cpp without header declarations.
+namespace vm {
+VmResult GetContainerMemInfoWithStructure(const SrcMemoryBorrowParam& borrowParam, const std::vector<pid_t>& pids,
+                                          std::vector<PidInfo>& pidInfos);
+VmResult InjectWaterLine(const WaterMark& waterMark);
+VmResult ConvertToContainerIds(container_id_list_for_c& containerIdList, std::unordered_set<std::string>& containerIds);
+VmResult ConvertToContainerPidInfos(std::unordered_map<std::string, std::vector<pid_t>>& containerInfos,
+                                    std::vector<container_pid_info_for_c>& result);
+VmResult GetContainerPidsByContainerIds(std::unordered_set<std::string>& containerIds,
+                                        std::unordered_map<std::string, std::vector<pid_t>>& containerInfos);
+} // namespace vm
+
 namespace ubse::vm::ut {
 TestContainerSdkService::TestContainerSdkService() = default;
 
@@ -75,6 +92,51 @@ UBSRMRSSetWaterMarkFunc testSetWaterMarkFunc()
     return [](const WaterMark&) {
         return VM_OK;
     };
+}
+
+UBSRMRSPidNumaInfoCollectFunc NullPidNumaInfoCollectFunc()
+{
+    return nullptr;
+}
+
+UBSRMRSPidNumaInfoCollectFunc ErrorPidNumaInfoCollectFunc()
+{
+    return [](const SrcMemoryBorrowParam&, const std::vector<pid_t>&, std::vector<PidInfo>&) -> VmResult {
+        return VM_ERROR;
+    };
+}
+
+UBSRMRSPidNumaInfoCollectFunc ThrowPidNumaInfoCollectFunc()
+{
+    return [](const SrcMemoryBorrowParam&, const std::vector<pid_t>&, std::vector<PidInfo>&) -> VmResult {
+        throw std::runtime_error("collect exception");
+    };
+}
+
+UBSRMRSSetWaterMarkFunc NullSetWaterMarkFunc()
+{
+    return nullptr;
+}
+
+UBSRMRSSetWaterMarkFunc ErrorSetWaterMarkFunc()
+{
+    return [](const WaterMark&) {
+        return VM_ERROR;
+    };
+}
+
+UBSRMRSSetWaterMarkFunc ThrowSetWaterMarkFunc()
+{
+    return [](const WaterMark&) -> VmResult {
+        throw std::runtime_error("watermark exception");
+    };
+}
+
+VmResult testGetPidsByContainerIdsOneEntry(const std::unordered_set<std::string>& containerIds,
+                                           std::unordered_map<std::string, std::vector<pid_t>>& containerInfos)
+{
+    containerInfos["only-one"] = {1, 2};
+    return VM_OK;
 }
 
 TEST_F(TestContainerSdkService, testSDKRegister)
@@ -336,5 +398,390 @@ TEST_F(TestContainerSdkService, WaterLineMemReturnFail)
     MOCKER(SendResponse).stubs().will(returnValue(1));
     ret = VirtContainerSdk::WaterLineMemReturn(req, context);
     EXPECT_NE(ret, VM_OK);
+}
+
+// ---------------------------------------------------------------------------
+// Supplemental cases for uncovered functions / early-return branches of
+// container_sdk_server.cpp.
+// ---------------------------------------------------------------------------
+
+TEST_F(TestContainerSdkService, GetContainerMemInfoWithStructure_WhenFuncPtrIsNull_ReturnsError)
+{
+    SrcMemoryBorrowParam borrowParam{};
+    std::vector<pid_t> pids{1};
+    std::vector<PidInfo> pidInfos{};
+    MOCKER(MempoolingModule::UBSRMRSPidNumaInfoCollect).stubs().will(invoke(NullPidNumaInfoCollectFunc));
+    auto ret = ::vm::GetContainerMemInfoWithStructure(borrowParam, pids, pidInfos);
+    EXPECT_EQ(ret, VM_ERROR);
+    EXPECT_EQ(pidInfos.size(), 0);
+}
+
+TEST_F(TestContainerSdkService, GetContainerMemInfoWithStructure_WhenCollectFails_ReturnsError)
+{
+    SrcMemoryBorrowParam borrowParam{};
+    std::vector<pid_t> pids{1};
+    std::vector<PidInfo> pidInfos{};
+    MOCKER(MempoolingModule::UBSRMRSPidNumaInfoCollect).stubs().will(invoke(ErrorPidNumaInfoCollectFunc));
+    auto ret = ::vm::GetContainerMemInfoWithStructure(borrowParam, pids, pidInfos);
+    EXPECT_EQ(ret, VM_ERROR);
+    EXPECT_EQ(pidInfos.size(), 0);
+}
+
+TEST_F(TestContainerSdkService, GetContainerMemInfoWithStructure_WhenCollectThrows_ReturnsError)
+{
+    SrcMemoryBorrowParam borrowParam{};
+    std::vector<pid_t> pids{1};
+    std::vector<PidInfo> pidInfos{};
+    MOCKER(MempoolingModule::UBSRMRSPidNumaInfoCollect).stubs().will(invoke(ThrowPidNumaInfoCollectFunc));
+    auto ret = ::vm::GetContainerMemInfoWithStructure(borrowParam, pids, pidInfos);
+    EXPECT_EQ(ret, VM_ERROR);
+    EXPECT_EQ(pidInfos.size(), 0);
+}
+
+TEST_F(TestContainerSdkService, InjectWaterLine_WhenSetFuncPtrIsNull_ReturnsError)
+{
+    WaterMark waterMark{80, 60};
+    MOCKER(MempoolingModule::UBSRMRSSetWaterMark).stubs().will(invoke(NullSetWaterMarkFunc));
+    auto ret = ::vm::InjectWaterLine(waterMark);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+TEST_F(TestContainerSdkService, InjectWaterLine_WhenSetFails_ReturnsError)
+{
+    WaterMark waterMark{80, 60};
+    MOCKER(MempoolingModule::UBSRMRSSetWaterMark).stubs().will(invoke(ErrorSetWaterMarkFunc));
+    auto ret = ::vm::InjectWaterLine(waterMark);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+TEST_F(TestContainerSdkService, InjectWaterLine_WhenSetThrows_ReturnsError)
+{
+    WaterMark waterMark{80, 60};
+    MOCKER(MempoolingModule::UBSRMRSSetWaterMark).stubs().will(invoke(ThrowSetWaterMarkFunc));
+    auto ret = ::vm::InjectWaterLine(waterMark);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+TEST_F(TestContainerSdkService, InjectWaterLine_WhenHighWaterMarkExceedsHundred_ReturnsError)
+{
+    WaterMark waterMark{101, 60};
+    MOCKER(MempoolingModule::UBSRMRSSetWaterMark).stubs().will(invoke(testSetWaterMarkFunc));
+    auto ret = ::vm::InjectWaterLine(waterMark);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+TEST_F(TestContainerSdkService, InjectWaterLine_WhenHighLessThanLow_ReturnsError)
+{
+    WaterMark waterMark{50, 60};
+    MOCKER(MempoolingModule::UBSRMRSSetWaterMark).stubs().will(invoke(testSetWaterMarkFunc));
+    auto ret = ::vm::InjectWaterLine(waterMark);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+TEST_F(TestContainerSdkService, InjectWaterLine_WhenValid_ReturnsOk)
+{
+    WaterMark waterMark{80, 60};
+    MOCKER(MempoolingModule::UBSRMRSSetWaterMark).stubs().will(invoke(testSetWaterMarkFunc));
+    auto ret = ::vm::InjectWaterLine(waterMark);
+    EXPECT_EQ(ret, VM_OK);
+}
+
+TEST_F(TestContainerSdkService, ConvertToContainerIds_WhenSizeIsZero_ReturnsError)
+{
+    container_id_list_for_c containerList{};
+    containerList.containerIdSize = 0;
+    std::unordered_set<std::string> containerIds{"stale"};
+    auto ret = ::vm::ConvertToContainerIds(containerList, containerIds);
+    EXPECT_EQ(ret, VM_ERROR);
+    EXPECT_EQ(containerIds.size(), 0);
+}
+
+TEST_F(TestContainerSdkService, ConvertToContainerIds_WhenEntryIsEmpty_SkipsIt)
+{
+    container_id_list_for_c containerList{};
+    containerList.containerIdSize = 1;
+    containerList.containerId[0][0] = '\0';
+    std::unordered_set<std::string> containerIds{};
+    auto ret = ::vm::ConvertToContainerIds(containerList, containerIds);
+    EXPECT_EQ(ret, VM_OK);
+    EXPECT_EQ(containerIds.size(), 0);
+}
+
+TEST_F(TestContainerSdkService, ConvertToContainerIds_WhenValid_InsertsIds)
+{
+    container_id_list_for_c containerList{};
+    containerList.containerIdSize = 2;
+    strcpy_s(containerList.containerId[0], sizeof(containerList.containerId[0]), "container-a");
+    strcpy_s(containerList.containerId[1], sizeof(containerList.containerId[1]), "container-b");
+    std::unordered_set<std::string> containerIds{};
+    auto ret = ::vm::ConvertToContainerIds(containerList, containerIds);
+    ASSERT_EQ(ret, VM_OK);
+    ASSERT_EQ(containerIds.size(), 2);
+    EXPECT_EQ(containerIds.count("container-a"), 1);
+    EXPECT_EQ(containerIds.count("container-b"), 1);
+}
+
+TEST_F(TestContainerSdkService, ConvertToContainerPidInfos_WhenEmpty_ReturnsError)
+{
+    std::unordered_map<std::string, std::vector<pid_t>> containerInfos{};
+    std::vector<container_pid_info_for_c> result{};
+    auto ret = ::vm::ConvertToContainerPidInfos(containerInfos, result);
+    EXPECT_EQ(ret, VM_ERROR);
+    EXPECT_EQ(result.size(), 0);
+}
+
+TEST_F(TestContainerSdkService, ConvertToContainerPidInfos_WhenPidsExceedLimit_Truncates)
+{
+    std::unordered_map<std::string, std::vector<pid_t>> containerInfos{};
+    std::vector<pid_t> pids(static_cast<size_t>(NO_2048) + 100);
+    for (size_t i = 0; i < pids.size(); ++i) {
+        pids[i] = static_cast<pid_t>(i);
+    }
+    containerInfos["c1"] = pids;
+    std::vector<container_pid_info_for_c> result{};
+    auto ret = ::vm::ConvertToContainerPidInfos(containerInfos, result);
+    ASSERT_EQ(ret, VM_OK);
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].pidsCount, static_cast<size_t>(NO_2048));
+    EXPECT_STREQ(result[0].containerId, "c1");
+    EXPECT_EQ(result[0].pids[0], 0);
+    EXPECT_EQ(result[0].pids[NO_2048 - 1], NO_2048 - 1);
+}
+
+TEST_F(TestContainerSdkService, ConvertToContainerPidInfos_WhenValid_MapsFields)
+{
+    std::unordered_map<std::string, std::vector<pid_t>> containerInfos{};
+    containerInfos["c2"] = {11, 22};
+    std::vector<container_pid_info_for_c> result{};
+    auto ret = ::vm::ConvertToContainerPidInfos(containerInfos, result);
+    ASSERT_EQ(ret, VM_OK);
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].pidsCount, 2);
+    EXPECT_EQ(result[0].pids[0], 11);
+    EXPECT_EQ(result[0].pids[1], 22);
+    EXPECT_STREQ(result[0].containerId, "c2");
+}
+
+TEST_F(TestContainerSdkService, GetContainerPidsByContainerIds_WhenOsHelperFails_ReturnsError)
+{
+    std::unordered_set<std::string> containerIds{"c1"};
+    std::unordered_map<std::string, std::vector<pid_t>> containerInfos{};
+    MOCKER(OsHelper::GetPidsByContainerIds).stubs().will(returnValue(VM_ERROR));
+    auto ret = ::vm::GetContainerPidsByContainerIds(containerIds, containerInfos);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+TEST_F(TestContainerSdkService, GetContainerPidsByContainerIds_WhenContainerCountMismatch_ReturnsError)
+{
+    std::unordered_set<std::string> containerIds{"c1", "c2"};
+    std::unordered_map<std::string, std::vector<pid_t>> containerInfos{};
+    MOCKER(OsHelper::GetPidsByContainerIds).stubs().will(invoke(testGetPidsByContainerIdsOneEntry));
+    auto ret = ::vm::GetContainerPidsByContainerIds(containerIds, containerInfos);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+TEST_F(TestContainerSdkService, GetMemInfoForPid_WhenDeserializeFails_ReturnsError)
+{
+    VirtContainerSdk virtContainerSdk;
+    UbseIpcMessage req{};
+    UbseRequestContext context;
+    auto ret = virtContainerSdk.GetMemInfoForPid(req, context);
+    EXPECT_EQ(ret, VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestContainerSdkService, GetContainerPidsHandler_WhenContainerIdSizeIsZero_ReturnsError)
+{
+    VirtContainerSdk virtContainerSdk;
+    container_id_list_for_c containerList{};
+    containerList.containerIdSize = 0;
+    ContainerIdListForCInputMsg inputMsg;
+    inputMsg.SetInputInfos(containerList);
+    inputMsg.Serialize();
+    UbseIpcMessage req{inputMsg.SerializedData(), inputMsg.SerializedDataSize()};
+    UbseRequestContext context;
+    auto ret = virtContainerSdk.GetContainerPidsHandler(req, context);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+TEST_F(TestContainerSdkService, WaterLineMemBorrow_WhenDeserializeFails_ReturnsError)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context;
+    auto ret = VirtContainerSdk::WaterLineMemBorrow(req, context);
+    EXPECT_EQ(ret, VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestContainerSdkService, WaterLineMemBorrow_WhenGetParamsFails_ReturnsError)
+{
+    MemBorrowRequestC memBorrowRequest{};
+    memBorrowRequest.borrowParam.srcNid[0] = '\0';
+    MemContainerWaterLineMemBorrowInputMsg inputMsg{memBorrowRequest};
+    inputMsg.Serialize();
+    UbseIpcMessage req{inputMsg.SerializedData(), inputMsg.SerializedDataSize()};
+    UbseRequestContext context;
+    auto ret = VirtContainerSdk::WaterLineMemBorrow(req, context);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+TEST_F(TestContainerSdkService, WaterLineMemMigrate_WhenDeserializeFails_ReturnsError)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context;
+    auto ret = VirtContainerSdk::WaterLineMemMigrate(req, context);
+    EXPECT_EQ(ret, VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestContainerSdkService, WaterLineMemMigrate_WhenGetParamsFails_ReturnsError)
+{
+    MemMigrateRequestC param{};
+    param.borrowParam.srcNid[0] = '\0';
+    MemContainerWaterLineMemMigrateInputMsg inputMsg{param};
+    inputMsg.Serialize();
+    UbseIpcMessage req{inputMsg.SerializedData(), inputMsg.SerializedDataSize()};
+    UbseRequestContext context;
+    auto ret = VirtContainerSdk::WaterLineMemMigrate(req, context);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+TEST_F(TestContainerSdkService, WaterLineMemReturn_WhenDeserializeFails_ReturnsError)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context;
+    auto ret = VirtContainerSdk::WaterLineMemReturn(req, context);
+    EXPECT_EQ(ret, VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestContainerSdkService, WaterLineMemReturn_WhenGetParamsFails_ReturnsError)
+{
+    MemReturnRequestC param{};
+    param.borrowParam.srcNid[0] = '\0';
+    MemContainerWaterLineMemReturnInputMsg inputMsg{param};
+    inputMsg.Serialize();
+    UbseIpcMessage req{inputMsg.SerializedData(), inputMsg.SerializedDataSize()};
+    UbseRequestContext context;
+    auto ret = VirtContainerSdk::WaterLineMemReturn(req, context);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+// ---------------------------------------------------------------------------
+// Additional handler-level failure propagation cases.
+// ---------------------------------------------------------------------------
+
+namespace {
+container_id_list_for_c BuildSingleContainerIdList(const std::string& containerId)
+{
+    container_id_list_for_c list{};
+    list.containerIdSize = 1;
+    strcpy_s(list.containerId[0], sizeof(list.containerId[0]), containerId.c_str());
+    return list;
+}
+
+pid_param_fo_c BuildSinglePidParam(pid_t pid)
+{
+    pid_param_fo_c param = {0};
+    snprintf_s(param.srcNid, sizeof(param.srcNid), sizeof(param.srcNid), "2");
+    param.pids[0] = pid;
+    param.pid_size = 1;
+    return param;
+}
+} // namespace
+
+// Scenario: OsHelper fails to read container pids; handler must propagate the error
+// instead of attempting serialization.
+TEST_F(TestContainerSdkService, GetContainerPidsHandler_WhenOsHelperFails_ReturnsError)
+{
+    VirtContainerSdk virtContainerSdk;
+    ContainerIdListForCInputMsg inputMsg{BuildSingleContainerIdList("container-x")};
+    inputMsg.Serialize();
+    UbseIpcMessage req{inputMsg.SerializedData(), inputMsg.SerializedDataSize()};
+    UbseRequestContext context;
+    MOCKER(OsHelper::GetPidsByContainerIds).stubs().will(returnValue(VM_ERROR));
+    auto ret = virtContainerSdk.GetContainerPidsHandler(req, context);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+// Scenario: PID NUMA info collection returns an error; handler must return error
+// before building any response.
+TEST_F(TestContainerSdkService, GetMemInfoForPid_WhenCollectFails_ReturnsError)
+{
+    VirtContainerSdk virtContainerSdk;
+    MemContainerPidMemInfoInputMsg inputMsg{BuildSinglePidParam(71685)};
+    inputMsg.Serialize();
+    UbseIpcMessage req{inputMsg.SerializedData(), inputMsg.SerializedDataSize()};
+    UbseRequestContext context;
+    MOCKER(MempoolingModule::UBSRMRSPidNumaInfoCollect).stubs().will(invoke(ErrorPidNumaInfoCollectFunc));
+    auto ret = virtContainerSdk.GetMemInfoForPid(req, context);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+// Scenario: PID NUMA info collection throws; the exception is caught and converted
+// into an error return from the handler.
+TEST_F(TestContainerSdkService, GetMemInfoForPid_WhenCollectThrows_ReturnsError)
+{
+    VirtContainerSdk virtContainerSdk;
+    MemContainerPidMemInfoInputMsg inputMsg{BuildSinglePidParam(71685)};
+    inputMsg.Serialize();
+    UbseIpcMessage req{inputMsg.SerializedData(), inputMsg.SerializedDataSize()};
+    UbseRequestContext context;
+    MOCKER(MempoolingModule::UBSRMRSPidNumaInfoCollect).stubs().will(invoke(ThrowPidNumaInfoCollectFunc));
+    auto ret = virtContainerSdk.GetMemInfoForPid(req, context);
+    EXPECT_EQ(ret, VM_ERROR);
+}
+
+// Scenario: the injected request has no raw buffer; deserialization fails and the
+// handler returns before validating the waterline.
+TEST_F(TestContainerSdkService, InjectWaterLineHandler_WhenDeserializeFails_ReturnsError)
+{
+    VirtContainerSdk virtContainerSdk;
+    UbseIpcMessage req{};
+    UbseRequestContext context;
+    auto ret = virtContainerSdk.InjectWaterLineHandler(req, context);
+    EXPECT_EQ(ret, VM_ERROR_NULLPTR);
+}
+
+// Scenario: boundary watermarks 0/0 and 100/100 are both valid (integers within
+// [0, 100] and high >= low), so injection succeeds at the range edges.
+TEST_F(TestContainerSdkService, InjectWaterLine_WhenBoundaryValues_ReturnsOk)
+{
+    MOCKER(MempoolingModule::UBSRMRSSetWaterMark).stubs().will(invoke(testSetWaterMarkFunc));
+    WaterMark lowerEdge{0, 0};
+    EXPECT_EQ(::vm::InjectWaterLine(lowerEdge), VM_OK);
+    WaterMark upperEdge{100, 100};
+    EXPECT_EQ(::vm::InjectWaterLine(upperEdge), VM_OK);
+}
+
+// Scenario: a container entry with an empty pid vector still produces one result
+// entry with pidsCount == 0.
+TEST_F(TestContainerSdkService, ConvertToContainerPidInfos_WhenContainerHasNoPids_ReturnsOkWithZeroCount)
+{
+    std::unordered_map<std::string, std::vector<pid_t>> containerInfos{};
+    containerInfos["c-empty"] = {};
+    std::vector<container_pid_info_for_c> result{};
+    auto ret = ::vm::ConvertToContainerPidInfos(containerInfos, result);
+    ASSERT_EQ(ret, VM_OK);
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].pidsCount, 0);
+    EXPECT_STREQ(result[0].containerId, "c-empty");
+}
+
+// Scenario: multiple containers must each map to its own result entry with the
+// correct pids regardless of unordered_map iteration order.
+TEST_F(TestContainerSdkService, ConvertToContainerPidInfos_WhenMultipleContainers_MapsAll)
+{
+    std::unordered_map<std::string, std::vector<pid_t>> containerInfos{};
+    containerInfos["m1"] = {11, 22};
+    containerInfos["m2"] = {33};
+    containerInfos["m3"] = {44, 55, 66};
+    std::vector<container_pid_info_for_c> result{};
+    auto ret = ::vm::ConvertToContainerPidInfos(containerInfos, result);
+    ASSERT_EQ(ret, VM_OK);
+    ASSERT_EQ(result.size(), 3);
+    for (const auto& info : result) {
+        const std::string id(info.containerId);
+        ASSERT_EQ(info.pidsCount, containerInfos[id].size());
+        for (size_t i = 0; i < info.pidsCount; ++i) {
+            EXPECT_EQ(info.pids[i], containerInfos[id][i]);
+        }
+    }
 }
 } // namespace ubse::vm::ut

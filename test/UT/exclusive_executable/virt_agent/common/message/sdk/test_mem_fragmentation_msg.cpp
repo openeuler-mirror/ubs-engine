@@ -7,9 +7,12 @@
 #include <mockcpp/GlobalMockObject.h>
 #include <mockcpp/mokc.h>
 
+#include <securec.h>
 #include <algorithm>
+#include <cstring>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include "mem_fragmentation_msg.h"
 #include "mempooling_def.h"
@@ -966,12 +969,6 @@ TEST_F(TestMemFragmentationMsg, MemFragmentationPageSwapEnableMsg_Multiple_Quota
     EXPECT_EQ(resultPairs[0].remoteNumaQuotas.size(), 2);
 }
 
-/*
- * 用例描述：
- * 测试三个反序列化接口对线路上超限计数值的拒绝能力（防数组越界索引）
- * 构造方法：用 VmSerialization 手工构造首字段为超限 count 的恶意流，模拟被篡改的 IPC 响应
- * 预期结果：均返回 VM_ERROR_INVAL，且不进入循环（不发生越界访问）
- */
 TEST_F(TestMemFragmentationMsg, MemBorrowExecuteResultMsg_Deserialize_RejectOversizedCount)
 {
     VmSerialization out;
@@ -1101,6 +1098,468 @@ TEST_F(TestMemFragmentationMsg, MemMigrateStrategyOutputMsg_Deserialize_Truncate
     uint32_t truncLen = msg.SerializedDataSize() - sizeof(uint64_t);
     MemFragmentationMemMigrateStrategyOutputMsg dmsg{msg.SerializedData(), truncLen};
     EXPECT_EQ(dmsg.Deserialize(), VM_ERROR);
+}
+
+/* ---------------- Deserialize rejects null input ---------------- */
+
+TEST_F(TestMemFragmentationMsg, MemBorrowExecuteResultMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    MemBorrowExecuteResultMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    MemFragmentationMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationVmInfoMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    MemFragmentationVmInfoMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg,
+       MemFragmentationMemBorrowStrategyInputMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    MemFragmentationMemBorrowStrategyInputMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemRollbackMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    MemRollbackMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemBorrowSettingMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    MemBorrowSettingMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemTaskResultQueryMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    MemTaskResultQueryMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemBorrowStrategyOutputMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    MemFragmentationMemBorrowStrategyOutputMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemBorrowExecuteOutputMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    MemFragmentationMemBorrowExecuteOutputMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemMigrateStrategyInputMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    MemFragmentationMemMigrateStrategyInputMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemMigrateStrategyOutputMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    MemFragmentationMemMigrateStrategyOutputMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemMigrateExecuteInputMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    MemFragmentationMemMigrateExecuteInputMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationNodeInfoListMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    using namespace ::vm::mem_fragmentation;
+    MemFragmentationNodeInfoListMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationVmInfoListMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    using namespace ::vm::mem_fragmentation;
+    MemFragmentationVmInfoListMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationMemBorrowParamMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    using namespace ::vm::mem_fragmentation;
+    MemFragmentationMemBorrowParamMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationMemBorrowResultMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    using namespace ::vm::mem_fragmentation;
+    MemFragmentationMemBorrowResultMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationPageSwapEnableMsg_Deserialize_WhenBufferNull_ReturnsNullptrError)
+{
+    using namespace ::vm::mem_fragmentation;
+    MemFragmentationPageSwapEnableMsg msg(static_cast<uint8_t*>(nullptr), 0);
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_NULLPTR);
+}
+
+/* ---------------- Serialize rejects oversized fields ---------------- */
+
+TEST_F(TestMemFragmentationMsg, MemBorrowExecuteResultMsg_Serialize_RejectOversizedBorrowIds)
+{
+    mem_borrow_result_c result{};
+    result.borrow_ids_size = MAX_BORROW_ID_COUNT + 1;
+    MemBorrowExecuteResultMsg msg{result};
+    EXPECT_EQ(msg.Serialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemBorrowExecuteResultMsg_Serialize_RejectOversizedPresentNumaIds)
+{
+    mem_borrow_result_c result{};
+    result.borrow_ids_size = 0;
+    result.present_numa_ids_size = MAX_BORROW_ID_COUNT + 1;
+    MemBorrowExecuteResultMsg msg{result};
+    EXPECT_EQ(msg.Serialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationMsg_Serialize_RejectTooManyNuma)
+{
+    std::vector<NumaInfo> numaInfos(MAX_NUMA_NUM + 1);
+    MemFragmentationMsg msg{numaInfos};
+    EXPECT_EQ(msg.Serialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationVmInfoMsg_Serialize_RejectTooManyVm)
+{
+    std::vector<VmDomainInfo> vmInfos(MAX_VM_NUM + 1);
+    MemFragmentationVmInfoMsg msg{vmInfos};
+    EXPECT_EQ(msg.Serialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemBorrowSettingMsg_Serialize_RejectTooManyDest)
+{
+    borrow_setting_c setting{};
+    setting.borrow_strategy.dest_numa_infos_size = MAX_DEST_PARAM_SIZE + 1;
+    MemBorrowSettingMsg msg{setting};
+    EXPECT_EQ(msg.Serialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemBorrowSettingMsg_Serialize_RejectTooManyNumaNums)
+{
+    borrow_setting_c setting{};
+    setting.borrow_strategy.dest_numa_infos_size = 1;
+    setting.borrow_strategy.dest_numa_infos[0].numa_nums = MAX_DEST_NUMA_NUM + 1;
+    MemBorrowSettingMsg msg{setting};
+    EXPECT_EQ(msg.Serialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemBorrowStrategyOutputMsg_Serialize_RejectTooManyDest)
+{
+    borrow_strategy_c strategy{};
+    strategy.dest_numa_infos_size = MAX_DEST_PARAM_SIZE + 1;
+    MemFragmentationMemBorrowStrategyOutputMsg msg{strategy};
+    EXPECT_EQ(msg.Serialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemBorrowStrategyOutputMsg_Serialize_RejectTooManyNumaNums)
+{
+    borrow_strategy_c strategy{};
+    strategy.dest_numa_infos_size = 1;
+    strategy.dest_numa_infos[0].numa_nums = MAX_DEST_NUMA_NUM + 1;
+    MemFragmentationMemBorrowStrategyOutputMsg msg{strategy};
+    EXPECT_EQ(msg.Serialize(), VM_ERROR_INVAL);
+}
+
+/* ---------------- Deserialize rejects oversized counts ---------------- */
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationVmInfoMsg_Deserialize_RejectHugeNumaCount)
+{
+    VmSerialization out;
+    out << right_v<size_t>(1);
+    out << std::string("n") << std::string("h") << std::string("u") << std::string("vm") << std::string("s");
+    out << right_v<int64_t>(0) << right_v<uint64_t>(0) << right_v<pid_t>(0);
+    out << right_v<size_t>(MAX_NUMA_NUM + 1);
+    ASSERT_TRUE(out.Check());
+    MemFragmentationVmInfoMsg msg{out.GetBuffer(), static_cast<uint32_t>(out.GetLength())};
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemFragmentationVmInfoListMsg_Deserialize_RejectHugeVmCount)
+{
+    using namespace ::vm::mem_fragmentation;
+    VmSerialization out;
+    out << right_v<size_t>(1);
+    out << std::string("n");
+    out << right_v<size_t>(MAX_VM_NUM + 1);
+    ASSERT_TRUE(out.Check());
+    MemFragmentationVmInfoListMsg msg{out.GetBuffer(), static_cast<uint32_t>(out.GetLength())};
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemMigrateStrategyInputMsg_Deserialize_RejectHugeVmCount)
+{
+    VmSerialization out;
+    out << right_v<uint64_t>(0);
+    out << std::string("node0");
+    out << right_v<uint32_t>(MAX_VM_NUM + 1);
+    ASSERT_TRUE(out.Check());
+    MemFragmentationMemMigrateStrategyInputMsg msg{out.GetBuffer(), static_cast<uint32_t>(out.GetLength())};
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemMigrateExecuteInputMsg_Deserialize_RejectHugeBorrowIdsCount)
+{
+    VmSerialization out;
+    out << std::string("node0");
+    out << right_v<uint32_t>(MAX_BORROW_ID_COUNT + 1);
+    ASSERT_TRUE(out.Check());
+    MemFragmentationMemMigrateExecuteInputMsg msg{out.GetBuffer(), static_cast<uint32_t>(out.GetLength())};
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemMigrateExecuteInputMsg_Deserialize_RejectHugeVmCount)
+{
+    VmSerialization out;
+    out << std::string("node0");
+    out << right_v<uint32_t>(0);
+    out << right_v<uint32_t>(MAX_VM_NUM + 1);
+    ASSERT_TRUE(out.Check());
+    MemFragmentationMemMigrateExecuteInputMsg msg{out.GetBuffer(), static_cast<uint32_t>(out.GetLength())};
+    EXPECT_EQ(msg.Deserialize(), VM_ERROR_INVAL);
+}
+
+/* ---------------- SetInputMsg / SetOutputMsg ---------------- */
+
+TEST_F(TestMemFragmentationMsg, MemMigrateStrategyInputMsg_SetInputMsg_RejectTooManyVm)
+{
+    MemMigrateStrategySrcParam srcParam{};
+    strcpy_s(srcParam.borrowInNode, sizeof(srcParam.borrowInNode), "node0");
+    srcParam.vmInfoListSize = MAX_VM_NUM + 1;
+    MemFragmentationMemMigrateStrategyInputMsg msg;
+    EXPECT_EQ(msg.SetInputMsg(srcParam), VM_INVALID_PARAM_ERROR);
+}
+
+TEST_F(TestMemFragmentationMsg, MemMigrateStrategyInputMsg_SetInputMsg_CopiesFields)
+{
+    MemMigrateStrategySrcParam srcParam{};
+    strcpy_s(srcParam.borrowInNode, sizeof(srcParam.borrowInNode), "node0");
+    srcParam.borrowSize = 1024;
+    srcParam.vmInfoListSize = 1;
+    srcParam.vmInfoList[0].pid = 123;
+    srcParam.vmInfoList[0].ratio = 50;
+    MemFragmentationMemMigrateStrategyInputMsg msg;
+    ASSERT_EQ(msg.SetInputMsg(srcParam), VM_OK);
+    auto out = msg.GetInputMsg();
+    EXPECT_STREQ(out.borrowInNode, "node0");
+    EXPECT_EQ(out.borrowSize, 1024u);
+    ASSERT_EQ(out.vmInfoListSize, 1u);
+    EXPECT_EQ(out.vmInfoList[0].pid, 123);
+    EXPECT_EQ(out.vmInfoList[0].ratio, 50);
+}
+
+TEST_F(TestMemFragmentationMsg, MemMigrateExecuteInputMsg_SetInputMsg_RejectTooManyBorrowIds)
+{
+    MemMigrateExecuteSrcParam srcParam{};
+    strcpy_s(srcParam.borrowInNode, sizeof(srcParam.borrowInNode), "node0");
+    srcParam.borrowIdsCount = MAX_BORROW_ID_COUNT + 1;
+    MemFragmentationMemMigrateExecuteInputMsg msg;
+    EXPECT_EQ(msg.SetInputMsg(srcParam), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemMigrateExecuteInputMsg_SetInputMsg_RejectTooManyVm)
+{
+    MemMigrateExecuteSrcParam srcParam{};
+    strcpy_s(srcParam.borrowInNode, sizeof(srcParam.borrowInNode), "node0");
+    srcParam.borrowIdsCount = 0;
+    srcParam.vmInfoListSize = MAX_VM_NUM + 1;
+    MemFragmentationMemMigrateExecuteInputMsg msg;
+    EXPECT_EQ(msg.SetInputMsg(srcParam), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemMigrateExecuteInputMsg_SetInputMsg_CopiesFields)
+{
+    MemMigrateExecuteSrcParam srcParam{};
+    strcpy_s(srcParam.borrowInNode, sizeof(srcParam.borrowInNode), "node0");
+    srcParam.borrowIdsCount = 1;
+    strcpy_s(srcParam.borrowIds[0], MAX_BORROW_ID_LENGTH, "id1");
+    srcParam.vmInfoListSize = 1;
+    srcParam.vmInfoList[0].destNumaId = 1;
+    srcParam.vmInfoList[0].memSize = 512;
+    srcParam.vmInfoList[0].pid = 123;
+    srcParam.waitingTime = 100;
+    MemFragmentationMemMigrateExecuteInputMsg msg;
+    ASSERT_EQ(msg.SetInputMsg(srcParam), VM_OK);
+    auto out = msg.GetInputMsg();
+    EXPECT_STREQ(out.borrowInNode, "node0");
+    ASSERT_EQ(out.borrowIdsCount, 1u);
+    EXPECT_STREQ(out.borrowIds[0], "id1");
+    ASSERT_EQ(out.vmInfoListSize, 1u);
+    EXPECT_EQ(out.vmInfoList[0].destNumaId, 1);
+    EXPECT_EQ(out.vmInfoList[0].memSize, 512u);
+    EXPECT_EQ(out.vmInfoList[0].pid, 123);
+    EXPECT_EQ(out.waitingTime, 100u);
+}
+
+TEST_F(TestMemFragmentationMsg, MemMigrateStrategyOutputMsg_SetOutputMsg_RejectTooManyVm)
+{
+    MigrateStrategyResult result{};
+    result.vmInfoList.resize(MAX_VM_NUM + 1);
+    MemFragmentationMemMigrateStrategyOutputMsg msg;
+    EXPECT_EQ(msg.SetOutputMsg(result), VM_ERROR_INVAL);
+}
+
+TEST_F(TestMemFragmentationMsg, MemMigrateStrategyOutputMsg_SetOutputMsg_CopiesFields)
+{
+    MigrateStrategyResult result{};
+    result.waitingTime = 1000;
+    VMMigrateOutParam vmInfo{};
+    vmInfo.pid = 123;
+    vmInfo.memSize = 512;
+    vmInfo.desNumaId = 3;
+    result.vmInfoList.push_back(vmInfo);
+    MemFragmentationMemMigrateStrategyOutputMsg msg;
+    ASSERT_EQ(msg.SetOutputMsg(result), VM_OK);
+    auto out = msg.GetOutputMsg();
+    ASSERT_EQ(out.vmInfoListSize, 1u);
+    ASSERT_NE(out.vmInfoList, nullptr);
+    EXPECT_EQ(out.vmInfoList[0].pid, 123);
+    EXPECT_EQ(out.vmInfoList[0].memSize, 512u);
+    EXPECT_EQ(out.vmInfoList[0].destNumaId, 3);
+    EXPECT_EQ(out.waitingTime, 1000u);
+}
+
+TEST_F(TestMemFragmentationMsg, MemBorrowStrategyOutputMsg_SetOutputMsg_CopiesFields)
+{
+    MemBorrowStrategyResult result{};
+    result.srcParam.srcNid = "node0";
+    result.srcParam.srcSocketId = 1;
+    result.srcParam.srcNumaId = 2;
+    result.borrowSize = 1024;
+    DestMemoryBorrowParam dest{};
+    dest.destNid = "dest0";
+    dest.destSocketId = 0;
+    dest.destNumaNum = 1;
+    dest.destNumaId = {3};
+    dest.memSize = {512};
+    result.destParam.push_back(dest);
+    MemFragmentationMemBorrowStrategyOutputMsg msg;
+    ASSERT_EQ(msg.SetOutputMsg(result), VM_OK);
+    auto out = msg.GetMemBorrowStrategyOutputMsg();
+    EXPECT_STREQ(out.src_host_id, "node0");
+    EXPECT_EQ(out.src_socket_id, 1);
+    EXPECT_EQ(out.src_numa_id, 2);
+    EXPECT_EQ(out.borrow_size, 1024u);
+    ASSERT_EQ(out.dest_numa_infos_size, 1u);
+    EXPECT_STREQ(out.dest_numa_infos[0].host_id, "dest0");
+    EXPECT_EQ(out.dest_numa_infos[0].numa_nums, 1);
+    EXPECT_EQ(out.dest_numa_infos[0].numa_ids[0], 3);
+    EXPECT_EQ(out.dest_numa_infos[0].mem_sizes[0], 512u);
+}
+
+/* ---------------- round-trip field verification ---------------- */
+
+TEST_F(TestMemFragmentationMsg, MemBorrowSettingMsg_RoundTrip_KeepsFields)
+{
+    borrow_setting_c setting{};
+    strcpy_s(setting.borrow_strategy.src_host_id, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    setting.borrow_strategy.src_socket_id = 1;
+    setting.borrow_strategy.src_numa_id = 2;
+    setting.borrow_strategy.borrow_size = 1024;
+    setting.borrow_strategy.dest_numa_infos_size = 1;
+    strcpy_s(setting.borrow_strategy.dest_numa_infos[0].host_id, VIRT_MEM_MAX_NODE_ID_LENGTH, "dest0");
+    setting.borrow_strategy.dest_numa_infos[0].socket_id = 0;
+    setting.borrow_strategy.dest_numa_infos[0].numa_nums = 1;
+    setting.borrow_strategy.dest_numa_infos[0].numa_ids[0] = 3;
+    setting.borrow_strategy.dest_numa_infos[0].mem_sizes[0] = 512;
+    setting.isAsync = true;
+    setting.page_size = HUGE_PAGE_SIZE_1G_KB;
+    MemBorrowSettingMsg msg{setting};
+    ASSERT_EQ(msg.Serialize(), VM_OK);
+    MemBorrowSettingMsg dmsg{msg.SerializedData(), msg.SerializedDataSize()};
+    ASSERT_EQ(dmsg.Deserialize(), VM_OK);
+    auto out = dmsg.GetMemBorrowSettingMsg();
+    EXPECT_STREQ(out.borrow_strategy.src_host_id, "node0");
+    EXPECT_EQ(out.borrow_strategy.src_socket_id, 1);
+    EXPECT_EQ(out.borrow_strategy.src_numa_id, 2);
+    EXPECT_EQ(out.borrow_strategy.borrow_size, 1024u);
+    ASSERT_EQ(out.borrow_strategy.dest_numa_infos_size, 1u);
+    EXPECT_STREQ(out.borrow_strategy.dest_numa_infos[0].host_id, "dest0");
+    EXPECT_EQ(out.borrow_strategy.dest_numa_infos[0].numa_nums, 1);
+    EXPECT_EQ(out.borrow_strategy.dest_numa_infos[0].numa_ids[0], 3);
+    EXPECT_EQ(out.borrow_strategy.dest_numa_infos[0].mem_sizes[0], 512u);
+    EXPECT_TRUE(out.isAsync);
+    EXPECT_EQ(out.page_size, HUGE_PAGE_SIZE_1G_KB);
+}
+
+TEST_F(TestMemFragmentationMsg, MemBorrowExecuteResultMsg_RoundTrip_KeepsFields)
+{
+    mem_borrow_result_c result{};
+    result.borrow_ids_size = 1;
+    strcpy_s(result.borrow_ids_ptr[0], MAX_BORROW_ID_LENGTH, "id1");
+    result.present_numa_ids_size = 1;
+    result.present_numa_ids_ptr[0] = 2;
+    strcpy_s(result.task_id, MEM_TASK_ID_MAX, "task1");
+    MemBorrowExecuteResultMsg msg{result};
+    ASSERT_EQ(msg.Serialize(), VM_OK);
+    MemBorrowExecuteResultMsg dmsg{msg.SerializedData(), msg.SerializedDataSize()};
+    ASSERT_EQ(dmsg.Deserialize(), VM_OK);
+    auto out = dmsg.GetBorrowResult();
+    ASSERT_EQ(out.borrow_ids_size, 1u);
+    EXPECT_STREQ(out.borrow_ids_ptr[0], "id1");
+    ASSERT_EQ(out.present_numa_ids_size, 1u);
+    EXPECT_EQ(out.present_numa_ids_ptr[0], 2);
+    EXPECT_STREQ(out.task_id, "task1");
+}
+
+TEST_F(TestMemFragmentationMsg, MemTaskResultQueryMsg_RoundTrip_KeepsFields)
+{
+    async_task_info_c info{};
+    strcpy_s(info.task_id, MEM_TASK_ID_MAX, "task1");
+    info.status = ASYNC_TASK_SUCCESS;
+    info.resultCode = 7;
+    info.memBorrowResult.borrow_ids_size = 1;
+    strcpy_s(info.memBorrowResult.borrow_ids_ptr[0], MAX_BORROW_ID_LENGTH, "id1");
+    info.memBorrowResult.present_numa_ids_size = 1;
+    info.memBorrowResult.present_numa_ids_ptr[0] = 2;
+    MemTaskResultQueryMsg msg{info};
+    ASSERT_EQ(msg.Serialize(), VM_OK);
+    MemTaskResultQueryMsg dmsg{msg.SerializedData(), msg.SerializedDataSize()};
+    ASSERT_EQ(dmsg.Deserialize(), VM_OK);
+    auto out = dmsg.GetTaskResult();
+    EXPECT_STREQ(out.task_id, "task1");
+    EXPECT_EQ(out.status, ASYNC_TASK_SUCCESS);
+    EXPECT_EQ(out.resultCode, 7u);
+    ASSERT_EQ(out.memBorrowResult.borrow_ids_size, 1u);
+    EXPECT_STREQ(out.memBorrowResult.borrow_ids_ptr[0], "id1");
+    ASSERT_EQ(out.memBorrowResult.present_numa_ids_size, 1u);
+    EXPECT_EQ(out.memBorrowResult.present_numa_ids_ptr[0], 2);
+}
+
+TEST_F(TestMemFragmentationMsg, MemRollbackMsg_RoundTrip_KeepsFields)
+{
+    RollbackSrcParam srcParam{};
+    strcpy_s(srcParam.node_id, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    srcParam.borrow_id_size = 2;
+    strcpy_s(srcParam.borrow_id_list[0], MAX_BORROW_ID_LENGTH, "id1");
+    strcpy_s(srcParam.borrow_id_list[1], MAX_BORROW_ID_LENGTH, "id2");
+    RollbackParams params(&srcParam);
+    MemRollbackMsg msg{params};
+    ASSERT_EQ(msg.Serialize(), VM_OK);
+    MemRollbackMsg dmsg{msg.SerializedData(), msg.SerializedDataSize()};
+    ASSERT_EQ(dmsg.Deserialize(), VM_OK);
+    auto out = dmsg.GetRollbackParams();
+    EXPECT_EQ(out.node_id, "node0");
+    ASSERT_EQ(out.borrow_id_size, 2u);
+    ASSERT_EQ(out.borrow_id_list.size(), 2u);
+    EXPECT_EQ(out.borrow_id_list[0], "id1");
+    EXPECT_EQ(out.borrow_id_list[1], "id2");
 }
 
 } // namespace ubse::vm::ut

@@ -6,6 +6,11 @@
 
 #include <mockcpp/mockcpp.hpp>
 
+#include <cstdio>
+#include <fstream>
+#include <limits>
+#include <string>
+
 #include <ubse_mem_controller.h>
 
 #include "hugepage_borrow_storage.h"
@@ -119,7 +124,24 @@ VmResult MockGetBorrowDebtInfosEmpty(std::vector<UbseNumaMemoryImportDebtInfo>& 
     return VM_OK;
 }
 
-// 设置测试环境
+// Two debt entries of the same (numaId, pageSize) whose sum overflows uint64_t.
+VmResult MockGetBorrowDebtInfosOverflow(std::vector<UbseNumaMemoryImportDebtInfo>& debtInfos)
+{
+    constexpr uint64_t half = (std::numeric_limits<uint64_t>::max() / 2) + 1;
+    UbseNumaMemoryImportDebtInfo firstDebtInfo{};
+    firstDebtInfo.name = "borrow1";
+    firstDebtInfo.remoteNumaId = 1;
+    firstDebtInfo.size = half;
+    debtInfos.emplace_back(firstDebtInfo);
+
+    UbseNumaMemoryImportDebtInfo secondDebtInfo{};
+    secondDebtInfo.name = "borrow1";
+    secondDebtInfo.remoteNumaId = 1;
+    secondDebtInfo.size = half;
+    debtInfos.emplace_back(secondDebtInfo);
+    return VM_OK;
+}
+
 void TestHugepageHandler::SetUp()
 {
     Test::SetUp();
@@ -127,7 +149,6 @@ void TestHugepageHandler::SetUp()
     deletedBorrowIds.clear();
 }
 
-// 拆卸测试环境
 void TestHugepageHandler::TearDown()
 {
     GlobalMockObject::verify();
@@ -434,6 +455,113 @@ TEST_F(TestHugepageHandler, GetCurrentHugePages_FileOpenFailed1)
 
     EXPECT_EQ(ret, VM_ERROR);
     EXPECT_EQ(currentHugePages, 0);
+}
+
+TEST_F(TestHugepageHandler, AllocateHugePagesForBorrows_WhenBorrowIdsEmpty_ReturnsOk)
+{
+    // No borrowId means nothing needs to be recorded or reconciled.
+    auto ret = HugePageHandler::AllocateHugePagesForBorrows({}, {1}, HUGE_PAGE_SIZE_2M_KB);
+    EXPECT_EQ(ret, VM_OK);
+    EXPECT_TRUE(allocatedHugePageInfos.empty());
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestHugepageHandler, AllocateHugePagesForBorrows_ShouldReturnError_WhenGetBorrowPageSizesFailed)
+{
+    MOCKER(HugePageBorrowStorage::GetAllBorrowPageSizes).stubs().will(returnValue(VM_ERROR));
+    auto ret = HugePageHandler::AllocateHugePagesForBorrows({"borrow1"}, {1}, HUGE_PAGE_SIZE_2M_KB);
+    EXPECT_EQ(ret, VM_ERROR);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestHugepageHandler, ReconcileHugePages_ShouldReturnError_WhenBorrowedSizeOverflow)
+{
+    MOCKER(HugePageBorrowStorage::GetAllBorrowPageSizes).stubs().will(invoke(MockGetAllBorrowPageSizes));
+    MOCKER(MemHandler::GetBorrowDebtInfos).stubs().will(invoke(MockGetBorrowDebtInfosOverflow));
+    // The accumulated borrowed size of one (numaId, pageSize) overflows uint64_t, so the reconciliation aborts.
+    auto ret = HugePageHandler::ReconcileHugePages({1});
+    EXPECT_EQ(ret, VM_ERROR);
+    EXPECT_TRUE(allocatedHugePageInfos.empty());
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestHugepageHandler, ReconcileHugePages_ShouldReturnError_WhenCapabilityGuardDisabled)
+{
+    MOCKER(HugePageBorrowStorage::GetAllBorrowPageSizes).stubs().will(invoke(MockGetAllBorrowPageSizes));
+    MOCKER(MemHandler::GetBorrowDebtInfos).stubs().will(invoke(MockGetBorrowDebtInfos));
+    // CAP_DAC_OVERRIDE cannot be enabled, so the hugepage files must not be touched.
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities).stubs().will(returnValue(VM_ERROR));
+    auto ret = HugePageHandler::ReconcileHugePages({1});
+    EXPECT_EQ(ret, VM_ERROR);
+    EXPECT_TRUE(allocatedHugePageInfos.empty());
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestHugepageHandler, GetHugePageDirName_Returns2MPath)
+{
+    std::string dirName;
+    auto ret = HugePageHandler::GetHugePageDirName(HUGE_PAGE_SIZE_2M_KB, dirName);
+    EXPECT_EQ(ret, VM_OK);
+    EXPECT_EQ(dirName, "/hugepages/hugepages-2048kB/nr_hugepages");
+}
+
+TEST_F(TestHugepageHandler, GetHugePageDirName_Returns1GPath)
+{
+    std::string dirName;
+    auto ret = HugePageHandler::GetHugePageDirName(HUGE_PAGE_SIZE_1G_KB, dirName);
+    EXPECT_EQ(ret, VM_OK);
+    EXPECT_EQ(dirName, "/hugepages/hugepages-1048576kB/nr_hugepages");
+}
+
+TEST_F(TestHugepageHandler, GetHugePageDirName_WhenPageSizeUnsupported_ReturnsError)
+{
+    std::string dirName;
+    auto ret = HugePageHandler::GetHugePageDirName(4096, dirName);
+    EXPECT_EQ(ret, VM_ERROR);
+    EXPECT_TRUE(dirName.empty());
+}
+
+TEST_F(TestHugepageHandler, GetHugePageCanonicalPath_WhenNumaIdNotDigit_ReturnsError)
+{
+    std::string path;
+    auto ret = HugePageHandler::GetHugePageCanonicalPath("1a", HUGE_PAGE_SIZE_2M_KB, path);
+    EXPECT_EQ(ret, VM_ERROR);
+    EXPECT_TRUE(path.empty());
+}
+
+TEST_F(TestHugepageHandler, AllocateHugePages_WhenCurrentHugePagesAlreadyEnough_ReturnsOk)
+{
+    HugePageInfo info{0, 1024, HUGE_PAGE_SIZE_2M_KB};
+    uint64_t currentHugePages = 1000;
+    MOCKER(HugePageHandler::GetHugePageCanonicalPath).stubs().will(returnValue(VM_OK));
+    MOCKER(HugePageHandler::GetCurrentHugePages).stubs().with(_, outBound(currentHugePages)).will(returnValue(VM_OK));
+    // If RewriteHugePages were called it would return VM_ERROR and fail the case.
+    MOCKER(HugePageHandler::RewriteHugePages).stubs().will(returnValue(VM_ERROR));
+    auto ret = HugePageHandler::AllocateHugePages(info);
+    EXPECT_EQ(ret, VM_OK);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestHugepageHandler, GetCurrentHugePages_WhenContentNotNumber_ReturnsError)
+{
+    const std::string filePath = "/tmp/ubs_ut_hugepage_not_number.txt";
+    {
+        std::ofstream out(filePath, std::ios::out);
+        ASSERT_TRUE(out.is_open());
+        out << "not-a-number" << std::endl;
+    }
+    uint64_t currentHugePages = 0;
+    auto ret = HugePageHandler::GetCurrentHugePages(filePath, currentHugePages);
+    std::remove(filePath.c_str());
+    EXPECT_EQ(ret, VM_ERROR);
+    EXPECT_EQ(currentHugePages, 0);
+}
+
+TEST_F(TestHugepageHandler, RewriteHugePages_WhenPathNotOpenable_ReturnsError)
+{
+    const std::string filePath = "/tmp/ubs_ut_nonexistent_dir_123456/nr_hugepages";
+    auto ret = HugePageHandler::RewriteHugePages(filePath, 1);
+    EXPECT_EQ(ret, VM_ERROR);
 }
 
 } // namespace ubse::ut::vm

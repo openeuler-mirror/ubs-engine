@@ -14,12 +14,18 @@
 #include <mockcpp/GlobalMockObject.h>
 #include <mockcpp/mokc.h>
 #include <securec.h>
+#include <cstring>
 #include "ubse_api_server.h"
 #include "ubse_error.h"
 #include "ubse_ipc_client.h"
 #include "mem_container_msg.h"
 #include "ubs_virt_agent_container.h"
 #include "vm_error.h"
+
+extern int32_t ubse_output_unpack(uint8_t* buffer, uint32_t len, pid_mem_info** pidInfos, uint32_t* InfoSize);
+extern int32_t ubse_output_unpack_for_containerInfos(uint8_t* buffer, uint32_t len, container_pid_info** containerInfos,
+                                                     uint32_t* InfoSize);
+extern int32_t waterline_mem_borrow_output_unpack(uint8_t* buffer, uint32_t len, char*** borrowIds, uint32_t* idsSize);
 
 using namespace vm;
 namespace ubse::vm::ut {
@@ -250,4 +256,199 @@ TEST_F(TestContainerSDKService, ubs_virt_agent_waterline_mem_borrow_Success)
     free(borrowIds);
 }
 
+TEST_F(TestContainerSDKService, ubs_container_info_query_InvalidParams)
+{
+    pid_mem_info* infos = nullptr;
+    uint32_t infoSize = 0;
+    pid_param param{};
+    EXPECT_EQ(ubs_container_info_query(nullptr, &infos, &infoSize), VM_ERROR);
+    EXPECT_EQ(ubs_container_info_query(&param, &infos, &infoSize), VM_ERROR);
+    snprintf_s(param.srcNid, sizeof(param.srcNid), sizeof(param.srcNid), "1");
+    EXPECT_EQ(ubs_container_info_query(&param, &infos, &infoSize), VM_ERROR);
+    param.pids_size = SDK_NO_2048 + 1;
+    EXPECT_EQ(ubs_container_info_query(&param, &infos, &infoSize), VM_ERROR);
+    param.pids_size = 1;
+    param.pids[0] = 71685;
+    EXPECT_EQ(ubs_container_info_query(&param, nullptr, &infoSize), VM_ERROR);
+    EXPECT_EQ(ubs_container_info_query(&param, &infos, nullptr), VM_ERROR);
+}
+
+TEST_F(TestContainerSDKService, ubse_output_unpack_DeserializeFail)
+{
+    uint8_t badBuffer[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+    pid_mem_info* infos = nullptr;
+    uint32_t infoSize = 0;
+    EXPECT_EQ(ubse_output_unpack(badBuffer, sizeof(badBuffer), &infos, &infoSize), VA_ERROR_DESERIALIZE_FAILED);
+    EXPECT_EQ(infos, nullptr);
+}
+
+TEST_F(TestContainerSDKService, ubse_output_unpack_EmptyResult)
+{
+    std::vector<PidInfo> emptyPids;
+    MemContainerPidMemInfoOutputMsg msg(emptyPids);
+    msg.Serialize();
+    pid_mem_info* infos = nullptr;
+    uint32_t infoSize = 123;
+    EXPECT_EQ(ubse_output_unpack(msg.SerializedData(), msg.SerializedDataSize(), &infos, &infoSize), VA_SUCCESS);
+    EXPECT_EQ(infoSize, 0U);
+    EXPECT_EQ(infos, nullptr);
+}
+
+TEST_F(TestContainerSDKService, ubse_output_unpack_for_containerInfos_DeserializeFail)
+{
+    uint8_t badBuffer[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    container_pid_info* infos = nullptr;
+    uint32_t infoSize = 0;
+    EXPECT_EQ(ubse_output_unpack_for_containerInfos(badBuffer, sizeof(badBuffer), &infos, &infoSize),
+              VA_ERROR_DESERIALIZE_FAILED);
+    EXPECT_EQ(infos, nullptr);
+}
+
+TEST_F(TestContainerSDKService, ubse_output_unpack_for_containerInfos_EmptyResult)
+{
+    std::vector<container_pid_info_for_c> emptyInfos;
+    ContainerPidsForCInputMsg msg(emptyInfos);
+    msg.Serialize();
+    container_pid_info* infos = nullptr;
+    uint32_t infoSize = 99;
+    EXPECT_EQ(ubse_output_unpack_for_containerInfos(msg.SerializedData(), msg.SerializedDataSize(), &infos, &infoSize),
+              VA_SUCCESS);
+    EXPECT_EQ(infoSize, 0U);
+    EXPECT_EQ(infos, nullptr);
+}
+
+TEST_F(TestContainerSDKService, waterline_mem_borrow_output_unpack_DeserializeFail)
+{
+    uint8_t badBuffer[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+    char** borrowIds = nullptr;
+    uint32_t idsSize = 0;
+    EXPECT_EQ(waterline_mem_borrow_output_unpack(badBuffer, sizeof(badBuffer), &borrowIds, &idsSize), VM_ERROR);
+    EXPECT_EQ(borrowIds, nullptr);
+}
+
+TEST_F(TestContainerSDKService, waterline_mem_borrow_output_unpack_EmptyResult)
+{
+    std::vector<std::string> emptyIds;
+    MemContainerWaterLineMemBorrowOutputMsg msg(emptyIds);
+    msg.Serialize();
+    char** borrowIds = nullptr;
+    uint32_t idsSize = 321;
+    EXPECT_EQ(waterline_mem_borrow_output_unpack(msg.SerializedData(), msg.SerializedDataSize(), &borrowIds, &idsSize),
+              VA_SUCCESS);
+    EXPECT_EQ(idsSize, 0U);
+    EXPECT_EQ(borrowIds, nullptr);
+}
+
+TEST_F(TestContainerSDKService, ubs_container_inject_waterLine_NullParam)
+{
+    EXPECT_EQ(ubs_container_inject_waterLine(nullptr), VM_ERROR);
+}
+
+TEST_F(TestContainerSDKService, ubs_container_get_container_pids_InvalidParams)
+{
+    container_pid_info* infos = nullptr;
+    uint32_t infoSize = 0;
+    EXPECT_EQ(ubs_container_get_container_pids(nullptr, &infos, &infoSize), VM_ERROR);
+
+    container_id_list containerList{};
+    containerList.containerIdSize = 1;
+    EXPECT_EQ(ubs_container_get_container_pids(&containerList, nullptr, &infoSize), VM_ERROR);
+    EXPECT_EQ(ubs_container_get_container_pids(&containerList, &infos, nullptr), VM_ERROR);
+
+    containerList.containerIdSize = SDK_MAX_CONTAINER_NUM + 1;
+    EXPECT_EQ(ubs_container_get_container_pids(&containerList, &infos, &infoSize), VM_ERROR);
+
+    container_id_list longIdList{};
+    longIdList.containerIdSize = 1;
+    memset(longIdList.containerId[0], 'a', SDK_NO_128);
+    EXPECT_EQ(ubs_container_get_container_pids(&longIdList, &infos, &infoSize), VM_INVALID_PARAM_ERROR);
+}
+
+TEST_F(TestContainerSDKService, ubs_virt_agent_waterline_mem_borrow_InvalidSrcNid)
+{
+    mem_borrow_request_t request{};
+    char** borrowIds = nullptr;
+    uint32_t idsSize = 0;
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_borrow(&request, &borrowIds, &idsSize), VM_ERROR);
+    snprintf_s(request.borrowParam.srcNid, sizeof(request.borrowParam.srcNid), sizeof(request.borrowParam.srcNid), "1");
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_borrow(&request, nullptr, &idsSize), VM_ERROR);
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_borrow(&request, &borrowIds, nullptr), VM_ERROR);
+}
+
+TEST_F(TestContainerSDKService, ubs_virt_agent_waterline_mem_borrow_InvokeFail)
+{
+    mem_borrow_request_t request{};
+    snprintf_s(request.borrowParam.srcNid, sizeof(request.borrowParam.srcNid), sizeof(request.borrowParam.srcNid), "1");
+    char** borrowIds = nullptr;
+    uint32_t idsSize = 0;
+    MOCKER(ubse_invoke_call).stubs().will(invoke(test_ubse_invoke_call_inject_waterLine_failed));
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_borrow(&request, &borrowIds, &idsSize), VM_ERROR);
+    MOCKER(ubse_invoke_call).reset();
+}
+
+TEST_F(TestContainerSDKService, ubs_virt_agent_waterline_mem_migrate_InvalidParams)
+{
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_migrate(nullptr), VM_ERROR);
+
+    mem_migrate_request_t request{};
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_migrate(&request), VM_ERROR);
+    snprintf_s(request.borrowParam.srcNid, sizeof(request.borrowParam.srcNid), sizeof(request.borrowParam.srcNid), "1");
+    request.borrowIdsSize = SDK_NO_64 + 1;
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_migrate(&request), VM_ERROR);
+
+    request.borrowIdsSize = 1;
+    memset(request.borrowIds[0], 'a', SDK_NO_128);
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_migrate(&request), VM_INVALID_PARAM_ERROR);
+}
+
+TEST_F(TestContainerSDKService, ubs_virt_agent_waterline_mem_migrate_InvokeFail)
+{
+    mem_migrate_request_t request{};
+    snprintf_s(request.borrowParam.srcNid, sizeof(request.borrowParam.srcNid), sizeof(request.borrowParam.srcNid), "1");
+    MOCKER(ubse_invoke_call).stubs().will(invoke(test_ubse_invoke_call_inject_waterLine_failed));
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_migrate(&request), VM_ERROR);
+    MOCKER(ubse_invoke_call).reset();
+}
+
+TEST_F(TestContainerSDKService, ubs_virt_agent_waterline_mem_migrate_Success)
+{
+    mem_migrate_request_t request{};
+    snprintf_s(request.borrowParam.srcNid, sizeof(request.borrowParam.srcNid), sizeof(request.borrowParam.srcNid), "1");
+    MOCKER(ubse_invoke_call).stubs().will(invoke(test_ubse_invoke_call_inject_waterLine));
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_migrate(&request), VM_OK);
+    MOCKER(ubse_invoke_call).reset();
+}
+
+TEST_F(TestContainerSDKService, ubs_virt_agent_waterline_mem_return_InvalidParams)
+{
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_return(nullptr), VM_ERROR);
+
+    return_request_t request{};
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_return(&request), VM_ERROR);
+    snprintf_s(request.borrowParam.srcNid, sizeof(request.borrowParam.srcNid), sizeof(request.borrowParam.srcNid), "1");
+    request.borrowIdsSize = SDK_NO_64 + 1;
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_return(&request), VM_ERROR);
+
+    request.borrowIdsSize = 1;
+    memset(request.borrowIds[0], 'a', SDK_NO_128);
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_return(&request), VM_INVALID_PARAM_ERROR);
+}
+
+TEST_F(TestContainerSDKService, ubs_virt_agent_waterline_mem_return_InvokeFail)
+{
+    return_request_t request{};
+    snprintf_s(request.borrowParam.srcNid, sizeof(request.borrowParam.srcNid), sizeof(request.borrowParam.srcNid), "1");
+    MOCKER(ubse_invoke_call).stubs().will(invoke(test_ubse_invoke_call_inject_waterLine_failed));
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_return(&request), VM_ERROR);
+    MOCKER(ubse_invoke_call).reset();
+}
+
+TEST_F(TestContainerSDKService, ubs_virt_agent_waterline_mem_return_Success)
+{
+    return_request_t request{};
+    snprintf_s(request.borrowParam.srcNid, sizeof(request.borrowParam.srcNid), sizeof(request.borrowParam.srcNid), "1");
+    MOCKER(ubse_invoke_call).stubs().will(invoke(test_ubse_invoke_call_inject_waterLine));
+    EXPECT_EQ(ubs_virt_agent_waterline_mem_return(&request), VM_OK);
+    MOCKER(ubse_invoke_call).reset();
+}
 } // namespace ubse::vm::ut

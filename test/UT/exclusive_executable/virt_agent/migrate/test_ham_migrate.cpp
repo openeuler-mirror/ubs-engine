@@ -28,7 +28,6 @@
 #include <ubse_ras.h>
 #include <ubse_ut_dir.h>
 #include "src/framework/security/ubse_security_module.h"
-// 仅测试用途：临时打开 private 访问控制，以便清空 HamMigrate::clearQueue 和 HamMigrateVmInfoStorage::hamMigrateCache 残留项
 #define private public
 #include "ham_migrate.h"
 #include "ham_migrate_vm_info_storage.h"
@@ -132,7 +131,6 @@ void TestHamMigrate::TearDown()
     GlobalMockObject::verify();
 }
 
-// 读Json文件
 VmResult ReadJsonFile(const std::string& filename, std::string& jsonString)
 {
     std::string caseDir = std::string(UT_DIRECTORY) + "/exclusive_executable/virt_agent/migrate/case/";
@@ -463,14 +461,7 @@ void mock_noborrow_migrate_fail_clear_success(uint64_t sleep_ms)
 }
 
 /*
- * 用例描述：借用场景, 使能冷热页失败, 整体失败
  * Borrow_EnableProcessMigrate_failed
- * 测试步骤：
- * 1. mock使能冷热页接口失败
- * 2. 其他接口成功
- * 预期结果：
- * 1. 不存数据库操作
- * 2. 不会有数据进入回退队列
  * 3. code=500
  */
 
@@ -484,14 +475,7 @@ TEST_F(TestHamMigrate, Borrow_EnableProcessMigrate_failed)
 }
 
 /*
-* 用例描述：借用场景, 设置冷热扫描失败, 整体失败
 * Borrow_AddProcessTracking_failed
-* 测试步骤：
-* 1. mock设置冷热扫描接口失败
-* 2. 其他接口成功
-* 预期结果：
-* 1. 存数据库操作
-* 2. 有数据进入回退队列
 * 3. code=500
 * code=500
 */
@@ -553,14 +537,7 @@ TEST_F(TestHamMigrate, Borrow_AddProcessTracking_failed)
 }
 
 /*
-* 用例描述：借用场景, 借用虚拟机地址失败, 整体失败
 * Borrow_BorrowAddress_failed
-* 测试步骤：
-* 1. mock借用虚拟机地址失败接口失败
-* 2. 其他接口成功
-* 预期结果：
-* 1. 存数据库操作
-* 2. 有数据进入回退队列
 * 3. code=500
 */
 
@@ -617,12 +594,7 @@ TEST_F(TestHamMigrate, Borrow_BorrowAddress_failed)
 }
 
 /*
-* 用例描述：借用场景, 发送http请求失败, 整体失败
 * Borrow_httpSend_failed
-* 测试步骤：
-* 1. mock发送http请求失败
-* 2. 调用借用请求
-* 预期结果：
 * E2. code=500
 */
 
@@ -636,12 +608,7 @@ TEST_F(TestHamMigrate, Borrow_httpSend_failed)
 }
 
 /*
-* 用例描述：借用场景, 采集虚机信息异常(等价存储模块异常), 整体失败
 * Borrow_ExportQuery_failed
-* 测试步骤：
-* 1. mock采集虚机信息异常
-* 2. 调用借用请求
-* 预期结果：
 * E2. code=500
 */
 
@@ -654,12 +621,7 @@ TEST_F(TestHamMigrate, Borrow_ExportQuery_failed)
 }
 
 /*
-* 用例描述：借用场景, 数据同步失败, 整体失败
 * Borrow_SyncData_failed
-* 测试步骤：
-* 1. mock数据同步接口失败
-* 2. 其他接口成功
-* 预期结果：
 * E2. code=500
 */
 
@@ -696,15 +658,7 @@ TEST_F(TestHamMigrate, Borrow_SyncData_failed)
 }
 
 /*
-* 用例描述：借用场景借用成功
 * Borrow_success
-* 测试步骤：
-* 1. 接口调用成功
-* 2. mock存数据库操作，根据调用顺序校验入参的变化
-* 预期结果：
-* 1. 存数据库操作，入参校验成功
-* 2. 不会有数据进入回退队列
-* 3. code=200, name, numaId 符合预期
 */
 
 TEST_F(TestHamMigrate, Borrow_success)
@@ -780,14 +734,7 @@ TEST_F(TestHamMigrate, Borrow_CheckPid_Failed)
 }
 
 /*
-* 用例描述：借用场景, 迁移成功后归还成功
 * Migrate_success_clear_success
-* 测试步骤：
-* 1. 接口调用成功
-* 2. mock数据库操作，根据调用顺序校验入参的变化
-* 预期结果：
-* 1. 数据库操作，入参校验成功
-* 2. 数据删除成功
 * 3. code=200
 */
 
@@ -853,14 +800,7 @@ TEST_F(TestHamMigrate, Migrate_success_clear_success)
 }
 
 /*
-* 用例描述：借用场景, 迁移失败后内存归还失败, 重试通过
 * Migrate_fail_returnMem_fail_retry_success
-* 测试步骤：
-* 1. mock第一次内存归还失败，第二次归还成功
-* 2. mock设置冷热扫描时间成功，使能冷热页迁移成功
-* 3. 调用迁移失败后清理接口
-* 预期结果：
-* E3. 数据库操作，入参校验成功; 数据删除成功; code=200
 */
 
 TEST_F(TestHamMigrate, Migrate_fail_returnMem_fail_retry_success)
@@ -873,14 +813,7 @@ TEST_F(TestHamMigrate, Migrate_fail_returnMem_fail_retry_success)
 }
 
 /*
-* 用例描述：借用场景, 迁移失败后设置冷热页扫描时间失败, 重试通过
 * Migrate_fail_AddProcessTracking_fail_retry_success
-* 测试步骤：
-* 1. mock第一次设置冷热扫描时间失败，第二次设置冷热扫描时间成功
-* 2. mock设置内存归还成功，使能冷热页迁移成功
-* 3. 调用迁移失败后清理接口
-* 预期结果：
-* E3. 数据库操作，入参校验成功; 数据删除成功; code=200
 */
 
 TEST_F(TestHamMigrate, Migrate_fail_AddProcessTracking_fail_retry_success)
@@ -893,14 +826,7 @@ TEST_F(TestHamMigrate, Migrate_fail_AddProcessTracking_fail_retry_success)
 }
 
 /*
-* 用例描述：借用场景, 迁移失败后使能冷热页迁移失败, 重试通过
 * Migrate_fail_EnableProcessMigrate_fail_retry_success
-* 测试步骤：
-* 1. mock第一次使能冷热页迁移成功失败，第二次使能冷热页迁移成功成功
-* 2. mock设置内存归还成功，设置冷热页扫描时间成功
-* 3. 调用迁移失败后清理接口
-* 预期结果：
-* E3. 数据库操作，入参校验成功; 数据删除成功; code=200
 */
 
 TEST_F(TestHamMigrate, Migrate_fail_EnableProcessMigrate_fail_retry_success)
@@ -913,14 +839,7 @@ TEST_F(TestHamMigrate, Migrate_fail_EnableProcessMigrate_fail_retry_success)
 }
 
 /*
-* 用例描述：借用场景, 迁移失败后归还成功
 * Migrate_fail_clear_success
-* 测试步骤：
-* 1. 接口调用成功
-* 2. mock存数据库操作，根据调用顺序校验入参的变化
-* 预期结果：
-* 1. 数据库操作，入参校验成功
-* 2. 数据删除成功
 * 3. code=200
 */
 
@@ -934,14 +853,7 @@ TEST_F(TestHamMigrate, Migrate_fail_clear_success)
 }
 
 /*
-* 用例描述：非借用场景, 借用虚拟机地址失败, 整体失败
 * NoBorrow_BorrowAddress_failed
-* 测试步骤：
-* 1. mock借用虚拟机地址失败接口失败
-* 2. 其他接口成功
-* 预期结果：
-* 1. 存数据库操作
-* 2. 有数据进入回退队列
 * 3. code=500
 */
 
@@ -990,15 +902,7 @@ TEST_F(TestHamMigrate, NoBorrow_BorrowAddress_failed)
 }
 
 /*
-* 用例描述：非借用场景，借用远端地址成功
 * NoBorrow_Borrow_success
-* 测试步骤：
-* 1. 接口调用成功
-* 2. mock存数据库操作，根据调用顺序校验入参的变化
-* 预期结果：
-* 1. 存数据库操作，入参校验成功
-* 2. 不会有数据进入回退队列
-* 3. code=200, name, numaId 符合预期
 */
 
 TEST_F(TestHamMigrate, NoBorrow_Borrow_success)
@@ -1051,14 +955,7 @@ TEST_F(TestHamMigrate, NoBorrow_Borrow_success)
 }
 
 /*
-* 用例描述：非借用场景, 迁移成功后归还成功
 * NoBorrow_Migrate_success_clear_success
-* 测试步骤：
-* 1. 接口调用成功
-* 2. mock数据库操作，根据调用顺序校验入参的变化
-* 预期结果：
-* 1. 数据库操作，入参校验成功
-* 2. 数据删除成功
 * 3. code=200
 */
 
@@ -1118,14 +1015,7 @@ TEST_F(TestHamMigrate, NoBorrow_Migrate_success_clear_success)
 }
 
 /*
-* 用例描述：非借用场景, 迁移失败后内存归还失败, 重试通过
 * NoBorrow_Migrate_fail_returnMem_fail_retry_success
-* 测试步骤：
-* 1. mock第一次内存归还失败，第二次归还成功
-* 2. mock移除冷热页扫描成功
-* 3. 调用迁移失败后清理接口
-* 预期结果：
-* E3. 数据库操作，入参校验成功; 数据删除成功; code=200
 */
 
 TEST_F(TestHamMigrate, NoBorrow_Migrate_fail_returnMem_fail_retry_success)
@@ -1137,14 +1027,7 @@ TEST_F(TestHamMigrate, NoBorrow_Migrate_fail_returnMem_fail_retry_success)
 }
 
 /*
-* 用例描述：借用场景, 迁移失败后设置冷热页扫描时间失败, 重试通过
 * NoBorrow_Migrate_fail_RemoveProcessTracking_fail_retry_success
-* 测试步骤：
-* 1. mock第一次移除冷热页扫描失败，第二次移除冷热页扫描成功
-* 2. mock内存归还成功
-* 3. 调用迁移失败后清理接口
-* 预期结果：
-* E3. 数据库操作，入参校验成功; 数据删除成功; code=200
 */
 
 TEST_F(TestHamMigrate, NoBorrow_Migrate_fail_RemoveProcessTracking_fail_retry_success)
@@ -1156,14 +1039,7 @@ TEST_F(TestHamMigrate, NoBorrow_Migrate_fail_RemoveProcessTracking_fail_retry_su
 }
 
 /*
-* 用例描述：非借用场景, 迁移失败后归还成功
 * NoBorrow_Migrate_fail_clear_success
-* 测试步骤：
-* 1. 接口调用成功
-* 2. mock存数据库操作，根据调用顺序校验入参的变化
-* 预期结果：
-* 1. 数据库操作，入参校验成功
-* 2. 数据删除成功
 * 3. code=200
 */
 
@@ -1175,14 +1051,7 @@ TEST_F(TestHamMigrate, NoBorrow_Migrate_fail_clear_success)
 }
 
 /*
-* 用例描述：重启场景, 清理成功
 * restart_clear_success
-* 测试步骤：
-* 1. 接口调用成功
-* 2. mock存数据库操作，根据调用顺序校验入参的变化
-* 预期结果：
-* 1. 数据库操作，入参校验成功
-* 2. 数据删除成功
 * 3. code=200
 */
 
@@ -1243,12 +1112,7 @@ TEST_F(TestHamMigrate, restart_clear_success)
 }
 
 /*
-* 用例描述：libvirt重启场景, 清理成功
 * libvirt_restart_clear_success
-* 测试步骤：
-* 1. 接口调用成功
-* 预期结果：
-* 1. 调用删除数据库的方法
 * 2. code=200
 */
 
@@ -1293,16 +1157,7 @@ TEST_F(TestHamMigrate, libvirt_restart_clear_success)
 }
 
 /*
- * 用例描述：测试启动成功, 停止成功
  * start_stop
- * 测试步骤：
- * 1. 调用start
- * 2. 调用run
- * 3. 调用stop
- * 预期结果：
- * 1. 调用start成功
- * 2. 调用run成功
- * 3. 调用stop成功
  */
 
 TEST_F(TestHamMigrate, start_stop)
@@ -1341,16 +1196,7 @@ TEST_F(TestHamMigrate, start_stop)
 }
 
 /*
- * 用例描述：校验请求数据
  * HamMigrateNorth
- * 测试步骤：
- * 1. 构造非json, 调用HamMigrateNorth
- * 2. 构造json无action, 调用HamMigrateNorth
- * 3. 构造borrow的json, 调用HamMigrateNorth
- * 预期结果：
- * 1. 调用返回失败
- * 2. 调用返回失败
- * 3. 调用返回失败
  */
 
 TEST_F(TestHamMigrate, HamMigrateNorth)
@@ -1590,3 +1436,759 @@ TEST_F(TestHamMigrate, PidIsVm_NoHugePage)
 }
 
 } // namespace ubse::vm::ut
+
+namespace ubse::ut::vm {
+using namespace ubse::mem::controller;
+
+namespace {
+constexpr int COVER_PID = 321;
+constexpr int COVER_DST_PID = 654;
+constexpr const char* COVER_NODE = "NodeA";
+constexpr const char* COVER_DST_NODE = "NodeB";
+
+uint32_t MockNodeIdByHostname(const std::string& hostname, std::string& nodeId)
+{
+    nodeId = hostname;
+    return VM_OK;
+}
+
+VmResult MockDoProcessMigrateSetTracking(HamMigrateVmInfo& info)
+{
+    info.vmOpState = VmOpState::PROCESS_TRACKING;
+    return VM_OK;
+}
+
+UbseResult MockDebtInfoHamNodes(const std::string& nodeId, std::vector<UbseMemAddrDesc>& debtInfos)
+{
+    UbseMemAddrDesc first{};
+    first.name = "ham_first";
+    first.importNode.slotId = 7;
+    debtInfos.push_back(first);
+    UbseMemAddrDesc second{};
+    second.name = "ham_second";
+    second.importNode.slotId = 8;
+    debtInfos.push_back(second);
+    return UBSE_OK;
+}
+
+UbseResult MockDebtInfoNoHamNodes(const std::string& nodeId, std::vector<UbseMemAddrDesc>& debtInfos)
+{
+    UbseMemAddrDesc first{};
+    first.name = "other_first";
+    first.importNode.slotId = 7;
+    debtInfos.push_back(first);
+    return UBSE_OK;
+}
+
+UbseResult MockDebtInfoFailed(const std::string& nodeId, std::vector<UbseMemAddrDesc>& debtInfos)
+{
+    return UBSE_ERR_INTERNAL;
+}
+
+VmResult MockGetHamMigrateVmInfoFound(const std::string& nodeId, int pid, HamMigrateVmInfo& info)
+{
+    info.nodeId = nodeId;
+    info.pid = pid;
+    info.vmState = VmState::BORROWED_NOMIGRATE;
+    info.vmOpState = VmOpState::BORROWED_ADDRESS;
+    return VM_OK;
+}
+
+VmResult MockGetHamMigrateVmInfoNoBorrow(const std::string& nodeId, int pid, HamMigrateVmInfo& info)
+{
+    info.nodeId = nodeId;
+    info.pid = pid;
+    info.vmState = VmState::NOBORROW_NOMIGRATE;
+    info.vmOpState = VmOpState::BORROWED_ADDRESS;
+    return VM_OK;
+}
+
+void MockGetHamMigrateVmInfosTwo(const std::string& nodeId, std::vector<HamMigrateVmInfo>& infos)
+{
+    HamMigrateVmInfo first;
+    first.nodeId = nodeId;
+    first.pid = COVER_PID;
+    HamMigrateVmInfo second;
+    second.nodeId = nodeId;
+    second.pid = COVER_DST_PID;
+    infos.push_back(first);
+    infos.push_back(second);
+}
+
+uint32_t MockGetAllMigratingInfos(std::vector<HamMigrateVmInfo>& infos)
+{
+    HamMigrateVmInfo info;
+    info.nodeId = COVER_NODE;
+    info.pid = COVER_PID;
+    info.vmState = VmState::BORROWED_NOMIGRATE;
+    info.vmOpState = VmOpState::BORROWED_ADDRESS;
+    info.opState = OpState::END;
+    info.timeout = system_clock::now() + seconds(10);
+    infos.push_back(info);
+    return VM_OK;
+}
+
+uint32_t MockGetAllIdleInfos(std::vector<HamMigrateVmInfo>& infos)
+{
+    HamMigrateVmInfo info;
+    info.nodeId = COVER_NODE;
+    info.pid = COVER_PID;
+    info.vmState = VmState::NOBORROW_NOMIGRATE;
+    info.vmOpState = VmOpState::NOPE;
+    info.opState = OpState::NOPE;
+    info.timeout = system_clock::now() + seconds(10);
+    infos.push_back(info);
+    return VM_OK;
+}
+
+mempooling::VmDomainNumaInfo MakeNumaInfo(int16_t numaId, int16_t socketId, bool isLocal)
+{
+    mempooling::VmDomainNumaInfo info{};
+    info.numaId = numaId;
+    info.socketId = socketId;
+    info.isLocal = isLocal;
+    return info;
+}
+} // namespace
+
+class TestHamMigrateCoverage : public testing::Test {
+public:
+    void SetUp() override
+    {
+        Test::SetUp();
+        ClearState();
+        MOCKER(UbseStoragePutData).stubs().will(returnValue(VM_OK));
+    }
+
+    void TearDown() override
+    {
+        ClearState();
+        Test::TearDown();
+        GlobalMockObject::verify();
+    }
+
+    static void ClearState()
+    {
+        std::lock_guard<std::mutex> lock(HamMigrate::clearMutex);
+        while (!HamMigrate::clearQueue.Empty()) {
+            HamMigrate::clearQueue.Pop();
+        }
+        HamMigrateVmInfoStorage::hamMigrateCache.clear();
+    }
+};
+
+TEST_F(TestHamMigrateCoverage, ConvertToVaList_InvalidAndValid)
+{
+    std::vector<VirtualAddress> valist;
+    Document notArray;
+    notArray.Parse("1");
+    EXPECT_EQ(HamMigrate::ConvertToVaList(notArray, valist), VM_ERROR);
+    EXPECT_TRUE(valist.empty());
+
+    Document nullItem;
+    nullItem.Parse(R"([null])");
+    EXPECT_EQ(HamMigrate::ConvertToVaList(nullItem, valist), VM_ERROR);
+
+    Document missingField;
+    missingField.Parse(R"([{"start": 1}])");
+    EXPECT_EQ(HamMigrate::ConvertToVaList(missingField, valist), VM_ERROR);
+
+    Document valid;
+    valid.Parse(R"([{"start": 11, "length": 22}])");
+    EXPECT_EQ(HamMigrate::ConvertToVaList(valid, valist), VM_OK);
+    ASSERT_EQ(valist.size(), 1U);
+    EXPECT_EQ(valist[0].start, 11U);
+    EXPECT_EQ(valist[0].length, 22U);
+}
+
+TEST_F(TestHamMigrateCoverage, ConvertToBorrow_ValidAndInvalid)
+{
+    MOCKER(ubse::nodeController::UbseNodeGetNodeIdByHostname).stubs().will(invoke(MockNodeIdByHostname));
+    Document valid;
+    valid.Parse(R"({"srcPid": 321, "srcHostname": "NodeA", "dstPid": 654, "dstHostname": "NodeB",
+                     "valist": [{"start": 1, "length": 2}]})");
+    BorrowInfo borrowInfo;
+    EXPECT_EQ(HamMigrate::ConvertToBorrow(valid, borrowInfo), VM_OK);
+    EXPECT_EQ(borrowInfo.srcPid, COVER_PID);
+    EXPECT_EQ(borrowInfo.dstPid, COVER_DST_PID);
+    EXPECT_EQ(borrowInfo.srcNodeId, "NodeA");
+    EXPECT_EQ(borrowInfo.dstNodeId, "NodeB");
+    ASSERT_EQ(borrowInfo.valist.size(), 1U);
+
+    Document noVaList;
+    noVaList.Parse(R"({"srcPid": 321, "srcHostname": "NodeA", "dstPid": 654, "dstHostname": "NodeB"})");
+    BorrowInfo noVaBorrow;
+    EXPECT_EQ(HamMigrate::ConvertToBorrow(noVaList, noVaBorrow), VM_ERROR);
+
+    Document negativePid;
+    negativePid.Parse(R"({"srcPid": -1, "srcHostname": "NodeA", "dstPid": 654, "dstHostname": "NodeB",
+                          "valist": []})");
+    BorrowInfo negBorrow;
+    EXPECT_EQ(HamMigrate::ConvertToBorrow(negativePid, negBorrow), VM_ERROR);
+}
+
+TEST_F(TestHamMigrateCoverage, ConvertToClear_Branches)
+{
+    MOCKER(ubse::nodeController::UbseNodeGetNodeIdByHostname).stubs().will(invoke(MockNodeIdByHostname));
+    Document nodeType;
+    nodeType.Parse(R"({"type": 0, "srcHostname": "NodeA"})");
+    ClearInfo nodeInfo;
+    EXPECT_EQ(HamMigrate::ConvertToClear(nodeType, nodeInfo), VM_OK);
+    EXPECT_EQ(nodeInfo.state, ClearType::NODE);
+    EXPECT_EQ(nodeInfo.srcNodeId, "NodeA");
+
+    Document migrated;
+    migrated.Parse(R"({"type": 1, "srcHostname": "NodeA", "srcPid": 321})");
+    ClearInfo migratedInfo;
+    EXPECT_EQ(HamMigrate::ConvertToClear(migrated, migratedInfo), VM_OK);
+    EXPECT_EQ(migratedInfo.state, ClearType::MIGRATED_CLEAR);
+    EXPECT_EQ(migratedInfo.srcPid, COVER_PID);
+
+    Document fracPid;
+    fracPid.Parse(R"({"type": 1, "srcHostname": "NodeA", "srcPid": 1.5})");
+    ClearInfo fracInfo;
+    EXPECT_EQ(HamMigrate::ConvertToClear(fracPid, fracInfo), VM_ERROR);
+
+    Document overPid;
+    overPid.Parse(R"({"type": 2, "srcHostname": "NodeA", "srcPid": 2147483648})");
+    ClearInfo overInfo;
+    EXPECT_EQ(HamMigrate::ConvertToClear(overPid, overInfo), VM_ERROR);
+}
+
+TEST_F(TestHamMigrateCoverage, IsMigrating_StateMatrix)
+{
+    HamMigrateVmInfo info;
+    info.vmOpState = VmOpState::BORROWED_ADDRESS;
+    info.opState = OpState::END;
+    info.vmState = VmState::BORROWED_NOMIGRATE;
+    EXPECT_TRUE(HamMigrate::IsMigrating(info));
+
+    info.vmState = VmState::NOBORROW_NOMIGRATE;
+    EXPECT_TRUE(HamMigrate::IsMigrating(info));
+
+    info.opState = OpState::START;
+    EXPECT_FALSE(HamMigrate::IsMigrating(info));
+
+    info.opState = OpState::END;
+    info.vmState = VmState::BORROWED_MIGRATED;
+    EXPECT_FALSE(HamMigrate::IsMigrating(info));
+}
+
+TEST_F(TestHamMigrateCoverage, GetLocalNumaInfoFromNumaMemInfo_FoundAndMissing)
+{
+    MemNumaInfo numaMemInfo;
+    numaMemInfo[0] = MakeNumaInfo(0, 1, false);
+    numaMemInfo[1] = MakeNumaInfo(1, 2, true);
+    int numaId = -1;
+    int socketId = -1;
+    EXPECT_EQ(HamMigrate::GetLocalNumaInfoFromNumaMemInfo(numaMemInfo, numaId, socketId), VM_OK);
+    EXPECT_EQ(numaId, 1);
+    EXPECT_EQ(socketId, 2);
+
+    MemNumaInfo noLocal;
+    noLocal[0] = MakeNumaInfo(0, 1, false);
+    numaId = -1;
+    socketId = -1;
+    EXPECT_EQ(HamMigrate::GetLocalNumaInfoFromNumaMemInfo(noLocal, numaId, socketId), VM_ERROR);
+    EXPECT_EQ(numaId, -1);
+    EXPECT_EQ(socketId, -1);
+}
+
+TEST_F(TestHamMigrateCoverage, UpdateHamMigrateVmInfo_StateAndNuma)
+{
+    BorrowInfo borrowInfo;
+    borrowInfo.dstNodeId = COVER_DST_NODE;
+    VmDomainInfo domain;
+    domain.nodeId = COVER_NODE;
+    domain.pid = COVER_PID;
+    domain.uuid = "uuid-a";
+    domain.numaMemInfo[0] = MakeNumaInfo(0, 1, false);
+    domain.numaMemInfo[1] = MakeNumaInfo(1, 2, true);
+    HamMigrateVmInfo info;
+    HamMigrate::UpdateHamMigrateVmInfo(borrowInfo, domain, info);
+    EXPECT_EQ(info.vmState, VmState::BORROWED_NOMIGRATE);
+    EXPECT_EQ(info.socketId, 2);
+    EXPECT_EQ(info.numaId, 1);
+    EXPECT_EQ(info.dstNodeId, COVER_DST_NODE);
+
+    domain.numaMemInfo.clear();
+    domain.numaMemInfo[1] = MakeNumaInfo(1, 2, true);
+    HamMigrate::UpdateHamMigrateVmInfo(borrowInfo, domain, info);
+    EXPECT_EQ(info.vmState, VmState::NOBORROW_NOMIGRATE);
+
+    domain.numaMemInfo.clear();
+    domain.numaMemInfo[0] = MakeNumaInfo(0, 1, false);
+    HamMigrate::UpdateHamMigrateVmInfo(borrowInfo, domain, info);
+    EXPECT_EQ(info.socketId, -1);
+    EXPECT_EQ(info.numaId, -1);
+}
+
+TEST_F(TestHamMigrateCoverage, UpdateDstNodeState_HitAndMiss)
+{
+    HamMigrateVmInfo stored;
+    stored.nodeId = COVER_NODE;
+    stored.pid = COVER_PID;
+    stored.dstNodeState = NodeState::PANIC;
+    HamMigrateVmInfoStorage::hamMigrateCache.push_back(stored);
+
+    HamMigrateVmInfo info;
+    info.nodeId = COVER_NODE;
+    info.pid = COVER_PID;
+    HamMigrate::UpdateDstNodeState(info);
+    EXPECT_EQ(info.dstNodeState, NodeState::PANIC);
+
+    HamMigrateVmInfo miss;
+    miss.nodeId = "missing";
+    miss.pid = 999;
+    HamMigrate::UpdateDstNodeState(miss);
+    EXPECT_EQ(miss.dstNodeState, NodeState::NOPE);
+}
+
+TEST_F(TestHamMigrateCoverage, DoProcessMigrate_Branches)
+{
+    HamMigrateVmInfo info;
+    info.nodeId = COVER_NODE;
+    info.pid = COVER_PID;
+
+    MOCKER(HttpUtil::EnableProcessMigrate).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::DoProcessMigrate(info), VM_ERROR);
+    MOCKER(HttpUtil::EnableProcessMigrate).reset();
+
+    HamMigrateVmInfo panicStored = info;
+    panicStored.dstNodeState = NodeState::PANIC;
+    HamMigrateVmInfoStorage::hamMigrateCache.push_back(panicStored);
+    MOCKER(HttpUtil::EnableProcessMigrate).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::DoProcessMigrate(info), VM_ERROR);
+    MOCKER(HttpUtil::EnableProcessMigrate).reset();
+    HamMigrateVmInfoStorage::hamMigrateCache.clear();
+    info.dstNodeState = NodeState::NOPE;
+
+    MOCKER(HttpUtil::EnableProcessMigrate).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::DoProcessMigrate(info), VM_OK);
+    EXPECT_EQ(info.vmOpState, VmOpState::DISABLE_PROCESS_MIGRATE);
+    MOCKER(HttpUtil::EnableProcessMigrate).reset();
+}
+
+TEST_F(TestHamMigrateCoverage, DoProcessTracking_Branches)
+{
+    HamMigrateVmInfo info;
+    info.nodeId = COVER_NODE;
+    info.pid = COVER_PID;
+
+    MOCKER(HttpUtil::AddProcessTracking).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::DoProcessTracking(info), VM_ERROR);
+    MOCKER(HttpUtil::AddProcessTracking).reset();
+
+    HamMigrateVmInfo panicStored = info;
+    panicStored.dstNodeState = NodeState::PANIC;
+    HamMigrateVmInfoStorage::hamMigrateCache.push_back(panicStored);
+    MOCKER(HttpUtil::AddProcessTracking).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::DoProcessTracking(info), VM_ERROR);
+    MOCKER(HttpUtil::AddProcessTracking).reset();
+    HamMigrateVmInfoStorage::hamMigrateCache.clear();
+    info.dstNodeState = NodeState::NOPE;
+
+    MOCKER(HttpUtil::AddProcessTracking).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::DoProcessTracking(info), VM_OK);
+    EXPECT_EQ(info.vmOpState, VmOpState::PROCESS_TRACKING);
+    MOCKER(HttpUtil::AddProcessTracking).reset();
+}
+
+TEST_F(TestHamMigrateCoverage, DoBorrowAddress_Branches)
+{
+    BorrowInfo borrowInfo;
+    borrowInfo.srcNodeId = COVER_NODE;
+    borrowInfo.dstNodeId = COVER_DST_NODE;
+    borrowInfo.srcPid = COVER_PID;
+    borrowInfo.dstPid = COVER_DST_PID;
+    HamMigrateVmInfo info;
+    info.nodeId = COVER_NODE;
+    info.pid = COVER_PID;
+    BorrowResponse response;
+
+    HamMigrateVmInfo panicStored = info;
+    panicStored.dstNodeState = NodeState::PANIC;
+    HamMigrateVmInfoStorage::hamMigrateCache.push_back(panicStored);
+    EXPECT_EQ(HamMigrate::DoBorrowAddress(borrowInfo, info, response), VM_ERROR);
+    HamMigrateVmInfoStorage::hamMigrateCache.clear();
+    info.dstNodeState = NodeState::NOPE;
+
+    MOCKER(HamMigrate::DoUbseBorrowAddress).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::DoBorrowAddress(borrowInfo, info, response), VM_ERROR);
+    MOCKER(HamMigrate::DoUbseBorrowAddress).reset();
+    info.dstNodeState = NodeState::NOPE;
+
+    MOCKER(HamMigrate::DoUbseBorrowAddress).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::DoBorrowAddress(borrowInfo, info, response), VM_OK);
+    EXPECT_EQ(borrowInfo.name.rfind("ham_", 0), 0U);
+    EXPECT_EQ(info.borrowName, borrowInfo.name);
+    MOCKER(HamMigrate::DoUbseBorrowAddress).reset();
+}
+
+TEST_F(TestHamMigrateCoverage, UbseRollbackBorrowAddress_FailAndSuccess)
+{
+    HamMigrateVmInfo info;
+    info.nodeId = COVER_NODE;
+    info.borrowName = "ham_test";
+    MOCKER(UbseMemAddrDelete).stubs().will(returnValue(UBSE_ERR_INTERNAL));
+    EXPECT_EQ(HamMigrate::UbseRollbackBorrowAddress(info), VM_ERROR);
+    MOCKER(UbseMemAddrDelete).reset();
+    MOCKER(UbseMemAddrDelete).stubs().will(returnValue(UBSE_OK));
+    EXPECT_EQ(HamMigrate::UbseRollbackBorrowAddress(info), VM_OK);
+    MOCKER(UbseMemAddrDelete).reset();
+}
+
+TEST_F(TestHamMigrateCoverage, RollbackBorrowAddress_Branches)
+{
+    HamMigrateVmInfo skip;
+    skip.vmOpState = VmOpState::PROCESS_TRACKING;
+    MOCKER(HamMigrate::UbseRollbackBorrowAddress).expects(never());
+    EXPECT_EQ(HamMigrate::RollbackBorrowAddress(skip), VM_OK);
+    GlobalMockObject::verify();
+    MOCKER(UbseStoragePutData).stubs().will(returnValue(VM_OK));
+
+    HamMigrateVmInfo info;
+    info.nodeId = COVER_NODE;
+    info.pid = COVER_PID;
+    info.vmOpState = VmOpState::BORROWED_ADDRESS;
+    info.count = 5;
+    MOCKER(HamMigrate::UbseRollbackBorrowAddress).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::RollbackBorrowAddress(info), VM_ERROR);
+    MOCKER(HamMigrate::UbseRollbackBorrowAddress).reset();
+
+    MOCKER(HamMigrate::UbseRollbackBorrowAddress).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::RollbackBorrowAddress(info), VM_OK);
+    EXPECT_EQ(info.vmOpState, VmOpState::PROCESS_TRACKING);
+    EXPECT_EQ(info.count, 1);
+    MOCKER(HamMigrate::UbseRollbackBorrowAddress).reset();
+}
+
+TEST_F(TestHamMigrateCoverage, RollbackProcessTracking_Branches)
+{
+    HamMigrateVmInfo skip;
+    skip.vmOpState = VmOpState::NOPE;
+    EXPECT_EQ(HamMigrate::RollbackProcessTracking(skip), VM_OK);
+
+    HamMigrateVmInfo borrowed;
+    borrowed.nodeId = COVER_NODE;
+    borrowed.pid = COVER_PID;
+    borrowed.vmOpState = VmOpState::PROCESS_TRACKING;
+    borrowed.vmState = VmState::BORROWED_NOMIGRATE;
+    MOCKER(HttpUtil::AddProcessTracking).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::RollbackProcessTracking(borrowed), VM_ERROR);
+    MOCKER(HttpUtil::AddProcessTracking).reset();
+    MOCKER(HttpUtil::AddProcessTracking).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::RollbackProcessTracking(borrowed), VM_OK);
+    EXPECT_EQ(borrowed.vmOpState, VmOpState::DISABLE_PROCESS_MIGRATE);
+    MOCKER(HttpUtil::AddProcessTracking).reset();
+
+    HamMigrateVmInfo noBorrow = skip;
+    noBorrow.vmOpState = VmOpState::PROCESS_TRACKING;
+    noBorrow.vmState = VmState::NOBORROW_NOMIGRATE;
+    MOCKER(HttpUtil::RemoveProcessTracking).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::RollbackProcessTracking(noBorrow), VM_ERROR);
+    MOCKER(HttpUtil::RemoveProcessTracking).reset();
+    MOCKER(HttpUtil::RemoveProcessTracking).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::RollbackProcessTracking(noBorrow), VM_OK);
+    EXPECT_EQ(noBorrow.vmOpState, VmOpState::NOPE);
+    MOCKER(HttpUtil::RemoveProcessTracking).reset();
+}
+
+TEST_F(TestHamMigrateCoverage, RollbackProcessMigrate_Branches)
+{
+    HamMigrateVmInfo skip;
+    skip.vmOpState = VmOpState::NOPE;
+    EXPECT_EQ(HamMigrate::RollbackProcessMigrate(skip), VM_OK);
+
+    HamMigrateVmInfo info;
+    info.pid = COVER_PID;
+    info.vmOpState = VmOpState::DISABLE_PROCESS_MIGRATE;
+    MOCKER(HttpUtil::EnableProcessMigrate).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::RollbackProcessMigrate(info), VM_ERROR);
+    MOCKER(HttpUtil::EnableProcessMigrate).reset();
+    MOCKER(HttpUtil::EnableProcessMigrate).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::RollbackProcessMigrate(info), VM_OK);
+    MOCKER(HttpUtil::EnableProcessMigrate).reset();
+}
+
+TEST_F(TestHamMigrateCoverage, Rollback_Branches)
+{
+    HamMigrateVmInfo info;
+    info.nodeId = COVER_NODE;
+    info.pid = COVER_PID;
+    info.vmOpState = VmOpState::BORROWED_ADDRESS;
+
+    MOCKER(HamMigrate::RollbackBorrowAddress).stubs().will(returnValue(VM_OK));
+    MOCKER(HamMigrate::RollbackProcessTracking).stubs().will(returnValue(VM_OK));
+    MOCKER(HamMigrate::RollbackProcessMigrate).stubs().will(returnValue(VM_OK));
+    MOCKER(HamMigrateVmInfoStorage::DelHamMigrateVmInfo).expects(once()).will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::Rollback(info), VM_OK);
+    GlobalMockObject::verify();
+    MOCKER(UbseStoragePutData).stubs().will(returnValue(VM_OK));
+
+    HamMigrateVmInfo maxRetryBorrow = info;
+    maxRetryBorrow.count = 10;
+    maxRetryBorrow.vmOpState = VmOpState::BORROWED_ADDRESS;
+    MOCKER(HamMigrate::RollbackBorrowAddress).stubs().will(returnValue(VM_ERROR));
+    MOCKER(HamMigrate::RollbackProcessTracking).stubs().will(returnValue(VM_OK));
+    MOCKER(HamMigrate::RollbackProcessMigrate).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::Rollback(maxRetryBorrow), VM_ERROR);
+    EXPECT_EQ(maxRetryBorrow.vmOpState, VmOpState::PROCESS_TRACKING);
+    EXPECT_EQ(maxRetryBorrow.count, 1);
+    GlobalMockObject::verify();
+    MOCKER(UbseStoragePutData).stubs().will(returnValue(VM_OK));
+
+    HamMigrateVmInfo maxRetryOther = info;
+    maxRetryOther.count = 10;
+    maxRetryOther.vmOpState = VmOpState::PROCESS_TRACKING;
+    MOCKER(HamMigrate::RollbackBorrowAddress).stubs().will(returnValue(VM_OK));
+    MOCKER(HamMigrate::RollbackProcessTracking).stubs().will(returnValue(VM_ERROR));
+    MOCKER(HamMigrate::RollbackProcessMigrate).stubs().will(returnValue(VM_OK));
+    MOCKER(HamMigrateVmInfoStorage::DelHamMigrateVmInfo).expects(once()).will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::Rollback(maxRetryOther), VM_OK);
+    GlobalMockObject::verify();
+    MOCKER(UbseStoragePutData).stubs().will(returnValue(VM_OK));
+
+    HamMigrateVmInfo normal = info;
+    normal.count = 2;
+    MOCKER(HamMigrate::RollbackBorrowAddress).stubs().will(returnValue(VM_ERROR));
+    MOCKER(HamMigrate::RollbackProcessTracking).stubs().will(returnValue(VM_OK));
+    MOCKER(HamMigrate::RollbackProcessMigrate).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::Rollback(normal), VM_ERROR);
+}
+
+TEST_F(TestHamMigrateCoverage, ReSetReTry_ResetsCountAndTimeout)
+{
+    HamMigrateVmInfo info;
+    info.count = 7;
+    info.timeout = system_clock::now() + seconds(30);
+    HamMigrate::ReSetReTry(info);
+    EXPECT_EQ(info.count, 1);
+    EXPECT_EQ(info.timeout, time_point<system_clock>());
+}
+
+TEST_F(TestHamMigrateCoverage, HandleBorrowFailure_UpdatesStorageAndQueue)
+{
+    HamMigrateVmInfo info;
+    info.nodeId = COVER_NODE;
+    info.pid = COVER_PID;
+    info.timeout = system_clock::now() + seconds(30);
+    MOCKER(HamMigrateVmInfoStorage::SetHamMigrateVmInfo).expects(once()).will(returnValue(VM_OK));
+    MOCKER(HamMigrate::EnterClearQueue, void(HamMigrateVmInfo & hamMigrateVmInfo, const bool& isUpdate))
+        .expects(once());
+    HamMigrate::HandleBorrowFailure(info);
+    EXPECT_EQ(info.timeout, time_point<system_clock>());
+}
+
+TEST_F(TestHamMigrateCoverage, MigrateAndTracking_Branches)
+{
+    BorrowInfo borrowInfo;
+    borrowInfo.srcPid = COVER_PID;
+    BorrowResponse response;
+    HostVmDomainInfo host;
+    VmDomainInfo domain;
+    domain.nodeId = COVER_NODE;
+    domain.pid = COVER_PID;
+    domain.numaMemInfo[0] = MakeNumaInfo(0, 0, true);
+    host.vmDomainInfos.push_back(domain);
+
+    BorrowInfo mismatch = borrowInfo;
+    mismatch.srcPid = COVER_PID + 1;
+    EXPECT_EQ(HamMigrate::MigrateAndTracking(host, mismatch, response), VM_ERROR);
+
+    MOCKER(HamMigrate::DoProcessMigrate).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::MigrateAndTracking(host, borrowInfo, response), VM_ERROR);
+    MOCKER(HamMigrate::DoProcessMigrate).reset();
+
+    MOCKER(HamMigrate::DoProcessMigrate).stubs().will(invoke(MockDoProcessMigrateSetTracking));
+    MOCKER(HamMigrate::DoProcessTracking).stubs().will(returnValue(VM_ERROR));
+    MOCKER(HamMigrate::EnterClearQueue, void(HamMigrateVmInfo & hamMigrateVmInfo, const bool& isUpdate))
+        .expects(once());
+    EXPECT_EQ(HamMigrate::MigrateAndTracking(host, borrowInfo, response), VM_ERROR);
+    MOCKER(HamMigrate::DoProcessMigrate).reset();
+    MOCKER(HamMigrate::DoProcessTracking).reset();
+    GlobalMockObject::verify();
+    MOCKER(UbseStoragePutData).stubs().will(returnValue(VM_OK));
+
+    HostVmDomainInfo noLocalHost;
+    VmDomainInfo noLocalDomain;
+    noLocalDomain.pid = COVER_PID;
+    noLocalDomain.numaMemInfo[0] = MakeNumaInfo(0, 0, false);
+    noLocalHost.vmDomainInfos.push_back(noLocalDomain);
+    MOCKER(HamMigrate::DoProcessMigrate).stubs().will(returnValue(VM_OK));
+    MOCKER(HamMigrate::DoProcessTracking).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::MigrateAndTracking(noLocalHost, borrowInfo, response), VM_ERROR);
+    MOCKER(HamMigrate::DoProcessMigrate).reset();
+    MOCKER(HamMigrate::DoProcessTracking).reset();
+
+    MOCKER(HamMigrate::DoProcessMigrate).stubs().will(returnValue(VM_OK));
+    MOCKER(HamMigrate::DoProcessTracking).stubs().will(returnValue(VM_OK));
+    MOCKER(HamMigrate::DoBorrowAddress).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::MigrateAndTracking(host, borrowInfo, response), VM_ERROR);
+    MOCKER(HamMigrate::DoBorrowAddress).reset();
+
+    MOCKER(HamMigrate::DoBorrowAddress).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::MigrateAndTracking(host, borrowInfo, response), VM_OK);
+    MOCKER(HamMigrate::DoProcessMigrate).reset();
+    MOCKER(HamMigrate::DoProcessTracking).reset();
+    MOCKER(HamMigrate::DoBorrowAddress).reset();
+}
+
+TEST_F(TestHamMigrateCoverage, Borrow_Branches)
+{
+    BorrowInfo borrowInfo;
+    borrowInfo.srcNodeId = COVER_NODE;
+    borrowInfo.srcPid = COVER_PID;
+    borrowInfo.dstNodeId = COVER_DST_NODE;
+    borrowInfo.dstPid = COVER_DST_PID;
+    BorrowResponse response;
+
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfo).stubs().will(invoke(MockGetHamMigrateVmInfoFound));
+    MOCKER(HamMigrateVmInfoStorage::SetHamMigrateVmInfo).stubs().will(returnValue(VM_OK));
+    MOCKER(HamMigrate::EnterClearQueue, void(HamMigrateVmInfo & hamMigrateVmInfo, const bool& isUpdate)).stubs();
+    EXPECT_EQ(HamMigrate::Borrow(borrowInfo, response), VM_ERROR);
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfo).reset();
+    MOCKER(HamMigrate::EnterClearQueue, void(HamMigrateVmInfo & hamMigrateVmInfo, const bool& isUpdate)).reset();
+
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfo).stubs().will(returnValue(VM_ERROR));
+    MOCKER(HamMigrate::CheckPid).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::Borrow(borrowInfo, response), VM_ERROR);
+    MOCKER(HamMigrate::CheckPid).reset();
+
+    MOCKER(HamMigrate::CheckPid).stubs().will(returnValue(VM_OK));
+    MOCKER(ResourceQuery::GetVmDomainInfosFromGlobal).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::Borrow(borrowInfo, response), VM_ERROR);
+    MOCKER(ResourceQuery::GetVmDomainInfosFromGlobal).reset();
+
+    MOCKER(ResourceQuery::GetVmDomainInfosFromGlobal).stubs().will(returnValue(VM_OK));
+    MOCKER(HamMigrate::MigrateAndTracking).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::Borrow(borrowInfo, response), VM_ERROR);
+    MOCKER(HamMigrate::MigrateAndTracking).reset();
+
+    MOCKER(HamMigrate::MigrateAndTracking).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::Borrow(borrowInfo, response), VM_OK);
+    MOCKER(ResourceQuery::GetVmDomainInfosFromGlobal).reset();
+    MOCKER(HamMigrate::CheckPid).reset();
+    MOCKER(HamMigrate::MigrateAndTracking).reset();
+}
+
+TEST_F(TestHamMigrateCoverage, HasTask_HitAndMiss)
+{
+    BorrowInfo borrowInfo;
+    borrowInfo.srcNodeId = COVER_NODE;
+    borrowInfo.srcPid = COVER_PID;
+
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfo).stubs().will(returnValue(VM_ERROR));
+    EXPECT_FALSE(HamMigrate::HasTask(borrowInfo));
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfo).reset();
+
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfo).stubs().will(invoke(MockGetHamMigrateVmInfoFound));
+    MOCKER(HamMigrateVmInfoStorage::SetHamMigrateVmInfo).expects(once()).will(returnValue(VM_OK));
+    MOCKER(HamMigrate::EnterClearQueue, void(HamMigrateVmInfo & hamMigrateVmInfo, const bool& isUpdate))
+        .expects(once());
+    EXPECT_TRUE(HamMigrate::HasTask(borrowInfo));
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfo).reset();
+}
+
+TEST_F(TestHamMigrateCoverage, Clear_Branches)
+{
+    ClearInfo nodeEmpty;
+    nodeEmpty.state = ClearType::NODE;
+    nodeEmpty.srcNodeId = COVER_NODE;
+    EXPECT_EQ(HamMigrate::Clear(nodeEmpty), VM_OK);
+
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfos).stubs().will(invoke(MockGetHamMigrateVmInfosTwo));
+    MOCKER(HamMigrateVmInfoStorage::SetHamMigrateVmInfos).expects(once()).will(returnValue(VM_OK));
+    MOCKER(HamMigrate::EnterClearQueue, void(std::vector<HamMigrateVmInfo> & hamMigrateVmInfos, const bool& isUpdate))
+        .expects(once());
+    EXPECT_EQ(HamMigrate::Clear(nodeEmpty), VM_OK);
+    GlobalMockObject::verify();
+    MOCKER(UbseStoragePutData).stubs().will(returnValue(VM_OK));
+
+    ClearInfo migrated;
+    migrated.state = ClearType::MIGRATED_CLEAR;
+    migrated.srcNodeId = COVER_NODE;
+    migrated.srcPid = COVER_PID;
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfo).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::Clear(migrated), VM_OK);
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfo).reset();
+
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfo).stubs().will(invoke(MockGetHamMigrateVmInfoFound));
+    MOCKER(HamMigrateVmInfoStorage::SetHamMigrateVmInfo)
+        .expects(once())
+        .with(checkWith(ubse::vm::ut::CheckVmInfo(VmState::BORROWED_MIGRATED, VmOpState::BORROWED_ADDRESS)))
+        .will(returnValue(VM_OK));
+    MOCKER(HamMigrate::EnterClearQueue, void(HamMigrateVmInfo & hamMigrateVmInfo, const bool& isUpdate))
+        .expects(once());
+    EXPECT_EQ(HamMigrate::Clear(migrated), VM_OK);
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfo).reset();
+    GlobalMockObject::verify();
+    MOCKER(UbseStoragePutData).stubs().will(returnValue(VM_OK));
+
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfo).stubs().will(invoke(MockGetHamMigrateVmInfoNoBorrow));
+    MOCKER(HamMigrateVmInfoStorage::SetHamMigrateVmInfo)
+        .expects(once())
+        .with(checkWith(ubse::vm::ut::CheckVmInfo(VmState::NOBORROW_MIGRATED, VmOpState::BORROWED_ADDRESS)))
+        .will(returnValue(VM_OK));
+    MOCKER(HamMigrate::EnterClearQueue, void(HamMigrateVmInfo & hamMigrateVmInfo, const bool& isUpdate))
+        .expects(once());
+    EXPECT_EQ(HamMigrate::Clear(migrated), VM_OK);
+    MOCKER(HamMigrateVmInfoStorage::GetHamMigrateVmInfo).reset();
+}
+
+TEST_F(TestHamMigrateCoverage, LoadData_ChangeAndNoChange)
+{
+    MOCKER(HamMigrateVmInfoStorage::GetAllHamMigrateVmInfos).reset();
+    MOCKER(HamMigrateVmInfoStorage::GetAllHamMigrateVmInfos).stubs().will(invoke(MockGetAllIdleInfos));
+    MOCKER(HamMigrateVmInfoStorage::SetHamMigrateVmInfos).expects(once()).will(returnValue(VM_OK));
+    MOCKER(HamMigrate::EnterClearQueue, void(std::vector<HamMigrateVmInfo> & hamMigrateVmInfos, const bool& isUpdate))
+        .expects(once());
+    HamMigrate::LoadData();
+    GlobalMockObject::verify();
+    MOCKER(UbseStoragePutData).stubs().will(returnValue(VM_OK));
+
+    MOCKER(HamMigrateVmInfoStorage::GetAllHamMigrateVmInfos).reset();
+    MOCKER(HamMigrateVmInfoStorage::GetAllHamMigrateVmInfos).stubs().will(invoke(MockGetAllMigratingInfos));
+    MOCKER(HamMigrateVmInfoStorage::SetHamMigrateVmInfos).expects(never());
+    MOCKER(HamMigrate::EnterClearQueue, void(std::vector<HamMigrateVmInfo> & hamMigrateVmInfos, const bool& isUpdate))
+        .expects(once());
+    HamMigrate::LoadData();
+}
+
+TEST_F(TestHamMigrateCoverage, HamMigrateNorth_InvalidRequest)
+{
+    UbseRequestContext context{};
+    UbseIpcMessage nullReq{};
+    EXPECT_EQ(HamMigrate::HamMigrateNorth(nullReq, context), VM_ERROR);
+
+    UbseByteBuffer reqTmp{};
+    std::string unknown = R"({"action": "unknown"})";
+    HttpUtil::ToUbseByteBuffer(unknown, reqTmp);
+    UbseIpcMessage req{};
+    req.buffer = reqTmp.data;
+    req.length = reqTmp.len;
+    EXPECT_EQ(HamMigrate::HamMigrateNorth(req, context), VM_ERROR);
+}
+
+TEST_F(TestHamMigrateCoverage, PanicEventHandler_Branches)
+{
+    MOCKER(UbseGetAddrMemDebtInfoWithNode).stubs().will(invoke(MockDebtInfoFailed));
+    EXPECT_EQ(HamMigrate::PanicEventHandler(ALARM_PANIC_EVENT, "2"), VM_ERROR);
+    MOCKER(UbseGetAddrMemDebtInfoWithNode).reset();
+
+    MOCKER(UbseGetAddrMemDebtInfoWithNode).stubs().will(invoke(MockDebtInfoNoHamNodes));
+    EXPECT_EQ(HamMigrate::PanicEventHandler(ALARM_PANIC_EVENT, "2"), VM_OK);
+    MOCKER(UbseGetAddrMemDebtInfoWithNode).reset();
+
+    MOCKER(UbseGetAddrMemDebtInfoWithNode).stubs().will(invoke(MockDebtInfoHamNodes));
+    MOCKER(com::UbseRpcAsyncSend).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(HamMigrate::PanicEventHandler(ALARM_PANIC_EVENT, "2"), VM_OK);
+    MOCKER(com::UbseRpcAsyncSend).reset();
+
+    MOCKER(com::UbseRpcAsyncSend).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(HamMigrate::PanicEventHandler(ALARM_PANIC_EVENT, "2"), VM_ERROR);
+    MOCKER(UbseGetAddrMemDebtInfoWithNode).reset();
+    MOCKER(com::UbseRpcAsyncSend).reset();
+}
+
+} // namespace ubse::ut::vm
