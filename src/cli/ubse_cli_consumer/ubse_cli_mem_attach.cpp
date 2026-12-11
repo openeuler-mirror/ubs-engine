@@ -38,7 +38,7 @@ public:
         UbseSerialization serial;
         serial << name;
         if (!serial.Check()) {
-            return UbseCliRegModule::UbseCliStringPromptReply(data::error::REQUEST_INFO_SER_FAILED);
+            return UbseCliRegModule::UbseCliErrorPromptReply(data::error::REQUEST_INFO_SER_FAILED);
         }
         // 调用接口
         ubse_api_buffer_t reqBuffer{serial.GetBuffer(), static_cast<uint32_t>(serial.GetLength())};
@@ -49,13 +49,13 @@ public:
         if (ret == UBSE_ERR_TIMED_OUT) {
             return query.UbseCliGetShmMemByName(name, UbseCliShmOperation::ATTACH);
         } else if (ret != UBSE_OK) {
-            return UbseCliRegModule::UbseCliStringPromptReply(GetErrorMessage(ret));
+            return UbseCliRegModule::UbseCliErrorPromptReply(GetErrorMessage(ret), static_cast<int>(ret));
         }
         // 解序列化
         UbseMemShmInfo shmDesc;
         UbseDeSerialization deSerialization(resBuffer.buffer, resBuffer.length);
         if (!shmDesc.Deserialize(deSerialization)) {
-            return UbseCliRegModule::UbseCliStringPromptReply(data::error::RES_INFO_DESER_FAILED);
+            return UbseCliRegModule::UbseCliErrorPromptReply(data::error::RES_INFO_DESER_FAILED);
         }
         // 成功回显
         return UbseCliRegModule::UbseCliStringPromptReply(shmDesc.GetStringResult(true));
@@ -68,7 +68,7 @@ private:
 std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemAttach::UbseCliAttachMem(const std::string& name)
 {
     if (this->pImpl_ == nullptr) {
-        return UbseCliRegModule::UbseCliStringPromptReply(systemd::error::ALLOCATION_ERROR);
+        return UbseCliRegModule::UbseCliErrorPromptReply(systemd::error::ALLOCATION_ERROR);
     }
     return this->pImpl_->UbseCliAttachMem(name);
 }

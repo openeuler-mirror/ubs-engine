@@ -88,6 +88,8 @@ int32_t NoopFaultHandler(const char*, uint64_t, ubs_mem_fault_type_t)
 
 void TestUbseSdkRuntime::SetUp()
 {
+    // SDK审计已改为异步旁路: 用例默认关闭SDK调用级审计, 避免后台审计线程与mockcpp桩替换/用例清理并发
+    ubse_audit_suppress_set(1);
     Test::SetUp();
     // 用例间复位: finalize清残留handler表并归FINALIZED, initialize拉回READY
     ubse_sdk_runtime_finalize();
@@ -100,6 +102,7 @@ void TestUbseSdkRuntime::TearDown()
     // 复位白盒注入的排空上限与runtime状态, 避免影响同二进制内其他用例
     g_sdkDrainTimeoutSec = DEFAULT_TOTAL_TIMEOUT / 1000 + 60;
     (void)ubse_sdk_runtime_initialize();
+    ubse_audit_suppress_set(0); // 恢复默认, 避免影响同二进制内其他用例
     Test::TearDown();
 }
 

@@ -14,6 +14,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <cstring>
+#include <iostream>
 
 #include "ubse_cli_reg.h"
 #include "ubse_cli_whitelist.h"
@@ -21,6 +22,7 @@
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
 #include "ubse_error.h"
+#include "ubse_ipc_client.h"
 #include "ubse_ipc_log.h"
 
 using namespace ubse::cli::reg;
@@ -33,6 +35,19 @@ constexpr size_t CHECK_PARAM_NUMS = 2;
 constexpr size_t ODD_CHECK_INTERVAL = 2;
 
 namespace {
+// 拼接命令参数用于命令级审计内容
+std::string UbseCliJoinAuditArgs(const std::vector<std::string>& args)
+{
+    std::string joined{};
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (i != 0) {
+            joined += " ";
+        }
+        joined += args[i];
+    }
+    return joined;
+}
+
 void SignalHandler(int signum)
 {
     // 信号处理函数内仅允许异步信号安全(async-signal-safe)操作：
@@ -117,14 +132,28 @@ int main(int argc, char* argv[])
     }
     // 取消ipc日志
     ubse::ipc::UbseIpcLog::SetLogFunc([]([[maybe_unused]] uint32_t level, [[maybe_unused]] const char* message) {});
-    UbseCliModuleRegistry::GetInstance()
-        .UbseCliGetMatchCommand()
-        .commandFunc(UbseCliModuleRegistry::GetInstance().UbseCliGetParseTool().UbseCliGetInputOptionMap())
-        ->UbseCliDisplayResult();
-    if (setitimer(ITIMER_REAL, nullptr, nullptr) != 0) {
+    // 关闭SDK调用级审计，保证一条CLI命令只产生一条命令级审计日志
+    ubse_audit_suppress_set(1);
+    auto cmdResult = UbseCliModuleRegistry::GetInstance().UbseCliGetMatchCommand().commandFunc(
+        UbseCliModuleRegistry::GetInstance().UbseCliGetParseTool().UbseCliGetInputOptionMap());
+    bool cmdSuccess = false;
+    int cmdErrCode = 0;
+    if (cmdResult != nullptr) {
+        cmdResult->UbseCliDisplayResult();
+        cmdSuccess = cmdResult->UbseCliIsSuccess();
+        cmdErrCode = cmdResult->UbseCliGetErrCode();
+    }
+    int timerRet = setitimer(ITIMER_REAL, nullptr, nullptr);
+    if (timerRet != 0) {
         UbseCliDisplayOnScreen::UbseCliDisplayWordsWithoutSeparation("ERROR: Set timer failed. " +
                                                                      std::string(strerror(errno)) + "\n");
         return UBSE_ERROR;
+    }
+    // 命令级审计：一条CLI命令对应一条审计日志（置于setitimer错误处理之后，避免socket调用覆盖errno）
+    std::string auditContent = "cmd=" + UbseCliJoinAuditArgs(args);
+    // 审计为旁路，失败不改变命令退出码；CLI已关闭IPC日志，需显式向stderr提示，避免审计无感丢失（不走stdout，防止污染命令输出）
+    if (ubse_audit_report("ubsectl", cmdSuccess ? 1 : 0, cmdErrCode, auditContent.c_str()) != UBSE_OK) {
+        std::cerr << "WARNING: Command executed but audit report may be lost." << std::endl;
     }
     return UBSE_OK;
 }

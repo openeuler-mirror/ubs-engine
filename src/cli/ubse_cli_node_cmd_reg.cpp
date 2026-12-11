@@ -88,15 +88,15 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::UbseCliQueryClusterInfo
     uint32_t ret = ubse_invoke_call(UBSE_NODE, UBSE_CLUSTER_INFO, &ubse_req_buffer, &ubse_res_buffer);
     UbseCliBufferGuard ubseCliBufferGuard(ubse_res_buffer);
     if (ret != UBSE_OK) {
-        return UbseCliStringPromptReply(NODE_INTERNAL_ERROR + std::to_string(ret));
+        return UbseCliErrorPromptReply(NODE_INTERNAL_ERROR + std::to_string(ret), static_cast<int>(ret));
     }
     std::vector<ubse::nodeController::ClusterInfoEntry> entries;
     if (ubse::nodeController::ClusterInfoPayloadDe(ubse_res_buffer.buffer, ubse_res_buffer.length, entries) !=
         UBSE_OK) {
-        return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
     }
     if (entries.empty()) {
-        return UbseCliStringPromptReply(CLUSTRR_EMPTY_ERROR);
+        return UbseCliStringPromptReply(CLUSTRR_EMPTY_ERROR); // 查询成功但结果为空，审计按成功语义记录
     }
     return UbseCliProcessClusterDataTable(entries);
 }
@@ -167,10 +167,10 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::UbseCliSDKQueryCpuTopoF
 {
     auto it_type = params.find(DISPLAY_TOPO_T_OPTION);
     if (it_type == params.end()) {
-        return UbseCliStringPromptReply(DISPLAY_TOPO_TYPE_OPTION_REQUIRED);
+        return UbseCliErrorPromptReply(DISPLAY_TOPO_TYPE_OPTION_REQUIRED);
     }
     if (it_type->second != TYPE_CPU) {
-        return UbseCliStringPromptReply(DISPLAY_TOPO_TYPE_PARAM_INVALID);
+        return UbseCliErrorPromptReply(DISPLAY_TOPO_TYPE_PARAM_INVALID);
     }
 
     uint16_t moduleCode = ubse_ipc_module_code_t::UBSE_NODE;
@@ -181,11 +181,11 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::UbseCliSDKQueryCpuTopoF
     reqBuffer.length = static_cast<uint32_t>(request.length());
     reqBuffer.buffer = new (std::nothrow) uint8_t[reqBuffer.length];
     if (reqBuffer.buffer == nullptr) {
-        return UbseCliStringPromptReply("ERROR: Memory alloc failed");
+        return UbseCliErrorPromptReply("ERROR: Memory alloc failed");
     }
     if (memcpy_s(reqBuffer.buffer, reqBuffer.length, request.c_str(), reqBuffer.length) != EOK) {
         SafeDeleteArray(reqBuffer.buffer);
-        return UbseCliStringPromptReply("ERROR: Memory copy failed");
+        return UbseCliErrorPromptReply("ERROR: Memory copy failed");
     }
 
     ubse_api_buffer_t respBuffer{};
@@ -195,15 +195,15 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::UbseCliSDKQueryCpuTopoF
     if (ret != UBSE_OK) {
         ubse_api_buffer_free(&respBuffer);
         if (ret == UBSE_ERR_NOT_SUPPORTED) {
-            return UbseCliStringPromptReply(DISPLAY_NOT_SUPPORT);
+            return UbseCliErrorPromptReply(DISPLAY_NOT_SUPPORT, static_cast<int>(ret));
         }
-        return UbseCliStringPromptReply("ERROR: IPC call failed");
+        return UbseCliErrorPromptReply("ERROR: IPC call failed", static_cast<int>(ret));
     }
 
     std::vector<CliPhysicalLink> response;
     if (DeSerializePhysicalLinks(response, respBuffer.buffer, respBuffer.length) != UBSE_OK) {
         ubse_api_buffer_free(&respBuffer);
-        return UbseCliStringPromptReply("ERROR: Deserialize failed");
+        return UbseCliErrorPromptReply("ERROR: Deserialize failed");
     }
 
     std::shared_ptr<UbseCliResultEcho> tableInfo = BuildCpuTopoTable(response);
@@ -293,7 +293,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::ProcessNodeInfoResponse
     uint32_t errorCode = 0;
     ubse_de_serial >> errorCode;
     if (!ubse_de_serial.Check())
-        return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
     // 读取节点信息
     std::string node;
     std::string role;
@@ -301,7 +301,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::ProcessNodeInfoResponse
     std::string guid;
     ubse_de_serial >> node >> role >> bondingEid >> guid;
     if (!ubse_de_serial.Check()) {
-        return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
     }
     // 表示成功
     if (errorCode == UBSE_OK) {
@@ -311,7 +311,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::ProcessNodeInfoResponse
     std::string errorMsg;
     if (errorCode == UBSE_ERR_NODE_NOT_FOUND) {
         errorMsg = "ERROR: Node " + node + " does not exist in the cluster";
-        return UbseCliStringPromptReply(errorMsg);
+        return UbseCliErrorPromptReply(errorMsg, static_cast<int>(errorCode));
     } else if (errorCode == UBSE_ERR_NODE_NOT_ACTIVE) {
         std::string nodeId = ExtractNodeId(node);
         if (nodeId.empty())
@@ -323,7 +323,8 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::ProcessNodeInfoResponse
             nodeId = node;
         errorMsg = "ERROR: Node " + nodeId + " is not responding";
     } else {
-        return UbseCliStringPromptReply("ERROR: Unknown error code " + std::to_string(errorCode));
+        return UbseCliErrorPromptReply("ERROR: Unknown error code " + std::to_string(errorCode),
+                                       static_cast<int>(errorCode));
     }
     // 对于非"NOT_FOUND"错误，显示表格
     UbseCliResBuilder combined_builder(UBSE_CLI_NUM_4, NODE_LENGTH);
@@ -346,7 +347,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::ProcessNodeInfoResponse
     combined_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_3, bondingEid);
     combined_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_4, guid);
     combined_builder.UbseCliAddBottomlineSeparate();
-    return UbseCliVariableCelReply(combined_builder.UbseCliVariableCellBuild());
+    return UbseCliVariableCelReply(combined_builder.UbseCliVariableCellBuild(), false, static_cast<int>(errorCode));
 }
 
 std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::QueryNodeInfo(const std::string& nodeId)
@@ -358,7 +359,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::QueryNodeInfo(const std
     ubse_req_serial << nodeId;
 
     if (!ubse_req_serial.Check()) {
-        return UbseCliStringPromptReply("ERROR: Request serialization failed");
+        return UbseCliErrorPromptReply("ERROR: Request serialization failed");
     }
 
     ubse_api_buffer_t ubse_req_buffer{ubse_req_serial.GetBuffer(), static_cast<uint32_t>(ubse_req_serial.GetLength())};
@@ -371,19 +372,20 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::QueryNodeInfo(const std
     // 处理IPC错误
     if (ret != UBSE_OK) {
         if (ret == UBSE_ERR_NOT_SUPPORTED) {
-            return UbseCliStringPromptReply(DISPLAY_NODE_NOT_SUPPORT);
+            return UbseCliErrorPromptReply(DISPLAY_NODE_NOT_SUPPORT, static_cast<int>(ret));
         }
-        return UbseCliStringPromptReply("ERROR: IPC call failed with error code " + std::to_string(ret));
+        return UbseCliErrorPromptReply("ERROR: IPC call failed with error code " + std::to_string(ret),
+                                       static_cast<int>(ret));
     }
 
     // 处理响应
     if (ubse_res_buffer.length == 0 || ubse_res_buffer.buffer == nullptr) {
-        return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
     }
 
     UbseDeSerialization ubse_de_serial(ubse_res_buffer.buffer, ubse_res_buffer.length);
     if (!ubse_de_serial.Check()) {
-        return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
     }
 
     return ProcessNodeInfoResponse(ubse_de_serial);
@@ -397,13 +399,13 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegNodeModule::UbseCliQueryNodeInfoFun
     if (it_node != params.end()) {
         // 如果有-n参数
         if (it_node->second.empty()) {
-            return UbseCliStringPromptReply(DISPLAY_NODE_PARAM_INVALID);
+            return UbseCliErrorPromptReply(DISPLAY_NODE_PARAM_INVALID);
         }
         nodeIdStr = it_node->second;
         // 验证节点ID格式
         uint32_t nodeId = 0;
         if (!ValidateNodeId(nodeIdStr, nodeId)) {
-            return UbseCliStringPromptReply(DISPLAY_NODE_PARAM_INVALID);
+            return UbseCliErrorPromptReply(DISPLAY_NODE_PARAM_INVALID);
         }
     }
     // 如果没有-n参数，nodeIdStr保持为空
