@@ -437,6 +437,18 @@ TEST_F(TestUbseMmiModule, UbseMemAddrImportExecutor_Success)
     EXPECT_EQ(ret, UBSE_OK);
 }
 
+TEST_F(TestUbseMmiModule, UbseMemAddrImportExecutor_RejectsDecoderCountMismatch)
+{
+    UbseMmiModule module;
+    UbseMemAddrBorrowImportObj importObj{};
+    importObj.exportObmmInfo.resize(2);
+    importObj.req.exportAddrList.resize(2);
+    importObj.status.decoderResult.resize(1);
+    MOCKER(&MemInstanceInnerAddrBorrow::MemAddrImportExecutor).expects(never());
+
+    EXPECT_EQ(module.UbseMemAddrImportExecutor(importObj), UBSE_ERROR_INVAL);
+}
+
 TEST_F(TestUbseMmiModule, UbseMemAddrUnImportExecutor_Success)
 {
     UbseMmiModule module;

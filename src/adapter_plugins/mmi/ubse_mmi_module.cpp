@@ -435,6 +435,12 @@ uint32_t UbseMmiModule::UbseMemShmMigrateCopyExecutor(uint64_t memId, uint64_t s
  */
 uint32_t UbseMmiModule::UbseMemAddrImportExecutor(UbseMemAddrBorrowImportObj& importObj)
 {
+    if (importObj.exportObmmInfo.size() != importObj.status.decoderResult.size()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO
+                       << "Address import decoder count mismatch, infoSize=" << importObj.exportObmmInfo.size()
+                       << ", decoderCount=" << importObj.status.decoderResult.size();
+        return UBSE_ERROR_INVAL;
+    }
     UBSE_LOG_INFO << MMI_LOG_INFO << "UbseMemAddrImportExecutor, name=" << importObj.req.name
                   << ", objDetails=" << RmCommonUtils::GetInstance().TranStructToStr(importObj);
     for (const auto& numaInfo : importObj.algoResult.exportNumaInfos) {
