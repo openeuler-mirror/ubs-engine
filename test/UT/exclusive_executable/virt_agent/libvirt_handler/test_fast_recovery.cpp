@@ -14,13 +14,14 @@
 #include <mockcpp/mokc.h>
 #include <ubse_api_server.h>
 #include <ubse_com.h>
+#include <ubse_error.h>
 #include <ubse_logger.h>
 #include <ubse_mem_controller.h>
 #include <ubse_node.h>
-#include "vm_configuration.h"
-#include "resource_query.h"
 #include "fast_recovery.h"
 #include "libvirt_handler.h"
+#include "resource_query.h"
+#include "vm_configuration.h"
 
 using namespace vm;
 using namespace ubse::mem::controller;
@@ -29,18 +30,21 @@ using namespace ubse::com;
 namespace ubse::vm::ut {
 TestFastRecovery::TestFastRecovery() = default;
 
-void TestFastRecovery::SetUp() {
+void TestFastRecovery::SetUp()
+{
     Test::SetUp();
     VmConfiguration::GetInstance().LoadConfig();
     MOCKER(com::UbseRegRpcService).stubs().will(returnValue(VM_OK));
 }
 
-void TestFastRecovery::TearDown() {
+void TestFastRecovery::TearDown()
+{
     Test::TearDown();
     GlobalMockObject::verify();
 }
 
-VmResult MockGetVmDomainInfoForFR(HostVmDomainInfo &hostVmDomainInfo) {
+VmResult MockGetVmDomainInfoForFR(HostVmDomainInfo& hostVmDomainInfo)
+{
     VmDomainInfo info;
     info.pid = 123;
     info.uuid = "test-uuid-recovery";
@@ -49,7 +53,8 @@ VmResult MockGetVmDomainInfoForFR(HostVmDomainInfo &hostVmDomainInfo) {
     return VM_OK;
 }
 
-TEST_F(TestFastRecovery, HandleFastRecoveryBorrow_Success) {
+TEST_F(TestFastRecovery, HandleFastRecoveryBorrow_Success)
+{
     rapidjson::Document msgJson;
     msgJson.Parse(R"({
         "uuid":"test-uuid-recovery",
@@ -71,7 +76,8 @@ TEST_F(TestFastRecovery, HandleFastRecoveryBorrow_Success) {
     EXPECT_EQ(ret, VM_OK);
 }
 
-TEST_F(TestFastRecovery, HandleFastRecoveryBorrow_ParseFailed) {
+TEST_F(TestFastRecovery, HandleFastRecoveryBorrow_ParseFailed)
+{
     rapidjson::Document msgJson;
     msgJson.Parse(R"({"uuid":123})"); // uuid should be string
 
@@ -83,7 +89,8 @@ TEST_F(TestFastRecovery, HandleFastRecoveryBorrow_ParseFailed) {
     EXPECT_EQ(ret, VM_ERROR);
 }
 
-TEST_F(TestFastRecovery, HandleFastRecoveryBorrow_BorrowFailed) {
+TEST_F(TestFastRecovery, HandleFastRecoveryBorrow_BorrowFailed)
+{
     rapidjson::Document msgJson;
     msgJson.Parse(R"({"uuid":"test-uuid","dstHostname":"Node1","valist":[]})");
 
@@ -100,7 +107,8 @@ TEST_F(TestFastRecovery, HandleFastRecoveryBorrow_BorrowFailed) {
     EXPECT_EQ(ret, VM_ERROR);
 }
 
-TEST_F(TestFastRecovery, HandleFastRecoveryClear_Success) {
+TEST_F(TestFastRecovery, HandleFastRecoveryClear_Success)
+{
     rapidjson::Document msgJson;
     msgJson.Parse(R"({"uuid":"test-uuid-clear"})");
 
@@ -113,16 +121,15 @@ TEST_F(TestFastRecovery, HandleFastRecoveryClear_Success) {
 
     VmResult ret = FastRecovery::HandleFastRecoveryClear(msgJson, respInfo, resp, context);
     EXPECT_EQ(ret, VM_OK);
+    EXPECT_EQ(respInfo.code, UBSE_OK);
 }
 
-TEST_F(TestFastRecovery, HandleFastRecoveryClear_RetrySuccess) {
+TEST_F(TestFastRecovery, HandleFastRecoveryClear_DeleteFailedCodeReturned)
+{
     rapidjson::Document msgJson;
-    msgJson.Parse(R"({"uuid":"test-uuid-retry"})");
+    msgJson.Parse(R"({"uuid":"test-uuid-fail"})");
 
-    MOCKER(UbseMemAddrDelete).stubs()
-        .will(returnValue(VM_ERROR))
-        .then(returnValue(VM_OK));
-
+    MOCKER(UbseMemAddrDelete).stubs().will(returnValue(UBSE_ERR_NOT_EXIST));
     MOCKER(LibvirtHandler::ProcessResponse).stubs().will(returnValue(VM_OK));
 
     RespInfo respInfo;
@@ -131,23 +138,11 @@ TEST_F(TestFastRecovery, HandleFastRecoveryClear_RetrySuccess) {
 
     VmResult ret = FastRecovery::HandleFastRecoveryClear(msgJson, respInfo, resp, context);
     EXPECT_EQ(ret, VM_OK);
+    EXPECT_EQ(respInfo.code, UBSE_ERR_NOT_EXIST);
 }
 
-TEST_F(TestFastRecovery, HandleFastRecoveryClear_FailedAfterRetry) {
-    rapidjson::Document msgJson;
-    msgJson.Parse(R"({"uuid":"test-uuid-fail"})");
-
-    MOCKER(UbseMemAddrDelete).stubs().will(returnValue(VM_ERROR));
-
-    RespInfo respInfo;
-    UbseIpcMessage resp{};
-    UbseRequestContext context;
-
-    VmResult ret = FastRecovery::HandleFastRecoveryClear(msgJson, respInfo, resp, context);
-    EXPECT_EQ(ret, VM_ERROR);
-}
-
-TEST_F(TestFastRecovery, ConvertToBorrowFastRecovery_MissingField) {
+TEST_F(TestFastRecovery, ConvertToBorrowFastRecovery_MissingField)
+{
     rapidjson::Document msgJson;
     msgJson.Parse(R"({"uuid":"test-uuid"})"); // 缺少dstHostname
 
