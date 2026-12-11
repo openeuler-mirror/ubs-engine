@@ -623,4 +623,89 @@ TEST_F(TestNodeControllerCollector, CollectIpListWhenSuccess)
     ASSERT_EQ(CollectIpList(nodeInfo), UBSE_OK);
     ASSERT_EQ(nodeInfo.ipList[0].ipv4.addr[0], 127);
 }
+
+// 采集扩展指标: 注册 fake provider → CollectNumaExtMetrics 把载荷写入每个 NUMA 的 extMetrics
+TEST_F(TestNodeControllerCollector, CollectNumaExtMetricsStoresPayload)
+{
+    constexpr uint16_t kCollectMetricTestModuleCode = 0x7E01;
+    auto& registry = ubse::sched_ext::SchedExtRegistry::GetInstance();
+    registry.UnregisterAll(kCollectMetricTestModuleCode);
+    // SchedExtRegistry 只接受插件初始化窗口内与 moduleCode 一致的注册, 测试直接注册需先开窗
+    registry.BeginModuleInit(kCollectMetricTestModuleCode);
+
+    auto fakeProvider = [](void* /*ctx*/, const UbseSchedExtLenderNumaInput* /*numa*/, char* buf,
+                           size_t bufLen) -> uint32_t {
+        if (bufLen < 3) {
+            return 0;
+        }
+        buf[0] = 'a';
+        buf[1] = 'b';
+        buf[2] = 'c';
+        return 3;
+    };
+    ASSERT_EQ(registry.RegisterNumaPayload(kCollectMetricTestModuleCode, fakeProvider, nullptr), UBSE_SCHED_EXT_OK);
+    registry.EndModuleInit();
+
+    UbseNodeInfo nodeInfo{};
+    nodeInfo.nodeId = "1";
+    UbseNumaLocation loc0{"1", 0};
+    UbseNumaLocation loc1{"1", 1};
+    UbseNumaInfo numa0{};
+    numa0.location = loc0;
+    numa0.size = 1024;
+    numa0.freeSize = 512;
+    UbseNumaInfo numa1{};
+    numa1.location = loc1;
+    numa1.size = 2048;
+    numa1.freeSize = 1024;
+    nodeInfo.numaInfos = {{loc0, numa0}, {loc1, numa1}};
+
+    ASSERT_EQ(CollectNumaExtMetrics(nodeInfo, "1"), UBSE_OK);
+
+    auto it0 = nodeInfo.numaInfos.find(loc0);
+    ASSERT_NE(it0, nodeInfo.numaInfos.end());
+    auto m0 = it0->second.extMetrics.find(kCollectMetricTestModuleCode);
+    ASSERT_NE(m0, it0->second.extMetrics.end());
+    EXPECT_EQ(m0->second, "abc");
+
+    auto it1 = nodeInfo.numaInfos.find(loc1);
+    ASSERT_NE(it1, nodeInfo.numaInfos.end());
+    auto m1 = it1->second.extMetrics.find(kCollectMetricTestModuleCode);
+    ASSERT_NE(m1, it1->second.extMetrics.end());
+    EXPECT_EQ(m1->second, "abc");
+
+    registry.UnregisterAll(kCollectMetricTestModuleCode);
+}
+
+// 采集扩展指标: provider 返回 0(无指标)时不写入 extMetrics
+TEST_F(TestNodeControllerCollector, CollectNumaExtMetricsSkipsEmptyPayload)
+{
+    constexpr uint16_t kCollectMetricTestModuleCode = 0x7E02;
+    auto& registry = ubse::sched_ext::SchedExtRegistry::GetInstance();
+    registry.UnregisterAll(kCollectMetricTestModuleCode);
+    registry.BeginModuleInit(kCollectMetricTestModuleCode);
+
+    auto emptyProvider = [](void* /*ctx*/, const UbseSchedExtLenderNumaInput* /*numa*/, char* /*buf*/,
+                            size_t /*bufLen*/) -> uint32_t {
+        return 0;
+    };
+    ASSERT_EQ(registry.RegisterNumaPayload(kCollectMetricTestModuleCode, emptyProvider, nullptr), UBSE_SCHED_EXT_OK);
+    registry.EndModuleInit();
+
+    UbseNodeInfo nodeInfo{};
+    nodeInfo.nodeId = "1";
+    UbseNumaLocation loc0{"1", 0};
+    UbseNumaInfo numa0{};
+    numa0.location = loc0;
+    numa0.size = 1024;
+    numa0.freeSize = 512;
+    nodeInfo.numaInfos = {{loc0, numa0}};
+
+    ASSERT_EQ(CollectNumaExtMetrics(nodeInfo, "1"), UBSE_OK);
+    auto it = nodeInfo.numaInfos.find(loc0);
+    ASSERT_NE(it, nodeInfo.numaInfos.end());
+    EXPECT_TRUE(it->second.extMetrics.empty());
+
+    registry.UnregisterAll(kCollectMetricTestModuleCode);
+}
 } // namespace ubse::node_controller::ut

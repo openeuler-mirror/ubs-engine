@@ -169,6 +169,38 @@ TEST_F(TestUbseMemControllerMsg, QueryNumaImportObjHandler)
     EXPECT_EQ(QueryNumaImportObjHandler(req1, resp1), UBSE_OK);
 }
 
+// 借用请求序列化 round-trip: 新增的 extraFilterNames/extraScoreNames/extraNumaScoreNames
+// 三个向量随请求 RPC 跨节点传输, 必须完整保序往返
+TEST_F(TestUbseMemControllerMsg, NumaBorrowReqExtraNamesRoundTrip)
+{
+    UbseMemNumaBorrowReq req{};
+    req.name = "test";
+    req.requestNodeId = "1";
+    req.importNodeId = "1";
+    req.size = 1024;
+    req.srcSocket = 36;
+    req.highWatermark = 80;
+    req.extraFilterNames = {"filter-a", "filter-b"};
+    req.extraScoreNames = {"score-a"};
+    req.extraNumaScoreNames = {"numa-score-a", "numa-score-b"};
+
+    UbseMemNumaBorrowReqSimpo simpo;
+    simpo.SetUbseMesgInfo(req);
+    ASSERT_EQ(simpo.Serialize(), UBSE_OK);
+
+    UbseMemNumaBorrowReqSimpo deser(simpo.SerializedData(), simpo.SerializedDataSize());
+    ASSERT_EQ(deser.Deserialize(), UBSE_OK);
+    const auto& out = deser.GetUbseMesgInfo();
+    ASSERT_EQ(out.extraFilterNames.size(), 2);
+    EXPECT_EQ(out.extraFilterNames[0], "filter-a");
+    EXPECT_EQ(out.extraFilterNames[1], "filter-b");
+    ASSERT_EQ(out.extraScoreNames.size(), 1);
+    EXPECT_EQ(out.extraScoreNames[0], "score-a");
+    ASSERT_EQ(out.extraNumaScoreNames.size(), 2);
+    EXPECT_EQ(out.extraNumaScoreNames[0], "numa-score-a");
+    EXPECT_EQ(out.extraNumaScoreNames[1], "numa-score-b");
+}
+
 TEST_F(TestUbseMemControllerMsg, QueryAddrImportObjHandler)
 {
     std::string nodeId = "1";

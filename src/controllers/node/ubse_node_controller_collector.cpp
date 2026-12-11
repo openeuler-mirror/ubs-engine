@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <regex>
+#include <string>
 #include "adapter_plugins/mti/ubse_mti_interface.h"
 #include "securec.h"
 
@@ -24,6 +25,8 @@
 #include "ubse_security_module.h"
 #include "ubse_str_util.h"
 #include "sentry_observer.h"
+
+#include "ubse_sched_ext_registry.h"
 
 namespace ubse::nodeController {
 using namespace ubse::com;
@@ -108,6 +111,11 @@ UbseResult CollectNodeTopology(UbseNodeInfo& ubseNodeInfo)
     ret = CollectNumaInfo(ubseNodeInfo, ubseNodeInfo.nodeId);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "collect numa failed, " << FormatRetCode(ret);
+        return ret;
+    }
+    ret = CollectNumaExtMetrics(ubseNodeInfo, ubseNodeInfo.nodeId);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "collect numa ext metrics failed, " << FormatRetCode(ret);
         return ret;
     }
     ret = CollectCpuInfo(ubseNodeInfo, ubseNodeInfo.nodeId);
@@ -518,6 +526,28 @@ UbseResult CollectSingleNumaInfo(UbseNumaInfo& info, const std::string& nodeId, 
     CollectObmmMemPoolInfo(numa, info.mempool_total, info.mempool_used, info.mempool_available_cleared,
                            info.mempool_available_uncleared);
     info.timestamp = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    return UBSE_OK;
+}
+
+// 逐 NUMA 采集插件指标(通用透传, 核心不解释含义)。
+// 权限隔离是有意的: 本函数在 CollectNumaInfo 返回后执行, 不在其 CAP_DAC_OVERRIDE 提权作用域内,
+// 插件提供者无特权读受限文件; 需要提权数据的插件应自行获取, 框架不代行提权
+UbseResult CollectNumaExtMetrics(UbseNodeInfo& ubseNodeInfo, const std::string& nodeId)
+{
+    uint64_t nodeTotalKb = 0;
+    for (const auto& numaEntry : ubseNodeInfo.numaInfos) {
+        uint64_t added = 0;
+        if (ubse::utils::SafeAdd(nodeTotalKb, numaEntry.second.size, added)) {
+            nodeTotalKb = added;
+        }
+    }
+    auto& registry = ubse::sched_ext::SchedExtRegistry::GetInstance();
+    for (auto& [location, info] : ubseNodeInfo.numaInfos) {
+        UbseSchedExtLenderNumaInput input{nodeId.c_str(), location.numaId, info.size, nodeTotalKb, info.freeSize};
+        for (const auto& metric : registry.QueryNumaMetrics(input)) {
+            info.extMetrics[metric.moduleCode] = metric.payload;
+        }
+    }
     return UBSE_OK;
 }
 

@@ -57,13 +57,15 @@ bool UbseIpAddrDe(serial::UbseDeSerialization& in, UbseIpAddr& addr)
     return in.Check();
 }
 
+// 节点信息报文逐 NUMA 记录尾部新增 extMetrics(模块扩展指标)为结构性变更, 无版本门控,
+// 旧 reader 会错位解析后续 NUMA; 要求全集群同版本切换, 不支持新老混跑(见 UbseNumaInfoSer)。
 void UbseNumaInfoSer(serial::UbseSerialization& out, const UbseNumaInfo& info)
 {
     UbseNumaLocationSer(out, info.location);
     out << info.socketId << info.bindCore << info.size << info.freeSize << info.nr_hugepages_2M
         << info.free_hugepages_2M << info.nr_hugepages_512M << info.free_hugepages_512M << info.nr_hugepages_1G
         << info.free_hugepages_1G << info.hugepage_pool_bytes << info.mempool_total << info.mempool_used
-        << info.mempool_available_cleared << info.mempool_available_uncleared << info.timestamp;
+        << info.mempool_available_cleared << info.mempool_available_uncleared << info.timestamp << info.extMetrics;
 }
 
 bool UbseNumaInfoDe(serial::UbseDeSerialization& in, UbseNumaInfo& info)
@@ -74,7 +76,7 @@ bool UbseNumaInfoDe(serial::UbseDeSerialization& in, UbseNumaInfo& info)
     in >> info.socketId >> info.bindCore >> info.size >> info.freeSize >> info.nr_hugepages_2M >>
         info.free_hugepages_2M >> info.nr_hugepages_512M >> info.free_hugepages_512M >> info.nr_hugepages_1G >>
         info.free_hugepages_1G >> info.hugepage_pool_bytes >> info.mempool_total >> info.mempool_used >>
-        info.mempool_available_cleared >> info.mempool_available_uncleared >> info.timestamp;
+        info.mempool_available_cleared >> info.mempool_available_uncleared >> info.timestamp >> info.extMetrics;
     return in.Check();
 }
 

@@ -13,4 +13,5 @@ target_link_libraries(ubse_plugin PRIVATE
         ubse_config
         ubse_context
         ubse_election
-        ubse_node_controller)
+        ubse_node_controller
+        ubse_sched_ext)

@@ -15,6 +15,7 @@
 
 #include "ubse_logger.h"
 #include "ubse_math_util.h"
+#include "ubse_mem_scheduler_ext.h"
 #include "ubse_mem_scheduler_node_manager.h"
 
 namespace ubse::mem::scheduler {
@@ -23,6 +24,28 @@ UBSE_DEFINE_THIS_MODULE("ubse_mem_scheduler");
 namespace {
 // 同平面优先评分权重: 从 wBalance 中分出, 保持权重总和不变
 constexpr double AFFINITY_SCORE_WEIGHT = 0.1;
+
+// 插件扩展名称的合法上界: 与 UBSE_SCHED_EXT_NAME_MAX 对齐, 避免无界字符串进 filter/score 链
+constexpr size_t kMaxExtNameLen = UBSE_SCHED_EXT_NAME_MAX;
+// 每类扩展名称数量上界: 数量压到个位数后 std::find 去重的 O(n²) 自然消失, 不再放大调度热点
+constexpr size_t kMaxExtNamesPerKind = 8;
+
+// 校验扩展名单: 数量上界 + 单名长度上界, 不合法返回 false(调用方拒绝请求)
+bool ValidateExtNameList(const std::string& kind, const std::vector<std::string>& names)
+{
+    if (names.size() > kMaxExtNamesPerKind) {
+        UBSE_LOG_ERROR << "extra " << kind << " count=" << names.size() << " exceeds limit " << kMaxExtNamesPerKind;
+        return false;
+    }
+    for (const auto& name : names) {
+        // 与注册侧同界: Register* 拒绝 len >= UBSE_SCHED_EXT_NAME_MAX, 超长名称进链也必然无法注册
+        if (name.empty() || name.size() >= kMaxExtNameLen) {
+            UBSE_LOG_ERROR << "extra " << kind << " name length invalid, len=" << name.size();
+            return false;
+        }
+    }
+    return true;
+}
 
 uint64_t AlignRequestSize(uint64_t size, uint32_t blockSizeMb)
 {
@@ -162,6 +185,32 @@ SchedulerRequest SchedulerRequest::BuildFromNumaBorrow(const adapter_plugins::mm
             schedulerReq.filterNames_.emplace_back("SocketAffinityFilter");
         }
     }
+    // 进链前做数量/长度上界校验: 超量/超长名称直接拒绝请求, 避免把 filter/score 链放大成调度热点
+    if (!ValidateExtNameList("filterNames", req.extraFilterNames) ||
+        !ValidateExtNameList("scoreNames", req.extraScoreNames) ||
+        !ValidateExtNameList("numaScoreNames", req.extraNumaScoreNames)) {
+        return SchedulerRequest{};
+    }
+    // 插件自定义过滤器追加在默认链末尾; 与已有过滤器重名的(含内置名)跳过, 避免重复执行。
+    // 内置名是否混入扩展名单由 ScheduleBorrow 校验拒绝(扩展名必须是插件命名空间)
+    for (const auto& filterName : req.extraFilterNames) {
+        if (std::find(schedulerReq.filterNames_.begin(), schedulerReq.filterNames_.end(), filterName) !=
+            schedulerReq.filterNames_.end()) {
+            UBSE_LOG_WARN << "extra filter name '" << filterName << "' duplicates default chain, skipped";
+            continue;
+        }
+        schedulerReq.filterNames_.emplace_back(filterName);
+    }
+    // 原始扩展名单入参, 供 ScheduleBorrow 做扩展命名空间校验
+    if (!req.extraFilterNames.empty()) {
+        schedulerReq.params_["extraFilterNames"] = req.extraFilterNames;
+    }
+    if (!req.extraScoreNames.empty()) {
+        schedulerReq.params_["extraScoreNames"] = req.extraScoreNames;
+    }
+    if (!req.extraNumaScoreNames.empty()) {
+        schedulerReq.params_["extraNumaScoreNames"] = req.extraNumaScoreNames;
+    }
 
     schedulerReq.requestMode_ = RequestMode::BORROW;
 
@@ -276,6 +325,18 @@ SchedulerRequest SchedulerRequest::SetupFromNodeConf(SchedulerRequest&& req, Sch
         req.scoreNames_.emplace_back("SocketAffinityScore");
         req.weights_.wAffinity = AFFINITY_SCORE_WEIGHT;
         req.weights_.wBalance -= AFFINITY_SCORE_WEIGHT;
+    }
+    // 插件自定义评分器追加在模式默认评分之后, 权重取注册时声明的默认值;
+    // 与已有评分器重名的(含内置名)跳过, 避免双重加权
+    auto extraScoreNames = req.GetParamOpt<std::vector<std::string>>("extraScoreNames");
+    if (extraScoreNames.has_value()) {
+        for (const auto& scoreName : *extraScoreNames) {
+            if (std::find(req.scoreNames_.begin(), req.scoreNames_.end(), scoreName) != req.scoreNames_.end()) {
+                UBSE_LOG_WARN << "extra score name '" << scoreName << "' duplicates default scores, skipped";
+                continue;
+            }
+            req.scoreNames_.emplace_back(scoreName);
+        }
     }
     return std::move(req);
 }
