@@ -41,13 +41,7 @@ void TestUbseMemControllerPreOnline::TearDown()
 
 void TestUbseMemControllerPreOnline::TearDownTestSuite()
 {
-    std::lock_guard<std::mutex> lock(preOnLineThreadMutex);
-    for (auto& t : preOnLineThreads) {
-        if (t.joinable()) {
-            t.join();
-        }
-    }
-    preOnLineThreads.clear();
+    JoinPreOnlineThreads();
 }
 
 TEST_F(TestUbseMemControllerPreOnline, IsClusterPreOnLineReady)

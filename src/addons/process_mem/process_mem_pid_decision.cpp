@@ -627,6 +627,7 @@ bool ProcessMemPidDecision::StartExecutors()
         borrowExecutor_->Wait();
         borrowExecutor_->Stop();
         borrowExecutor_ = nullptr;
+        returnExecutor_ = nullptr; // Start 失败时其内部已自清理, 此处仅释放句柄保持回滚一致
         return false;
     }
     return true;
@@ -660,10 +661,12 @@ uint32_t ProcessMemPidDecision::Init()
         if (borrowExecutor_ != nullptr) {
             borrowExecutor_->Wait();
             borrowExecutor_->Stop();
+            borrowExecutor_ = nullptr;
         }
         if (returnExecutor_ != nullptr) {
             returnExecutor_->Wait();
             returnExecutor_->Stop();
+            returnExecutor_ = nullptr;
         }
         return UBSE_ERROR;
     }

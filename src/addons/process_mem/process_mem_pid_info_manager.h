@@ -24,7 +24,7 @@
 namespace process_mem::manager {
 class ProcessMemPidInfoManager {
 public:
-    void Init();
+    uint32_t Init();
 
     void UnInit();
 

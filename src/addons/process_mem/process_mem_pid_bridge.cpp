@@ -544,7 +544,11 @@ uint32_t ProcessMemPidBridge::Init()
         return UBSE_ERROR;
     }
 
-    process_mem::manager::ProcessMemPidInfoManager::GetInstance().Init();
+    auto mgrRet = process_mem::manager::ProcessMemPidInfoManager::GetInstance().Init();
+    if (mgrRet != UBSE_OK) {
+        UBSE_LOG_ERROR << "ProcessMemPidInfoManager Init failed, " << ubse::log::FormatRetCode(mgrRet);
+        return mgrRet;
+    }
 
     auto decisionRet = process_mem::decision::ProcessMemPidDecision::GetInstance().Init();
     if (decisionRet != UBSE_OK) {

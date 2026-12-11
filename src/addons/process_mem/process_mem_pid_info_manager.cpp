@@ -30,7 +30,7 @@
 namespace process_mem::manager {
 UBSE_DEFINE_THIS_MODULE("process_mem");
 
-void ProcessMemPidInfoManager::Init()
+uint32_t ProcessMemPidInfoManager::Init()
 {
     RefreshProcMemConfigCache();
 
@@ -43,11 +43,15 @@ void ProcessMemPidInfoManager::Init()
     auto collectRet = process_mem::collect::ProcessMemPidCollect::GetInstance().Init();
     if (collectRet != UBSE_OK) {
         UBSE_LOG_ERROR << "ProcessMemPidCollect init failed, ret=" << collectRet;
+        // 采集初始化失败: 自清理已注册回调与半启动执行器, 失败上抛由上层中止插件加载
+        UnInit();
+        return collectRet;
     }
 
     RebuildManagedPidCache();
 
     UBSE_LOG_INFO << "ProcessMemPidInfoManager init done";
+    return UBSE_OK;
 }
 
 void ProcessMemPidInfoManager::UnInit()
