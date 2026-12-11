@@ -3669,7 +3669,7 @@ int32_t ubs_mem_shm_migrate(const char *name, uint32_t target_slot_id);
 
 **描述 DESCRIPTION**
 
-异步受理同名共享内存到指定节点的迁移，保留使用方 name、VA 和导入设备 memId。目标节点可以是已经导入该内存的节点，也可以是尚未导入的节点。
+异步受理同名共享内存到指定节点的迁移，保留使用方 name、VA 和导入设备 memId。目标节点可以是已经导入该内存的节点，也可以是尚未导入的节点。迁移性能见[共享内存迁移性能规格设计](../design/共享内存迁移性能规格参考.md)。
 
 **参数 PARAMETERS**
 
@@ -3703,6 +3703,8 @@ int32_t ubs_mem_shm_migrate(const char *name, uint32_t target_slot_id);
 | UBS\_ENGINE\_ERR\_MASTER\_NOT\_READY | 主备倒换后对账采集中，暂不受理，可重试（1045） |
 
 **附注 NOTES**
+
+迁移前应等待 UBSE 集群稳定。可调用 [`ubs_mem_shm_migrate_get`](#ubs_mem_shm_migrate_get) 探测集群状态。若返回 `UBS_ENGINE_ERR_MASTER_NOT_READY`，应稍后重试；返回其他值时，可发起迁移请求。
 
 返回 0 仅表示受理成功，完成结果需轮询 `ubs_mem_shm_migrate_get`。同 name 非终态任务期间，再次迁移或新增使用将返回迁移进行中（1042），不创建第二个任务。任务终态后，若同名资源仍有重建限制，再次迁移或新增使用统一返回需要归还重建（1044），不再按失败原因区分；待全部同名资源释放后解除该限制。参数非法、资源不存在、目标或资源状态不允许、权限不满足均返回非零错误。
 
