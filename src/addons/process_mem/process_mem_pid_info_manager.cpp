@@ -30,7 +30,7 @@
 namespace process_mem::manager {
 UBSE_DEFINE_THIS_MODULE("process_mem");
 
-void ProcessMemPidInfoManager::Init()
+uint32_t ProcessMemPidInfoManager::Init()
 {
     RefreshProcMemConfigCache();
 
@@ -40,11 +40,18 @@ void ProcessMemPidInfoManager::Init()
     process_mem::collect::ProcessMemPidCollect::GetInstance().RegisterVmRssCollectHandler("pidVmRssCallback",
                                                                                           vmRssHandler);
 
-    process_mem::collect::ProcessMemPidCollect::GetInstance().Init();
+    auto collectRet = process_mem::collect::ProcessMemPidCollect::GetInstance().Init();
+    if (collectRet != UBSE_OK) {
+        UBSE_LOG_ERROR << "ProcessMemPidCollect init failed, ret=" << collectRet;
+        // 采集初始化失败: 自清理已注册回调与半启动执行器, 失败上抛由上层中止插件加载
+        UnInit();
+        return collectRet;
+    }
 
     RebuildManagedPidCache();
 
     UBSE_LOG_INFO << "ProcessMemPidInfoManager init done";
+    return UBSE_OK;
 }
 
 void ProcessMemPidInfoManager::UnInit()
@@ -732,9 +739,11 @@ void ProcessMemPidInfoManager::UpdateManagedPidVmRssBatch(const collect::PidColl
     // 该进程的驻留源会被永久排除; 每 kNumBindingRefreshRounds 轮整批重读一次, 平常轮不做重 I/O
     constexpr uint32_t kNumBindingRefreshRounds = 12;
     std::vector<std::pair<pid_t, uint64_t>> refreshPids;
+    // startTime(/proc) 读取移出锁: 第一段锁内仅更新 vmRss 并收集需要读 startTime 的 pid
+    std::vector<pid_t> initStartPids;  // startTime==0 需补读初始 startTime
+    std::vector<pid_t> reuseCheckPids; // 有活跃账本需核对是否被复用
     {
         std::unique_lock<std::shared_mutex> lock(managedPidCacheMutex_);
-        bool refreshRound = (++numaBindingRefreshRound_ % kNumBindingRefreshRounds == 0);
         for (const auto& [pid, entry] : collectInfo.entries) {
             auto it = managedPidCache_.find(pid);
             if (it == managedPidCache_.end()) {
@@ -742,7 +751,7 @@ void ProcessMemPidInfoManager::UpdateManagedPidVmRssBatch(const collect::PidColl
             }
             it->second.vmRss = entry.vmRssKb * 1024;
             if (it->second.startTime == 0) {
-                it->second.startTime = ProcessMemPidConfigManager::GetExactStartTime(pid);
+                initStartPids.push_back(pid);
                 continue;
             }
             const auto& borrow = it->second.borrow;
@@ -750,7 +759,32 @@ void ProcessMemPidInfoManager::UpdateManagedPidVmRssBatch(const collect::PidColl
                 borrow.currentRemote == 0 && borrow.remoteNumaMigrated.empty()) {
                 continue;
             }
-            uint64_t curStart = ProcessMemPidConfigManager::GetExactStartTime(pid);
+            reuseCheckPids.push_back(pid);
+        }
+    }
+    // 锁外批量读 /proc startTime, 避免持缓存写锁做文件 I/O
+    std::map<pid_t, uint64_t> startTimeByPid;
+    for (const auto pid : initStartPids) {
+        startTimeByPid[pid] = ProcessMemPidConfigManager::GetExactStartTime(pid);
+    }
+    for (const auto pid : reuseCheckPids) {
+        startTimeByPid[pid] = ProcessMemPidConfigManager::GetExactStartTime(pid);
+    }
+    {
+        std::unique_lock<std::shared_mutex> lock(managedPidCacheMutex_);
+        bool refreshRound = (++numaBindingRefreshRound_ % kNumBindingRefreshRounds == 0);
+        for (const auto pid : initStartPids) {
+            auto it = managedPidCache_.find(pid);
+            if (it != managedPidCache_.end()) {
+                it->second.startTime = startTimeByPid[pid];
+            }
+        }
+        for (const auto pid : reuseCheckPids) {
+            auto it = managedPidCache_.find(pid);
+            if (it == managedPidCache_.end()) {
+                continue;
+            }
+            uint64_t curStart = startTimeByPid[pid];
             if (curStart == 0 || curStart == it->second.startTime) {
                 continue;
             }
@@ -1039,6 +1073,16 @@ std::map<pid_t, def::ManagedPidEntry> ProcessMemPidInfoManager::GetManagedPidCac
     return managedPidCache_;
 }
 
+std::optional<def::ManagedPidEntry> ProcessMemPidInfoManager::GetManagedPidEntry(pid_t pid) const
+{
+    std::shared_lock<std::shared_mutex> lock(managedPidCacheMutex_);
+    auto it = managedPidCache_.find(pid);
+    if (it == managedPidCache_.end()) {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
 void ProcessMemPidInfoManager::RebalanceRemoteCheck()
 {
     auto snapshot = GetManagedPidCacheSnapshot();
@@ -1132,12 +1176,11 @@ bool ProcessMemPidInfoManager::RebalancePidRemote(pid_t pid, const def::ManagedP
 
     // 与同 pid 的借出/归还/对账迁出串行: 持锁重读账本, 保证下发目标与账本一致
     std::lock_guard<std::mutex> pidLock(process_mem::pid::bridge::ProcessMemPidBridge::GetPidOpMutex(pid));
-    auto snapshot = GetManagedPidCacheSnapshot();
-    auto it = snapshot.find(pid);
-    if (it == snapshot.end()) {
+    auto entryOpt = GetManagedPidEntry(pid);
+    if (!entryOpt.has_value()) {
         return false;
     }
-    const auto& borrow = it->second.borrow;
+    const auto& borrow = entryOpt->borrow;
     // 借出在途(BORROWING)/归还迁回中(RETURNING): 在途槽的迁出目标由借出/归还/对账对应流程
     // 维护, 削减聚合无法表达在途槽, 与对账保护一致跳过本轮(每周期重试, 在途完成后自然恢复);
     // currentRemote 本身已按 COMPLETED 口径重算不含在途量, 无需在此重算
@@ -1146,7 +1189,7 @@ bool ProcessMemPidInfoManager::RebalancePidRemote(pid_t pid, const def::ManagedP
             return false;
         }
     }
-    uint64_t expectedRemote = static_cast<uint64_t>(it->second.vmRss * it->second.remoteRatio);
+    uint64_t expectedRemote = static_cast<uint64_t>(entryOpt->vmRss * entryOpt->remoteRatio);
     if (borrow.currentRemote <= expectedRemote) {
         return false;
     }

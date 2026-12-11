@@ -23,6 +23,8 @@ public:
     void SetUp() override;
 
     void TearDown() override;
+
+    static void TearDownTestSuite();
 };
 } // namespace ubse::mem_controller::ut
 

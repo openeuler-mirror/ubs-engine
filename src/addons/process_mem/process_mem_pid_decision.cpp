@@ -623,6 +623,11 @@ bool ProcessMemPidDecision::StartExecutors()
     returnExecutor_ = ubse::task_executor::UbseTaskExecutor::Create("ProcMemReturn", returnThreadNum, queSize);
     if (returnExecutor_ == nullptr || !returnExecutor_->Start()) {
         UBSE_LOG_ERROR << "[process_mem] decision: returnExecutor start failed";
+        // 回滚已启动的 borrow 执行器, 避免 Init 失败路径泄漏
+        borrowExecutor_->Wait();
+        borrowExecutor_->Stop();
+        borrowExecutor_ = nullptr;
+        returnExecutor_ = nullptr; // Start 失败时其内部已自清理, 此处仅释放句柄保持回滚一致
         return false;
     }
     return true;
@@ -652,6 +657,17 @@ uint32_t ProcessMemPidDecision::Init()
     if (UbseTimerHandlerRegister(
             "ProcessMemDecisionTimer", [this]() -> uint32_t { return this->OnDecisionTimer(); }, processIntervalSec_) !=
         UBSE_OK) {
+        // 定时器注册失败, 回滚已启动的执行器避免泄漏
+        if (borrowExecutor_ != nullptr) {
+            borrowExecutor_->Wait();
+            borrowExecutor_->Stop();
+            borrowExecutor_ = nullptr;
+        }
+        if (returnExecutor_ != nullptr) {
+            returnExecutor_->Wait();
+            returnExecutor_->Stop();
+            returnExecutor_ = nullptr;
+        }
         return UBSE_ERROR;
     }
 
@@ -2022,11 +2038,16 @@ void ProcessMemPidDecision::SplitBorrowIntoChunks(pid_t pid, uint64_t need, int 
     for (const auto& chunk : chunks) {
         uint64_t amount = chunk.first;
         const std::string& chunkDebtId = chunk.second;
-        borrowExecutor_->Execute([this, chunkDebtId, pid, amount, srcNumaId, roundNum, traceId]() {
-            TraceContext::SetTraceId(traceId);
-            AsyncBorrowAndMigrate(chunkDebtId, pid, amount, srcNumaId, roundNum);
-            TraceContext::Clear();
-        });
+        if (!borrowExecutor_->Execute([this, chunkDebtId, pid, amount, srcNumaId, roundNum, traceId]() {
+                TraceContext::SetTraceId(traceId);
+                AsyncBorrowAndMigrate(chunkDebtId, pid, amount, srcNumaId, roundNum);
+                TraceContext::Clear();
+            })) {
+            // 投递失败: 槽已落账但不会被执行, 移除该 chunk 槽, 余量留待下一轮决策重借
+            UBSE_LOG_ERROR << "[process_mem] borrow round=" << roundNum << " pid=" << pid
+                           << " step=split enqueue chunk failed, remove debt_id=" << chunkDebtId;
+            RemoveSlotFinalize(pid, chunkDebtId);
+        }
     }
 }
 
@@ -2039,6 +2060,8 @@ void ProcessMemPidDecision::CheckTimeouts(uint64_t roundNum)
 {
     auto& infoMgr = ProcessMemPidInfoManager::GetInstance();
     auto snapshot = infoMgr.GetManagedPidCacheSnapshot();
+    // 兜底归还 RPC 移出缓存写锁: 锁内仅收集投递失败的债务, 锁外统一执行归还
+    std::vector<std::string> fallbackDebts;
 
     for (const auto& snapshotItem : snapshot) {
         pid_t pid = snapshotItem.first;
@@ -2048,8 +2071,8 @@ void ProcessMemPidDecision::CheckTimeouts(uint64_t roundNum)
         }
         infoMgr.UpdateManagedPidBorrowStateAtomic(
             pid,
-            [this, pid, roundNum](def::BorrowState& newBorrow, def::ProcessStatus& newStatus) {
-                if (!CheckPidTimeoutSlots(pid, newBorrow, roundNum)) {
+            [this, pid, roundNum, &fallbackDebts](def::BorrowState& newBorrow, def::ProcessStatus& newStatus) {
+                if (!CheckPidTimeoutSlots(pid, newBorrow, roundNum, fallbackDebts)) {
                     return;
                 }
                 newBorrow.currentRemote = 0;
@@ -2066,9 +2089,16 @@ void ProcessMemPidDecision::CheckTimeouts(uint64_t roundNum)
             },
             "borrow_timeout");
     }
+
+    for (const auto& debtId : fallbackDebts) {
+        auto delRet = pid::bridge::ProcessMemPidBridge::MemoryReturn(debtId);
+        UBSE_LOG_WARN << "[process_mem] borrow timeout enqueue failed, direct ubse return debt_id=" << debtId
+                      << " ubse_ret=" << delRet;
+    }
 }
 
-bool ProcessMemPidDecision::CheckPidTimeoutSlots(pid_t pid, def::BorrowState& borrow, uint64_t roundNum)
+bool ProcessMemPidDecision::CheckPidTimeoutSlots(pid_t pid, def::BorrowState& borrow, uint64_t roundNum,
+                                                 std::vector<std::string>& fallbackDebts)
 {
     bool hasChanges = false;
     for (auto& slot : borrow.slots) {
@@ -2094,10 +2124,8 @@ bool ProcessMemPidDecision::CheckPidTimeoutSlots(pid_t pid, def::BorrowState& bo
         hasChanges = true;
 
         if (!EnqueueReturnDebt(pid, def::ReturnRequestItem{slot.debtId, slot.migratedBytes}, ReturnScene::TIMEOUT)) {
-            auto delRet = pid::bridge::ProcessMemPidBridge::MemoryReturn(slot.debtId);
-            UBSE_LOG_WARN << "[process_mem] borrow round=" << roundNum << " pid=" << pid
-                          << " slot_timeout enqueue failed, direct ubse return debt_id=" << slot.debtId
-                          << " ubse_ret=" << delRet;
+            // 不在此持锁执行兜底归还 RPC, 交由 CheckTimeouts 锁外统一处理
+            fallbackDebts.emplace_back(slot.debtId);
         }
     }
     return hasChanges;
@@ -2828,12 +2856,11 @@ bool ProcessMemPidDecision::CorrectSmapConfig(
     pid_t pid, const std::unordered_map<pid_t, std::unordered_map<int, uint64_t>>& smapMemKb)
 {
     auto& infoMgr = ProcessMemPidInfoManager::GetInstance();
-    auto snapshot = infoMgr.GetManagedPidCacheSnapshot();
-    auto it = snapshot.find(pid);
-    if (it == snapshot.end()) {
+    auto entryOpt = infoMgr.GetManagedPidEntry(pid);
+    if (!entryOpt.has_value()) {
         return false;
     }
-    const auto& borrow = it->second.borrow;
+    const auto& borrow = entryOpt->borrow;
     bool hasInFlight = false;
     for (const auto& s : borrow.slots) {
         if (s.status != def::BorrowSlotStatus::COMPLETED) {

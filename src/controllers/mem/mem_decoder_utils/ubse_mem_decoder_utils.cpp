@@ -195,6 +195,10 @@ UbseResult MemDecoderUtils::GetCurNodeSocketInfo(
 void FillHandleMap(controller::UbseMemNumaBorrowImportObj numaImportObj, const uint8_t& decoderId,
                    const std::pair<uint32_t, uint32_t>& chipDie, DecoderLocTohandleDcnaMap& handleMap)
 {
+    if (numaImportObj.exportObmmInfo.empty()) {
+        UBSE_LOG_ERROR << "exportObmmInfo is empty, skip fill handle map";
+        return;
+    }
     for (const auto& importResult : numaImportObj.status.decoderResult) {
         DecoderEntryLoc loc{
             .ubpuId = chipDie.first, .iouId = chipDie.second, .marId = importResult.marId, .decoderId = decoderId};
