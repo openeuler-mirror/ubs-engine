@@ -149,8 +149,14 @@ uint32_t ProcessMemPidCollect::Init()
         return UBSE_ERROR;
     }
 
-    UbseTimerHandlerRegister(
-        "numaDistributionCollectTimer", [this]() -> uint32_t { return this->CycleCollectNumaInfo(); }, collectInterval);
+    if (UbseTimerHandlerRegister(
+            "numaDistributionCollectTimer", [this]() -> uint32_t { return this->CycleCollectNumaInfo(); },
+            collectInterval) != UBSE_OK) {
+        UBSE_LOG_ERROR << "ProcessMemPidCollect register numaDistributionCollectTimer failed";
+        collectExecutor_->Wait();
+        collectExecutor_->Stop();
+        return UBSE_ERROR;
+    }
     UBSE_LOG_INFO << "ProcessMemPidCollect Init: collect_interval=" << collectInterval
                   << "s, filter_root=" << (filterRootProcesses_ ? "on" : "off");
     return UBSE_OK;
@@ -570,13 +576,21 @@ void ProcessMemPidCollect::CollectChildProcesses(uint64_t roundNum, const std::s
 
 void ProcessMemPidCollect::DoCollectRound(uint64_t roundNum)
 {
+    // RAII 复位 running 标志: 中途任一异常也能在退出时清掉, 避免背压跳过后续采集
+    struct RunningResetGuard {
+        ProcessMemPidCollect* self;
+        ~RunningResetGuard()
+        {
+            self->collectionRunning_.store(false, std::memory_order_release);
+        }
+    } resetGuard{this};
+
     auto roundStart = std::chrono::steady_clock::now();
 
     auto scanRet = ScanProcPids();
     if (!scanRet) {
         UBSE_LOG_ERROR << "[process_mem] collect round=" << roundNum << " /proc scan failed, skip round";
         prevRoundFinished_.store(true, std::memory_order_release);
-        collectionRunning_.store(false, std::memory_order_release);
         return;
     }
     std::set<pid_t> curPids = std::move(*scanRet);
@@ -623,7 +637,6 @@ void ProcessMemPidCollect::DoCollectRound(uint64_t roundNum)
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - roundStart).count(),
         std::memory_order_release);
     prevRoundFinished_.store(true, std::memory_order_release);
-    collectionRunning_.store(false, std::memory_order_release);
 
     prevManagedCount_ = LogRoundSummary(roundNum, results,
                                         ProcessMemPidInfoManager::GetInstance().GetManagedPidCacheSnapshot().size(),

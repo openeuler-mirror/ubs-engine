@@ -492,7 +492,7 @@ size_t UbseMemShmDescCalcSize(const def::UbseMemShmDesc& shmDesc)
 }
 size_t UbseMemShmDescListCalcSize(const std::vector<def::UbseMemShmDesc>& shmDescs)
 {
-    uint32_t len = 0;
+    size_t len = 0;
     // desc数量
     len += sizeof(uint32_t); // shm_desc_cnt;
     // desc中每个import_desc_cnt数量；
@@ -523,7 +523,7 @@ uint32_t UbseMemShmGetResponsePack(def::UbseMemShmDesc& shmDesc, UbseIpcMessage&
 }
 size_t UbseMemShmMemStatusDescCalcSize(const def::UbseMemShmMemStatusDesc& shmDesc)
 {
-    uint32_t len = 0;
+    size_t len = 0;
     len += sizeof(uint32_t);
     size_t memIdCnt = shmDesc.memIds.size();
     for (int i = 0; i < memIdCnt; i++) {

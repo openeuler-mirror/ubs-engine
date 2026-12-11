@@ -255,7 +255,7 @@ uint32_t UbseMemTaskExecutor::ExecuteOperationAsync(uint64_t requestId, std::uni
     }
     auto sharedOp = std::shared_ptr<UbseMemOperation>(std::move(operation));
     if (!resourceExecutor->Execute(
-            [sharedOp, requestId]() { UbseMemTaskExecutor::ExecuteTask(std::move(sharedOp), requestId); })) {
+            [sharedOp, requestId]() mutable { UbseMemTaskExecutor::ExecuteTask(std::move(sharedOp), requestId); })) {
         UBSE_LOG_ERROR << "Submit task fail";
         return UBSE_ERROR;
     }

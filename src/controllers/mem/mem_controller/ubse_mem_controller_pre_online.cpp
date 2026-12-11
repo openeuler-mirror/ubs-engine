@@ -61,6 +61,10 @@ static std::shared_mutex preOnLineOpreateMutex{};
 static std::map<std::string, PreOnLineTask> preOnLineTask{};
 static std::shared_mutex preOnLineTaskMutexMap{};
 
+// 预上线异步线程集合-中心侧：关停时 join 等待，避免线程晚于模块销毁存活
+static std::mutex preOnLineThreadMutex;
+static std::vector<std::thread> preOnLineThreads;
+
 bool IsClusterPreOnLineReady()
 {
     preOnLineMutexMap.lock_shared();
@@ -97,16 +101,25 @@ bool IsNodeOnLine(const std::string& nodeId)
 
 void PreOnlineThread(const ubse::nodeController::UbseNodeInfo& ubseNode, bool isInitCluster)
 {
+    std::thread t;
     try {
-        std::thread([ubseNode, isInitCluster]() -> void {
+        t = std::thread([ubseNode, isInitCluster]() -> void {
+            if (g_globalStop.load()) {
+                return;
+            }
             auto ret = PreOnLineExec(ubseNode, isInitCluster);
             if (ret != UBSE_OK) {
                 UBSE_LOG_ERROR << "node=" << ubseNode.nodeId << " send msg failed, set offline";
                 SetNodePreOnLine(ubseNode.nodeId, PreOnLineState::OFFLINE);
             }
-        }).detach();
+        });
+        std::lock_guard<std::mutex> lock(preOnLineThreadMutex);
+        preOnLineThreads.emplace_back(std::move(t));
     } catch (const std::exception& e) {
         UBSE_LOG_ERROR << "nodeId=" << ubseNode.nodeId << " create thread failed, " << e.what();
+        if (t.joinable()) {
+            t.detach(); // 入列失败时无法join，线程自退出(带g_globalStop检查)
+        }
     }
 }
 
@@ -423,6 +436,10 @@ UbseResult ReqPreOnLine(const std::string& nodeId, const std::string& taskName, 
             req.taskName = taskName;
             auto sendRet = UBSE_OK;
             for (size_t i = 0; i < SEND_PRE_ONLINE_MSG_TIMES; i++) {
+                if (g_globalStop.load()) {
+                    sendRet = UBSE_ERR_OPERATION_FAILED;
+                    break;
+                }
                 sendRet = PreOnLineRequest(preOnLineNode, req);
                 if (sendRet == UBSE_OK) {
                     break;
@@ -456,9 +473,8 @@ UbseResult PreOnLineExec(ubse::nodeController::UbseNodeInfo currentNode, bool is
                       << " has no working lcne remote nodeId, skip pre online, isInit=" << isInitCluster;
         // 当集群只有2个节点场景为初始场景，在集群内没有直连节点的情况下也需要将节点状态置为预上线。
         if (isInitCluster) {
-            preOnLineMutexMap.lock();
+            std::lock_guard<std::shared_mutex> lock(preOnLineMutexMap);
             nodePreOnLine[currentNode.nodeId] = PreOnLineState::ONLINE;
-            preOnLineMutexMap.unlock();
             return UBSE_OK;
         }
         // 当集群存在大于2个节点时，在集群内没有直连节点的情况下，不进行预上线。
@@ -470,15 +486,16 @@ UbseResult PreOnLineExec(ubse::nodeController::UbseNodeInfo currentNode, bool is
         UBSE_LOG_ERROR << "get task=" << taskName << " failed.";
         return UBSE_ERROR_NULLPTR;
     }
-    preOnLineTaskMutexMap.lock();
-    PreOnLineTask task{};
-    task.taskName = taskName;
-    task.nodeId = nodeId;
-    std::vector<std::string> operateNodes(remoteNodeIdSet.begin(), remoteNodeIdSet.end());
-    task.preOnLineNodes = operateNodes;
-    task.timestamp = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-    preOnLineTask[taskName] = task;
-    preOnLineTaskMutexMap.unlock();
+    {
+        std::lock_guard<std::shared_mutex> lock(preOnLineTaskMutexMap);
+        PreOnLineTask task{};
+        task.taskName = taskName;
+        task.nodeId = nodeId;
+        std::vector<std::string> operateNodes(remoteNodeIdSet.begin(), remoteNodeIdSet.end());
+        task.preOnLineNodes = operateNodes;
+        task.timestamp = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        preOnLineTask[taskName] = task;
+    }
     ret = ReqPreOnLine(nodeId, taskName, ptr, remoteNodeIdSet);
     RemoveTask(taskName);
     if (ret != UBSE_OK) {
@@ -617,8 +634,23 @@ void StopPreOnlineTask()
     taskExecutor->Remove(PRE_ONLINE_TASK_NAME);
 }
 
+static void JoinPreOnlineThreads()
+{
+    std::vector<std::thread> threads;
+    {
+        std::lock_guard<std::mutex> lock(preOnLineThreadMutex);
+        threads.swap(preOnLineThreads);
+    }
+    for (auto& t : threads) {
+        if (t.joinable()) {
+            t.join();
+        }
+    }
+}
+
 void PreOnLineUnInit()
 {
+    JoinPreOnlineThreads();
     StopPreOnlineTask();
     auto ret = UbseMmiInterface::GetInstance().UnPreOnline();
     if (ret == UBSE_OK) {

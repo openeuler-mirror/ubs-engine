@@ -40,7 +40,7 @@ std::map<std::string, std::map<uint32_t, UbseMemFdBorrowImportObj>> UbseMemAgent
 std::map<std::string, std::map<uint32_t, UbseMemNumaBorrowImportObj>> UbseMemAgentTaskManager::numaImportTaskObjMap{};
 std::map<std::string, std::map<uint32_t, UbseMemShareBorrowImportObj>> UbseMemAgentTaskManager::shareImportTaskObjMap{};
 std::map<std::string, std::map<uint32_t, UbseMemAddrBorrowImportObj>> UbseMemAgentTaskManager::addrImportTaskObjMap{};
-uint32_t UbseMemAgentTaskManager::taskId = 0;
+std::atomic<uint32_t> UbseMemAgentTaskManager::taskId{0};
 
 std::map<MemResourceType, std::shared_ptr<ReadWriteLock>> memResourceLockMap = {
     {MemResourceType::FD_EXPORT, SafeMakeShared<ReadWriteLock>()},

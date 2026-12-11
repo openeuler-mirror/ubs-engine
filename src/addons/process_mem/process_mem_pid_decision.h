@@ -358,7 +358,9 @@ private:
                         CreatedDebtInfo& out, uint32_t& createRet);
     int RmrsMigrateToNumas(pid_t pid, const std::string& debtId, const def::MigrateOutGroups& groups);
 
-    bool CheckPidTimeoutSlots(pid_t pid, def::BorrowState& borrow, uint64_t roundNum);
+    // fallbackDebts 收集投递失败的超时债务, 供调用方在缓存锁外统一执行兜底归还 RPC
+    bool CheckPidTimeoutSlots(pid_t pid, def::BorrowState& borrow, uint64_t roundNum,
+                              std::vector<std::string>& fallbackDebts);
     uint32_t DoReturnDebtOnce(pid_t pid, const def::ReturnRequestItem& item, ReturnScene scene,
                               const ResolvedReturnDebt& resolved);
     bool ReturnOnePidDebt(pid_t pid, const ubse::mem::controller::UbseNumaMemoryDebtInfo& debt, uint32_t& freedCount,
