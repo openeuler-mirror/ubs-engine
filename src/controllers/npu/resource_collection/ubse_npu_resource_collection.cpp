@@ -511,10 +511,22 @@ UbseResult ResourceCollection::BindVfeToNpu()
         // 获取businstance绑定的vfe;
         auto subIdevs = busi->GetSubDevIdev();
         for (auto& vfeIdev : subIdevs) {
+            if (vfeIdev == nullptr) {
+                UBSE_LOG_WARN << "Skip null vfe idev when binding vfe to npu";
+                continue;
+            }
             // vfe-pfe
             auto pfeIdev = vfeIdev->GetParentPfe();
+            if (pfeIdev == nullptr) {
+                UBSE_LOG_WARN << "Parent pfe is null, vfe: " << vfeIdev->GetIdStr();
+                continue;
+            }
             // pfe-david;
             auto npu = pfeIdev->GetBondingDevDavid();
+            if (npu == nullptr) {
+                UBSE_LOG_WARN << "Bonding david null, vfe: " << vfeIdev->GetIdStr();
+                continue;
+            }
             auto ret = BindDevice(npu, vfeIdev);
             if (ret != UBSE_OK) {
                 UBSE_LOG_ERROR << "Failed to bind vfe to npu, npu: " << npu->GetIdStr()
