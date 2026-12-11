@@ -11,6 +11,7 @@
  */
 
 #include "test_case_conf.h"
+#include <stdexcept>
 #include <thread>
 #include "ubse_com.h"
 #include "ubse_storage.h"
@@ -30,13 +31,24 @@ using namespace ubse::com;
 using namespace ubse::storage;
 namespace ubse::ut::vm {
 
-// 设置测试环境
+namespace {
+struct ExitFlagGuard {
+    explicit ExitFlagGuard(bool value)
+    {
+        VmConfiguration::exitFlag.store(value);
+    }
+    ~ExitFlagGuard()
+    {
+        VmConfiguration::exitFlag.store(false);
+    }
+};
+} // namespace
+
 void TestCaseConf::SetUp()
 {
     Test::SetUp();
 }
 
-// 拆卸测试环境
 void TestCaseConf::TearDown()
 {
     GlobalMockObject::verify();
@@ -52,27 +64,22 @@ VmResult MockQueryCaseAndOverCommitmentRatio(CaseAndOvercommitmentRatio& caseCon
 
 TEST_F(TestCaseConf, InitTest)
 {
-    // 查询结果为空，数据库中无数据
     MOCKER(CaseConf::QueryCaseAndOverCommitmentRatio).stubs().will(returnValue(VM_OK));
     EXPECT_EQ(CaseConf::GetInstance().Init(), VM_OK);
     MOCKER(CaseConf::QueryCaseAndOverCommitmentRatio).reset();
-    // memcpy_s失败
     MOCKER(CaseConf::QueryCaseAndOverCommitmentRatio).stubs().will(invoke(MockQueryCaseAndOverCommitmentRatio));
     MOCKER(memcpy_s).stubs().will(returnValue(1));
     EXPECT_EQ(CaseConf::GetInstance().Init(), VM_ERROR);
     MOCKER(memcpy_s).reset();
-    // 成功
     EXPECT_EQ(CaseConf::GetInstance().Init(), VM_OK);
 }
 
 TEST_F(TestCaseConf, QueryCaseAndOverCommitmentRatioTest)
 {
     CaseAndOvercommitmentRatio caseConf{};
-    // 查询失败
     MOCKER(UbseStorageQueryData).stubs().will(returnValue(VM_ERROR));
     EXPECT_EQ(CaseConf::GetInstance().QueryCaseAndOverCommitmentRatio(caseConf), VM_ERROR);
     MOCKER(UbseStorageQueryData).reset();
-    // 成功
     MOCKER(UbseStorageQueryData).stubs().will(returnValue(VM_OK));
     EXPECT_EQ(CaseConf::GetInstance().QueryCaseAndOverCommitmentRatio(caseConf), VM_OK);
 }
@@ -83,9 +90,7 @@ TEST_F(TestCaseConf, UbseStorageDealDataTest)
     auto data = reinterpret_cast<uint8_t*>(str.data());
     const UbseByteBuffer buff = {.data = data, .len = str.length()};
     CaseAndOvercommitmentRatio caseAndOvercommitmentRatio{};
-    // ctx为null
     CaseConf::GetInstance().UbseStorageDealData("", "", buff, nullptr);
-    // 成功
     CaseConf::GetInstance().UbseStorageDealData("", "", buff, &caseAndOvercommitmentRatio);
 }
 
@@ -123,7 +128,6 @@ UBSRMRSSetRunModeFunc MockUBSRMRSSetRunModeFail()
 
 TEST_F(TestCaseConf, RunQueryCaseConfTestRunSetRunModeWithNullptr)
 {
-    // 前置条件
     MOCKER(MempoolingModule::UBSRMRSSetRunMode).stubs().will(returnValue(UBSRMRSSetRunModeFunc(nullptr)));
     auto ret = CaseConf::SetMemPoolingRunMode(OVER_COMMITMENT_CASE);
     EXPECT_EQ(ret, false);
@@ -131,7 +135,6 @@ TEST_F(TestCaseConf, RunQueryCaseConfTestRunSetRunModeWithNullptr)
 
 TEST_F(TestCaseConf, RunQueryCaseConfTestRunSetRunMode)
 {
-    // 前置条件
     MOCKER(MempoolingModule::UBSRMRSSetRunMode).stubs().will(invoke(MockUBSRMRSSetRunModeSuccess));
     auto ret = CaseConf::SetMemPoolingRunMode(OVER_COMMITMENT_CASE);
     EXPECT_EQ(ret, true);
@@ -252,6 +255,203 @@ TEST(CaseConfTest, SetCaseConfToDB)
     MOCKER(UbseStoragePutData).stubs().will(returnValue(0));
     auto ret = SetCaseConfToDB(param);
     EXPECT_EQ(ret, VM_OK);
+    GlobalMockObject::verify();
+}
+
+VmResult MockQueryOverCommitmentCase(CaseAndOvercommitmentRatio& caseConf)
+{
+    caseConf.curCase = OVER_COMMITMENT_CASE;
+    caseConf.overCommitmentRatio = 1.25f;
+    return VM_OK;
+}
+
+VmResult MockQueryUnknownCase(CaseAndOvercommitmentRatio& caseConf)
+{
+    caseConf.curCase = "unknownCase";
+    caseConf.overCommitmentRatio = 1.25f;
+    return VM_OK;
+}
+
+uint32_t ThrowUBSRMRSSetRunMode(const int& /* runMode */)
+{
+    throw std::runtime_error("rmrs is not ready");
+}
+
+UBSRMRSSetRunModeFunc MockUBSRMRSSetRunModeThrow()
+{
+    return ThrowUBSRMRSSetRunMode;
+}
+
+TEST_F(TestCaseConf, Init_OverCommitmentCase)
+{
+    MOCKER(CaseConf::QueryCaseAndOverCommitmentRatio).stubs().will(invoke(MockQueryOverCommitmentCase));
+    EXPECT_EQ(CaseConf::GetInstance().Init(), VM_OK);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestCaseConf, Init_UnknownCaseDoesNotCache)
+{
+    MOCKER(CaseConf::QueryCaseAndOverCommitmentRatio).stubs().will(invoke(MockQueryUnknownCase));
+    EXPECT_EQ(CaseConf::GetInstance().Init(), VM_OK);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestCaseConf, CaseAndOvercommitmentRatioDeserial_MissingFieldsOrOutOfRange)
+{
+    CaseAndOvercommitmentRatio caseConf{};
+    EXPECT_EQ(CaseConf::GetInstance().CaseAndOvercommitmentRatioDeserial("caseType:overCommitment", caseConf),
+              VM_ERROR);
+    EXPECT_EQ(CaseConf::GetInstance().CaseAndOvercommitmentRatioDeserial("overCommitment:1.25", caseConf), VM_ERROR);
+    EXPECT_EQ(CaseConf::GetInstance().CaseAndOvercommitmentRatioDeserial("caseType:overCommitment;overCommitment:2.50",
+                                                                         caseConf),
+              VM_ERROR);
+    EXPECT_EQ(CaseConf::GetInstance().CaseAndOvercommitmentRatioDeserial("caseType:overCommitment;overCommitment:0.50",
+                                                                         caseConf),
+              VM_ERROR);
+}
+
+TEST_F(TestCaseConf, SetMemPoolingRunMode_Exception)
+{
+    MOCKER(MempoolingModule::UBSRMRSSetRunMode).stubs().will(invoke(MockUBSRMRSSetRunModeThrow));
+    EXPECT_FALSE(CaseConf::SetMemPoolingRunMode(OVER_COMMITMENT_CASE));
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestCaseConf, RunQueryCaseConf_ExitFlagSet)
+{
+    ExitFlagGuard guard(true);
+    EXPECT_NO_THROW(CaseConf::RunQueryCaseConf());
+}
+
+TEST_F(TestCaseConf, SetMemPoolingParams_ExitFlagSet)
+{
+    ExitFlagGuard guard(true);
+    EXPECT_NO_THROW(CaseConf::SetMemPoolingParams(OVER_COMMITMENT_CASE));
+}
+
+TEST_F(TestCaseConf, CaseRegisterRun_ThenStop)
+{
+    ExitFlagGuard guard(true);
+    CaseConf::CaseRegisterRun();
+    CaseConf::Stop();
+    EXPECT_FALSE(CaseConf::queryThread.joinable());
+}
+
+TEST_F(TestCaseConf, SetCaseConfToDB_MemcpyFail)
+{
+    CaseConfParam param{.caseType = "overCommitment", .overCommitmentRatio = 1.25};
+    MOCKER(memcpy_s).stubs().will(returnValue(1));
+    EXPECT_EQ(SetCaseConfToDB(param), VM_ERROR);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestCaseConf, SetCaseConfToDB_PutDataFail)
+{
+    CaseConfParam param{.caseType = "overCommitment", .overCommitmentRatio = 1.25};
+    MOCKER(UbseStoragePutData).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(SetCaseConfToDB(param), VM_ERROR);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestCaseConf, CaseConfResultParamToJson_Success)
+{
+    CaseConfResultParam caseResult = {.ret = 0, .msg = "success", .data = "data"};
+    auto json = caseResult.ToJson();
+    EXPECT_FALSE(json.empty());
+    EXPECT_NE(json.find("success"), std::string::npos);
+}
+
+TEST_F(TestCaseConf, UbseStorageDealData_WhenBufferDataIsNull)
+{
+    CaseAndOvercommitmentRatio caseConf{};
+    UbseByteBuffer buff{};
+    buff.data = nullptr;
+    buff.len = 0;
+    CaseConf::GetInstance().UbseStorageDealData(CASE_CONF_KEY_PREFIX, CASE_CONF_KEY, buff, &caseConf);
+    EXPECT_TRUE(caseConf.curCase.empty());
+    EXPECT_FLOAT_EQ(caseConf.overCommitmentRatio, 0.0f);
+}
+
+TEST_F(TestCaseConf, CaseAndOvercommitmentRatioDeserial_InvalidRatioString)
+{
+    CaseAndOvercommitmentRatio caseConf{};
+    EXPECT_EQ(CaseConf::GetInstance().CaseAndOvercommitmentRatioDeserial(
+                  "caseType:overCommitment;overCommitment:not_a_number", caseConf),
+              VM_ERROR);
+}
+
+TEST_F(TestCaseConf, CaseAndOvercommitmentRatioDeserial_BoundaryRatios)
+{
+    CaseAndOvercommitmentRatio memFrag{};
+    EXPECT_EQ(CaseConf::GetInstance().CaseAndOvercommitmentRatioDeserial("caseType:memFragmentation;overCommitment:1.0",
+                                                                         memFrag),
+              VM_OK);
+    EXPECT_EQ(memFrag.curCase, MEM_FRAGMENTATION_CASE);
+    EXPECT_FLOAT_EQ(memFrag.overCommitmentRatio, MEM_FRAGMENTATION_RATIO);
+
+    CaseAndOvercommitmentRatio overCommit{};
+    EXPECT_EQ(CaseConf::GetInstance().CaseAndOvercommitmentRatioDeserial("caseType:overCommitment;overCommitment:1.8",
+                                                                         overCommit),
+              VM_OK);
+    EXPECT_EQ(overCommit.curCase, OVER_COMMITMENT_CASE);
+    EXPECT_FLOAT_EQ(overCommit.overCommitmentRatio, MAX_OVER_COMMITMENT_RATIO);
+}
+
+TEST_F(TestCaseConf, CaseRegisterRun_JoinsExistingThread)
+{
+    ExitFlagGuard guard(true);
+    CaseConf::CaseRegisterRun();
+    CaseConf::CaseRegisterRun();
+    CaseConf::Stop();
+    EXPECT_FALSE(CaseConf::queryThread.joinable());
+    EXPECT_NO_THROW(CaseConf::Stop());
+}
+
+TEST_F(TestCaseConf, RunQueryCaseConf_OverCommitmentCaseInjectsParams)
+{
+    VmConfiguration::exitFlag.store(false);
+    VmConfiguration::GetInstance().SetMaxMemBorrow(0.0f);
+    MOCKER(CaseConf::QueryCaseAndOverCommitmentRatio).stubs().will(invoke(MockQueryOverCommitmentCase));
+    MOCKER(CaseConf::SetMemPoolingParams).stubs().will(ignoreReturnValue());
+    MOCKER(StrategyInit).expects(once()).will(returnValue(VM_OK));
+    CaseConf::RunQueryCaseConf();
+    EXPECT_FLOAT_EQ(VmConfiguration::GetInstance().GetMaxMemBorrow(), 0.25f);
+    VmConfiguration::GetInstance().SetMaxMemBorrow(0.0f);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestCaseConf, RunQueryCaseConf_StrategyInitFailDeInits)
+{
+    VmConfiguration::exitFlag.store(false);
+    VmConfiguration::GetInstance().SetMaxMemBorrow(0.0f);
+    MOCKER(CaseConf::QueryCaseAndOverCommitmentRatio).stubs().will(invoke(MockQueryOverCommitmentCase));
+    MOCKER(CaseConf::SetMemPoolingParams).stubs().will(ignoreReturnValue());
+    MOCKER(StrategyInit).expects(once()).will(returnValue(VM_ERROR));
+    MOCKER(UbsePluginDeInit).expects(once());
+    CaseConf::RunQueryCaseConf();
+    EXPECT_FLOAT_EQ(VmConfiguration::GetInstance().GetMaxMemBorrow(), 0.25f);
+    VmConfiguration::GetInstance().SetMaxMemBorrow(0.0f);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestCaseConf, RunQueryCaseConf_MemFragmentationCaseRegisters)
+{
+    VmConfiguration::exitFlag.store(false);
+    MOCKER(CaseConf::QueryCaseAndOverCommitmentRatio).stubs().will(invoke(MockQueryCaseAndOverCommitmentRatio2));
+    MOCKER(CaseConf::SetMemPoolingParams).stubs().will(ignoreReturnValue());
+    MOCKER(MemFragRegister).expects(once()).will(returnValue(VM_OK));
+    CaseConf::RunQueryCaseConf();
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestCaseConf, RunQueryCaseConf_MemFragRegisterFailDeInits)
+{
+    VmConfiguration::exitFlag.store(false);
+    MOCKER(CaseConf::QueryCaseAndOverCommitmentRatio).stubs().will(invoke(MockQueryCaseAndOverCommitmentRatio2));
+    MOCKER(CaseConf::SetMemPoolingParams).stubs().will(ignoreReturnValue());
+    MOCKER(MemFragRegister).expects(once()).will(returnValue(VM_ERROR));
+    MOCKER(UbsePluginDeInit).expects(once());
+    CaseConf::RunQueryCaseConf();
     GlobalMockObject::verify();
 }
 } // namespace ubse::ut::vm

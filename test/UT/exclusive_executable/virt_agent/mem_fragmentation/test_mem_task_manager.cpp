@@ -11,6 +11,7 @@
 */
 
 #include "test_mem_task_manager.h"
+#include <securec.h>
 #include <mockcpp/mockcpp.hpp>
 #include "mem_fragmentation_msg.h"
 #include "mem_task_manager.h"
@@ -103,6 +104,69 @@ TEST_F(TestMemAsyncTaskManager, MemborrowTaskCreate2)
     ThreadTaskManager::GetInstance().ClearAllTasks();
     EXPECT_EQ(ret2, VM_OK);
     EXPECT_EQ(taskInfo.taskId, taskId1);
+}
+
+TEST_F(TestMemAsyncTaskManager, TaskNotFoundOperations)
+{
+    auto& mgr = ThreadTaskManager::GetInstance();
+    mgr.ClearAllTasks();
+    const std::string missing = "frag_not_exist_999";
+    EXPECT_EQ(mgr.GetTaskStatus(missing), AsyncTaskStatus::NOT_EXIST);
+    AsyncTaskInfo info{};
+    EXPECT_EQ(mgr.GetTaskInfo(missing, info), VM_ERROR);
+    mgr.UpdateTaskStatus(missing, AsyncTaskStatus::FAILED, 1, "not exist");
+    mgr.SetTaskThreadId(missing);
+    mem_borrow_result_c borrowResult{};
+    EXPECT_EQ(mgr.SetMemBorrowResult(missing, borrowResult), VM_ERROR);
+    mgr.ClearAllTasks();
+}
+
+TEST_F(TestMemAsyncTaskManager, RunningAndIdleStateTransitions)
+{
+    auto& mgr = ThreadTaskManager::GetInstance();
+    mgr.ClearAllTasks();
+    std::string taskId = mgr.AddTask("memborrow");
+    EXPECT_NE(taskId, "");
+    EXPECT_TRUE(mgr.HasRunningTask());
+
+    mgr.UpdateTaskStatus(taskId, AsyncTaskStatus::RUNNING, 0);
+    EXPECT_EQ(mgr.GetTaskStatus(taskId), AsyncTaskStatus::RUNNING);
+    auto running = mgr.GetRunningTasks();
+    ASSERT_EQ(running.size(), 1u);
+    EXPECT_EQ(running[0].taskId, taskId);
+
+    mgr.UpdateTaskStatus(taskId, AsyncTaskStatus::SUCCESS, 0, "");
+    EXPECT_FALSE(mgr.HasRunningTask());
+    EXPECT_TRUE(mgr.GetRunningTasks().empty());
+
+    mgr.CleanupCompletedTasks();
+    EXPECT_TRUE(mgr.GetAllTasks().empty());
+    mgr.ClearAllTasks();
+}
+
+TEST_F(TestMemAsyncTaskManager, MemBorrowResultSerializeFail)
+{
+    auto& mgr = ThreadTaskManager::GetInstance();
+    mgr.ClearAllTasks();
+    std::string taskId = mgr.AddTask("memborrow");
+    mem_borrow_result_c borrowResult{};
+    borrowResult.borrow_ids_size = MAX_BORROW_ID_COUNT + 1;
+    VmResult ret = mgr.SetMemBorrowResult(taskId, borrowResult);
+    EXPECT_NE(ret, VM_OK);
+    EXPECT_EQ(ret, VM_ERROR_INVAL);
+    mgr.ClearAllTasks();
+}
+
+TEST_F(TestMemAsyncTaskManager, MemBorrowResultMemcpyFail)
+{
+    auto& mgr = ThreadTaskManager::GetInstance();
+    mgr.ClearAllTasks();
+    std::string taskId = mgr.AddTask("memborrow");
+    mem_borrow_result_c borrowResult{};
+    MOCKER(memcpy_s).stubs().will(returnValue(1));
+    EXPECT_EQ(mgr.SetMemBorrowResult(taskId, borrowResult), VM_ERROR);
+    MOCKER(memcpy_s).reset();
+    mgr.ClearAllTasks();
 }
 
 } // namespace ubse::ut::vm
