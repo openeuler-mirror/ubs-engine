@@ -822,7 +822,7 @@ int32_t ubs_mem_shm_list_with_prefix(const char* name_prefix, ubs_mem_shm_desc_t
         return static_cast<int32_t>(ret);
     }
     // 调用接口
-    ubse_api_buffer_t response_buffer;
+    ubse_api_buffer_t response_buffer = {nullptr, 0};
     uint32_t ipc_ret = ubse_invoke_call(UBSE_MEM, UBSE_MEM_SHM_LIST_WITH_PREFIX, &request_buffer, &response_buffer);
     ubse_api_buffer_free(&request_buffer);
     if (ipc_ret != UBS_SUCCESS) {

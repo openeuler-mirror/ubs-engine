@@ -866,7 +866,7 @@ static bool ValidateCommonParams(const std::map<std::string, std::string>& param
         return false;
     }
 
-    if (itSize == params.end() || !SizeIsMatch(itSize->second, size)) {
+    if (!SizeIsMatch(itSize->second, size)) {
         errorMsg = CREATE_MEM_SIZE_PARAM_INVALID;
         return false;
     }

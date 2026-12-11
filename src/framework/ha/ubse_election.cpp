@@ -98,8 +98,12 @@ uint32_t UbseGetRoleInfo(UbseRoleInfo& roleInfo, const std::string& nodeId)
         return ret;
     }
     std::vector<UbseRoleInfo> allRoleInfos;
-    allRoleInfos.emplace_back(master.id, ELECTION_ROLE_MASTER);
-    allRoleInfos.emplace_back(standby.id, ELECTION_ROLE_STANDBY);
+    if (!master.id.empty()) {
+        allRoleInfos.emplace_back(master.id, ELECTION_ROLE_MASTER);
+    }
+    if (!standby.id.empty()) {
+        allRoleInfos.emplace_back(standby.id, ELECTION_ROLE_STANDBY);
+    }
     for (const auto& agent : agents) {
         allRoleInfos.emplace_back(agent.id, ELECTION_ROLE_AGENT);
     }
@@ -329,8 +333,12 @@ uint32_t UbseGetAllNodeStatusInfo(std::vector<UbseRoleInfo>& roleInfos)
         UBSE_LOG_WARN << "[ELECTION] Get All Nodes RoleInfos Failed";
         return ret;
     }
-    allNodesCluster.push_back(masterNode);
-    allNodesCluster.push_back(standbyNode);
+    if (!masterNode.id.empty()) {
+        allNodesCluster.push_back(masterNode);
+    }
+    if (!standbyNode.id.empty()) {
+        allNodesCluster.push_back(standbyNode);
+    }
 
     // 遍历所有物理节点，如果在集群节点中，则设置为在线，否则设置为离线
     for (const auto& node : allNodes) {
