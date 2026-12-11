@@ -13,6 +13,7 @@
 #include "ubse_urma_controller_api.h"
 #include <netinet/in.h>
 #include <securec.h>
+#include <algorithm>
 #include "ubse_api_server_module.h"
 #include "ubse_com_module.h"
 #include "ubse_conf.h"
@@ -412,7 +413,7 @@ uint32_t UbseUrmaControllerApi::UbseUrmaDevAlloc(const UbseIpcMessage& req, cons
         return UBSE_ERROR_NULLPTR;
     }
     const char* str = reinterpret_cast<const char*>(req.buffer); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-    uint32_t strlen = strnlen(str, UBSE_URMA_NAME_MAX);
+    uint32_t strlen = strnlen(str, std::min(req.length, UBSE_URMA_NAME_MAX));
     if (strlen >= UBSE_URMA_NAME_MAX) {
         return UBSE_URMACONTRL_ERROR_DEV_NAME_INVALID;
     }
@@ -457,7 +458,7 @@ uint32_t UbseUrmaControllerApi::UbseUrmaDevFree(const UbseIpcMessage& req, const
         return UBSE_ERROR_NULLPTR;
     }
     const char* str = reinterpret_cast<const char*>(req.buffer); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-    uint32_t strlen = strnlen(str, UBSE_URMA_NAME_MAX);
+    uint32_t strlen = strnlen(str, std::min(req.length, UBSE_URMA_NAME_MAX));
     if (strlen >= UBSE_URMA_NAME_MAX) {
         return UBSE_ERROR;
     }

@@ -441,7 +441,7 @@ UbseResult ExecClusterStateHandler(const UbseNodeInfo& nodeInfo,
 uint32_t UbseNodeController::UpdateNodeInfo(const std::string& nodeId, UbseNodeInfo info)
 {
     UbseResult ret = UBSE_OK;
-    rwMutex.lock();
+    std::unique_lock<std::shared_mutex> lock(rwMutex);
     if (nodeInfos.find(nodeId) == nodeInfos.end()) {
         UBSE_LOG_INFO << "nodeId=" << nodeId << " first add, update node info, current nodeId=" << GetCurrentNodeId();
         info.clusterState = UbseNodeClusterState::UBSE_NODE_INIT;
@@ -449,11 +449,13 @@ uint32_t UbseNodeController::UpdateNodeInfo(const std::string& nodeId, UbseNodeI
         // 使用numaInfos更新拓扑数据中的本端信息
         UbseSocketIdChange(nodeId);
         auto notifyInfo = nodeInfos[nodeId];
-        rwMutex.unlock();
+        auto localHandlers = localNotifyHandlers;
+        auto clusterHandlers = clusterNotifyHandlers;
+        lock.unlock();
         if (nodeId == currentNodeId) {
-            ExecLocalStateHandler(notifyInfo, localNotifyHandlers);
+            ExecLocalStateHandler(notifyInfo, localHandlers);
         }
-        ret = ExecClusterStateHandler(notifyInfo, clusterNotifyHandlers);
+        ret = ExecClusterStateHandler(notifyInfo, clusterHandlers);
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << "nodeId=" << nodeId << " first add notify cluster state failed, " << FormatRetCode(ret);
         } else {
@@ -471,7 +473,7 @@ uint32_t UbseNodeController::UpdateNodeInfo(const std::string& nodeId, UbseNodeI
     existing = std::move(info);
     // 使用numaInfos更新拓扑数据中的本端信息
     UbseSocketIdChange(nodeId);
-    rwMutex.unlock();
+    lock.unlock();
     return UBSE_OK;
 }
 
@@ -480,28 +482,29 @@ uint32_t UbseNodeController::RestoreNodeInfoFromMirror(const UbseNodeInfo& info,
     if (info.nodeId.empty()) {
         return UBSE_ERROR_INVAL;
     }
-    rwMutex.lock();
-    nodeInfos[info.nodeId] = info;
-    if (info.clusterState == UbseNodeClusterState::UBSE_NODE_FAULT) {
-        // 折算剩余保护窗口：用镜像携带的故障登记时刻（system_clock epoch ms）换算steady起点，
-        // 而非重置为满窗口。窗口已过/无镜像时刻时不登记防抖，保证升主后FAULT节点可恢复
-        // （NODE_UP/周期上报不被保护窗口吞掉，避免继承FAULT后节点永久卡死）。
-        faultUpdateTimes.erase(info.nodeId);
-        if (faultTimeSysMs != 0) {
-            uint64_t sysNowMs = GetSysEpochMs();
-            if (sysNowMs > faultTimeSysMs) {
-                uint64_t elapsedMs = sysNowMs - faultTimeSysMs;
-                if (elapsedMs < static_cast<uint64_t>(FAULT_STATE_PROTECT_SECONDS) * 1000) {
-                    faultUpdateTimes[info.nodeId] =
-                        std::chrono::steady_clock::now() - std::chrono::milliseconds(elapsedMs);
+    {
+        std::unique_lock<std::shared_mutex> lock(rwMutex);
+        nodeInfos[info.nodeId] = info;
+        if (info.clusterState == UbseNodeClusterState::UBSE_NODE_FAULT) {
+            // 折算剩余保护窗口：用镜像携带的故障登记时刻（system_clock epoch ms）换算steady起点，
+            // 而非重置为满窗口。窗口已过/无镜像时刻时不登记防抖，保证升主后FAULT节点可恢复
+            // （NODE_UP/周期上报不被保护窗口吞掉，避免继承FAULT后节点永久卡死）。
+            faultUpdateTimes.erase(info.nodeId);
+            if (faultTimeSysMs != 0) {
+                uint64_t sysNowMs = GetSysEpochMs();
+                if (sysNowMs > faultTimeSysMs) {
+                    uint64_t elapsedMs = sysNowMs - faultTimeSysMs;
+                    if (elapsedMs < static_cast<uint64_t>(FAULT_STATE_PROTECT_SECONDS) * 1000) {
+                        faultUpdateTimes[info.nodeId] =
+                            std::chrono::steady_clock::now() - std::chrono::milliseconds(elapsedMs);
+                    }
                 }
             }
+            faultUpdateTimeSysMs[info.nodeId] = faultTimeSysMs != 0 ? faultTimeSysMs : GetSysEpochMs();
         }
-        faultUpdateTimeSysMs[info.nodeId] = faultTimeSysMs != 0 ? faultTimeSysMs : GetSysEpochMs();
+        // 使用numaInfos更新拓扑数据中的本端信息
+        UbseSocketIdChange(info.nodeId);
     }
-    // 使用numaInfos更新拓扑数据中的本端信息
-    UbseSocketIdChange(info.nodeId);
-    rwMutex.unlock();
     UBSE_LOG_INFO << "nodeId=" << info.nodeId
                   << " restored from mirror, state=" << NodeClusterStateToStr(info.clusterState)
                   << ", faultUpdateTimeSysMs=" << faultTimeSysMs;
@@ -688,16 +691,19 @@ void UbseNodeController::CreateAndUpdateInfo(std::pair<const UbseCpuLocation, Ub
 void UbseNodeController::UpdateNodeInfoLocalState(UbseNodeLocalState state)
 {
     UBSE_LOG_INFO << "nodeId=" << currentNodeId << " start to update local state=" << static_cast<uint32_t>(state);
-    rwMutex.lock();
-    if (nodeInfos.find(currentNodeId) == nodeInfos.end()) {
-        rwMutex.unlock();
-        UBSE_LOG_ERROR << "nodeId=" << currentNodeId << " local node info not collect, skip update local state.";
-        return;
+    UbseNodeInfo nodeInfo;
+    std::vector<UbseLocalStateNotifyHandler> handlers;
+    {
+        std::unique_lock<std::shared_mutex> lock(rwMutex);
+        auto iter = nodeInfos.find(currentNodeId);
+        if (iter == nodeInfos.end()) {
+            UBSE_LOG_ERROR << "nodeId=" << currentNodeId << " local node info not collect, skip update local state.";
+            return;
+        }
+        iter->second.localState = state;
+        nodeInfo = iter->second;
+        handlers = localNotifyHandlers;
     }
-    nodeInfos[currentNodeId].localState = state;
-    auto nodeInfo = nodeInfos[currentNodeId];
-    auto handlers = localNotifyHandlers;
-    rwMutex.unlock();
     // local 状态的变更，restore需要重试直到平滑成功;
     ExecLocalStateHandler(nodeInfo, handlers);
     UBSE_LOG_INFO << "local node update local state to " << static_cast<uint32_t>(state);
@@ -777,10 +783,9 @@ uint32_t UbseNodeController::UpdateNodeInfoClusterState(const std::string& nodeI
 {
     UBSE_LOG_INFO << "nodeId=" << nodeId << " start to update cluster state=" << static_cast<uint32_t>(state);
     UbseResult ret = UBSE_OK;
-    rwMutex.lock();
+    std::unique_lock<std::shared_mutex> lock(rwMutex);
     if (nodeInfos.find(nodeId) == nodeInfos.end()) {
         if (state != UbseNodeClusterState::UBSE_NODE_FAULT) {
-            rwMutex.unlock();
             UBSE_LOG_ERROR << "nodeId=" << nodeId << " cluster node info not collect, skip update cluster state="
                            << static_cast<uint32_t>(state);
             return UBSE_ERROR_NULLPTR;
@@ -790,7 +795,10 @@ uint32_t UbseNodeController::UpdateNodeInfoClusterState(const std::string& nodeI
         nodeInfos[nodeId] = faultNodeInfo;
         faultUpdateTimes[nodeId] = std::chrono::steady_clock::now();
         faultUpdateTimeSysMs[nodeId] = GetSysEpochMs();
-        rwMutex.unlock();
+        // 必须在此提前释放写锁：SyncPushNodeToStandby
+        // 会再次取 rwMutex 的共享锁，std::shared_mutex 不可重入，持锁调用会自死锁。
+        // 切勿因为改成 RAII 后看似"冗余"而删除本行。
+        lock.unlock();
         UBSE_LOG_WARN << "nodeId=" << nodeId << " cluster node info not collect, set default item.";
         // 幽灵故障节点同步给备节点，携带faultUpdateTimeSysMs供镜像继承剩余保护窗口
         UbseNodeControllerMaster::GetInstance().SyncPushNodeToStandby(nodeId);
@@ -805,7 +813,6 @@ uint32_t UbseNodeController::UpdateNodeInfoClusterState(const std::string& nodeI
                 std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - iter->second)
                     .count();
             if (elapsed < FAULT_STATE_PROTECT_SECONDS) {
-                rwMutex.unlock();
                 UBSE_LOG_WARN << "nodeId=" << nodeId << " is in fault protect period, skip update cluster state="
                               << static_cast<uint32_t>(state) << ", elapsed=" << elapsed << "s";
                 return UBSE_OK;
@@ -814,7 +821,6 @@ uint32_t UbseNodeController::UpdateNodeInfoClusterState(const std::string& nodeI
     }
 
     if (!CanUpdateNodeClusterState(curState, state)) {
-        rwMutex.unlock();
         UBSE_LOG_ERROR << "nodeId=" << nodeId
                        << " can not cluster local state, current state=" << static_cast<uint32_t>(curState)
                        << ", update state=" << static_cast<uint32_t>(state);
@@ -832,15 +838,14 @@ uint32_t UbseNodeController::UpdateNodeInfoClusterState(const std::string& nodeI
     }
 
     nodeInfos[nodeId].clusterState = state;
-    rwMutex.unlock();
-    rwMutex.lock_shared();
+    lock.unlock();
+    std::shared_lock<std::shared_mutex> sLock(rwMutex);
     if (nodeInfos.find(nodeId) == nodeInfos.end()) {
         UBSE_LOG_WARN << "nodeId=" << nodeId << " not exists.";
-        rwMutex.unlock_shared();
         return UBSE_OK;
     }
     auto nodeInfoCopy = nodeInfos[nodeId];
-    rwMutex.unlock_shared();
+    sLock.unlock();
     ret = ExecClusterStateHandler(nodeInfoCopy, clusterNotifyHandlers);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "nodeId=" << nodeId << " update state=" << static_cast<uint32_t>(state)
