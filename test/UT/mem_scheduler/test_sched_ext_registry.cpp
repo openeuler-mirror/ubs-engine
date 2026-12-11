@@ -78,10 +78,14 @@ protected:
     void SetUp() override
     {
         CleanupRegistry();
+        // 模拟插件初始化窗口: 本套件用例默认以 kRegistryTestModuleCode 注册,
+        // 需在 S1-01 的注册窗口内, 否则 Register* 一律 INVALID_ARG
+        SchedExtRegistry::GetInstance().BeginModuleInit(kRegistryTestModuleCode);
     }
 
     void TearDown() override
     {
+        SchedExtRegistry::GetInstance().EndModuleInit();
         CleanupRegistry();
     }
 };
@@ -130,6 +134,30 @@ TEST_F(SchedExtRegistryTest, RegisterNumaPayloadRejectsZeroModuleCode)
     // moduleCode 0 视为无效, 避免同名信任主体歧义
     EXPECT_EQ(registry.RegisterNumaPayload(0, StubPayload, nullptr), UBSE_SCHED_EXT_INVALID_ARG);
     EXPECT_EQ(registry.RegisterNumaPayload(kRegistryTestModuleCode, nullptr, nullptr), UBSE_SCHED_EXT_INVALID_ARG);
+}
+
+// S1-01: 窗口外注册一律拒绝, 防止插件绕过 init 窗口用伪造 moduleCode 注册, dlclose 后残留悬垂回调
+TEST_F(SchedExtRegistryTest, RegisterRejectedOutsideInitWindow)
+{
+    auto& registry = SchedExtRegistry::GetInstance();
+    // 关闭 SetUp 开启的窗口, 验证窗口外注册失败
+    registry.EndModuleInit();
+    EXPECT_EQ(registry.RegisterFilter(kRegistryTestModuleCode, "filter.nowindow", StubFilter, nullptr),
+              UBSE_SCHED_EXT_INVALID_ARG);
+    EXPECT_EQ(registry.RegisterScore(kRegistryTestModuleCode, "score.nowindow", 0.5, StubScore, nullptr),
+              UBSE_SCHED_EXT_INVALID_ARG);
+    EXPECT_EQ(registry.RegisterNumaScore(kRegistryTestModuleCode, "numa.nowindow", 0.5, StubNumaScore, nullptr),
+              UBSE_SCHED_EXT_INVALID_ARG);
+    EXPECT_EQ(registry.RegisterNumaPayload(kRegistryTestModuleCode, StubPayload, nullptr), UBSE_SCHED_EXT_INVALID_ARG);
+}
+
+// S1-01: 窗口归属某 moduleCode 时, 其它 moduleCode 注册被拒, moduleCode 不再是插件可自报的身份
+TEST_F(SchedExtRegistryTest, RegisterRejectedForMismatchedModuleCode)
+{
+    auto& registry = SchedExtRegistry::GetInstance();
+    EXPECT_EQ(registry.RegisterFilter(kRegistryOtherModuleCode, "filter.wrongcode", StubFilter, nullptr),
+              UBSE_SCHED_EXT_INVALID_ARG);
+    EXPECT_EQ(registry.RegisterNumaPayload(kRegistryOtherModuleCode, StubPayload, nullptr), UBSE_SCHED_EXT_INVALID_ARG);
 }
 
 TEST_F(SchedExtRegistryTest, DuplicateRegistrationReturnsNameConflict)
@@ -197,7 +225,12 @@ TEST_F(SchedExtRegistryTest, UnregisterAllOnlyAffectsTargetModule)
 {
     auto& registry = SchedExtRegistry::GetInstance();
     EXPECT_EQ(registry.RegisterFilter(kRegistryTestModuleCode, "filter.keep", StubFilter, nullptr), UBSE_SCHED_EXT_OK);
+    // 切换注册窗口到另一模块码, 注册第二个模块的回调
+    registry.EndModuleInit();
+    registry.BeginModuleInit(kRegistryOtherModuleCode);
     EXPECT_EQ(registry.RegisterFilter(kRegistryOtherModuleCode, "filter.gone", StubFilter, nullptr), UBSE_SCHED_EXT_OK);
+    registry.EndModuleInit();
+    registry.BeginModuleInit(kRegistryTestModuleCode);
 
     EXPECT_EQ(registry.UnregisterAll(kRegistryOtherModuleCode), UBSE_SCHED_EXT_OK);
     EXPECT_EQ(registry.FindFilter("filter.gone"), nullptr);
@@ -274,7 +307,11 @@ TEST_F(SchedExtRegistryTest, QueryNumaMetricsCollectsMultipleProviders)
         return 2u;
     };
     EXPECT_EQ(registry.RegisterNumaPayload(kRegistryTestModuleCode, payloadA, nullptr), UBSE_SCHED_EXT_OK);
+    registry.EndModuleInit();
+    registry.BeginModuleInit(kRegistryOtherModuleCode);
     EXPECT_EQ(registry.RegisterNumaPayload(kRegistryOtherModuleCode, payloadB, nullptr), UBSE_SCHED_EXT_OK);
+    registry.EndModuleInit();
+    registry.BeginModuleInit(kRegistryTestModuleCode);
 
     UbseSchedExtLenderNumaInput input{};
     auto metrics = registry.QueryNumaMetrics(input);

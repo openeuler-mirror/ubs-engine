@@ -163,6 +163,11 @@ UbseResult SchedulerImpl::ScheduleBorrow(const SchedulerRequest& request,
 {
     UBSE_LOG_INFO << "Schedule borrow request begin, name=" << request.name_
                   << ", requestNodeId=" << request.requestNodeId_;
+    // 防御: Build* 校验失败返回的空请求不得进入调度, 空 filter 链会无条件放行所有候选节点
+    if (request.filterNames_.empty()) {
+        UBSE_LOG_ERROR << "borrow request filter chain is empty, reject";
+        return UBSE_SCHEDULER_ERROR_INVAL;
+    }
     // 请求侧 opt-in 校验: 扩展名既非内置也非插件注册时 fail-fast,
     // 避免"拼错/插件未加载却静默按默认链执行"的隐性降级
     for (const auto& name : request.filterNames_) {

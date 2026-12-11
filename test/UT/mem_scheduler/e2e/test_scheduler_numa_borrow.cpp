@@ -1052,6 +1052,7 @@ TEST_F(TestSchedulerEndToEnd, NumaBorrowWithoutNumaScorePicksFreestNuma)
 TEST_F(TestSchedulerEndToEnd, NumaBorrowWithNumaScorePenalizesNuma0)
 {
     auto& registry = SchedExtRegistry::GetInstance();
+    ScopedExtModuleInit initWindow(kExtNumaScoreModuleCode);
     ASSERT_EQ(registry.RegisterNumaScore(kExtNumaScoreModuleCode, kExtNumaScoreName, 1.0, TestNumaScorePenalizeNuma0,
                                          nullptr),
               UBSE_SCHED_EXT_OK);
@@ -1167,6 +1168,7 @@ TEST_F(TestSchedulerEndToEnd, ExtScoreReadsRequestParams)
 {
     CapturedRequestParams captured;
     auto& registry = SchedExtRegistry::GetInstance();
+    ScopedExtModuleInit initWindow(kExtParamModuleCode);
     ASSERT_EQ(
         registry.RegisterScore(kExtParamModuleCode, kExtParamScoreName, 1.0, TestScoreReadsRequestParams, &captured),
         UBSE_SCHED_EXT_OK);
@@ -1278,6 +1280,7 @@ void TestInjectNumaGap(std::unordered_map<std::string, UbseNodeInfo>& nodeMap, c
 // 注册 process_mem 同名的 socket 压力评分 + NUMA 压力评分(同公式副本)
 void RegisterProcessMemStyleScores(SchedExtRegistry& registry)
 {
+    ScopedExtModuleInit initWindow(kPressureModuleCode);
     ASSERT_EQ(registry.RegisterScore(kPressureModuleCode, kProcessMemPressureScoreName, 1.0,
                                      TestProcessMemStyleSocketPressureScore, nullptr),
               UBSE_SCHED_EXT_OK);
@@ -1317,6 +1320,7 @@ void RegisterProcessMemStyleScores(SchedExtRegistry& registry)
 TEST_F(TestSchedulerEndToEnd, ProcessMemStyleNumaScoreAvoidsPressuredNuma)
 {
     auto& registry = SchedExtRegistry::GetInstance();
+    ScopedExtModuleInit initWindow(kPressureModuleCode);
     ASSERT_EQ(registry.RegisterNumaScore(kPressureModuleCode, kProcessMemNumaScoreName, 1.0,
                                          TestProcessMemStyleNumaScore, nullptr),
               UBSE_SCHED_EXT_OK);

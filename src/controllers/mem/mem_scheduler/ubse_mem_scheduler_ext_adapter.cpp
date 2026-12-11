@@ -21,6 +21,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -44,9 +45,17 @@ struct RequestViewStorage {
     std::vector<UbseSchedExtParam> params;
 };
 
-// 扁平编码分隔符: 结构体字段以 '\t' 分隔, 多条记录以 '\n' 分隔(节点ID不含这两个字符)
+// 扁平编码分隔符: 结构体字段以 '\t' 分隔, 多条记录以 '\n' 分隔。
+// 分隔符一旦出现在 ID(来自跨节点 RPC, 未经字符集校验)中, 插件侧按分隔符切分就会产生
+// 记录数/字段数错位歧义, 必须在编码前 fail-closed 拒绝, 而不是让插件去猜
 constexpr char kFieldSep = '\t';
 constexpr char kRecordSep = '\n';
+
+// 返回 true 表示 value 含结构分隔符, 不能安全拼入扁平编码
+bool HasDelimiter(const std::string& value)
+{
+    return value.find(kFieldSep) != std::string::npos || value.find(kRecordSep) != std::string::npos;
+}
 
 std::string EncodeUint32Field(uint32_t value, uint32_t invalid)
 {
@@ -58,26 +67,34 @@ std::string EncodeIntField(int value, int invalid)
     return value == invalid ? "" : std::to_string(value);
 }
 
-std::string JoinStrings(const std::vector<std::string>& values)
+// 返回 false 表示 values 含无法安全编码的元素, 调用方应拒绝该调度请求
+bool JoinStrings(const std::vector<std::string>& values, std::string& joined)
 {
-    std::string joined;
     for (size_t i = 0; i < values.size(); ++i) {
+        if (HasDelimiter(values[i])) {
+            UBSE_LOG_ERROR << "ext param element contains '\\t' or '\\n', refuse to build ext view";
+            return false;
+        }
         if (i > 0) {
             joined += kRecordSep;
         }
         joined += values[i];
     }
-    return joined;
+    return true;
 }
 
-std::string EncodeLenderInfos(const std::vector<adapter_plugins::mmi::UbseMemLenderInfo>& infos)
+// 返回 false 表示含无法安全编码的 ID, 调用方应拒绝该调度请求
+bool EncodeLenderInfos(const std::vector<adapter_plugins::mmi::UbseMemLenderInfo>& infos, std::string& encoded)
 {
-    std::string encoded;
     for (size_t i = 0; i < infos.size(); ++i) {
         if (i > 0) {
             encoded += kRecordSep;
         }
         const auto& info = infos[i];
+        if (HasDelimiter(info.nodeId)) {
+            UBSE_LOG_ERROR << "lenderInfo nodeId contains '\\t' or '\\n', refuse to build ext view";
+            return false;
+        }
         encoded += info.nodeId;
         encoded += kFieldSep;
         encoded += EncodeUint32Field(info.socketId, UINT32_MAX);
@@ -88,17 +105,22 @@ std::string EncodeLenderInfos(const std::vector<adapter_plugins::mmi::UbseMemLen
         encoded += kFieldSep;
         encoded += std::to_string(info.lender_size);
     }
-    return encoded;
+    return true;
 }
 
-std::string EncodeLinkInfo(const adapter_plugins::mmi::UbseMemLenderLinkInfo& info)
+// 返回 false 表示含无法安全编码的 ID, 调用方应拒绝该调度请求
+bool EncodeLinkInfo(const adapter_plugins::mmi::UbseMemLenderLinkInfo& info, std::string& encoded)
 {
-    std::string encoded = info.lenderNode;
+    if (HasDelimiter(info.lenderNode)) {
+        UBSE_LOG_ERROR << "linkInfo lenderNode contains '\\t' or '\\n', refuse to build ext view";
+        return false;
+    }
+    encoded = info.lenderNode;
     encoded += kFieldSep;
     encoded += EncodeIntField(info.lenderSocketId, adapter_plugins::mmi::INVALID_SOCKET_ID);
     encoded += kFieldSep;
     encoded += EncodeIntField(info.lenderPort, adapter_plugins::mmi::INVALID_PORT_ID);
-    return encoded;
+    return true;
 }
 
 // 一条待落盘参数(按键升序排好后统一入池, 保证回调视角顺序确定)
@@ -108,7 +130,8 @@ struct ParamEntry {
     std::string value;
 };
 
-void ProjectRequestParams(const SchedulerRequest& request, RequestViewStorage& storage)
+// 返回 false 表示请求含无法安全扁平编码的 ID(含 '\t'/'\\n' 分隔符), 调用方应拒绝该调度请求
+bool ProjectRequestParams(const SchedulerRequest& request, RequestViewStorage& storage)
 {
     std::vector<ParamEntry> entries;
     for (const auto& [key, value] : request.params_) {
@@ -125,11 +148,23 @@ void ProjectRequestParams(const SchedulerRequest& request, RequestViewStorage& s
         } else if (const auto* v = std::any_cast<std::string>(&value)) {
             entries.push_back({key, UBSE_SCHED_EXT_PARAM_STR, *v});
         } else if (const auto* v = std::any_cast<std::vector<std::string>>(&value)) {
-            entries.push_back({key, UBSE_SCHED_EXT_PARAM_STR_LIST, JoinStrings(*v)});
+            std::string joined;
+            if (!JoinStrings(*v, joined)) {
+                return false;
+            }
+            entries.push_back({key, UBSE_SCHED_EXT_PARAM_STR_LIST, std::move(joined)});
         } else if (const auto* v = std::any_cast<std::vector<adapter_plugins::mmi::UbseMemLenderInfo>>(&value)) {
-            entries.push_back({key, UBSE_SCHED_EXT_PARAM_LENDER_INFO_LIST, EncodeLenderInfos(*v)});
+            std::string encoded;
+            if (!EncodeLenderInfos(*v, encoded)) {
+                return false;
+            }
+            entries.push_back({key, UBSE_SCHED_EXT_PARAM_LENDER_INFO_LIST, std::move(encoded)});
         } else if (const auto* v = std::any_cast<adapter_plugins::mmi::UbseMemLenderLinkInfo>(&value)) {
-            entries.push_back({key, UBSE_SCHED_EXT_PARAM_LINK_INFO, EncodeLinkInfo(*v)});
+            std::string encoded;
+            if (!EncodeLinkInfo(*v, encoded)) {
+                return false;
+            }
+            entries.push_back({key, UBSE_SCHED_EXT_PARAM_LINK_INFO, std::move(encoded)});
         } else if (const auto* v = std::any_cast<adapter_plugins::mmi::UbseShmRegionDesc>(&value)) {
             // shmRegion 仅暴露共享域节点数摘要, 节点明细不进视图
             entries.push_back({key, UBSE_SCHED_EXT_PARAM_UINT64, std::to_string(v->nodeNum)});
@@ -139,7 +174,11 @@ void ProjectRequestParams(const SchedulerRequest& request, RequestViewStorage& s
     }
     // 合成键: 非 params_ 成员, 但属决策相关请求信息
     if (!request.provideNodes_.empty()) {
-        entries.push_back({"candidateNodeList", UBSE_SCHED_EXT_PARAM_STR_LIST, JoinStrings(request.provideNodes_)});
+        std::string joined;
+        if (!JoinStrings(request.provideNodes_, joined)) {
+            return false;
+        }
+        entries.push_back({"candidateNodeList", UBSE_SCHED_EXT_PARAM_STR_LIST, std::move(joined)});
     }
     if (request.checkMode_) {
         entries.push_back({"checkMode", UBSE_SCHED_EXT_PARAM_BOOL, "1"});
@@ -153,11 +192,14 @@ void ProjectRequestParams(const SchedulerRequest& request, RequestViewStorage& s
         const std::string& valRef = storage.strings.back();
         storage.params.push_back({keyRef.c_str(), entry.type, valRef.c_str(), valRef.size()});
     }
+    return true;
 }
 
-UbseSchedExtRequestView MakeRequestView(const SchedulerRequest& request, RequestViewStorage& storage)
+std::optional<UbseSchedExtRequestView> MakeRequestView(const SchedulerRequest& request, RequestViewStorage& storage)
 {
-    ProjectRequestParams(request, storage);
+    if (!ProjectRequestParams(request, storage)) {
+        return std::nullopt;
+    }
     UbseSchedExtRequestView view{};
     view.requestMode = (request.requestMode_ == RequestMode::SHARE) ? 1 : 0;
     view.requestNodeId = request.requestNodeId_.c_str();
@@ -302,7 +344,12 @@ public:
             return UBSE_OK;
         }
         RequestViewStorage requestStorage;
-        const auto requestView = MakeRequestView(request, requestStorage);
+        auto requestViewOpt = MakeRequestView(request, requestStorage);
+        if (!requestViewOpt.has_value()) {
+            RecordError("ext filter '" + name_ + "' request view build failed (ID contains delimiter)");
+            return UBSE_SCHEDULER_ERROR_INVAL;
+        }
+        const auto& requestView = *requestViewOpt;
         for (auto& node : nodes) {
             std::vector<SocketInfo> kept;
             kept.reserve(node.socketInfos.size());
@@ -360,7 +407,12 @@ public:
             return UBSE_OK;
         }
         RequestViewStorage requestStorage;
-        const auto requestView = MakeRequestView(request, requestStorage);
+        auto requestViewOpt = MakeRequestView(request, requestStorage);
+        if (!requestViewOpt.has_value()) {
+            RecordError("ext score '" + name_ + "' request view build failed (ID contains delimiter)");
+            return UBSE_ERROR;
+        }
+        const auto& requestView = *requestViewOpt;
         size_t idx = 0;
         for (const auto& node : nodes) {
             for (const auto& socket : node.socketInfos) {
@@ -479,7 +531,12 @@ ExtNumaSortResult SortNumasByExtScore(const SchedulerNodeManager& nodeInfo, cons
         return ExtNumaSortResult::kNone;
     }
     RequestViewStorage requestStorage;
-    const auto requestView = MakeRequestView(request, requestStorage);
+    auto requestViewOpt = MakeRequestView(request, requestStorage);
+    if (!requestViewOpt.has_value()) {
+        UBSE_LOG_ERROR << "ext numa score request view build failed (ID contains delimiter), nodeId=" << nodeId;
+        return ExtNumaSortResult::kError;
+    }
+    const auto& requestView = *requestViewOpt;
     // numaId -> 加权总代价; 未评分的 NUMA 视为代价无穷大排最后
     std::unordered_map<uint32_t, double> totalCost;
     // 同名评分器只执行一次, 避免重复累加 defaultWeight 导致权重翻倍

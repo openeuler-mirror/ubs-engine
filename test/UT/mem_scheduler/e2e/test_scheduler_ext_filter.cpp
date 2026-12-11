@@ -96,6 +96,7 @@ int TestFilterThrows(void* /*ctx*/, const UbseSchedExtRequestView* /*request*/,
 TEST_F(TestSchedulerEndToEnd, ExtFilterRejectsAllCandidates)
 {
     auto& registry = SchedExtRegistry::GetInstance();
+    ScopedExtModuleInit initWindow(kExtFilterModuleCode);
     ASSERT_EQ(registry.RegisterFilter(kExtFilterModuleCode, kExtFilterName, TestFilterRejectNode2, nullptr),
               UBSE_SCHED_EXT_OK);
 
@@ -126,6 +127,7 @@ TEST_F(TestSchedulerEndToEnd, ExtFilterRejectsAllCandidates)
 TEST_F(TestSchedulerEndToEnd, ExtFilterKeepAllStillSchedules)
 {
     auto& registry = SchedExtRegistry::GetInstance();
+    ScopedExtModuleInit initWindow(kExtFilterModuleCode);
     ASSERT_EQ(registry.RegisterFilter(kExtFilterModuleCode, "TestFilterKeepAll", TestFilterKeepAll, nullptr),
               UBSE_SCHED_EXT_OK);
 
@@ -155,6 +157,7 @@ TEST_F(TestSchedulerEndToEnd, ExtFilterKeepAllStillSchedules)
 TEST_F(TestSchedulerEndToEnd, ExtFilterExceptionIsolated)
 {
     auto& registry = SchedExtRegistry::GetInstance();
+    ScopedExtModuleInit initWindow(kExtFilterModuleCode);
     ASSERT_EQ(registry.RegisterFilter(kExtFilterModuleCode, "TestFilterThrows", TestFilterThrows, nullptr),
               UBSE_SCHED_EXT_OK);
 

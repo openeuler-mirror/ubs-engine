@@ -30,10 +30,32 @@ SchedExtRegistry& SchedExtRegistry::GetInstance()
     return instance;
 }
 
+void SchedExtRegistry::BeginModuleInit(uint16_t moduleCode)
+{
+    // 插件加载是单线程串行路径, 直接覆盖即可; 窗口关闭前不会并发开启第二个窗口
+    initingModule_.store(moduleCode, std::memory_order_release);
+}
+
+void SchedExtRegistry::EndModuleInit()
+{
+    initingModule_.store(kNoModuleInit, std::memory_order_release);
+}
+
+bool SchedExtRegistry::IsInOwnInitWindow(uint16_t moduleCode) const
+{
+    const uint16_t owner = initingModule_.load(std::memory_order_acquire);
+    if (owner != moduleCode) {
+        UBSE_LOG_WARN << "[sched_ext] register rejected, moduleCode=" << moduleCode
+                      << " is not the module currently being initialized(owner=" << owner << ")";
+        return false;
+    }
+    return true;
+}
+
 uint32_t SchedExtRegistry::RegisterFilter(uint16_t moduleCode, const std::string& name, UbseSchedExtFilterFn fn,
                                           void* ctx)
 {
-    if (name.empty() || name.size() >= UBSE_SCHED_EXT_NAME_MAX || fn == nullptr) {
+    if (name.empty() || name.size() >= UBSE_SCHED_EXT_NAME_MAX || fn == nullptr || !IsInOwnInitWindow(moduleCode)) {
         return UBSE_SCHED_EXT_INVALID_ARG;
     }
     std::unique_lock<std::shared_mutex> lock(mutex_);
@@ -59,7 +81,8 @@ uint32_t SchedExtRegistry::RegisterFilter(uint16_t moduleCode, const std::string
 uint32_t SchedExtRegistry::RegisterScore(uint16_t moduleCode, const std::string& name, double defaultWeight,
                                          UbseSchedExtScoreFn fn, void* ctx)
 {
-    if (name.empty() || name.size() >= UBSE_SCHED_EXT_NAME_MAX || fn == nullptr || !std::isfinite(defaultWeight)) {
+    if (name.empty() || name.size() >= UBSE_SCHED_EXT_NAME_MAX || fn == nullptr || !std::isfinite(defaultWeight) ||
+        !IsInOwnInitWindow(moduleCode)) {
         return UBSE_SCHED_EXT_INVALID_ARG;
     }
     std::unique_lock<std::shared_mutex> lock(mutex_);
@@ -87,7 +110,8 @@ uint32_t SchedExtRegistry::RegisterScore(uint16_t moduleCode, const std::string&
 uint32_t SchedExtRegistry::RegisterNumaScore(uint16_t moduleCode, const std::string& name, double defaultWeight,
                                              UbseSchedExtNumaScoreFn fn, void* ctx)
 {
-    if (name.empty() || name.size() >= UBSE_SCHED_EXT_NAME_MAX || fn == nullptr || !std::isfinite(defaultWeight)) {
+    if (name.empty() || name.size() >= UBSE_SCHED_EXT_NAME_MAX || fn == nullptr || !std::isfinite(defaultWeight) ||
+        !IsInOwnInitWindow(moduleCode)) {
         return UBSE_SCHED_EXT_INVALID_ARG;
     }
     std::unique_lock<std::shared_mutex> lock(mutex_);
@@ -114,7 +138,7 @@ uint32_t SchedExtRegistry::RegisterNumaScore(uint16_t moduleCode, const std::str
 
 uint32_t SchedExtRegistry::RegisterNumaPayload(uint16_t moduleCode, UbseSchedExtNumaPayloadFn fn, void* ctx)
 {
-    if (moduleCode == 0 || fn == nullptr) {
+    if (moduleCode == 0 || fn == nullptr || !IsInOwnInitWindow(moduleCode)) {
         return UBSE_SCHED_EXT_INVALID_ARG;
     }
     std::unique_lock<std::shared_mutex> lock(mutex_);

@@ -137,6 +137,9 @@ UbseResult UbsePluginManager::InitProcessPlugin(const std::string& pluginName, c
         return UBSE_ERROR;
     }
 
+    // 开启插件注册窗口: 窗口内 SchedExtRegistry 只接受与 moduleCode 一致的注册, 杜绝插件伪造
+    // moduleCode 导致 dlclose 后注册表残留悬垂回调; ModuleInitGuard 保证 initFunc 抛异常也能关窗
+    sched_ext::ModuleInitGuard initGuard(moduleCode);
     if (const uint32_t ret = initFunc(moduleCode); ret != UBSE_OK) {
         UBSE_LOG_WARN << static_cast<int>(processMode) << " plugin " << funcName << " exec failed,"
                       << FormatRetCode(ret) << ", related plugin name: " << pluginName;

@@ -630,6 +630,8 @@ TEST_F(TestNodeControllerCollector, CollectNumaExtMetricsStoresPayload)
     constexpr uint16_t kCollectMetricTestModuleCode = 0x7E01;
     auto& registry = ubse::sched_ext::SchedExtRegistry::GetInstance();
     registry.UnregisterAll(kCollectMetricTestModuleCode);
+    // SchedExtRegistry 只接受插件初始化窗口内与 moduleCode 一致的注册, 测试直接注册需先开窗
+    registry.BeginModuleInit(kCollectMetricTestModuleCode);
 
     auto fakeProvider = [](void* /*ctx*/, const UbseSchedExtLenderNumaInput* /*numa*/, char* buf,
                            size_t bufLen) -> uint32_t {
@@ -642,6 +644,7 @@ TEST_F(TestNodeControllerCollector, CollectNumaExtMetricsStoresPayload)
         return 3;
     };
     ASSERT_EQ(registry.RegisterNumaPayload(kCollectMetricTestModuleCode, fakeProvider, nullptr), UBSE_SCHED_EXT_OK);
+    registry.EndModuleInit();
 
     UbseNodeInfo nodeInfo{};
     nodeInfo.nodeId = "1";
@@ -680,12 +683,14 @@ TEST_F(TestNodeControllerCollector, CollectNumaExtMetricsSkipsEmptyPayload)
     constexpr uint16_t kCollectMetricTestModuleCode = 0x7E02;
     auto& registry = ubse::sched_ext::SchedExtRegistry::GetInstance();
     registry.UnregisterAll(kCollectMetricTestModuleCode);
+    registry.BeginModuleInit(kCollectMetricTestModuleCode);
 
     auto emptyProvider = [](void* /*ctx*/, const UbseSchedExtLenderNumaInput* /*numa*/, char* /*buf*/,
                             size_t /*bufLen*/) -> uint32_t {
         return 0;
     };
     ASSERT_EQ(registry.RegisterNumaPayload(kCollectMetricTestModuleCode, emptyProvider, nullptr), UBSE_SCHED_EXT_OK);
+    registry.EndModuleInit();
 
     UbseNodeInfo nodeInfo{};
     nodeInfo.nodeId = "1";

@@ -76,6 +76,13 @@ class SchedExtRegistry {
 public:
     static SchedExtRegistry& GetInstance();
 
+    // 插件注册窗口所有权: 插件管理器在调用插件 UbsePluginInit(moduleCode) 前开启、返回后关闭,
+    // 窗口内只接受与入参 moduleCode 一致的注册, 插件伪造 moduleCode 即被拒, 保证 dlclose 前
+    // UnregisterAll(moduleCode) 必然覆盖该插件全部回调, 不会残留指向已卸载 so 的函数指针
+    static constexpr uint16_t kNoModuleInit = 0xFFFF;
+    void BeginModuleInit(uint16_t moduleCode);
+    void EndModuleInit();
+
     uint32_t RegisterFilter(uint16_t moduleCode, const std::string& name, UbseSchedExtFilterFn fn, void* ctx);
     uint32_t RegisterScore(uint16_t moduleCode, const std::string& name, double defaultWeight, UbseSchedExtScoreFn fn,
                            void* ctx);
@@ -99,6 +106,9 @@ public:
 private:
     SchedExtRegistry() = default;
 
+    bool IsInOwnInitWindow(uint16_t moduleCode) const;
+
+    std::atomic<uint16_t> initingModule_{kNoModuleInit};
     mutable std::shared_mutex mutex_;
     std::unordered_map<std::string, std::shared_ptr<ExtFilterEntry>> filters_;
     std::unordered_map<std::string, std::shared_ptr<ExtScoreEntry>> scores_;
@@ -107,6 +117,19 @@ private:
     std::unordered_set<std::string> reservedFilterNames_;
     std::unordered_set<std::string> reservedScoreNames_;
     std::unordered_set<std::string> reservedNumaScoreNames_;
+};
+
+// 注册窗口 RAII: 构造时开启 moduleCode 注册窗口, 析构时关闭, 保证 initFunc 抛异常也能关窗
+class ModuleInitGuard {
+public:
+    explicit ModuleInitGuard(uint16_t moduleCode)
+    {
+        SchedExtRegistry::GetInstance().BeginModuleInit(moduleCode);
+    }
+    ~ModuleInitGuard()
+    {
+        SchedExtRegistry::GetInstance().EndModuleInit();
+    }
 };
 
 } // namespace ubse::sched_ext
