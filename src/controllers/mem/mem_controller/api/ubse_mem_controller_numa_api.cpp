@@ -1074,7 +1074,7 @@ static uint32_t HandleImportDestroyedSuccess(UbseMemOperationResp& resp, const s
     EraseNumaImport(importObj);
     SchedulerImpl::GetInstance().MemoryObjChangeHandler(importObj);
 
-    if (auto waitResult = WaitInitLedgerSuccess(exportNodeId); waitResult != UBSE_OK) {
+    if (auto waitResult = WaitInitLedgerSuccess(exportNodeId, true); waitResult != UBSE_OK) {
         BorrowFailedAdvice(
             {MemFault::RETURN_EXPORT_IN_MAINTENANCE, name, MemType::NUMA, 0, exportNodeId, importNodeId, importNodeId});
         BuildOperationRespWhenFail(resp, name, importObj.returnReq.requestNodeId, "exportNode is not working.",

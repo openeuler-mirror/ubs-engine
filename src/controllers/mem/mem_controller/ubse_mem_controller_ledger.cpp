@@ -714,7 +714,6 @@ UbseResult LedgerHandler(const ubse::nodeController::UbseNodeInfo& node)
         UbseInitLedgerState::GetInstance().SetInitLedgerDone(node.nodeId, false);
     } else if (node.clusterState == UbseNodeClusterState::UBSE_NODE_WORKING) {
         UbseInitLedgerState::GetInstance().SetInitLedgerDone(node.nodeId, true);
-        UbseInitLedgerState::GetInstance().SetFaultNode(node.nodeId, false);
     }
     TryStartMigrationRecovery();
 

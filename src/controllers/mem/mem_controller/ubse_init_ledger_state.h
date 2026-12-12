@@ -46,7 +46,7 @@ public:
 
     /**
      * 更新节点初始对账完成状态。
-     * done=true: 将 nodeId 加入 set，表示初始对账已完成，释放锁后 notify_all 唤醒等待线程
+     * done=true: 标记对账完成，同时清除故障标记，释放锁后唤醒等待线程
      * done=false: 将 nodeId 从 set 移除，表示初始对账未完成（INIT/重入等场景）
      */
     void SetInitLedgerDone(const std::string& nodeId, bool done);
@@ -60,18 +60,14 @@ public:
     // 返回当前已完成初始对账的节点列表快照（锁内拷贝）。
     std::vector<std::string> GetInitLedgerDoneNodes();
 
+    // 标记故障时清除对账完成记录并唤醒等待线程。解除故障不会自动完成对账。
     void SetFaultNode(const std::string& nodeId, bool faulted);
 
     std::vector<std::string> GetFaultNodes();
 
     /**
-     * 等待节点完成初始对账
-     * 若 predicate(initLedgerDoneSet_.count(nodeId) > 0) 入口为 true，立即返回 true
-     * 若为 false，通过 condition_variable 睡眠等待，状态变更为 WORKING 时被唤醒重新检查
-     * 超时后 predicate 仍为 false 则返回 false
-     * @param nodeId    待等待的节点ID
-     * @param timeoutMs 最大等待时间（毫秒）
-     * @return true=初始对账已完成，false=超时未完成
+     * 等待节点完成初始对账或发生故障，最长等待 timeoutMs 毫秒。
+     * @return 对账完成返回 true，节点故障或等待超时返回 false。
      */
     bool WaitInitLedgerDone(const std::string& nodeId, uint32_t timeoutMs);
 
