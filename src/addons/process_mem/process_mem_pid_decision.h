@@ -33,11 +33,6 @@
 
 namespace process_mem::decision {
 
-// 注册到调度器的自定义压力评分器, 借用请求需在 extraScoreNames 中显式声明
-inline constexpr char kProcessMemPressureScoreName[] = "ProcessMemPressureScore";
-// 注册到调度器的自定义 NUMA 压力评分器, 影响已选 socket 内 NUMA 选择顺序, 需在 extraNumaScoreNames 中显式声明
-inline constexpr char kProcessMemNumaScoreName[] = "ProcessMemNumaScore";
-
 enum class ReturnScene : uint8_t
 {
     PASSIVE,
@@ -144,11 +139,6 @@ public:
 
     uint32_t Init();
     void UnInit();
-
-    uint64_t GetPressingThresholdBytes() const
-    {
-        return freeMemoryThresholdBytes_;
-    }
 
     uint32_t HandleReturnRequest(const std::vector<def::ReturnRequestItem>& items);
 

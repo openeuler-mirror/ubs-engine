@@ -29,22 +29,6 @@ namespace ubse::mem::scheduler {
 
 #define MODULE_LOG_NAME "ubse_mem_scheduler"
 
-// 插件回调在 SchedulerImpl::lock_ 持有期间同步执行(非递归锁), 回调内再次进入调度器会自死锁。
-// 线程局部标记在调度入口置位, 重入时返回错误码而不是死锁。
-extern thread_local bool g_inSchedulerCallback;
-
-class SchedulerCallbackGuard {
-public:
-    SchedulerCallbackGuard()
-    {
-        g_inSchedulerCallback = true;
-    }
-    ~SchedulerCallbackGuard()
-    {
-        g_inSchedulerCallback = false;
-    }
-};
-
 class SchedulerImpl : public Noncopyable {
 public:
     /* *
@@ -97,12 +81,6 @@ public:
     template <typename MemObj>
     UbseResult MemoryObjChangeHandler(MemObj& memObj)
     {
-        if (g_inSchedulerCallback) {
-            UBSE_LOG_ERROR << "reentrant scheduler call detected, name=" << memObj.req.name
-                           << ", skip to avoid self-deadlock";
-            return UBSE_SCHEDULER_ERROR_REENTRANT;
-        }
-        SchedulerCallbackGuard cbGuard;
         std::unique_lock<std::mutex> guard(lock_);
         if (memObj.status.state == adapter_plugins::mmi::UBSE_MEM_SCHEDULING) {
             auto request = SchedulerRequest::BuildRequest(memObj, nodeInfo_.get());

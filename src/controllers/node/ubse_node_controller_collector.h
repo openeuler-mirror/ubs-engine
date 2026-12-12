@@ -50,15 +50,6 @@ UbseResult CollectIpList(UbseNodeInfo& ubseNodeInfo);
 UbseResult CollectNumaInfo(UbseNodeInfo& ubseNodeInfo, const std::string& nodeId);
 
 /**
- * 采集节点NUMA插件扩展指标，逐 NUMA 回调已注册的提供者，核心仅透传不解释
- * 依赖 CollectNumaInfo 已填充 numaInfos
- * @param ubseNodeInfo [in,out] 节点对象
- * @param nodeId [in] 当前节点id
- * @return
- */
-UbseResult CollectNumaExtMetrics(UbseNodeInfo& ubseNodeInfo, const std::string& nodeId);
-
-/**
  * 采集节点cpu信息，依赖LCNE模块，根据节点id从LCNE模块过滤
  * @param ubseNodeInfo [in,out] 节点对象
  * @param nodeId [in] 当前节点id
