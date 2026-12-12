@@ -274,7 +274,7 @@ bool CheckShareReturnPermission(const UbseUdsInfo& memUds, const UbseUdsInfo& re
 bool CheckShareDetachPermission(const UbseUdsInfo& memUds, const UbseUdsInfo& reqUds,
                                 const std::string& realRequestNodeId, const std::string& importNodeId);
 
-uint32_t WaitInitLedgerSuccess(const std::string& importNode);
+uint32_t WaitInitLedgerSuccess(const std::string& nodeId, bool isUnexport = false);
 
 template <class ObjType>
 bool HasAgentAlreadyReported(const std::string& name, const std::string& exeNodeId, bool ObjType::*reportedFlagField)

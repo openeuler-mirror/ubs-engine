@@ -181,6 +181,23 @@ TEST_F(TestUbseMemControllerNumaApi, ValidSocketAndNumaIdParamsSkipsUnsetNumaLen
     EXPECT_TRUE(ret);
 }
 
+TEST_F(TestUbseMemControllerNumaApi, PreBmcExporterReturnsUnimportSuccessWithoutSendingUnexport)
+{
+    UbseMemOperationResp resp{};
+    UbseMemNumaBorrowImportObj obj{};
+    obj.req.name = "pre-bmc-return";
+    obj.req.importNodeId = "1";
+    ubse::nodeController::UbseNodeInfo exporter{};
+    exporter.nodeId = "2";
+    exporter.clusterState = ubse::nodeController::UbseNodeClusterState::UBSE_NODE_PRE_BMC;
+    MOCKER_CPP(&UbseNodeController::GetNodeById).stubs().will(returnValue(exporter));
+    MOCKER_CPP(BuildOperationRespWhenFail).stubs().will(returnValue(UBSE_OK));
+    MOCKER_CPP(SendNumaExportObj).expects(never());
+
+    EXPECT_EQ(HandleImportDestroyedSuccess(resp, exporter.nodeId, obj.req.name, obj.req.importNodeId, obj),
+              UBSE_ERR_UNIMPORT_SUCCESS);
+}
+
 TEST_F(TestUbseMemControllerNumaApi, DealSendNumaUnExportObjFailed)
 {
     UbseMemOperationResp resp;

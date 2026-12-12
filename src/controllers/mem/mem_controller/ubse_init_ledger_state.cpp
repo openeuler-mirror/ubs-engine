@@ -23,6 +23,7 @@ void UbseInitLedgerState::SetInitLedgerDone(const std::string& nodeId, bool done
         std::lock_guard<std::mutex> lock(mutex_);
         if (done) {
             initLedgerDoneSet_.insert(nodeId);
+            faultExcludeSet_.erase(nodeId);
         } else {
             initLedgerDoneSet_.erase(nodeId);
         }
@@ -46,11 +47,17 @@ std::vector<std::string> UbseInitLedgerState::GetInitLedgerDoneNodes()
 
 void UbseInitLedgerState::SetFaultNode(const std::string& nodeId, bool faulted)
 {
-    std::lock_guard<std::mutex> lock(mutex_);
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (faulted) {
+            faultExcludeSet_.insert(nodeId);
+            initLedgerDoneSet_.erase(nodeId);
+        } else {
+            faultExcludeSet_.erase(nodeId);
+        }
+    }
     if (faulted) {
-        faultExcludeSet_.insert(nodeId);
-    } else {
-        faultExcludeSet_.erase(nodeId);
+        cv_.notify_all();
     }
 }
 
@@ -63,8 +70,10 @@ std::vector<std::string> UbseInitLedgerState::GetFaultNodes()
 bool UbseInitLedgerState::WaitInitLedgerDone(const std::string& nodeId, uint32_t timeoutMs)
 {
     std::unique_lock<std::mutex> lock(mutex_);
-    return cv_.wait_for(lock, std::chrono::milliseconds(timeoutMs),
-                        [this, &nodeId]() { return initLedgerDoneSet_.find(nodeId) != initLedgerDoneSet_.end(); });
+    cv_.wait_for(lock, std::chrono::milliseconds(timeoutMs), [this, &nodeId]() {
+        return initLedgerDoneSet_.count(nodeId) > 0 || faultExcludeSet_.count(nodeId) > 0;
+    });
+    return initLedgerDoneSet_.count(nodeId) > 0 && faultExcludeSet_.count(nodeId) == 0;
 }
 
 void UbseInitLedgerState::ResetMigrationRecovery(bool leader)

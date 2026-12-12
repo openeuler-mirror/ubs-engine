@@ -17,6 +17,7 @@
 
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
+#include "ubse_logger.h"
 #include "ubse_math_util.h"
 #include "ubse_str_util.h"
 
@@ -381,8 +382,8 @@ UbseResult SchedulerNodeManager::UpdateAllNumaMemInfo(const std::unordered_map<N
         }
         auto nodeData = nodeMap_.find(nodeId);
         if (nodeData == nodeMap_.end()) {
-            UBSE_LOG_ERROR << "Failed to find node info for nodeId=" << nodeInfo.nodeId;
-            return UBSE_ERROR;
+            UBSE_LOG_WARN << "Failed to find node info for nodeId=" << nodeInfo.nodeId;
+            continue;
         }
         for (const auto& [location, numaInfo] : nodeInfo.numaInfos) {
             auto numaData = nodeData->second->GetNumaInfo(numaInfo.socketId, numaInfo.location.numaId);
@@ -409,8 +410,8 @@ UbseResult SchedulerNodeManager::UpdateAllLinkInfo(const std::unordered_map<Node
         }
         auto nodeData = nodeMap_.find(nodeId);
         if (nodeData == nodeMap_.end()) {
-            UBSE_LOG_ERROR << "Failed to find node info for nodeId=" << nodeInfo.nodeId;
-            return UBSE_ERROR;
+            UBSE_LOG_WARN << "Failed to find node info for nodeId=" << nodeInfo.nodeId;
+            continue;
         }
         for (const auto& [_, cpuInfo] : nodeInfo.cpuInfos) {
             auto socketInfo = nodeData->second->GetSocketInfo(cpuInfo.socketId);
