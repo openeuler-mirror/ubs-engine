@@ -85,13 +85,16 @@ UbseResult RegisterUrmaRetryTimer(const std::string& executorName, const std::st
     UBSE_LOG_WARN << "Do task failed, taskName=" << taskName << ", retry later";
     auto ret = ubse::timer::UbseTimerHandlerRegister(
         taskName,
-        [executorName, taskName, task]() {
+        [executorName, taskName, timerInterval, task]() {
             AsyncHandlerGuard innerCntGuard;
             if (context::g_globalStop) {
                 UBSE_LOG_INFO << "Global stop flag is set, skipping timer task";
                 ubse::timer::UbseTimerHandlerUnregister(taskName);
                 return UBSE_OK;
             }
+            // 单次触发语义：触发后先注销周期timer，避免任务执行时间超过重试间隔时重复提交任务；
+            // 任务执行失败后由下方重新注册，保证上一次重试完成后才调度下一次
+            ubse::timer::UbseTimerHandlerUnregister(taskName);
             auto taskExecutor = context::UbseContext::GetInstance().GetModule<UbseTaskExecutorModule>();
             if (taskExecutor == nullptr) {
                 UBSE_LOG_ERROR << "Get task executor failed";
@@ -102,7 +105,16 @@ UbseResult RegisterUrmaRetryTimer(const std::string& executorName, const std::st
                 UBSE_LOG_ERROR << "Get task executor for urma failed";
                 return UBSE_ERROR_NULLPTR;
             }
-            urmaExecutor->Execute([taskName, task]() { return DoTaskWithTimerCallback(taskName, task); });
+            urmaExecutor->Execute([executorName, taskName, timerInterval, task]() {
+                auto ret = DoTaskWithTimerCallback(taskName, task);
+                if (ret != UBSE_OK && !context::g_globalStop) {
+                    // 上一次重试执行完成且失败，间隔timerInterval后再执行下一次重试
+                    UBSE_LOG_WARN << "Retry task failed, schedule next retry after " << timerInterval
+                                  << "s, taskName=" << taskName;
+                    return RegisterUrmaRetryTimer(executorName, taskName, timerInterval, task);
+                }
+                return ret;
+            });
             return UBSE_OK;
         },
         timerInterval);
