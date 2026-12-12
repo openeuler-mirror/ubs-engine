@@ -2005,7 +2005,12 @@ UbseResult UbseMemControllerDispatcher::UbseMemNumaDelete(const UbseIpcMessage& 
     }
     // buffer 转结构
     UbseMemReturnReq req{};
-    UbseMemNumaDeleteUnpack(buffer, req);
+    ret = UbseMemNumaDeleteUnpack(buffer, req);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "UbseMemNumaDeleteUnpack failed, " << FormatRetCode(ret)
+                       << ", requestId=" << context.requestId;
+        return ret;
+    }
     req.requestNodeId = localNodeId;
     req.importNodeId = localNodeId;
     SetBaseReqInfo(req, context);

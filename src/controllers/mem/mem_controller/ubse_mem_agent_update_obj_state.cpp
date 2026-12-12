@@ -22,15 +22,16 @@ template <typename ImportObjType>
 common::def::UbseResult CheckAndUpdateImportObjState(const ImportObjType& importObj)
 {
     auto& ledger = debt::UbseMemDebtLedger::GetInstance();
-    auto objPtr = ledger.GetDebtMap<ImportObjType>().GetResource(importObj.req.importNodeId, importObj.req.name);
-    if (!objPtr) {
+    const bool exist = ledger.GetDebtMap<ImportObjType>().UpdateResource(
+        importObj.req.importNodeId, importObj.req.name, [](auto& latest) {
+            if (latest.status.state != adapter_plugins::mmi::UBSE_MEM_EXPORT_RUNNING) {
+                return false;
+            }
+            latest.status.state = adapter_plugins::mmi::UBSE_MEM_IMPORT_DESTROYED;
+            return true;
+        });
+    if (!exist) {
         return UBSE_ERROR;
-    }
-
-    if (objPtr->status.state == adapter_plugins::mmi::UBSE_MEM_EXPORT_RUNNING) {
-        auto copyObj = *objPtr;
-        copyObj.status.state = adapter_plugins::mmi::UBSE_MEM_IMPORT_DESTROYED;
-        ledger.GetDebtMap<ImportObjType>().PutResource(importObj.req.importNodeId, importObj.req.name, copyObj);
     }
     return UBSE_OK;
 }
