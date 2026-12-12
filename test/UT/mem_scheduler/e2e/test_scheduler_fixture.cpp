@@ -16,7 +16,6 @@
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
 #include "ubse_mem_scheduler_impl.h"
-#include "ubse_sched_ext_registry.h"
 
 namespace ubse::mem::scheduler::ut {
 
@@ -31,12 +30,6 @@ void TestSchedulerEndToEnd::SetUp()
 void TestSchedulerEndToEnd::TearDown()
 {
     SchedulerImpl::GetInstance().ClearCache();
-    // 用例中途 ASSERT 失败时清理其插件注册, 避免 SchedExtRegistry 单例泄漏导致级联 NAME_CONFLICT
-    auto& registry = sched_ext::SchedExtRegistry::GetInstance();
-    registry.UnregisterAll(kExtNumaScoreModuleCode);
-    registry.UnregisterAll(kExtParamModuleCode);
-    registry.UnregisterAll(kPressureModuleCode);
-    registry.UnregisterAll(kExtFilterModuleCode);
     GlobalMockObject::verify();
     Test::TearDown();
 }

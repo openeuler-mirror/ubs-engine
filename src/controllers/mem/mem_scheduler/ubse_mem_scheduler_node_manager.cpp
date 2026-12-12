@@ -292,8 +292,6 @@ void SchedulerNodeManager::UpdateNumaMemInfo(const UbseNumaInfo& numaInfo, UbseA
                 break;
         }
         numaPtr->UpdateNumaMemorySize(memTotal, memUsed, memFree);
-        // 插件指标随节点信息上报, 供调度扩展回调按 moduleCode 读取
-        numaPtr->UpdateExtMetrics(numaInfo.extMetrics);
     } catch (const std::exception& e) {
         UBSE_LOG_ERROR << "Overflow/underflow in UpdateNumaMemInfo, nodeId=" << numaInfo.location.nodeId
                        << ", numaId=" << numaInfo.location.numaId << ", error=" << e.what();

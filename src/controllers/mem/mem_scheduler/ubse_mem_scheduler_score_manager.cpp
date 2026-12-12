@@ -14,8 +14,6 @@
 #include <algorithm>
 
 #include "ubse_logger.h"
-#include "ubse_mem_scheduler_ext_adapter.h"
-#include "ubse_sched_ext_registry.h"
 
 #include "scheduler_score/ubse_mem_scheduler_balance_score.h"
 #include "scheduler_score/ubse_mem_scheduler_borrow_bandwidth_score.h"
@@ -49,11 +47,6 @@ UbseResult SchedulerScoreManager::Init()
     RegisterScore(std::make_unique<DivideNumaScore>());
     RegisterScore(std::make_unique<SocketAffinityScore>());
     UBSE_LOG_INFO << "Register scores: " << scoreMap_.size();
-    // 预占内置评分器名, 插件注册同名回调返回 NAME_CONFLICT, 避免"注册成功但被内置名遮蔽"
-    auto& extRegistry = ubse::sched_ext::SchedExtRegistry::GetInstance();
-    for (const auto& [name, score] : scoreMap_) {
-        extRegistry.ReserveScoreName(name);
-    }
     return UBSE_OK;
 }
 
@@ -70,11 +63,7 @@ void SchedulerScoreManager::RegisterScore(std::unique_ptr<SchedulerScore> score)
 SchedulerScore* SchedulerScoreManager::FindScoreByName(const std::string& name) const
 {
     auto it = scoreMap_.find(name);
-    if (it != scoreMap_.end()) {
-        return it->second;
-    }
-    // 内置评分器未命中时回退到插件扩展注册表
-    return FindExtScore(name);
+    return (it != scoreMap_.end()) ? it->second : nullptr;
 }
 
 double SchedulerScoreManager::GetWeightFor(const std::string& name, const ScoreWeights& weights) const
@@ -106,13 +95,7 @@ double SchedulerScoreManager::GetWeightFor(const std::string& name, const ScoreW
     if (name == "SocketAffinityScore") {
         return weights.wAffinity;
     }
-    // 插件扩展评分器使用注册时声明的默认权重
-    return GetExtScoreWeight(name);
-}
-
-bool SchedulerScoreManager::IsBuiltinScore(const std::string& name) const
-{
-    return scoreMap_.find(name) != scoreMap_.end();
+    return 0.0;
 }
 
 UbseResult SchedulerScoreManager::ComputeWeightedScores(const std::vector<NodeInfo>& nodes,

@@ -37,8 +37,6 @@ public:
 
     SchedulerScore* FindScoreByName(const std::string& name) const;
 
-    bool IsBuiltinScore(const std::string& name) const;
-
 private:
     UbseResult ComputeWeightedScores(const std::vector<NodeInfo>& nodes, const SchedulerRequest& request,
                                      std::vector<ScoredNode>& results);

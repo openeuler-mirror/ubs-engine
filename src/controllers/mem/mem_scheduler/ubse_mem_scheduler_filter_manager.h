@@ -45,8 +45,6 @@ public:
 
     SchedulerFilter* FindFilterByName(const std::string& name) const;
 
-    bool IsBuiltinFilter(const std::string& name) const;
-
 private:
     std::unordered_map<std::string, SchedulerFilter*> filterMap_;
     std::vector<std::unique_ptr<SchedulerFilter>> ownedFilters_;

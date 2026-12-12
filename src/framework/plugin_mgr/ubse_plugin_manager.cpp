@@ -20,7 +20,6 @@
 #include "ubse_file_util.h"
 #include "ubse_json_util.h"
 #include "ubse_logger.h"
-#include "ubse_sched_ext_registry.h"
 
 namespace ubse::plugin {
 using namespace ubse::context;
@@ -113,8 +112,6 @@ UbseResult UbsePluginManager::LoadAndInitPlugin(const std::string& pluginName, c
     if (ret != UBSE_OK) {
         UBSE_LOG_WARN << "plugin init failed, related plugin name: " << pluginName;
         if (const auto it = loadedPluginModules_.find(pluginName); it != loadedPluginModules_.end()) {
-            // 初始化可能已注册部分回调, dlclose 前必须先注销, 否则回调指针悬垂
-            sched_ext::SchedExtRegistry::GetInstance().UnregisterAll(moduleCode.value());
             if (it->second != nullptr) {
                 dlclose(it->second);
             }
@@ -137,9 +134,6 @@ UbseResult UbsePluginManager::InitProcessPlugin(const std::string& pluginName, c
         return UBSE_ERROR;
     }
 
-    // 开启插件注册窗口: 窗口内 SchedExtRegistry 只接受与 moduleCode 一致的注册, 杜绝插件伪造
-    // moduleCode 导致 dlclose 后注册表残留悬垂回调; ModuleInitGuard 保证 initFunc 抛异常也能关窗
-    sched_ext::ModuleInitGuard initGuard(moduleCode);
     if (const uint32_t ret = initFunc(moduleCode); ret != UBSE_OK) {
         UBSE_LOG_WARN << static_cast<int>(processMode) << " plugin " << funcName << " exec failed,"
                       << FormatRetCode(ret) << ", related plugin name: " << pluginName;
@@ -174,11 +168,6 @@ UbseResult UbsePluginManager::DeInitializePlugin(const std::string& pluginName)
         return UBSE_PLUGIN_ERROR_CONFIG_NOT_FOUND;
     }
     if (void* handle = it->second) {
-        // dlclose 前先按模块注销调度扩展回调: 先销毁在途回调, 再执行 deInit, 避免插件内部状态
-        // 已释放后仍有采集/调度线程调进来访问已释放内存
-        if (auto moduleCode = ubsePluginAdmission_.GetPluginConfig(pluginName); moduleCode.has_value()) {
-            sched_ext::SchedExtRegistry::GetInstance().UnregisterAll(moduleCode.value());
-        }
         // 调用UbsePluginDeInit去初始化插件
         UBSE_LOG_DEBUG << "start to deInit func, plugin name:" << pluginName;
         auto deInitFunc = (UbsePluginDeInitFunc)dlsym(handle, "UbsePluginDeInit");
