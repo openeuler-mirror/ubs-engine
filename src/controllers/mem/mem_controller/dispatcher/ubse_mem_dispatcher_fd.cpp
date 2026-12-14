@@ -14,10 +14,13 @@
 #include "../ubse_mem_controller_dispatcher.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ubse_com_op_code.h"
 #include "ubse_context.h"
+#include "ubse_election.h"
+#include "ubse_election_module.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_mem_advice.h"
@@ -144,10 +147,6 @@ UbseResult UbseMemControllerDispatcher::RegisterFdSdkDispatcher()
 
 uint32_t UbseMemControllerDispatcher::UbseMemFdBorrowRpc(UbseMemFdBorrowReq& req, const UbseRequestContext& context)
 {
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        UBSE_LOG_ERROR << "FD borrow not supported in clos mode, requestId=" << context.requestId;
-        return UBSE_ERR_NOT_SUPPORTED;
-    }
     std::string masterNodeId{};
     std::string localNodeId{};
     UbseMemControllerDispatcher dispatcher = UbseMemControllerDispatcher::GetInstance();
@@ -253,10 +252,6 @@ uint32_t UbseMemControllerDispatcher::UbseMemFdReturnDispatch(const UbseIpcMessa
                                                               const UbseRequestContext& context)
 {
     UBSE_LOG_INFO << "UbseMemFdReturnDispatch, requestId=" << context.requestId;
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        UBSE_LOG_ERROR << "FD return not supported in clos mode, requestId=" << context.requestId;
-        return UBSE_ERR_NOT_SUPPORTED;
-    }
     UbseMemReturnReq req{};
     std::string masterNodeId;
     std::string localNodeId;
@@ -303,21 +298,43 @@ uint32_t UbseMemControllerDispatcher::UbseMemFdReturnDispatch(const UbseIpcMessa
 uint32_t UbseMemControllerDispatcher::UbseMemFdPermissionDispatch(const UbseIpcMessage& buffer,
                                                                   const UbseRequestContext& context)
 {
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        UBSE_LOG_ERROR << "FD permission not supported in clos mode, requestId=" << context.requestId;
-        return UBSE_ERR_NOT_SUPPORTED;
-    }
-    // 获取主节点以及当前节点
     std::string masterNodeId{};
     std::string localNodeId{};
-    auto ret = GetInstance().GetMasterAndLocalNodeId(masterNodeId, localNodeId);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "failed to get master and local node id, "
-                       << FormatRetCode(ret) + ", requestId=" << context.requestId;
-        return UBSE_ERROR;
+    if (UbseSmbios::GetInstance().IsClosType()) {
+        // The local cascade master holds the full FD import object needed for permission checks.
+        ubse::election::UbseRoleInfo currentRoleInfo{};
+        if (auto ret = ubse::election::UbseGetCurrentNodeInfo(currentRoleInfo); ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "failed to get current node info, " << FormatRetCode(ret)
+                           << ", requestId=" << context.requestId;
+            return ret;
+        }
+        localNodeId = std::move(currentRoleInfo.nodeId);
+        auto electionModule = ubse::context::UbseContext::GetInstance().GetModule<ubse::election::UbseElectionModule>();
+        if (electionModule == nullptr) {
+            UBSE_LOG_ERROR << "Getting the election module failed, requestId=" << context.requestId;
+            return UBSE_ERROR_NULLPTR;
+        }
+        ubse::election::Node localMaster{};
+        if (auto ret = electionModule->GetLocalMasterNode(localMaster); ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "failed to get local master node, " << FormatRetCode(ret)
+                           << ", requestId=" << context.requestId;
+            return ret;
+        }
+        if (localMaster.id.empty()) {
+            UBSE_LOG_ERROR << "local master node ID is empty, requestId=" << context.requestId;
+            return UBSE_ERR_NODE_NOT_EXIST;
+        }
+        masterNodeId = std::move(localMaster.id);
+    } else {
+        auto ret = GetInstance().GetMasterAndLocalNodeId(masterNodeId, localNodeId);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "failed to get master and local node id, " << FormatRetCode(ret)
+                           << ", requestId=" << context.requestId;
+            return UBSE_ERROR;
+        }
     }
     UbseMemFdPermissionReq fdPermissionReq{};
-    ret = UbseMemFdPermissionReqUnpack(buffer, fdPermissionReq);
+    auto ret = UbseMemFdPermissionReqUnpack(buffer, fdPermissionReq);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "failed to unpack fd permission, "
                        << FormatRetCode(ret) + ", requestId=" << context.requestId;

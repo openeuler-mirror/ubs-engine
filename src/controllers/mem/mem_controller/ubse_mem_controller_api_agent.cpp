@@ -508,24 +508,10 @@ void DealBorrowWaitTimeOut(const std::string& name, const std::string& requestNo
     });
 }
 
-static uint32_t ClosModeNotSupported(UbseMemOperationResp& resp, const std::string& name,
-                                     const std::string& requestNodeId, const std::string& opType)
-{
-    resp.name = name;
-    resp.requestNodeId = requestNodeId;
-    resp.errorCode = UBSE_ERR_NOT_SUPPORTED;
-    resp.errMsg = opType + " not supported in clos mode.";
-    UBSE_LOG_ERROR << opType << " not supported in clos mode, name=" << name;
-    return UBSE_ERR_NOT_SUPPORTED;
-}
-
 uint32_t UbseMemFdBorrow(UbseMemFdBorrowReq& req, UbseMemOperationResp& resp)
 {
     UBSE_LOG_INFO << "begin fd borrow, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", request_id=" << req.requestId;
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return ClosModeNotSupported(resp, req.name, req.requestNodeId, "FD borrow");
-    }
     if (IsHighSafety()) {
         if (const auto res =
                 UbseMemSignVerifier::Sign("fd", req.trustRingData.reqSignedData, req.trustRingData.trustRingId);
@@ -1014,9 +1000,14 @@ uint32_t UbseMemReturn(const UbseMemReturnReq& req, const MemOperationType& type
 {
     UBSE_LOG_INFO << "begin mem return, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", request_id=" << req.requestId;
-    if (type != MemOperationType::SHARED_RETURN && type != MemOperationType::NUMA_RETURN &&
-        type != MemOperationType::ADDR_RETURN && UbseSmbios::GetInstance().IsClosType()) {
-        return ClosModeNotSupported(resp, req.name, req.requestNodeId, "Fd return");
+    if (type != MemOperationType::SHARED_RETURN && type != MemOperationType::FD_RETURN &&
+        type != MemOperationType::NUMA_RETURN && type != MemOperationType::ADDR_RETURN) {
+        resp.name = req.name;
+        resp.requestNodeId = req.requestNodeId;
+        resp.errorCode = UBSE_ERR_INVALID_ARG;
+        resp.errMsg = "Invalid memory return type.";
+        UBSE_LOG_ERROR << resp.errMsg << " name=" << req.name << ", type=" << static_cast<int>(type);
+        return resp.errorCode;
     }
     // 创建请求
     auto requestId = GetRequestIdNew(req.name, req.requestNodeId);

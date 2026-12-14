@@ -22,6 +22,7 @@
 #include "api/ubse_mem_addr_forward.h"
 #include "api/ubse_mem_controller_addr_api.h"
 #include "api/ubse_mem_controller_api_common.h"
+#include "api/ubse_mem_controller_fd_api.h"
 #include "api/ubse_mem_controller_helper.h"
 #include "api/ubse_mem_controller_numa_api.h"
 #include "api/ubse_mem_controller_share_api.h"
@@ -34,11 +35,13 @@
 // UBSE_MEM_REQ_FLOWS 仅展开 ReqCbHandler 的 extern template 声明和显式实例化。
 // MemScheduleHandler 在 RegisterShareBorrowHandlers 和 RegisterReturnHandler 中注册 handler。
 #define UBSE_MEM_REQ_FLOWS(X) \
+    X(FdBorrowReqFlow)        \
     X(NumaBorrowReqFlow)      \
     X(AddrBorrowReqFlow)      \
     X(ShareBorrowReqFlow)     \
     X(ShareAttachReqFlow)     \
     X(ShareDetachReqFlow)     \
+    X(FdReturnReqFlow)        \
     X(NumaReturnReqFlow)      \
     X(AddrReturnReqFlow)      \
     X(ShareReturnReqFlow)
@@ -114,6 +117,15 @@ inline void RejectForward(UbseMemOperationResp& resp, const std::string& name, c
                                            errorCode, operation);
 }
 
+inline void FdBorrowReqInvoke(UbseMemFdBorrowReqSimpo& request, const std::string&)
+{
+    auto req = request.GetUbseMesgInfo();
+    UbseMemOperationResp resp{};
+    DispatchMemRequest(
+        req, resp, MemOperationType::FD_BORROW, [&] { controller::UbseMemFdBorrow(req, resp); },
+        [&] { controller::CascadeMasterSendFdBorrowReqToGlobalMaster(req, resp); });
+}
+
 inline void NumaBorrowReqInvoke(UbseMemNumaBorrowReqSimpo& request, const std::string&)
 {
     auto req = request.GetUbseMesgInfo();
@@ -167,6 +179,21 @@ inline void ShareDetachReqInvoke(UbseMemShareDetachReqSimpo& request, const std:
         [&] { controller::UbseMemShareCascadeDetach(req, resp, realRequestNodeId); });
 }
 
+inline void FdReturnReqInvoke(UbseMemReturnReqSimpo& request, const std::string& realRequestNodeId)
+{
+    auto req = request.GetUbseMemReturnReq();
+    UbseMemOperationResp resp{};
+    DispatchMemRequest(
+        req, resp, MemOperationType::FD_RETURN, [&] { controller::UbseMemFdReturn(req, resp, realRequestNodeId); },
+        [&] {
+            if (realRequestNodeId.empty() || req.requestNodeId != realRequestNodeId) {
+                RejectForward(resp, req.name, realRequestNodeId, UBSE_ERR_AUTH_FAILED, MemOperationType::FD_RETURN);
+                return;
+            }
+            controller::CascadeMasterSendFdReturnReqToGlobalMaster(req, resp);
+        });
+}
+
 inline void NumaReturnReqInvoke(UbseMemReturnReqSimpo& request, const std::string& realRequestNodeId)
 {
     auto req = request.GetUbseMemReturnReq();
@@ -208,6 +235,9 @@ inline void ShareReturnReqInvoke(UbseMemReturnReqSimpo& request, const std::stri
 }
 } // namespace adapter
 
+using FdBorrowReqFlow = ReqFlow<UbseMemFdBorrowReqSimpo, UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW,
+                                UbseModuleCode::UBSE_MEM_BORROW, &adapter::FdBorrowReqInvoke>;
+
 using NumaBorrowReqFlow = ReqFlow<UbseMemNumaBorrowReqSimpo, UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW,
                                   UbseModuleCode::UBSE_MEM_BORROW, &adapter::NumaBorrowReqInvoke>;
 
@@ -224,6 +254,9 @@ using ShareAttachReqFlow = ReqFlow<UbseMemShareAttachReqSimpo, UbseMemBorrowCall
 using ShareDetachReqFlow =
     ReqFlowWithNodeId<UbseMemShareDetachReqSimpo, UbseMemBorrowCallbackOpCode::UBSE_MEM_SHARE_DETACH,
                       UbseModuleCode::UBSE_MEM_BORROW, &adapter::ShareDetachReqInvoke>;
+
+using FdReturnReqFlow = ReqFlowWithNodeId<UbseMemReturnReqSimpo, UbseMemRespCtrlOpCode::UBSE_MEM_FD_RETURN,
+                                          UbseModuleCode::UBSE_MEM_RESP, &adapter::FdReturnReqInvoke>;
 
 using NumaReturnReqFlow = ReqFlowWithNodeId<UbseMemReturnReqSimpo, UbseMemRespCtrlOpCode::UBSE_MEM_NUMA_RETURN,
                                             UbseModuleCode::UBSE_MEM_RESP, &adapter::NumaReturnReqInvoke>;

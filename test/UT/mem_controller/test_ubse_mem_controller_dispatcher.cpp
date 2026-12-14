@@ -525,15 +525,51 @@ TEST_F(TestUbseMemControllerDispatcher, UbseMemFdPermissionDispatch)
     EXPECT_EQ(dispatcher.UbseMemFdPermissionDispatch(buffer, context), UBSE_OK);
 }
 
-TEST_F(TestUbseMemControllerDispatcher, UbseMemFdPermissionDispatchRejectsClos)
+TEST_F(TestUbseMemControllerDispatcher, UbseMemFdPermissionDispatchUsesLocalMasterInClos)
 {
-    MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
-    MOCKER(&UbseMemControllerDispatcher::GetMasterAndLocalNodeId).expects(never());
-    MOCKER(&election::UbseElectionModule::GetLocalMasterNode).expects(never());
-    MOCKER(&UbseContext::GetModule<UbseComModule>).expects(never());
     UbseIpcMessage buffer{};
     UbseRequestContext context{};
-    EXPECT_EQ(UbseMemControllerDispatcher::UbseMemFdPermissionDispatch(buffer, context), UBSE_ERR_NOT_SUPPORTED);
+    MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
+    MOCKER(ubse::election::UbseGetMasterInfo).expects(never());
+    MOCKER(&UbseMemControllerDispatcher::GetMasterAndLocalNodeId).expects(never());
+    election::UbseRoleInfo currentInfo{};
+    currentInfo.nodeId = "requester";
+    MOCKER(election::UbseGetCurrentNodeInfo).stubs().with(outBound(currentInfo)).will(returnValue(UBSE_OK));
+    auto electionModule = std::make_shared<election::UbseElectionModule>();
+    MOCKER(&UbseContext::GetModule<election::UbseElectionModule>).stubs().will(returnValue(electionModule));
+    election::Node localMaster{};
+    localMaster.id = "cascade-master";
+    MOCKER(&election::UbseElectionModule::GetLocalMasterNode)
+        .stubs()
+        .with(outBound(localMaster))
+        .will(returnValue(UBSE_OK));
+    MOCKER(UbseMemFdPermissionReqUnpack).stubs().will(returnValue(UBSE_OK));
+    auto comModule = std::make_shared<UbseComModule>();
+    MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(comModule));
+    static std::string capturedTarget;
+    capturedTarget.clear();
+    const auto rpcSend = &UbseComModule::RpcSend<UbseBaseMessagePtr, UbseBaseMessagePtr>;
+    MOCKER(rpcSend).expects(once()).will(invoke(+[](UbseComModule*, const SendParam& sendParam, UbseBaseMessagePtr&,
+                                                    UbseBaseMessagePtr&, const bool) -> UbseResult {
+        capturedTarget = sendParam.GetRemoteId();
+        return UBSE_OK;
+    }));
+    auto apiServer = std::make_shared<UbseApiServerModule>();
+    MOCKER(&UbseContext::GetModule<UbseApiServerModule>).stubs().will(returnValue(apiServer));
+    MOCKER(&UbseApiServerModule::SendResponse).stubs().will(returnValue(UBSE_OK));
+
+    EXPECT_EQ(UBSE_OK, UbseMemControllerDispatcher::UbseMemFdPermissionDispatch(buffer, context));
+    EXPECT_EQ("cascade-master", capturedTarget);
+
+    MOCKER(&election::UbseElectionModule::GetLocalMasterNode).reset();
+    election::Node emptyMaster{};
+    MOCKER(&election::UbseElectionModule::GetLocalMasterNode)
+        .stubs()
+        .with(outBound(emptyMaster))
+        .will(returnValue(UBSE_OK));
+    capturedTarget.clear();
+    EXPECT_EQ(UBSE_ERR_NODE_NOT_EXIST, UbseMemControllerDispatcher::UbseMemFdPermissionDispatch(buffer, context));
+    EXPECT_TRUE(capturedTarget.empty());
 }
 
 TEST_F(TestUbseMemControllerDispatcher, UbseMemFdGetDispatch)

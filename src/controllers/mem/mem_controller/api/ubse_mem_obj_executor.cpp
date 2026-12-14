@@ -268,6 +268,16 @@ UbseResult ExecuteExportObject(Obj& obj)
 }
 } // namespace
 
+common::def::UbseResult FdImportExecutor::DoExecute(UbseMemFdBorrowImportObj& obj)
+{
+    return ExecuteImportObject(obj);
+}
+
+common::def::UbseResult FdExportExecutor::DoExecute(UbseMemFdBorrowExportObj& obj)
+{
+    return ExecuteExportObject(obj);
+}
+
 common::def::UbseResult NumaImportExecutor::DoExecute(UbseMemNumaBorrowImportObj& obj)
 {
     return ExecuteImportObject(obj);

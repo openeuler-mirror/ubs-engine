@@ -24,11 +24,15 @@
 #include "ubse_mem_buffer_convert.h"
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_controller_dispatcher.h"
+#include "ubse_mem_controller_msg.h"
 #include "ubse_mem_controller_query_api.h"
 #include "ubse_mem_debt_info.h"
 #include "ubse_mem_def.h"
+#include "ubse_mem_fd_forward.h"
+#include "ubse_mem_global_ledger_summary_store.h"
 #include "ubse_mem_scheduler_impl.h"
 #include "ubse_mem_sign_verifier.h"
+#include "debt/ubse_mem_debt_ledger.h"
 
 using ubse::mem::scheduler::SchedulerImpl;
 #include "ubse_mem_util.h"
@@ -39,8 +43,8 @@ using ubse::mem::scheduler::SchedulerImpl;
 #include "ubse_thread_pool_module.h"
 #include "ubse_timer.h"
 #include "ubse_topo_util.h"
-#include "message/ubse_mem_borrow_simpo.h"
 #include "message/ubse_mem_debt_info_query_req_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 #include "src/adapter_plugins/mmi/ubse_mmi_module.h"
 
 namespace ubse::mem_controller::ut {
@@ -69,6 +73,9 @@ void TestUbseMemControllerApi::SetUp()
 }
 void TestUbseMemControllerApi::TearDown()
 {
+    UbseGlobalLedgerSummaryStore::GetInstance().Clear();
+    UbseGlobalLedgerSummaryStore::GetInstance().ResetAuthorityPolicyForTest();
+    ubse::mem::controller::debt::UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
     Test::TearDown();
     GlobalMockObject::verify();
 }
@@ -1096,6 +1103,108 @@ TEST_F(TestUbseMemControllerApi, FdImportExpectSuccessMasterCallback)
     MOCKER(func1).stubs().will(returnValue(UBSE_OK));
     auto ret = UbseMemFdBorrowImportObjCallback(importObj);
     EXPECT_EQ(UBSE_OK, ret);
+}
+
+TEST_F(TestUbseMemControllerApi, GlobalMasterFdExportCallbackImportFailuresRespond)
+{
+    struct Row {
+        const char* name;
+        uint64_t requestId;
+        uint32_t getCnaRet;
+        uint32_t forwardImportRet;
+    };
+    const Row rows[] = {
+        {"fd_get_cna_failed", 42, UBSE_ERROR, UBSE_OK},
+        {"fd_forward_import_failed", 43, UBSE_OK, UBSE_ERROR},
+    };
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    for (const auto& row : rows) {
+        GlobalMockObject::verify();
+        SCOPED_TRACE(row.name);
+        store.Clear();
+        MOCKER(UbseGetMasterInfo).stubs().will(returnValue(UBSE_OK));
+
+        UbseMemFdBorrowExportObj exportObj{};
+        exportObj.req.name = row.name;
+        exportObj.req.importNodeId = "1";
+        exportObj.req.requestNodeId = "3";
+        exportObj.req.requestId = row.requestId;
+        exportObj.algoResult.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "2"});
+        exportObj.status.state = UBSE_MEM_EXPORT_SUCCESS;
+        exportObj.status.expectState = UBSE_MEM_EXPORT_SUCCESS;
+
+        UbseGlobalLedgerSummaryItem item{};
+        item.name = exportObj.req.name;
+        item.importNodeId = exportObj.req.importNodeId;
+        item.requestId = exportObj.req.requestId;
+        item.state = UBSE_MEM_EXPORT_RUNNING;
+        store.PutNodeFdExportItem("2", item);
+        store.PutNodeFdImportItem("1", item);
+
+        MOCKER(GetCnaInfoWhenImportClos).expects(once()).will(returnValue(row.getCnaRet));
+        if (row.getCnaRet == UBSE_OK) {
+            MOCKER(ForwardFdImportObjToCascade).expects(once()).will(returnValue(row.forwardImportRet));
+            MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemFdBorrowExportObj>)
+                .stubs()
+                .will(returnValue(UBSE_OK));
+        }
+        MOCKER(ForwardFdExportObjToCascade).expects(once()).will(returnValue(UBSE_OK));
+        MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemFdBorrowImportObj>).stubs().will(returnValue(UBSE_OK));
+        static uint64_t capturedRequestId = 0;
+        capturedRequestId = 0;
+        MOCKER(&BuildOperationRespWhenFail)
+            .expects(once())
+            .with(any(), eq(exportObj.req.name), eq(exportObj.req.requestNodeId), eq(std::string("Failed to import")),
+                  eq(UBSE_ERR_INTERNAL), eq(MemOperationType::FD_BORROW))
+            .will(invoke(+[](UbseMemOperationResp& resp, const std::string&, const std::string&, std::string, uint32_t,
+                             MemOperationType) -> uint32_t {
+                capturedRequestId = resp.requestId;
+                return UBSE_OK;
+            }));
+
+        EXPECT_EQ(UBSE_OK, GlobalMasterHandlerFdBorrowExportCallback(exportObj));
+        EXPECT_EQ(row.requestId, capturedRequestId);
+    }
+    store.Clear();
+}
+
+TEST_F(TestUbseMemControllerApi, ClosFdReturnWithExportSummaryOnly)
+{
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    store.Clear();
+    UbseGlobalLedgerSummaryItem exportItem{};
+    exportItem.name = "test_export_summary_only";
+    exportItem.importNodeId = "1";
+    exportItem.state = UBSE_MEM_EXPORT_SUCCESS;
+    UbseMemDebtNumaInfo exportNumaInfo;
+    exportNumaInfo.nodeId = "2";
+    exportItem.exportNumaInfos.emplace_back(exportNumaInfo);
+    store.PutNodeFdExportItem("2", exportItem);
+
+    MOCKER(IsMemBorrowFeatureSupported).stubs().will(returnValue(true));
+    MOCKER(CheckCommonReturnPermission).stubs().will(returnValue(true));
+    MOCKER(ForwardFdExportObjToCascade).stubs().will(returnValue(UBSE_OK));
+    UbseMemFdBorrowExportObj fullExportObj{};
+    fullExportObj.req.name = exportItem.name;
+    fullExportObj.req.importNodeId = exportItem.importNodeId;
+    fullExportObj.algoResult.exportNumaInfos.push_back(exportNumaInfo);
+    fullExportObj.algoResult.importNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "1"});
+    MOCKER(QueryFdExport).stubs().with(any(), outBound(fullExportObj), eq(true)).will(returnValue(UBSE_OK));
+
+    UbseMemReturnReq req{};
+    req.name = exportItem.name;
+    req.importNodeId = "1";
+    req.requestNodeId = "1";
+    req.requestId = 1;
+    UbseMemOperationResp resp{};
+
+    EXPECT_EQ(UBSE_OK, UbseMemFdReturnClos(req, resp, req.requestNodeId));
+    UbseGlobalLedgerSummaryItem updatedExportItem{};
+    EXPECT_EQ(UBSE_OK, store.GetFdExportItem(req.name, req.importNodeId, updatedExportItem));
+    EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, updatedExportItem.state);
+    UbseGlobalLedgerSummaryItem absentImportItem{};
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, store.GetFdImportItem(req.name, req.importNodeId, absentImportItem));
+    store.Clear();
 }
 
 TEST_F(TestUbseMemControllerApi, FdImportExpectSuccessMasterCallbackSendFail)

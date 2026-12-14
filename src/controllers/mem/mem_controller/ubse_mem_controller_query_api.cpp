@@ -25,7 +25,6 @@
 #include "ubse_mem_debt_info_query.h"
 #include "ubse_mem_util.h"
 #include "ubse_node_controller_query_api.h"
-#include "ubse_smbios.h"
 #include "message/node_mem_debt_info_simpo.h"
 #include "message/ubse_mem_controller_def_simpo.h"
 #include "message/ubse_mem_debt_info_query_req_simpo.h"
@@ -43,7 +42,6 @@ using namespace ubse::mem::controller::message;
 using namespace ubse::mem::controller;
 using namespace ubse::mem::util;
 using namespace ubse::mem::strategy;
-using namespace ubse::adapter_plugins::smbios;
 using namespace ubse::adapter_plugins::mmi;
 using namespace ubse::mem::controller;
 
@@ -146,9 +144,6 @@ uint32_t UbseMemFdGet(const std::string& name, def::UbseMemFdDesc& fdDesc, const
         return UBSE_ERR_NOT_SUPPORTED;
     }
     // 获取主节点以及当前节点
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return UBSE_ERR_NOT_SUPPORTED;
-    }
     std::string masterNodeId{};
     std::string localNodeId{};
     auto ret = GetMasterAndLocalNodeId(masterNodeId, localNodeId);
@@ -187,9 +182,6 @@ uint32_t UbseMemFdGet(const std::string& name, def::UbseMemFdDesc& fdDesc, const
 uint32_t UbseMemFdList(const def::UbseUdsInfo& udsInfo, std::vector<def::UbseMemFdDesc>& fdDescs)
 {
     fdDescs.clear();
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return UBSE_ERR_NOT_SUPPORTED;
-    }
     if (!IsMemBorrowFeatureSupported()) {
         return UBSE_ERR_NOT_SUPPORTED;
     }

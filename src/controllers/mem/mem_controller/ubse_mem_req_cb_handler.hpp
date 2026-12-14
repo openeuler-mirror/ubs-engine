@@ -33,11 +33,13 @@ public:
 };
 
 // Handler aliases used by registration and UT.
+using UbseMemFdBorrowMessageHandler = ReqCbHandler<traits::FdBorrowReqFlow>;
 using UbseMemNumaBorrowMessageHandler = ReqCbHandler<traits::NumaBorrowReqFlow>;
 using UbseMemAddrBorrowMessageHandler = ReqCbHandler<traits::AddrBorrowReqFlow>;
 using UbseMemShareBorrowMessageHandler = ReqCbHandler<traits::ShareBorrowReqFlow>;
 using UbseMemShareAttachMessageHandler = ReqCbHandler<traits::ShareAttachReqFlow>;
 using UbseMemShareDetachMessageHandler = ReqCbHandler<traits::ShareDetachReqFlow>;
+using UbseMemFdReturnHandler = ReqCbHandler<traits::FdReturnReqFlow>;
 using UbseMemNumaReturnHandler = ReqCbHandler<traits::NumaReturnReqFlow>;
 using UbseMemAddrReturnHandler = ReqCbHandler<traits::AddrReturnReqFlow>;
 using UbseMemShareReturnHandler = ReqCbHandler<traits::ShareReturnReqFlow>;

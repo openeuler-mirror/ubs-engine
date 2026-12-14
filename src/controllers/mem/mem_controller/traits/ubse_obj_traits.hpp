@@ -25,6 +25,8 @@
 // 借用对象类型清单：新增可模板化类型时在此追加一行；
 // 回调 handler 的 extern template/显式实例化/注册与 SendObj 实例化均由此清单展开。
 #define UBSE_MEM_OBJ_TYPES(X)                                   \
+    X(::ubse::adapter_plugins::mmi::UbseMemFdBorrowExportObj)   \
+    X(::ubse::adapter_plugins::mmi::UbseMemFdBorrowImportObj)   \
     X(::ubse::adapter_plugins::mmi::UbseMemNumaBorrowExportObj) \
     X(::ubse::adapter_plugins::mmi::UbseMemNumaBorrowImportObj) \
     X(::ubse::adapter_plugins::mmi::UbseMemAddrBorrowExportObj) \
@@ -40,6 +42,12 @@
 // Callback and CLOS cascade-forward entry points referenced by the traits below;
 // defined in the per-type API .cpp files.
 namespace ubse::mem::controller {
+common::def::UbseResult CascadeMasterForwardFdExportCallback(
+    const adapter_plugins::mmi::UbseMemFdBorrowExportObj& exportObj);
+common::def::UbseResult CascadeMasterForwardFdImportCallback(
+    const adapter_plugins::mmi::UbseMemFdBorrowImportObj& importObj);
+uint32_t UbseMemFdBorrowExportObjCallback(const adapter_plugins::mmi::UbseMemFdBorrowExportObj& obj);
+uint32_t UbseMemFdBorrowImportObjCallback(const adapter_plugins::mmi::UbseMemFdBorrowImportObj& obj);
 uint32_t UbseMemNumaBorrowExportObjCallback(const adapter_plugins::mmi::UbseMemNumaBorrowExportObj& obj);
 uint32_t UbseMemNumaBorrowImportObjCallback(const adapter_plugins::mmi::UbseMemNumaBorrowImportObj& obj);
 uint32_t UbseMemAddrBorrowExportObjCallback(const adapter_plugins::mmi::UbseMemAddrBorrowExportObj& obj);
@@ -60,12 +68,105 @@ namespace ubse::mem::traits {
 using namespace ubse::adapter_plugins::mmi;
 using namespace ubse::com;
 using namespace ubse::mem::controller::message;
+using controller::CascadeMasterForwardFdExportCallback;
+using controller::CascadeMasterForwardFdImportCallback;
 
 template <class T>
 struct ObjTraits;
 
 template <class T>
 struct CallbackPolicy;
+
+template <>
+struct ObjTraits<UbseMemFdBorrowImportObj> {
+    static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
+    static constexpr UbseMemBorrowCallbackOpCode OP_CODE =
+        UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_IMPORT_OBJ_CALLBACK;
+    using SimpoType = UbseMemFdBorrowImportobjSimpo;
+    using RefSimpoType = UbseMemFdBorrowImportobjSimpoPtr;
+    using ExecutorType = obj::executor::FdImportExecutor;
+    static constexpr const char* OBJ_NAME = "fd importObj";
+    static constexpr controller::MemType MEM_TYPE = controller::MemType::FD;
+    static constexpr bool IS_IMPORT = true;
+    static constexpr UbseMemState RUNNING_STATE = UBSE_MEM_IMPORT_RUNNING;
+    static constexpr UbseMemState SUCCESS_STATE = UBSE_MEM_IMPORT_SUCCESS;
+    static constexpr UbseMemState DESTROYING_STATE = UBSE_MEM_IMPORT_DESTROYING;
+    static constexpr UbseMemState DESTROYED_STATE = UBSE_MEM_IMPORT_DESTROYED;
+    static UbseMemFdBorrowImportObj FromSimpo(UbseMemFdBorrowImportobjSimpo& simpo)
+    {
+        return simpo.GetUbseMesgInfo();
+    }
+    static void ToSimpo(UbseMemFdBorrowImportobjSimpo& simpo, const UbseMemFdBorrowImportObj& obj)
+    {
+        simpo.SetUbseMesgInfo(obj);
+    }
+    static std::string GetKey(const UbseMemFdBorrowImportObj& obj)
+    {
+        return obj.req.name;
+    }
+    static const std::string& GetNodeId(const UbseMemFdBorrowImportObj& obj)
+    {
+        return obj.req.importNodeId;
+    }
+    // 回调加锁粒度：与导出对象一致的 exportKey
+    static std::string GetLockKey(const UbseMemFdBorrowImportObj& obj)
+    {
+        return obj.req.name + "_" + obj.req.importNodeId;
+    }
+    static constexpr auto* CLOS_FORWARD_CALLBACK = &CascadeMasterForwardFdImportCallback;
+    static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemFdBorrowImportObjCallback;
+    template <typename T>
+    static common::def::UbseResult Validate(const T& obj)
+    {
+        return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
+    }
+};
+
+template <>
+struct ObjTraits<UbseMemFdBorrowExportObj> {
+    static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
+    static constexpr UbseMemBorrowCallbackOpCode OP_CODE =
+        UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_EXPORT_OBJ_CALLBACK;
+    using SimpoType = UbseMemFdBorrowExportobjSimpo;
+    using RefSimpoType = UbseMemFdBorrowExportobjSimpoPtr;
+    using ExecutorType = obj::executor::FdExportExecutor;
+    static constexpr const char* OBJ_NAME = "fd exportObj";
+    static constexpr controller::MemType MEM_TYPE = controller::MemType::FD;
+    static constexpr bool IS_IMPORT = false;
+    static constexpr UbseMemState RUNNING_STATE = UBSE_MEM_EXPORT_RUNNING;
+    static constexpr UbseMemState SUCCESS_STATE = UBSE_MEM_EXPORT_SUCCESS;
+    static constexpr UbseMemState DESTROYING_STATE = UBSE_MEM_EXPORT_DESTROYING;
+    static constexpr UbseMemState DESTROYED_STATE = UBSE_MEM_EXPORT_DESTROYED;
+    static UbseMemFdBorrowExportObj FromSimpo(UbseMemFdBorrowExportobjSimpo& simpo)
+    {
+        return simpo.GetUbseMesgInfo();
+    }
+    static void ToSimpo(UbseMemFdBorrowExportobjSimpo& simpo, const UbseMemFdBorrowExportObj& obj)
+    {
+        simpo.SetUbseMesgInfo(obj);
+    }
+    static std::string GetKey(const UbseMemFdBorrowExportObj& obj)
+    {
+        return obj.req.name + "_" + obj.req.importNodeId;
+    }
+    // 公开入口（如 UbseMemFdBorrowExportObjCallback）无 Validate 兜底，空数组返回空串防御越界
+    static const std::string& GetNodeId(const UbseMemFdBorrowExportObj& obj)
+    {
+        static const std::string EMPTY_NODE_ID;
+        return obj.algoResult.exportNumaInfos.empty() ? EMPTY_NODE_ID : obj.algoResult.exportNumaInfos[0].nodeId;
+    }
+    static std::string GetLockKey(const UbseMemFdBorrowExportObj& obj)
+    {
+        return obj.req.name + "_" + obj.req.importNodeId;
+    }
+    static constexpr auto* CLOS_FORWARD_CALLBACK = &CascadeMasterForwardFdExportCallback;
+    static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemFdBorrowExportObjCallback;
+    template <typename T>
+    static common::def::UbseResult Validate(const T& obj)
+    {
+        return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
+    }
+};
 
 template <>
 struct ObjTraits<UbseMemNumaBorrowImportObj> {
@@ -388,6 +489,25 @@ struct CallbackPolicyBase {
     }
 };
 } // namespace detail
+
+// FD 导出对象回调策略（中心侧处理方法定义于 ubse_mem_controller_fd_api.cpp）
+template <>
+struct CallbackPolicy<UbseMemFdBorrowExportObj> : detail::CallbackPolicyBase<UbseMemFdBorrowExportObj> {
+    static common::def::UbseResult ExportExpectSuccess(UbseMemFdBorrowExportObj& obj, const std::string& execNodeId);
+    static common::def::UbseResult ExportExpectDestroy(UbseMemFdBorrowExportObj& obj, const std::string& execNodeId);
+    static void AdviceSendFailed(const UbseMemFdBorrowExportObj& obj, UbseMemState driveState);
+};
+
+// FD 导入对象回调策略：与 NUMA/ADDR 对齐，采用 DecoderStagedImportLedgerPolicy，
+// 在 GetDecoderImportMutex() 锁内完成 Decoder 安装后立即落账，防止周期巡检误删活跃表项。
+template <>
+struct CallbackPolicy<UbseMemFdBorrowImportObj> : detail::CallbackPolicyBase<UbseMemFdBorrowImportObj> {
+    using Ledger = detail::DecoderStagedImportLedgerPolicy;
+
+    static common::def::UbseResult ImportExpectSuccess(UbseMemFdBorrowImportObj& obj, const std::string& execNodeId);
+    static common::def::UbseResult ImportExpectDestroy(UbseMemFdBorrowImportObj& obj, const std::string& execNodeId);
+    static void AdviceSendFailed(const UbseMemFdBorrowImportObj& obj, UbseMemState driveState);
+};
 
 // 导入对象统一在 Decoder 锁内落账、MMI 失败时清理；导出对象在执行前落账、失败与销毁成功删除本地账本。
 namespace detail {

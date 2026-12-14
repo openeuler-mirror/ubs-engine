@@ -160,80 +160,6 @@ uint16_t ReqCbHandler<Flow>::GetModuleCode()
 UBSE_MEM_REQ_FLOWS(UBSE_INSTANTIATE_REQ_CB_HANDLER)
 #undef UBSE_INSTANTIATE_REQ_CB_HANDLER
 
-UbseResult UbseMemFdBorrowMessageHandler::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                                                 UbseComBaseMessageHandlerCtxPtr ctx)
-{
-    auto request = UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowReq>>(req);
-    auto response = UbseBaseMessage::DeConvert<UbseMemCallbackMessage>(rsp);
-    if (request == nullptr || response == nullptr) {
-        UBSE_LOG_ERROR << "Failed to convert ptr";
-        return UBSE_ERROR_NULLPTR;
-    }
-    auto resourceExecutor = GetExecutor("ubseMemController");
-    if (resourceExecutor == nullptr) {
-        UBSE_LOG_ERROR << "Failed to get ubseMemController";
-        return UBSE_ERROR;
-    }
-
-    // 使用线程池异步执行
-    std::string traceId = TraceContext::GetTraceId();
-    resourceExecutor->Execute([request, traceId]() {
-        TraceContext::SetTraceId(traceId);
-        UbseMemOperationResp resp{};
-        UbseMemFdBorrow(request->GetUbseMesgInfo(), resp);
-        TraceContext::Clear();
-    });
-    response->data = SYNC_SUCCESS;
-    return UBSE_OK;
-}
-
-uint16_t UbseMemFdBorrowMessageHandler::GetOpCode()
-{
-    return static_cast<uint16_t>(UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW);
-}
-
-uint16_t UbseMemFdBorrowMessageHandler::GetModuleCode()
-{
-    return static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_BORROW);
-}
-
-UbseResult UbseMemFdReturnHandler::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                                          UbseComBaseMessageHandlerCtxPtr ctx)
-{
-    auto request = UbseBaseMessage::DeConvert<UbseMemReturnReqSimpo>(req);
-    auto response = UbseBaseMessage::DeConvert<UbseMemCallbackMessage>(rsp);
-    if (request == nullptr || response == nullptr) {
-        UBSE_LOG_ERROR << "Failed to convert ptr";
-        return UBSE_ERROR_NULLPTR;
-    }
-    auto resourceExecutor = GetExecutor("ubseMemController");
-    if (resourceExecutor == nullptr) {
-        UBSE_LOG_ERROR << "Get ubseMemController fail";
-        return UBSE_ERROR;
-    }
-    // 使用线程池异步执行
-    std::string traceId = TraceContext::GetTraceId();
-    resourceExecutor->Execute([request, traceId, realRequestNodeId = ctx->GetDstId()]() {
-        TraceContext::SetTraceId(traceId);
-        UbseMemOperationResp resp{};
-        UbseMemFdReturn(request->GetUbseMemReturnReq(), resp, realRequestNodeId);
-        TraceContext::Clear();
-    });
-
-    response->data = SYNC_SUCCESS;
-    return UBSE_OK;
-}
-
-uint16_t UbseMemFdReturnHandler::GetOpCode()
-{
-    return static_cast<uint16_t>(UbseMemRespCtrlOpCode::UBSE_MEM_FD_RETURN);
-}
-
-uint16_t UbseMemFdReturnHandler::GetModuleCode()
-{
-    return static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP);
-}
-
 UbseMemCallbackMessage::UbseMemCallbackMessage() {}
 
 UbseMemCallbackMessage::UbseMemCallbackMessage(std::string dataRaw) : data(dataRaw) {}
@@ -263,120 +189,6 @@ UbseResult UbseMemCallbackMessage::Deserialize()
         data.push_back(static_cast<char>(inputBuffer[i]));
     }
     return UBSE_OK;
-}
-
-UbseResult UbseMemFdBorrowExportObjCallbackMessageHandler::Handle(const UbseBaseMessagePtr& req,
-                                                                  const UbseBaseMessagePtr& rsp,
-                                                                  UbseComBaseMessageHandlerCtxPtr ctx)
-{
-    UBSE_LOG_INFO << "receive fd export";
-    auto request = UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>>(req);
-    auto response = UbseBaseMessage::DeConvert<UbseMemCallbackMessage>(rsp);
-    if (request == nullptr || response == nullptr) {
-        UBSE_LOG_ERROR << "Failed to convert ptr";
-        return UBSE_ERROR_NULLPTR;
-    }
-    auto exportObj = request->GetUbseMesgInfo();
-    if (auto ret = MemoryBorrowRpcObjCheck(exportObj); ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Fd borrow exportObj is invalid, please check the exportObj";
-        return ret;
-    }
-    UBSE_LOG_INFO << "Received FdexportObj, name=" << exportObj.req.name
-                  << ", requestNodeId=" << exportObj.req.requestNodeId;
-
-    response->data = SYNC_SUCCESS;
-    //   履行侧
-    auto resourceExecutor = GetExecutor("ubseMemController");
-    if (resourceExecutor == nullptr) {
-        UBSE_LOG_ERROR << "Get ubseMemController fail";
-        return UBSE_ERROR;
-    }
-    // 使用线程池异步执行
-    std::string traceId = TraceContext::GetTraceId();
-    if ((exportObj.status.state == UBSE_MEM_EXPORT_RUNNING || exportObj.status.state == UBSE_MEM_EXPORT_DESTROYING) &&
-        exportObj.algoResult.exportNumaInfos[0].nodeId == GetCurNodeId()) {
-        auto taskId = UbseMemAgentTaskManager::GenerateTaskId();
-        UbseMemAgentTaskManager::AddTaskObj(taskId, exportObj);
-        resourceExecutor->Execute([request, traceId, exportObj, taskId]() {
-            TraceContext::SetTraceId(traceId);
-            UbseMemFdBorrowExportObjCallback(exportObj);
-            UbseMemAgentTaskManager::DeleteTaskObj(taskId);
-            TraceContext::Clear();
-        });
-    } else {
-        resourceExecutor->Execute([request, traceId, exportObj]() {
-            TraceContext::SetTraceId(traceId);
-            UbseMemFdBorrowExportObjCallback(exportObj);
-            TraceContext::Clear();
-        });
-    }
-
-    return UBSE_OK;
-}
-
-uint16_t UbseMemFdBorrowExportObjCallbackMessageHandler::GetOpCode()
-{
-    return static_cast<uint16_t>(UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_EXPORT_OBJ_CALLBACK);
-}
-
-uint16_t UbseMemFdBorrowExportObjCallbackMessageHandler::GetModuleCode()
-{
-    return static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_BORROW);
-}
-
-UbseResult UbseMemFdBorrowImportObjCallbackMessageHandler::Handle(const UbseBaseMessagePtr& req,
-                                                                  const UbseBaseMessagePtr& rsp,
-                                                                  UbseComBaseMessageHandlerCtxPtr ctx)
-{
-    auto request = UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowImportObj>>(req);
-    auto response = UbseBaseMessage::DeConvert<UbseMemCallbackMessage>(rsp);
-    if (request == nullptr || response == nullptr) {
-        UBSE_LOG_ERROR << "Failed to convert ptr";
-        return UBSE_ERROR_NULLPTR;
-    }
-    auto importObj = request->GetUbseMesgInfo();
-    if (auto ret = MemoryBorrowRpcObjCheck(importObj); ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Fd borrow importObj is invalid, please check the importObj";
-        return ret;
-    }
-    UBSE_LOG_INFO << "Received FdImportObj, name=" << importObj.req.name
-                  << ", requestNodeId=" << importObj.req.requestNodeId << ", request_id=" << importObj.req.requestId;
-    response->data = SYNC_SUCCESS;
-    auto resourceExecutor = GetExecutor("ubseMemController");
-    if (resourceExecutor == nullptr) {
-        UBSE_LOG_ERROR << "Get ubseMemController fail";
-        return UBSE_ERROR;
-    }
-    // 使用线程池异步执行
-    std::string traceId = TraceContext::GetTraceId();
-    if (importObj.req.importNodeId == GetCurNodeId() &&
-        (importObj.status.state == UBSE_MEM_IMPORT_RUNNING || importObj.status.state == UBSE_MEM_IMPORT_DESTROYING)) {
-        auto taskId = UbseMemAgentTaskManager::GenerateTaskId();
-        UbseMemAgentTaskManager::AddTaskObj(taskId, importObj);
-        resourceExecutor->Execute([request, traceId, importObj, taskId]() {
-            TraceContext::SetTraceId(traceId);
-            UbseMemFdBorrowImportObjCallback(importObj);
-            UbseMemAgentTaskManager::DeleteTaskObj(taskId);
-            TraceContext::Clear();
-        });
-    } else {
-        resourceExecutor->Execute([importObj, traceId]() {
-            TraceContext::SetTraceId(traceId);
-            UbseMemFdBorrowImportObjCallback(importObj);
-            TraceContext::Clear();
-        });
-    }
-    return UBSE_OK;
-}
-
-uint16_t UbseMemFdBorrowImportObjCallbackMessageHandler::GetOpCode()
-{
-    return static_cast<uint16_t>(UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_IMPORT_OBJ_CALLBACK);
-}
-
-uint16_t UbseMemFdBorrowImportObjCallbackMessageHandler::GetModuleCode()
-{
-    return static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_BORROW);
 }
 
 UbseResult UbseMemFdBorrowImportObjForPermissionCallbackMessageHandler::Handle(const UbseBaseMessagePtr& req,
@@ -455,6 +267,10 @@ UbseResult MemScheduleHandler::RegHandler()
     if (ret != UBSE_OK) {
         return UBSE_ERROR;
     }
+    ret = RegisterClosFdMemHandlers(comModule);
+    if (ret != UBSE_OK) {
+        return UBSE_ERROR;
+    }
     ret = RegisterClosNumaMemHandlers(comModule);
     if (ret != UBSE_OK) {
         return UBSE_ERROR;
@@ -495,19 +311,10 @@ UbseResult MemScheduleHandler::RegisterFdBorrowHandlers(const std::shared_ptr<Ub
         return ret;
     }
 
-    UbseComBaseMessageHandlerPtr exportHandler = new (std::nothrow) UbseMemFdBorrowExportObjCallbackMessageHandler();
-    ret = comModule->RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>, UbseMemCallbackMessage>(
-        exportHandler);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_WARN << "Unable to register UbseMemFdBorrowExportObjCallbackMessageHandler";
+    if (ret = RegisterObjCbHandler<UbseMemFdBorrowExportObj>(comModule); ret != UBSE_OK) {
         return ret;
     }
-
-    UbseComBaseMessageHandlerPtr importHandler = new (std::nothrow) UbseMemFdBorrowImportObjCallbackMessageHandler();
-    ret = comModule->RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowImportObj>, UbseMemCallbackMessage>(
-        importHandler);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_WARN << "Unable to register UbseMemFdBorrowImportObjCallbackMessageHandler";
+    if (ret = RegisterObjCbHandler<UbseMemFdBorrowImportObj>(comModule); ret != UBSE_OK) {
         return ret;
     }
 
@@ -749,6 +556,7 @@ uint16_t ClosCbHandler<Flow>::GetModuleCode()
 
 // Explicit instantiation: flow lists UBSE_CLOS_FD_FLOWS / UBSE_CLOS_NUMA_FLOWS / UBSE_CLOS_ADDR_FLOWS
 #define UBSE_INSTANTIATE_CLOS_FLOW(Flow) template class ClosCbHandler<traits::Flow>;
+UBSE_CLOS_FD_FLOWS(UBSE_INSTANTIATE_CLOS_FLOW)
 UBSE_CLOS_NUMA_FLOWS(UBSE_INSTANTIATE_CLOS_FLOW)
 UBSE_CLOS_ADDR_FLOWS(UBSE_INSTANTIATE_CLOS_FLOW)
 #undef UBSE_INSTANTIATE_CLOS_FLOW
@@ -771,6 +579,12 @@ UbseResult RegisterClosCbHandler(const std::shared_ptr<UbseComModule>& comModule
         UBSE_LOG_WARN << "Unable to register " #Flow;                                \
         return ret;                                                                  \
     }
+
+UbseResult MemScheduleHandler::RegisterClosFdMemHandlers(const std::shared_ptr<UbseComModule>& comModule)
+{
+    UBSE_CLOS_FD_FLOWS(UBSE_REGISTER_CLOS_FLOW)
+    return UBSE_OK;
+}
 
 UbseResult MemScheduleHandler::RegisterClosNumaMemHandlers(const std::shared_ptr<UbseComModule>& comModule)
 {

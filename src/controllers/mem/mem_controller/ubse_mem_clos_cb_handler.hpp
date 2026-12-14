@@ -33,6 +33,10 @@ public:
     uint16_t GetModuleCode() override;
 };
 
+#define UBSE_DECLARE_CLOS_HANDLER(Flow) extern template class ClosCbHandler<traits::Flow>;
+UBSE_CLOS_FLOWS(UBSE_DECLARE_CLOS_HANDLER)
+#undef UBSE_DECLARE_CLOS_HANDLER
+
 } // namespace ubse::mem::controller
 
 #endif // UBSE_MEM_CLOS_CB_HANDLER_H

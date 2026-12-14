@@ -220,6 +220,22 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemReturn)
     EXPECT_EQ(UbseMemReturn(req, MemOperationType::NUMA_RETURN, resp), UBSE_ERROR);
 }
 
+TEST_F(TestUbseMemControllerApiAgent, UbseMemReturn_InvalidType)
+{
+    UbseMemReturnReq req{};
+    req.name = "test_name";
+    req.requestNodeId = "node1";
+
+    for (auto type : {MemOperationType::FD_BORROW, MemOperationType::COMMON_RETURN}) {
+        UbseMemOperationResp resp{};
+        EXPECT_EQ(UbseMemReturn(req, type, resp), UBSE_ERR_INVALID_ARG);
+        EXPECT_EQ(resp.name, req.name);
+        EXPECT_EQ(resp.requestNodeId, req.requestNodeId);
+        EXPECT_EQ(resp.errorCode, UBSE_ERR_INVALID_ARG);
+        EXPECT_EQ(resp.errMsg, "Invalid memory return type.");
+    }
+}
+
 TEST_F(TestUbseMemControllerApiAgent, DeleteMemoryHandler)
 {
     UbseIpcMessage request{};
