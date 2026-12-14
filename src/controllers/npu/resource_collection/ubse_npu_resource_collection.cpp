@@ -23,6 +23,7 @@
 #include "adapter_plugins/mti/ubse_mti_1825.h"
 #include "adapter_plugins/mti/ubse_mti_bus_instance.h"
 #include "adapter_plugins/mti/ubse_mti_urma.h"
+#include "out_of_band/ubse_mti_util.h"
 namespace ubse::npu::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::mti::urma;
@@ -827,6 +828,7 @@ void GetNicPfeLoc(const UbseMti1825Pf& mti1825Pf, CollectDeviceLoc& nicFeLoc)
     nicFeLoc.chipId = mti1825Pf.chipId;
     nicFeLoc.dieId = mti1825Pf.dieId;
     nicFeLoc.pfeId = mti1825Pf.pfId;
+    nicFeLoc.eid = mti1825Pf.eid;
     nicFeLoc.guid = CollectionStringUtil::GuidToStr(mti1825Pf.guid);
 }
 
@@ -929,7 +931,12 @@ UbseResult ResourceCollection::QueryBusiSubDevices(const std::vector<UbseMtiBusI
         if (auto devNicBase = GetDeviceByGuid(guid);
             devNicBase != nullptr && (devNicBase->GetType() == CollectionDeviceType::NIC_PFE ||
                                       devNicBase->GetType() == CollectionDeviceType::NIC_VFE)) {
-            devNicBase->SetEid(subDevice.eid);
+            const mti::bus_instance::UbseMtiEid zeroEid{};
+            if (subDevice.eid != zeroEid) {
+                devNicBase->SetEid(subDevice.eid);
+            } else {
+                UBSE_LOG_DEBUG << "Skip empty sub devices eid, guid: " << guid;
+            }
             BindDevice(devBusi, devNicBase);
         } else if (auto devVfe = GetIdevVfeByGuid(guid);
                    devVfe != nullptr && devVfe->GetType() == CollectionDeviceType::V_IDEV) {
@@ -1301,6 +1308,37 @@ void ResourceCollection::CacheNicOptModuleType(NicOptModuleType optModuleType)
     std::lock_guard<std::mutex> lock(optModuleTypeMutex_);
     optModuleTypeCache_ = optModuleType;
     optModuleTypeCached_ = true;
+}
+
+void ResourceCollection::RefreshPfeEid()
+{
+    const mti::bus_instance::UbseMtiEid zeroEid{};
+    std::map<CollectionGuid, mti::bus_instance::UbseMtiEid> guidToEid;
+    for (const auto& [guid, eid] : mti::BuildGuidToEidMap()) {
+        if (eid == zeroEid) {
+            continue;
+        }
+        guidToEid[CollectionStringUtil::GuidToStr(guid)] = eid;
+    }
+    std::unique_lock<std::shared_mutex> lock(mutex_);
+    for (auto& devMap : devIdToDevice_) {
+        for (auto& [devId, dev] : devMap) {
+            if (dev == nullptr) {
+                continue;
+            }
+            const auto type = dev->GetType();
+            if (type != CollectionDeviceType::P_IDEV && type != CollectionDeviceType::NIC_PFE) {
+                continue;
+            }
+            const auto it = guidToEid.find(dev->GetGuid());
+            if (it == guidToEid.end() || it->second == dev->GetEid()) {
+                continue;
+            }
+            dev->SetEid(it->second);
+            UBSE_LOG_DEBUG << "Refresh pfe eid, type: " << static_cast<uint8_t>(type) << ", devId: " << dev->GetIdStr()
+                           << ", guid: " << dev->GetGuid();
+        }
+    }
 }
 
 UbseResult ResourceCollection::ValidateAndRefreshNic()
