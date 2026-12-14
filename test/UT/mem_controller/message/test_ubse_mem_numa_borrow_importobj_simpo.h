@@ -16,7 +16,7 @@
 #include "gtest/gtest.h"
 #include "mockcpp/mockcpp.hpp"
 
-#include "message/ubse_mem_borrow_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 
 namespace ubse::mem::controller::message::ut {
 class TestUbseMemNumaBorrowImportobjSimpo : public testing::Test {

@@ -13,9 +13,10 @@
 #include "test_ubse_mem_addr_borrow_importobj_simpo.h"
 
 #include "ubse_error.h"
-#include "message/ubse_mem_borrow_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 
 namespace ubse::mem::controller::message::ut {
+using namespace ubse::adapter_plugins::mmi;
 void TestUbseMemAddrBorrowImportobjSimpo::SetUp()
 {
     Test::SetUp();
@@ -32,8 +33,8 @@ TEST_F(TestUbseMemAddrBorrowImportobjSimpo, SerializeDeserialize)
     UbseMemAddrBorrowImportObj value{};
     value.req.name = "addr_import";
     value.req.requestId = 0x1234;
-obj->SetUbseMesgInfo(value);
-obj->SetErrCode(23);
+    obj->SetUbseMesgInfo(value);
+    obj->SetErrCode(23);
 
     ASSERT_EQ(UBSE_OK, obj->Serialize());
     ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowImportObj> decoded;

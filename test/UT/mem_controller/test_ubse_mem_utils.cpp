@@ -11,6 +11,7 @@
  */
 
 #include "test_ubse_mem_utils.h"
+#include <cstdint>
 #include <mockcpp/mockcpp.hpp>
 #include "ubse_context.h"
 #include "ubse_election.h"
@@ -52,7 +53,7 @@ TEST_F(TestUbseMemUtils, GetExecutor)
     EXPECT_EQ(GetExecutor(name), ubseTaskExecutorPtr);
 }
 
-UbseResult MockUbseGetLocalNodeInfo(UbseLcneModule*, UbseMtiNodeInfo &ubseNodeInfo)
+UbseResult MockUbseGetLocalNodeInfo(UbseLcneModule*, UbseMtiNodeInfo& ubseNodeInfo)
 {
     ubseNodeInfo.nodeId = "1";
     return UBSE_OK;
@@ -76,4 +77,22 @@ TEST_F(TestUbseMemUtils, GetCurNodeId)
     EXPECT_EQ("", GetCurNodeId());
     EXPECT_EQ("1", GetCurNodeId());
 }
+
+TEST_F(TestUbseMemUtils, GetAddrSize)
+{
+    ubse::adapter_plugins::mmi::UbseMemAddrBorrowReq req{};
+    EXPECT_EQ(0U, GetAddrSize(req));
+
+    req.exportAddrList = {{0x1000ULL, 1024ULL}, {0x2000ULL, 4096ULL}, {0x4000ULL, 8192ULL}};
+    EXPECT_EQ(13312U, GetAddrSize(req));
+
+    req.exportAddrList = {{0x1000ULL, SIZE_MAX - 1U}, {0x2000ULL, 1U}};
+    EXPECT_EQ(SIZE_MAX, GetAddrSize(req));
+
+    req.exportAddrList = {{0x1000ULL, SIZE_MAX}, {0x2000ULL, 1U}};
+    EXPECT_EQ(SIZE_MAX, GetAddrSize(req));
+
+    req.exportAddrList = {{0x1000ULL, SIZE_MAX - 5U}, {0x2000ULL, 10U}, {0x3000ULL, 128U}};
+    EXPECT_EQ(SIZE_MAX, GetAddrSize(req));
 }
+} // namespace ubse::mem_controller::ut

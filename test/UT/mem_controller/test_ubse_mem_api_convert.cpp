@@ -1393,4 +1393,93 @@ TEST_F(TestUbseMemApiConvert, UbseMemShmtatusGetReqUnPackFailure)
     // 清理缓冲区
     SafeDeleteArray(buffer.buffer);
 }
+
+namespace {
+struct NumaLenderTestEntry {
+    uint64_t size;
+    uint32_t slotId;
+    uint32_t socketId;
+    uint32_t numaId;
+    uint32_t portId;
+};
+
+std::vector<uint8_t> PackNumaCreateLenderReq(const std::string& name, const std::vector<NumaLenderTestEntry>& entries)
+{
+    constexpr size_t ENTRY_BYTES = sizeof(uint64_t) + 4 * sizeof(uint32_t);
+    const size_t totalBytes = sizeof(uint32_t) + name.size() + sizeof(uint32_t) + entries.size() * ENTRY_BYTES;
+    std::vector<uint8_t> raw(totalBytes, 0);
+    ubse::utils::UbsePackUtil pack(raw.data(), raw.size());
+    EXPECT_TRUE(pack.UbsePackString(name, UBS_MEM_MAX_NAME_LENGTH));
+    EXPECT_TRUE(pack.UbsePackUint32(static_cast<uint32_t>(entries.size())));
+    for (const auto& entry : entries) {
+        EXPECT_TRUE(pack.UbsePackUint64(entry.size));
+        EXPECT_TRUE(pack.UbsePackUint32(entry.slotId));
+        EXPECT_TRUE(pack.UbsePackUint32(entry.socketId));
+        EXPECT_TRUE(pack.UbsePackUint32(entry.numaId));
+        EXPECT_TRUE(pack.UbsePackUint32(entry.portId));
+    }
+    return raw;
+}
+
+auto Unpack(const std::string& name, const std::vector<NumaLenderTestEntry>& entries, UbseMemNumaBorrowReq& req)
+{
+    auto raw = PackNumaCreateLenderReq(name, entries);
+    UbseIpcMessage buffer{raw.data(), static_cast<uint32_t>(raw.size())};
+    return UbseMemNumaCreateLenderReqUnpack(buffer, req);
+}
+} // namespace
+
+TEST_F(TestUbseMemApiConvert, UbseMemNumaCreateLenderReqUnpack_ValidSpecifiedLink)
+{
+    UbseMemNumaBorrowReq req{};
+
+    EXPECT_EQ(Unpack("numa_link_ok", {{1024, 5, 1, 0, 2}}, req), UBSE_OK);
+    EXPECT_EQ(req.linkInfo.lenderNode, "5");
+    EXPECT_EQ(req.linkInfo.lenderSocketId, 1);
+    EXPECT_EQ(req.linkInfo.lenderPort, 2);
+    EXPECT_EQ(req.lowWatermark, 0);
+    EXPECT_EQ(req.highWatermark, HIGH_WATER_MARK);
+}
+
+TEST_F(TestUbseMemApiConvert, UbseMemNumaCreateLenderReqUnpack_IdenticalDuplicateLenderEntriesSucceed)
+{
+    UbseMemNumaBorrowReq req{};
+
+    EXPECT_EQ(Unpack("numa_dup_ok", {{1024, 5, 1, 0, 2}, {2048, 5, 1, 1, 2}}, req), UBSE_OK);
+    EXPECT_EQ(req.size, 3072U);
+    ASSERT_EQ(req.lenderLocs.size(), 2U);
+    EXPECT_EQ(req.linkInfo.lenderNode, "5");
+    EXPECT_EQ(req.linkInfo.lenderSocketId, 1);
+    EXPECT_EQ(req.linkInfo.lenderPort, 2);
+}
+
+TEST_F(TestUbseMemApiConvert, UbseMemNumaCreateLenderReqUnpack_InvalidLinksAndIntBoundary)
+{
+    constexpr uint32_t MAX_INT_U32 = static_cast<uint32_t>(std::numeric_limits<int>::max());
+    constexpr uint32_t OVERFLOW_U32 = MAX_INT_U32 + 1U;
+
+    struct Row {
+        const char* tag;
+        const char* name;
+        std::vector<NumaLenderTestEntry> entries;
+    };
+    const Row rows[] = {
+        {"node", "numa_conflict", {{1024, 5, 1, 0, 2}, {1024, 6, 1, 1, 2}}},
+        {"socket", "numa_conflict", {{1024, 5, 1, 0, 2}, {1024, 5, 2, 1, 2}}},
+        {"port", "numa_conflict", {{1024, 5, 1, 0, 2}, {1024, 5, 1, 1, 3}}},
+        {"unset socket", "numa_unset_socket", {{1024, 5, UINT32_MAX, 0, 2}}},
+        {"socket overflow", "numa_sock_overflow", {{1024, 5, OVERFLOW_U32, 0, 2}}},
+        {"port overflow", "numa_port_overflow", {{1024, 5, 1, 0, OVERFLOW_U32}}},
+    };
+    for (const auto& row : rows) {
+        SCOPED_TRACE(row.tag);
+        UbseMemNumaBorrowReq req{};
+        EXPECT_EQ(Unpack(row.name, row.entries, req), UBSE_ERROR_DESERIALIZE_FAILED);
+    }
+
+    UbseMemNumaBorrowReq req{};
+    EXPECT_EQ(Unpack("numa_max_int_ok", {{1024, 5, MAX_INT_U32, 0, MAX_INT_U32}}, req), UBSE_OK);
+    EXPECT_EQ(req.linkInfo.lenderSocketId, std::numeric_limits<int>::max());
+    EXPECT_EQ(req.linkInfo.lenderPort, std::numeric_limits<int>::max());
+}
 } // namespace ubse::mem_controller::ut

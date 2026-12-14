@@ -13,6 +13,9 @@
 #include "ubse_mem_scheduler_socket_affinity_filter.h"
 #include "../ubse_mem_types.h"
 
+#include <set>
+#include <utility>
+
 namespace ubse::mem::scheduler {
 
 UbseResult SocketAffinityFilter::FilterNodes(std::vector<NodeInfo>& nodes, const SchedulerNodeManager& nodeInfo,
@@ -23,13 +26,27 @@ UbseResult SocketAffinityFilter::FilterNodes(std::vector<NodeInfo>& nodes, const
         return UBSE_OK;
     }
     SocketId affinitySocketId = affinitySocketIdOpt.value();
-    auto importNodeId = request.requestNodeId_;
-
-    // 同平面：节点自身的 affinity socket + 远端 peer 的同一 socket
-    auto peerSockets = nodeInfo.GetReachablePeers(importNodeId, affinitySocketId);
+    const auto& importNodeId = request.importNodeId_.empty() ? request.requestNodeId_ : request.importNodeId_;
+    const bool isClosType = request.GetParamOpt<bool>("isClosType").value_or(false);
+    std::set<std::pair<NodeId, SocketId>> peerSockets;
+    if (isClosType) {
+        auto* borrowerSocket = nodeInfo.GetSocketInfo(importNodeId, affinitySocketId);
+        if (borrowerSocket == nullptr || borrowerSocket->GetPorts().empty()) {
+            RecordReject(importNodeId,
+                         std::string("No UP port on borrower affinity socket=") + std::to_string(affinitySocketId));
+            nodes.clear();
+            return UBSE_OK;
+        }
+    } else {
+        peerSockets = nodeInfo.GetReachablePeers(importNodeId, affinitySocketId);
+    }
     peerSockets.insert({importNodeId, affinitySocketId});
 
     for (auto& node : nodes) {
+        // CLOS 远端通过交换机成链，仅本节点限制在亲和 socket 上。
+        if (isClosType && node.nodeId != importNodeId) {
+            continue;
+        }
         EraseSocketsIf(node.socketInfos, [&](const SocketInfo& socket) {
             if (peerSockets.find({node.nodeId, socket.socketId}) == peerSockets.end()) {
                 RecordReject(node.nodeId, std::string("socket=") + std::to_string(socket.socketId) +

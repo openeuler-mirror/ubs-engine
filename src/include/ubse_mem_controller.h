@@ -270,10 +270,10 @@ struct UbseMemProcessLender {
 
 struct UbseMemAddrDesc {
     std::string name;            // 借用标识
-    int64_t numaId;              // 形成远端numa对应的numaid
+    int64_t numaId{0};           // 形成远端numa对应的numaid
     UbseMemProcessLender lender; // 借出节点
     UbseTopoNode importNode;     // 借入节点
-    uint64_t size;               // 借用大小
+    uint64_t size{0};            // 借用大小
 };
 
 #define UBSE_MEM_FLAG_NO_WR_DELAY 0x1 // 非写接力
@@ -289,9 +289,9 @@ struct UbseMemAddrDesc {
  * @param desc [OUT] 借用形成的远端numa信息
  * @return UbseResult
  */
-UbseResult UbseMemAddrCreate(const std::string &name, const UbseMemBorrower &borrower,
-                             const UbseMemProcessLender &lender, uint32_t flag, uint8_t exportAccessMode,
-                             UbseMemAddrDesc &desc);
+UbseResult UbseMemAddrCreate(const std::string& name, const UbseMemBorrower& borrower,
+                             const UbseMemProcessLender& lender, uint32_t flag, uint8_t exportAccessMode,
+                             UbseMemAddrDesc& desc);
 
 /**
  * @brief 删除addr借用;

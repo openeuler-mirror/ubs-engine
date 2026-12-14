@@ -606,6 +606,10 @@ bool UbseMemLenderLinkInfoDeSerialization(UbseDeSerialization& in, UbseMemLender
         return false;
     }
     in >> linkInfo.lenderNode >> linkInfo.lenderSocketId >> linkInfo.lenderPort;
+    if (!in.Check()) {
+        UBSE_LOG_ERROR << "Failed to deserialize UbseMemLenderLinkInfo";
+        return false;
+    }
     return true;
 }
 
@@ -1709,6 +1713,7 @@ bool UbseMemOperationRespDeserialize(UbseDeSerialization& in, UbseMemOperationRe
         UBSE_LOG_ERROR << "Invalid vectorSize during deserialization, size=" << vectorSize;
         return false;
     }
+    data.memIdList.clear();
     for (size_t i = 0; i < vectorSize; i++) {
         uint64_t item;
         in >> item;

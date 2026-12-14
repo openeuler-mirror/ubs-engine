@@ -19,6 +19,7 @@
 #include "ubse_error.h"
 #include "ubse_mem_scheduler_request.h"
 #include "ubse_mem_scheduler_sub_health_mode.h"
+#include "ubse_smbios.h"
 #include "adapter_plugins/mmi/ubse_mmi_def.h"
 
 namespace ubse::mem::scheduler::ut {
@@ -67,6 +68,31 @@ void SetupNullConfigMock()
 bool Contains(const std::vector<std::string>& names, const std::string& target)
 {
     return std::find(names.begin(), names.end(), target) != names.end();
+}
+
+std::vector<std::string> ExpectedBorrowFilters(bool clos)
+{
+    if (clos) {
+        return {"ConfigConsistencyFilter", "RoleConflictFilter", "LenderRoleFilter",   "ProviderFilter",
+                "NodeStateFilter",         "RadiusBorrowFilter", "RadiusLenderFilter", "LendCountFilter",
+                "LocalPortDownFilter",     "MaxLentSizeFilter",  "FreeMemoryFilter"};
+    }
+    return {"ConfigConsistencyFilter", "RoleConflictFilter",     "LenderRoleFilter",   "GroupFilter",
+            "ProviderFilter",          "NodeStateFilter",        "RadiusBorrowFilter", "RadiusLenderFilter",
+            "LendCountFilter",         "TopoReachabilityFilter", "MaxLentSizeFilter",  "FreeMemoryFilter"};
+}
+
+std::vector<std::string> ExpectedShareFilters(bool clos)
+{
+    return {"ConfigConsistencyFilter",
+            "LenderRoleFilter",
+            "ProviderFilter",
+            "NodeStateFilter",
+            "RegionFilter",
+            "LendCountFilter",
+            clos ? "LocalPortDownFilter" : "TopoReachabilityFilter",
+            "MaxLentSizeFilter",
+            "FreeMemoryFilter"};
 }
 
 } // namespace
@@ -171,6 +197,36 @@ TEST_F(TestSchedulerRequest, FromFdBorrowReqWithLenderLocs)
     EXPECT_EQ((*lenderInfos)[0].nodeId, "3");
 }
 
+TEST_F(TestSchedulerRequest, FromFdBorrowReqFiltersByTopology)
+{
+    for (bool clos : {true, false}) {
+        for (bool withOptional : {false, true}) {
+            GlobalMockObject::verify();
+            SCOPED_TRACE(clos ? (withOptional ? "clos_optional" : "clos_base") :
+                                (withOptional ? "non_clos_optional" : "non_clos_base"));
+            MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(clos));
+
+            UbseMemFdBorrowReq req{};
+            req.name = clos ? "fd_clos" : "fd_non_clos";
+            req.requestNodeId = "1";
+            req.importNodeId = "2";
+            req.size = 128 * MB;
+            auto expected = ExpectedBorrowFilters(clos);
+            if (withOptional) {
+                req.candidateNodeList = {"3"};
+                req.lenderLocs = {{"3", 0}};
+                req.lenderSizes = {128 * MB};
+                expected.insert(expected.end(), {"RequestedProvidersFilter", "SpecifiedLenderFilter"});
+            }
+
+            auto result = SchedulerRequest::FromFdBorrowReq(req);
+
+            EXPECT_EQ(result.filterNames_, expected);
+            EXPECT_EQ(result.GetParamOpt<bool>("isClosType"), clos);
+        }
+    }
+}
+
 // ==================== FromNumaBorrowReq ====================
 
 TEST_F(TestSchedulerRequest, FromNumaBorrowReqMapsFields)
@@ -221,6 +277,112 @@ TEST_F(TestSchedulerRequest, FromNumaBorrowReqNoSrcSocket)
               result.filterNames_.end());
 }
 
+TEST_F(TestSchedulerRequest, FromNumaBorrowReqFiltersByTopology)
+{
+    struct Row {
+        const char* tag;
+        bool withLink;
+        bool withOptional;
+    };
+    const Row rows[] = {
+        {"base", false, false},
+        {"lender_and_candidate", false, true},
+        {"link_and_candidate", true, true},
+    };
+    for (bool clos : {true, false}) {
+        for (const auto& row : rows) {
+            GlobalMockObject::verify();
+            SCOPED_TRACE(std::string(clos ? "clos_" : "non_clos_") + row.tag);
+            MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(clos));
+
+            UbseMemNumaBorrowReq req{};
+            req.name = clos ? "n_clos" : "n_non_clos";
+            req.requestNodeId = "1";
+            req.importNodeId = "2";
+            req.size = 256 * MB;
+            req.srcSocket = 0;
+            req.linkInfo.lenderSocketId = row.withLink ? 1 : -1;
+            auto expected = ExpectedBorrowFilters(clos);
+            if (row.withOptional) {
+                req.lenderLocs = {{"3", 0}};
+                req.lenderSizes = {256 * MB};
+                req.candidateNodeList = {"3"};
+                expected.emplace_back(row.withLink ? "SpecifiedLinkFilter" : "SpecifiedLenderFilter");
+                expected.emplace_back("RequestedProvidersFilter");
+            }
+            if (!clos) {
+                expected.emplace_back("SocketAffinityFilter");
+            }
+
+            auto result = SchedulerRequest::FromNumaBorrowReq(req);
+
+            EXPECT_EQ(result.filterNames_, expected);
+            EXPECT_EQ(result.importSocketId_, 0u);
+            EXPECT_EQ(result.GetParamOpt<bool>("isClosType"), clos);
+            if (clos) {
+                EXPECT_FALSE(result.GetParamOpt<int>("affinitySocketId").has_value());
+            } else {
+                EXPECT_EQ(result.GetParamOpt<int>("affinitySocketId"), 0);
+            }
+        }
+    }
+}
+
+// ==================== FromAddrBorrowReq ====================
+
+TEST_F(TestSchedulerRequest, FromAddrBorrowReqFilterListInClosAndNonClosModes)
+{
+    UbseMemAddrInfo addr{};
+    addr.size = 128 * MB;
+
+    auto build = [](UbseMemAddrBorrowReq& req, bool clos) {
+        GlobalMockObject::verify();
+        MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(clos));
+        return SchedulerRequest::FromAddrBorrowReq(req);
+    };
+    for (bool specified : {false, true}) {
+        SCOPED_TRACE(specified);
+        UbseMemAddrBorrowReq req{};
+        req.name = specified ? "addr_with_export" : "addr_without_export";
+        req.requestNodeId = "1";
+        req.importNodeId = "2";
+        if (specified) {
+            req.exportNodeId = "3";
+        }
+        req.dstSocket = specified ? 0 : -1;
+        req.dstNuma = specified ? 1 : -1;
+        req.exportAddrList = {addr};
+        auto clos = build(req, true);
+        auto nonClos = build(req, false);
+        std::vector<std::string> filters{"LenderRoleFilter", "NodeStateFilter", "RoleConflictFilter"};
+        if (specified) {
+            filters.push_back("SpecifiedLenderFilter");
+        }
+        EXPECT_EQ(clos.filterNames_, filters);
+        EXPECT_EQ(nonClos.filterNames_, clos.filterNames_);
+        EXPECT_FALSE(Contains(clos.filterNames_, "GroupFilter"));
+        EXPECT_FALSE(Contains(clos.filterNames_, "TopoReachabilityFilter"));
+        EXPECT_FALSE(Contains(clos.filterNames_, "LocalPortDownFilter"));
+        EXPECT_EQ(clos.GetParamOpt<bool>("isAddr"), true);
+        EXPECT_EQ(nonClos.GetParamOpt<bool>("isAddr"), true);
+        EXPECT_FALSE(clos.GetParamOpt<bool>("isClosType").has_value());
+        EXPECT_FALSE(nonClos.GetParamOpt<bool>("isClosType").has_value());
+        if (!specified) {
+            EXPECT_FALSE(clos.GetParamOpt<std::vector<UbseMemLenderInfo>>("lenderInfos").has_value());
+            EXPECT_FALSE(nonClos.GetParamOpt<std::vector<UbseMemLenderInfo>>("lenderInfos").has_value());
+            continue;
+        }
+        for (const auto& result : {&clos, &nonClos}) {
+            auto lenderInfos = result->GetParamOpt<std::vector<UbseMemLenderInfo>>("lenderInfos");
+            ASSERT_TRUE(lenderInfos.has_value());
+            ASSERT_EQ(lenderInfos->size(), 1U);
+            EXPECT_EQ((*lenderInfos)[0].nodeId, "3");
+            EXPECT_EQ((*lenderInfos)[0].socketId, 0U);
+            EXPECT_EQ((*lenderInfos)[0].numaId, 1U);
+        }
+    }
+}
+
 // ==================== FromShareBorrowReq ====================
 
 TEST_F(TestSchedulerRequest, FromShareBorrowReqMapsFields)
@@ -253,6 +415,38 @@ TEST_F(TestSchedulerRequest, FromShareBorrowReqWithAffinity)
     EXPECT_NE(std::find(result.filterNames_.begin(), result.filterNames_.end(), "SocketAffinityFilter"),
               result.filterNames_.end());
     EXPECT_EQ(result.GetParamOpt<int>("affinitySocketId"), 36);
+}
+
+TEST_F(TestSchedulerRequest, FromShareBorrowReqFiltersByTopology)
+{
+    for (bool clos : {true, false}) {
+        for (bool withOptional : {false, true}) {
+            GlobalMockObject::verify();
+            SCOPED_TRACE(clos ? (withOptional ? "clos_optional" : "clos_base") :
+                                (withOptional ? "non_clos_optional" : "non_clos_base"));
+            MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(clos));
+
+            UbseMemShareBorrowReq req{};
+            req.name = clos ? "s_clos" : "s_non_clos";
+            req.requestNodeId = "1";
+            req.size = 256 * MB;
+            auto expected = ExpectedShareFilters(clos);
+            if (withOptional) {
+                req.providerList = {"2", "3"};
+                req.withAffinity.enableCreateWithAffinity = true;
+                req.withAffinity.affinitySocketId = 36;
+                req.lenderInfo.nodeId = "2";
+                req.lenderInfo.lender_size = 256 * MB;
+                expected.insert(expected.end(),
+                                {"RequestedProvidersFilter", "SocketAffinityFilter", "SpecifiedLenderFilter"});
+            }
+
+            auto result = SchedulerRequest::FromShareBorrowReq(req);
+
+            EXPECT_EQ(result.filterNames_, expected);
+            EXPECT_EQ(result.GetParamOpt<bool>("isClosType"), clos);
+        }
+    }
 }
 
 // ==================== GetParamOpt ====================
@@ -335,7 +529,7 @@ TEST_F(TestSchedulerRequest, SubHealthWeightInjectsScoreAndSwitchesWeights)
     EXPECT_FALSE(Contains(result.filterNames_, "SubHealthFilter"));
     EXPECT_TRUE(Contains(result.scoreNames_, "SubHealthScore"));
     EXPECT_NEAR(result.weights_.wSubHealth, 0.10, 1e-9);
-    EXPECT_NEAR(result.weights_.wBalance, 0.43, 1e-9);   // 从 0.53 扣减
+    EXPECT_NEAR(result.weights_.wBalance, 0.43, 1e-9); // 从 0.53 扣减
 }
 
 // WEIGHT 模式 + lenderBalance → 追加 SubHealthScore，保留 ForLenderBalance 权重

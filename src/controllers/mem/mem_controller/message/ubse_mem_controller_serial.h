@@ -40,6 +40,7 @@ using ubse::adapter_plugins::mmi::UbseMemFdImportObjMap;
 using ubse::adapter_plugins::mmi::UbseMemFdPermissionReq;
 using ubse::adapter_plugins::mmi::UbseMemImportResult;
 using ubse::adapter_plugins::mmi::UbseMemImportStatus;
+using ubse::adapter_plugins::mmi::UbseMemLenderLinkInfo;
 using ubse::adapter_plugins::mmi::UbseMemNumaBorrowExportObj;
 using ubse::adapter_plugins::mmi::UbseMemNumaBorrowImportObj;
 using ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq;
@@ -115,6 +116,10 @@ bool UbseMemFdBorrowImportObjSerialization(UbseSerialization& out,
 
 bool UbseMemFdBorrowImportObjDeserialization(UbseDeSerialization& in,
                                              UbseMemFdBorrowImportObj& ubseMemFdBorrowImportObj);
+
+bool UbseMemLenderLinkInfoSerialization(UbseSerialization& out, const UbseMemLenderLinkInfo& linkInfo);
+
+bool UbseMemLenderLinkInfoDeSerialization(UbseDeSerialization& in, UbseMemLenderLinkInfo& linkInfo);
 
 bool UbseMemNumaBorrowReqSerialization(UbseSerialization& out, const UbseMemNumaBorrowReq& req);
 

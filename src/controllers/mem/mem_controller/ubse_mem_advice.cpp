@@ -164,6 +164,12 @@ const auto& GetFaultCodeMap()
         {MF::RETURN_OBMM_EXPORT_FAILED, {PT::UNEXPORT_FAILED, MA::OBMM_FAILED, "failed to unexport memory from OBMM"}},
         {MF::RETURN_OBMM_IMPORT_FAILED, {PT::UNIMPORT_FAILED, MA::OBMM_FAILED, "failed to unimport memory to OBMM"}},
         {MF::RETURN_TIME_OUT, {PT::RETURN_FAILED, MA::TIME_OUT, "the return operation timed out"}},
+        {MF::RETURN_IMPORT_QUERY_FAILED,
+         {PT::UNIMPORT_FAILED, MA::INTERNAL_FAILED,
+          "the master node failed to query the import obj from the cascade master"}},
+        {MF::RETURN_EXPORT_QUERY_FAILED,
+         {PT::UNEXPORT_FAILED, MA::INTERNAL_FAILED,
+          "the master node failed to query the export obj from the cascade master"}},
         // SHARED_RETURN_*
         {MF::SHARED_RETURN_IN_ATTACH, {PT::RETURN_FAILED, MA::RES_OP_CONFLICT, "the shared memory is still in attach"}},
         {MF::SHARED_RETURN_REG_FAILED,

@@ -13,9 +13,10 @@
 #include "test_ubse_mem_numa_borrow_req_simpo.h"
 
 #include "ubse_error.h"
-#include "message/ubse_mem_borrow_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 
 namespace ubse::mem::controller::message::ut {
+using namespace ubse::adapter_plugins::mmi;
 void TestUbseMemNumaBorrowReqSimpo::SetUp()
 {
     Test::SetUp();
@@ -34,8 +35,8 @@ TEST_F(TestUbseMemNumaBorrowReqSimpo, SerializeDeserialize)
     value.requestId = 0x1234;
     value.srcSocket = 2;
     value.srcNuma = 3;
-obj->SetUbseMesgInfo(value);
-obj->SetErrCode(17);
+    obj->SetUbseMesgInfo(value);
+    obj->SetErrCode(17);
 
     ASSERT_EQ(UBSE_OK, obj->Serialize());
     ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowReq> decoded;
