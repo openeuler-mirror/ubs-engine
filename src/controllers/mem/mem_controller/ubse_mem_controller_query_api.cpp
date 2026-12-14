@@ -11,25 +11,25 @@
  */
 #include "ubse_mem_controller_query_api.h"
 
-#include "message/ubse_mem_debt_info_query_req_simpo.h"
-#include "message/node_mem_debt_info_simpo.h"
-#include "message/ubse_mem_controller_def_simpo.h"
-#include "src/sdk/c/include/ubs_engine_topo.h"
 #include "ubse_com_module.h"
 #include "ubse_election.h"
+#include "ubse_election_def.h"
+#include "ubse_election_module.h"
 #include "ubse_error.h"
 #include "ubse_ipc_common.h"
 #include "ubse_logger.h"
 #include "ubse_mem_configuration.h"
-#include "ubse_mem_controller.h"
 #include "ubse_mem_constants.h"
+#include "ubse_mem_controller.h"
 #include "ubse_mem_debt_info.h"
 #include "ubse_mem_debt_info_query.h"
 #include "ubse_mem_util.h"
 #include "ubse_node_controller_query_api.h"
 #include "ubse_smbios.h"
-#include "ubse_election_module.h"
-#include "ubse_election_def.h"
+#include "message/node_mem_debt_info_simpo.h"
+#include "message/ubse_mem_controller_def_simpo.h"
+#include "message/ubse_mem_debt_info_query_req_simpo.h"
+#include "src/sdk/c/include/ubs_engine_topo.h"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -240,9 +240,7 @@ uint32_t UbseMemShmStatusGet(const std::string& name, def::UbseMemShmMemStatusDe
     }
     UbseMemShmMemStatusDescSimpoPtr descSimpoPtr;
     ret = SendQueryToMasterIfNotMaster<UbseMemShmMemStatusDescSimpo>(
-        request,
-        masterNodeId,
-        static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_DEBT_INFO_SHM_STATUS_GET),
+        request, masterNodeId, static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_DEBT_INFO_SHM_STATUS_GET),
         descSimpoPtr);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to deal query, " << FormatRetCode(ret);
@@ -356,10 +354,7 @@ uint32_t UbseMemShmGet(const std::string& name, def::UbseMemShmDesc& shmDesc, co
 
     UbseMemShmDescSimpoPtr descSimpoPtr;
     ret = SendQueryToMasterIfNotMaster<UbseMemShmDescSimpo>(
-        request,
-        masterNodeId,
-        static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_DEBT_INFO_SHM_GET),
-        descSimpoPtr);
+        request, masterNodeId, static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_DEBT_INFO_SHM_GET), descSimpoPtr);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to deal query, " << FormatRetCode(ret);
         return ret;
@@ -385,10 +380,7 @@ uint32_t UbseMemShmGetByNodeId(const std::string& name, def::UbseMemShmDesc& shm
     def::UbseMemDebtQueryRequest request{.name = name, .importNodeId = srcNodeId};
     UbseMemShmDescSimpoPtr descSimpoPtr;
     ret = SendQueryToMasterIfNotMaster<UbseMemShmDescSimpo>(
-        request,
-        masterNodeId,
-        static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_DEBT_INFO_SHM_GET),
-        descSimpoPtr);
+        request, masterNodeId, static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_DEBT_INFO_SHM_GET), descSimpoPtr);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to deal query, " << FormatRetCode(ret);
         return ret;
@@ -414,10 +406,7 @@ uint32_t UbseMemShmList(def::UbseMemDebtQueryRequest& request, std::vector<def::
     shmDescs.clear();
     UbseMemShmDescListSimpoPtr descSimpoPtr;
     ret = SendQueryToMasterIfNotMaster<UbseMemShmDescListSimpo>(
-        request,
-        masterNodeId,
-        static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_DEBT_INFO_SHM_LIST),
-        descSimpoPtr);
+        request, masterNodeId, static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_DEBT_INFO_SHM_LIST), descSimpoPtr);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to deal query, " << FormatRetCode(ret);
         return ret;
@@ -426,7 +415,7 @@ uint32_t UbseMemShmList(def::UbseMemDebtQueryRequest& request, std::vector<def::
     return UBSE_OK;
 }
 
-uint32_t UbseNodeInfoGet(const std::string &nodeId, ubse::adapter_plugins::mmi::UbseNodeInfo &ubseNodeInfo)
+uint32_t UbseNodeInfoGet(const std::string& nodeId, ubse::adapter_plugins::mmi::UbseNodeInfo& ubseNodeInfo)
 {
     if (nodeId.empty()) {
         UBSE_LOG_WARN << "node id is empty;";
@@ -453,9 +442,7 @@ uint32_t UbseNodeInfoGet(const std::string &nodeId, ubse::adapter_plugins::mmi::
 
 int32_t UbseMemAddrGet(const std::string& name, const std::string& importNodeId, UbseMemAddrDesc& desc)
 {
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return UBSE_ERR_NOT_SUPPORTED;
-    }
+    // In CLOS, ADDR borrow is scheduled cross-cabinet like FD/SHARE borrow, so the query is not blocked.
     if (!IsMemBorrowFeatureSupported()) {
         return UBSE_ERR_NOT_SUPPORTED;
     }

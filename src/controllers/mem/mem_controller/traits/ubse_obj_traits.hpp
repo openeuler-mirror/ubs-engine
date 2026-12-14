@@ -14,12 +14,22 @@
 #define UBSE_OBJ_TRAITS_H
 
 #include "ubse_com_op_code.h"
+#include "ubse_mem_advice.h"
 #include "ubse_mem_util.h"
 #include "ubse_mmi_def.h"
+#include "api/ubse_mem_obj_executor.hpp"
 #include "message/ubse_mem_share_borrow_exportobj_simpo.h"
 #include "message/ubse_mem_share_borrow_importobj_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
+
+// 借用对象类型清单：新增可模板化类型时在此追加一行；
+// 回调 handler 的 extern template/显式实例化/注册与 SendObj 实例化均由此清单展开。
+#define UBSE_MEM_OBJ_TYPES(X)                                   \
+    X(::ubse::adapter_plugins::mmi::UbseMemAddrBorrowExportObj) \
+    X(::ubse::adapter_plugins::mmi::UbseMemAddrBorrowImportObj)
 
 #define UBSE_MEM_RPC_OBJ_TYPES(X)                                \
+    UBSE_MEM_OBJ_TYPES(X)                                        \
     X(::ubse::adapter_plugins::mmi::UbseMemShareBorrowExportObj) \
     X(::ubse::adapter_plugins::mmi::UbseMemShareBorrowImportObj)
 
@@ -28,8 +38,12 @@
 // Callback and CLOS cascade-forward entry points referenced by the traits below;
 // defined in the per-type API .cpp files.
 namespace ubse::mem::controller {
+uint32_t UbseMemAddrBorrowExportObjCallback(const adapter_plugins::mmi::UbseMemAddrBorrowExportObj& obj);
+uint32_t UbseMemAddrBorrowImportObjCallback(const adapter_plugins::mmi::UbseMemAddrBorrowImportObj& obj);
 uint32_t UbseMemShareBorrowExportObjCallback(const adapter_plugins::mmi::UbseMemShareBorrowExportObj& obj);
 uint32_t UbseMemShareBorrowImportObjCallback(const adapter_plugins::mmi::UbseMemShareBorrowImportObj& obj);
+uint32_t CascadeMasterForwardAddrExportCallback(const adapter_plugins::mmi::UbseMemAddrBorrowExportObj& obj);
+uint32_t CascadeMasterForwardAddrImportCallback(const adapter_plugins::mmi::UbseMemAddrBorrowImportObj& obj);
 uint32_t CascadeMasterHandlerAgentBorrowExportCallback(const adapter_plugins::mmi::UbseMemShareBorrowExportObj& obj);
 uint32_t CascadeMasterHandlerAgentDeleteExportCallback(const adapter_plugins::mmi::UbseMemShareBorrowExportObj& obj);
 uint32_t CascadeMasterHandlerAgentAttachImportCallback(const adapter_plugins::mmi::UbseMemShareBorrowImportObj& obj);
@@ -46,6 +60,92 @@ struct ObjTraits;
 
 template <class T>
 struct CallbackPolicy;
+
+template <>
+struct ObjTraits<UbseMemAddrBorrowImportObj> {
+    static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
+    static constexpr UbseMemBorrowCallbackOpCode OP_CODE =
+        UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_IMPORT_OBJ_CALLBACK;
+    using SimpoType = UbseMemAddrBorrowImportobjSimpo;
+    using RefSimpoType = UbseMemAddrBorrowImportobjSimpoPtr;
+    using ExecutorType = obj::executor::AddrImportExecutor;
+    static constexpr const char* OBJ_NAME = "addr importObj";
+    static constexpr controller::MemType MEM_TYPE = controller::MemType::ADDR;
+    static constexpr bool IS_IMPORT = true;
+    static constexpr UbseMemState RUNNING_STATE = UBSE_MEM_IMPORT_RUNNING;
+    static constexpr UbseMemState SUCCESS_STATE = UBSE_MEM_IMPORT_SUCCESS;
+    static constexpr UbseMemState DESTROYING_STATE = UBSE_MEM_IMPORT_DESTROYING;
+    static constexpr UbseMemState DESTROYED_STATE = UBSE_MEM_IMPORT_DESTROYED;
+    static std::string GetKey(const UbseMemAddrBorrowImportObj& obj)
+    {
+        return obj.req.name;
+    }
+    static UbseMemAddrBorrowImportObj FromSimpo(UbseMemAddrBorrowImportobjSimpo& simpo)
+    {
+        return simpo.GetUbseMesgInfo();
+    }
+    static void ToSimpo(UbseMemAddrBorrowImportobjSimpo& simpo, const UbseMemAddrBorrowImportObj& obj)
+    {
+        simpo.SetUbseMesgInfo(obj);
+    }
+    static const std::string& GetNodeId(const UbseMemAddrBorrowImportObj& obj)
+    {
+        return obj.req.importNodeId;
+    }
+    static constexpr auto* CLOS_FORWARD_CALLBACK = &controller::CascadeMasterForwardAddrImportCallback;
+    static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemAddrBorrowImportObjCallback;
+    static common::def::UbseResult Validate(const UbseMemAddrBorrowImportObj& obj)
+    {
+        return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
+    }
+    static std::string GetLockKey(const UbseMemAddrBorrowImportObj& obj)
+    {
+        return obj.req.name + "_" + obj.req.importNodeId;
+    }
+};
+
+template <>
+struct ObjTraits<UbseMemAddrBorrowExportObj> {
+    static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
+    static constexpr UbseMemBorrowCallbackOpCode OP_CODE =
+        UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_EXPORT_OBJ_CALLBACK;
+    using SimpoType = UbseMemAddrBorrowExportobjSimpo;
+    using RefSimpoType = UbseMemAddrBorrowExportobjSimpoPtr;
+    using ExecutorType = obj::executor::AddrExportExecutor;
+    static constexpr const char* OBJ_NAME = "addr exportObj";
+    static constexpr controller::MemType MEM_TYPE = controller::MemType::ADDR;
+    static constexpr bool IS_IMPORT = false;
+    static constexpr UbseMemState RUNNING_STATE = UBSE_MEM_EXPORT_RUNNING;
+    static constexpr UbseMemState SUCCESS_STATE = UBSE_MEM_EXPORT_SUCCESS;
+    static constexpr UbseMemState DESTROYING_STATE = UBSE_MEM_EXPORT_DESTROYING;
+    static constexpr UbseMemState DESTROYED_STATE = UBSE_MEM_EXPORT_DESTROYED;
+    static std::string GetKey(const UbseMemAddrBorrowExportObj& obj)
+    {
+        return obj.req.name + "_" + obj.req.importNodeId;
+    }
+    static UbseMemAddrBorrowExportObj FromSimpo(UbseMemAddrBorrowExportobjSimpo& simpo)
+    {
+        return simpo.GetUbseMesgInfo();
+    }
+    static void ToSimpo(UbseMemAddrBorrowExportobjSimpo& simpo, const UbseMemAddrBorrowExportObj& obj)
+    {
+        simpo.SetUbseMesgInfo(obj);
+    }
+    static const std::string& GetNodeId(const UbseMemAddrBorrowExportObj& obj)
+    {
+        return obj.req.exportNodeId;
+    }
+    static constexpr auto* CLOS_FORWARD_CALLBACK = &controller::CascadeMasterForwardAddrExportCallback;
+    static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemAddrBorrowExportObjCallback;
+    static common::def::UbseResult Validate(const UbseMemAddrBorrowExportObj& obj)
+    {
+        return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
+    }
+    static std::string GetLockKey(const UbseMemAddrBorrowExportObj& obj)
+    {
+        return obj.req.name + "_" + obj.req.importNodeId;
+    }
+};
 
 template <>
 struct ObjTraits<UbseMemShareBorrowExportObj> {
@@ -207,6 +307,19 @@ template <class Obj>
 struct ExportCallbackPolicy : CallbackPolicyBase<Obj> {
 };
 } // namespace detail
+
+template <>
+struct CallbackPolicy<UbseMemAddrBorrowImportObj> : detail::ImportCallbackPolicy<UbseMemAddrBorrowImportObj> {
+    static constexpr bool DESTROYED_IS_IDEMPOTENT = false;
+    static common::def::UbseResult MasterCallback(UbseMemAddrBorrowImportObj& obj, const std::string& execNodeId);
+    static void AdviceSendFailed(const UbseMemAddrBorrowImportObj& obj, UbseMemState driveState);
+};
+
+template <>
+struct CallbackPolicy<UbseMemAddrBorrowExportObj> : detail::ExportCallbackPolicy<UbseMemAddrBorrowExportObj> {
+    static common::def::UbseResult MasterCallback(UbseMemAddrBorrowExportObj& obj, const std::string& execNodeId);
+    static void AdviceSendFailed(const UbseMemAddrBorrowExportObj& obj, UbseMemState driveState);
+};
 
 } // namespace ubse::mem::traits
 

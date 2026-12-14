@@ -657,9 +657,6 @@ uint32_t UbseMemAddrBorrow(UbseMemAddrBorrowReq& req, UbseMemOperationResp& resp
     // 创建请求
     UBSE_LOG_INFO << "begin addr borrow, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", request_id=" << req.requestId;
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return ClosModeNotSupported(resp, req.name, req.requestNodeId, "ADDR borrow");
-    }
     if (IsHighSafety()) {
         if (const auto res =
                 UbseMemSignVerifier::Sign("addr", req.trustRingData.reqSignedData, req.trustRingData.trustRingId);
@@ -977,7 +974,8 @@ uint32_t UbseMemReturn(const UbseMemReturnReq& req, const MemOperationType& type
 {
     UBSE_LOG_INFO << "begin mem return, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", request_id=" << req.requestId;
-    if (type != MemOperationType::SHARED_RETURN && UbseSmbios::GetInstance().IsClosType()) {
+    if (type != MemOperationType::SHARED_RETURN && type != MemOperationType::ADDR_RETURN &&
+        UbseSmbios::GetInstance().IsClosType()) {
         return ClosModeNotSupported(resp, req.name, req.requestNodeId, "Fd return and numa return");
     }
     // 创建请求

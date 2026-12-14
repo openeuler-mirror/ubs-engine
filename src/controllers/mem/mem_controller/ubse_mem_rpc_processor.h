@@ -43,16 +43,6 @@ public:
     uint16_t GetModuleCode() override;
 };
 
-class UbseMemAddrBorrowMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
 class UbseMemFdReturnHandler : public UbseComBaseMessageHandler {
 public:
     UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
@@ -64,16 +54,6 @@ public:
 };
 
 class UbseMemNumaReturnHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemAddrReturnHandler : public UbseComBaseMessageHandler {
 public:
     UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
@@ -290,25 +270,8 @@ public:
     uint16_t GetModuleCode() override;
 };
 
-class UbseMemAddrBorrowExportObjCallbackMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
+// CLOS FD/NUMA/ADDR flow handlers: ClosCbHandler<Flow>, declared in ubse_mem_clos_cb_handler.hpp.
 
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemAddrBorrowImportObjCallbackMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
 class UbseMemShmCreateRespMessageHandler : public UbseComBaseMessageHandler {
 public:
     UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,

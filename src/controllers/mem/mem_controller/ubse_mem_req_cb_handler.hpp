@@ -33,9 +33,11 @@ public:
 };
 
 // Handler aliases used by registration and UT.
+using UbseMemAddrBorrowMessageHandler = ReqCbHandler<traits::AddrBorrowReqFlow>;
 using UbseMemShareBorrowMessageHandler = ReqCbHandler<traits::ShareBorrowReqFlow>;
 using UbseMemShareAttachMessageHandler = ReqCbHandler<traits::ShareAttachReqFlow>;
 using UbseMemShareDetachMessageHandler = ReqCbHandler<traits::ShareDetachReqFlow>;
+using UbseMemAddrReturnHandler = ReqCbHandler<traits::AddrReturnReqFlow>;
 using UbseMemShareReturnHandler = ReqCbHandler<traits::ShareReturnReqFlow>;
 
 #define UBSE_DECLARE_REQ_CB_HANDLER(Flow) extern template class ReqCbHandler<traits::Flow>;

@@ -71,9 +71,10 @@ UbseBaseMessagePtr MakeObjCbSimpo(const ObjType& obj)
     }
     if constexpr (std::is_same_v<ObjType, UbseMemShareBorrowExportObj>) {
         simpo->SetUbseMemShareBorrowExportobj(obj);
-    } else {
-        static_assert(std::is_same_v<ObjType, UbseMemShareBorrowImportObj>);
+    } else if constexpr (std::is_same_v<ObjType, UbseMemShareBorrowImportObj>) {
         simpo->SetUbseMemShareBorrowImportobj(obj);
+    } else {
+        Traits::ToSimpo(*simpo, obj);
     }
     return simpo;
 }
@@ -88,11 +89,22 @@ ObjType MakeNonExecCallbackObj()
         obj.algoResult.exportNumaInfos.emplace_back(UbseMemDebtNumaInfo{.nodeId = "agent-node"});
         obj.status.state = UBSE_MEM_EXPORT_SUCCESS;
         obj.status.expectState = UBSE_MEM_EXPORT_SUCCESS;
-    } else {
-        static_assert(std::is_same_v<ObjType, UbseMemShareBorrowImportObj>);
+    } else if constexpr (std::is_same_v<ObjType, UbseMemShareBorrowImportObj>) {
         obj.importNodeId = "agent-node";
         obj.status.state = UBSE_MEM_IMPORT_SUCCESS;
         obj.status.expectState = UBSE_MEM_IMPORT_SUCCESS;
+    } else {
+        using Traits = ubse::mem::traits::ObjTraits<ObjType>;
+        obj.req.requestNodeId = "1";
+        obj.req.importNodeId = "agent-node";
+        if constexpr (std::is_same_v<ObjType, UbseMemAddrBorrowExportObj> ||
+                      std::is_same_v<ObjType, UbseMemAddrBorrowImportObj>) {
+            obj.req.exportNodeId = "agent-node";
+        }
+        obj.algoResult.exportNumaInfos.emplace_back(UbseMemDebtNumaInfo{.nodeId = "agent-node"});
+        obj.algoResult.importNumaInfos.emplace_back(UbseMemDebtNumaInfo{.nodeId = "agent-node"});
+        obj.status.state = Traits::SUCCESS_STATE;
+        obj.status.expectState = Traits::SUCCESS_STATE;
     }
     return obj;
 }
@@ -126,7 +138,12 @@ void VerifyObjCbHandlerNonExecRoute(const UbseTaskExecutorPtr& executor, std::op
         MOCKER(&UbseContext::GetModule<ubse::election::UbseElectionModule>).expects(never());
     }
 
-    MOCKER(&ShareBorrowRpcObjCheck<ObjType>).stubs().will(returnValue(UBSE_OK));
+    if constexpr (std::is_same_v<ObjType, UbseMemShareBorrowExportObj> ||
+                  std::is_same_v<ObjType, UbseMemShareBorrowImportObj>) {
+        MOCKER(&ShareBorrowRpcObjCheck<ObjType>).stubs().will(returnValue(UBSE_OK));
+    } else {
+        MOCKER(&MemoryBorrowRpcObjCheck<ObjType>).stubs().will(returnValue(UBSE_OK));
+    }
 
     if (expectClosForward) {
         MOCKER(Traits::LOCAL_CALLBACK).expects(never());
@@ -141,14 +158,19 @@ void VerifyObjCbHandlerNonExecRoute(const UbseTaskExecutorPtr& executor, std::op
             MOCKER(CascadeMasterHandlerAgentBorrowExportCallback).expects(never());
         }
         MOCKER(CascadeMasterHandlerAgentDeleteExportCallback).expects(never());
-    } else {
-        static_assert(std::is_same_v<ObjType, UbseMemShareBorrowImportObj>);
+    } else if constexpr (std::is_same_v<ObjType, UbseMemShareBorrowImportObj>) {
         if (expectClosForward) {
             MOCKER(CascadeMasterHandlerAgentAttachImportCallback).expects(once()).will(returnValue(UBSE_OK));
         } else {
             MOCKER(CascadeMasterHandlerAgentAttachImportCallback).expects(never());
         }
         MOCKER(CascadeMasterHandlerAgentDetachImportCallback).expects(never());
+    } else {
+        if (expectClosForward) {
+            MOCKER(Traits::CLOS_FORWARD_CALLBACK).expects(once()).will(returnValue(UBSE_OK));
+        } else {
+            MOCKER(Traits::CLOS_FORWARD_CALLBACK).expects(never());
+        }
     }
 
     ObjCbHandler<ObjType> handler{};

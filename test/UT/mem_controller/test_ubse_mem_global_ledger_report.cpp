@@ -17,6 +17,7 @@
 #include "ubse_mem_global_ledger_summary.h"
 #include "ubse_mem_global_ledger_summary_store.h"
 #include "ubse_mem_share_store.h"
+#include "api/ubse_mem_clos_borrow_flow.h"
 #include "debt/ubse_mem_debt_ledger.h"
 #include "ubse_mem_global_ledger_report.cpp"
 
@@ -174,6 +175,87 @@ TEST_F(TestGlobalLedgerReport, NumaReport_ReleasesMatchingImportAndExportAuthori
     UbseGlobalLedgerSummaryItem item{};
     EXPECT_NE(UBSE_OK, store.GetNumaImportItem(imp.req.name, importer.nodeId, item));
     EXPECT_NE(UBSE_OK, store.GetNumaExportItem(imp.req.name, importer.nodeId, item));
+}
+
+TEST_F(TestGlobalLedgerReport, BuildNumaAndAddrSummaryItems_PopulateMetadataMemIdsAndImportNumaId)
+{
+    auto prepareExport = [](auto& obj, const auto& req, std::initializer_list<UbseMemObmmInfo> infos) {
+        obj.req = req;
+        obj.status.state = UBSE_MEM_EXPORT_SUCCESS;
+        obj.status.exportObmmInfo = infos;
+    };
+    auto expectAddrMetadata = [](const auto& item) {
+        EXPECT_EQ(-1, item.importNumaId);
+        EXPECT_EQ(9876U, item.exportPid);
+        EXPECT_EQ(4, item.dstSocket);
+        EXPECT_EQ(1U, item.exportAddrList.size());
+    };
+    UbseMemObmmInfo obmm1{};
+    obmm1.memId = 21;
+    UbseMemObmmInfo obmm2{};
+    obmm2.memId = 22;
+
+    UbseMemNumaBorrowImportObj numaImport{};
+    numaImport.req.name = "numa_meta";
+    numaImport.req.importNodeId = "2";
+    numaImport.req.requestId = 501;
+    for (uint32_t i = 0; i < UBSE_MAX_USR_INFO_LEN; ++i) {
+        numaImport.req.usrInfo[i] = static_cast<uint8_t>(i + 10);
+    }
+    numaImport.status.state = UBSE_MEM_IMPORT_SUCCESS;
+    numaImport.status.importResults.push_back(UbseMemImportResult{.memId = 11, .numaId = 6});
+    numaImport.status.importResults.push_back(UbseMemImportResult{.memId = 12, .numaId = 6});
+    const auto numaImpItem = BuildNumaSummaryItem(numaImport);
+    EXPECT_EQ(0, std::memcmp(numaImport.req.usrInfo, numaImpItem.usrInfo, UBSE_MAX_USR_INFO_LEN));
+    EXPECT_EQ((std::vector<uint16_t>{11, 12}), numaImpItem.memids);
+    EXPECT_EQ(6, numaImpItem.importNumaId);
+
+    UbseMemNumaBorrowExportObj numaExport{};
+    prepareExport(numaExport, numaImport.req, {obmm1, obmm2});
+    const auto numaExpItem = BuildNumaSummaryItem(numaExport);
+    EXPECT_EQ(0, std::memcmp(numaExport.req.usrInfo, numaExpItem.usrInfo, UBSE_MAX_USR_INFO_LEN));
+    EXPECT_EQ((std::vector<uint16_t>{21, 22}), numaExpItem.memids);
+
+    // BuildClosBorrowSummary(UbseMemNumaBorrowReq) copies usrInfo and requestNodeId.
+    numaImport.req.requestNodeId = "req-numa";
+    UbseMemAlgoResult algo{};
+    algo.blockSize = 128;
+    const auto builtNuma = BuildClosBorrowSummary(numaImport.req, algo, UBSE_MEM_EXPORT_RUNNING);
+    EXPECT_EQ("req-numa", builtNuma.requestNodeId);
+    EXPECT_EQ(0, std::memcmp(numaImport.req.usrInfo, builtNuma.usrInfo, UBSE_MAX_USR_INFO_LEN));
+
+    // BuildAddrSummaryItem (import & export) populates metadata; importResult sets importNumaId.
+    UbseMemAddrBorrowImportObj addrImport{};
+    addrImport.req.name = "addr_meta";
+    addrImport.req.importNodeId = "2";
+    addrImport.req.requestNodeId = "req-addr";
+    addrImport.req.srcNuma = 3;
+    addrImport.req.exportPid = 9876;
+    addrImport.req.dstSocket = 4;
+    addrImport.req.exportAddrList = {{0x10000ULL, 0x2000ULL}};
+    addrImport.status.state = UBSE_MEM_IMPORT_SUCCESS;
+    addrImport.status.importResults.push_back(UbseMemImportResult{.memId = 31, .numaId = 9});
+    const auto addrImpItem = BuildAddrSummaryItem(addrImport);
+    EXPECT_EQ(9, addrImpItem.importNumaId);
+    EXPECT_EQ(9876U, addrImpItem.exportPid);
+    EXPECT_EQ(4, addrImpItem.dstSocket);
+    ASSERT_EQ(1U, addrImpItem.exportAddrList.size());
+    EXPECT_EQ(0x10000ULL, addrImpItem.exportAddrList[0].addr);
+    EXPECT_EQ((std::vector<uint16_t>{31}), addrImpItem.memids);
+
+    addrImport.status.importResults.clear();
+    EXPECT_EQ(-1, BuildAddrSummaryItem(addrImport).importNumaId);
+
+    UbseMemAddrBorrowExportObj addrExport{};
+    prepareExport(addrExport, addrImport.req, {obmm1});
+    const auto addrExpItem = BuildAddrSummaryItem(addrExport);
+    expectAddrMetadata(addrExpItem);
+    EXPECT_EQ((std::vector<uint16_t>{21}), addrExpItem.memids);
+
+    const auto builtAddr = BuildClosBorrowSummary(addrImport.req, algo, UBSE_MEM_EXPORT_RUNNING);
+    EXPECT_EQ("req-addr", builtAddr.requestNodeId);
+    EXPECT_EQ(UBSE_MEM_EXPORT_RUNNING, builtAddr.state);
+    expectAddrMetadata(builtAddr);
 }
 
 } // namespace ubse::mem::controller::ut

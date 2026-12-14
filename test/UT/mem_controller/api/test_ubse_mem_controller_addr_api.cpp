@@ -18,13 +18,31 @@
 using ubse::mem::scheduler::SchedulerImpl;
 #include "ubse_election.h"
 #include "ubse_mem_account.h"
+#include "ubse_mem_addr_forward.h"
+#include "ubse_mem_advice.h"
 #include "ubse_mem_controller.h"
+#include "ubse_mem_controller_addr_api.h"
 #include "ubse_mem_controller_api_common.h"
+#include "ubse_mem_controller_helper.h"
 #include "ubse_mem_controller_msg.h"
+#include "ubse_mem_global_ledger_summary_store.h"
+#include "ubse_mem_rpc_processor.h"
+#include "ubse_mem_sign_verifier.h"
+#include "ubse_mem_util.h"
+#include "ubse_thread_pool.h"
 #include "debt/ubse_mem_debt_ledger.h"
-#include "message/ubse_mem_borrow_simpo.h"
 #include "message/ubse_mem_operation_resp_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
+#include "ubse_mem_clos_cb_handler.hpp"
+#include "ubse_mem_controller_common_api.hpp"
+#include "ubse_mem_obj_executor.hpp"
+
+namespace ubse::mem::controller {
+bool NodeControllerTryReadLock(const UbseMemAddrBorrowReq& req);
+void NodeControllerReadUnLock(const UbseMemAddrBorrowReq& req);
+} // namespace ubse::mem::controller
+
 namespace ubse::mem_controller::addr::ut {
 using namespace ubse::mem::controller;
 using namespace ubse::mem::controller::debt;
@@ -38,10 +56,13 @@ void TestUbseMemControllerAddrApi::SetUp()
 }
 void TestUbseMemControllerAddrApi::TearDown()
 {
+    UbseGlobalLedgerSummaryStore::GetInstance().Clear();
+    UbseGlobalLedgerSummaryStore::GetInstance().ResetAuthorityPolicyForTest();
     UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
     Test::TearDown();
     GlobalMockObject::verify();
 }
+
 void SendAddrExportObjMockSet()
 {
     const auto func =
@@ -159,23 +180,45 @@ TEST_F(TestUbseMemControllerAddrApi, UbseMemAddrBorrowSuccess)
     req.udsInfo = udsInfo;
     req.exportNodeId = NODE_ONE;
     req.importNodeId = NODE_TWO;
+    req.trustRingData.trustRingId = "ring-addr";
+    req.trustRingData.reqSignedData = "addr-req-signature";
     UbseMemOperationResp resp{};
     MOCKER_CPP(WaitInitLedgerSuccess).stubs().will(returnValue(UBSE_OK));
-
-    UbseMemAddrBorrowImportObj importObj{.req = req};
-
-    std::vector<UbseMemDebtNumaInfo> AddrInfos;
-    UbseMemDebtNumaInfo AddrInfo{.nodeId = NODE_ONE, .socketId = 0, .numaId = 0, .size = 0};
-    importObj.algoResult.exportNumaInfos.emplace_back(AddrInfo);
     MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemAddrBorrowImportObj>)
-        .stubs()
-        .with(outBound(importObj))
-        .will(returnValue(UBSE_OK));
-    std::shared_ptr<com::UbseComModule> module = std::make_shared<com::UbseComModule>();
-    MOCKER_CPP(&context::UbseContext::GetModule<com::UbseComModule>).stubs().will(returnValue(module));
+        .expects(once())
+        .will(invoke(+[](SchedulerImpl*, UbseMemAddrBorrowImportObj& obj) -> uint32_t {
+            EXPECT_EQ("addr_test_mem", obj.req.name);
+            EXPECT_EQ("ring-addr", obj.req.trustRingData.trustRingId);
+            EXPECT_TRUE(obj.req.trustRingData.reqSignedData.empty());
+            obj.algoResult.exportNumaInfos.emplace_back(
+                UbseMemDebtNumaInfo{.nodeId = NODE_ONE, .socketId = 0, .numaId = 0, .size = 0});
+            return UBSE_OK;
+        }));
     MOCKER_CPP(&GetNumaInfoFromAgent).stubs().will(returnValue(UBSE_OK));
-    SendAddrExportObjMockSet();
+    MOCKER(SendObj<UbseMemAddrBorrowExportObj>)
+        .expects(once())
+        .will(
+            invoke(+[](const std::string& nodeId, const UbseMemAddrBorrowExportObj& obj, bool isMaster) -> UbseResult {
+                EXPECT_EQ(NODE_ONE, nodeId);
+                EXPECT_TRUE(isMaster);
+                EXPECT_EQ("ring-addr", obj.req.trustRingData.trustRingId);
+                EXPECT_EQ("addr-req-signature", obj.req.trustRingData.reqSignedData);
+                return UBSE_OK;
+            }));
     EXPECT_EQ(mem::controller::UbseMemAddrBorrow(req, resp, NODE_ONE), UBSE_OK);
+
+    auto storedImport =
+        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowImportObj>().GetResource(NODE_TWO, req.name);
+    ASSERT_NE(nullptr, storedImport);
+    EXPECT_EQ("ring-addr", storedImport->req.trustRingData.trustRingId);
+    EXPECT_TRUE(storedImport->req.trustRingData.reqSignedData.empty());
+
+    const auto exportKey = GenerateExportObjKey(req.name, req.importNodeId);
+    auto storedExport =
+        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowExportObj>().GetResource(NODE_ONE, exportKey);
+    ASSERT_NE(nullptr, storedExport);
+    EXPECT_EQ("ring-addr", storedExport->req.trustRingData.trustRingId);
+    EXPECT_EQ("addr-req-signature", storedExport->req.trustRingData.reqSignedData);
 }
 
 TEST_F(TestUbseMemControllerAddrApi, UbseMemAddrBorrowChangeHandlerFailed)
@@ -329,6 +372,25 @@ TEST_F(TestUbseMemControllerAddrApi, AddrExportRunningAgentCallbackSuccess)
     auto ret = mem::controller::UbseMemAddrBorrowExportObjCallback(exportObj);
     // mmi执行成功，ret结果为UBSE_OK
     EXPECT_EQ(UBSE_OK, ret);
+}
+
+TEST_F(TestUbseMemControllerAddrApi, AddrExportSignFailureDoesNotUnexport)
+{
+    UbseMemAddrBorrowExportObj exportObj{};
+    exportObj.req.name = "addr_sign_failure";
+    exportObj.req.exportNodeId = NODE_TWO;
+
+    MOCKER(ubse::mem::controller::IsHighSafety).stubs().will(returnValue(true));
+    MOCKER(&context::UbseContext::GetModule<mmi::UbseMmiModule>)
+        .stubs()
+        .will(returnValue(std::make_shared<mmi::UbseMmiModule>()));
+    MOCKER(&mmi::UbseMmiModule::UbseMemAddrExportExecutor).expects(once()).will(returnValue(UBSE_OK));
+    MOCKER(&ubse::mem::controller::UbseMemSignVerifier::SignAndVerify).stubs().will(returnValue(UBSE_ERROR));
+    MOCKER(&mmi::UbseMmiModule::UbseMemAddrUnExportExecutor).expects(never());
+
+    exportObj.status.state = UBSE_MEM_EXPORT_RUNNING;
+    ubse::obj::executor::AddrExportExecutor executor;
+    EXPECT_EQ(UBSE_ERROR, executor.Execute(exportObj));
 }
 
 /*
@@ -675,7 +737,6 @@ void AgentImportCallbackImportObjSet(UbseMemAddrBorrowImportObj& importObj)
 */
 TEST_F(TestUbseMemControllerAddrApi, DealAddrAgentImportSuccess)
 {
-    GTEST_SKIP();
     UbseMemAddrBorrowImportObj importObj{};
     importObj.algoResult.importNumaInfos.resize(1);
     importObj.algoResult.exportNumaInfos.resize(1);
@@ -867,6 +928,7 @@ TEST_F(TestUbseMemControllerAddrApi, AddrImportMasterCallbackUnimportFailed)
     importObj.status.expectState = UBSE_MEM_IMPORT_DESTROYING;
     UbseMemImportResult importResult{};
     importObj.req.name = "test";
+    importObj.req.importNodeId = NODE_ONE;
     importObj.status.importResults.push_back(importResult);
     UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowImportObj>().PutResource(
         importObj.req.importNodeId, importObj.req.name, importObj);
@@ -1101,5 +1163,571 @@ TEST_F(TestUbseMemControllerAddrApi, AddAddrExportSuccess)
     exportObj.status.state = UBSE_MEM_EXPORT_SUCCESS;
     const auto ret = mem::controller::AddAddrExport(exportObj);
     EXPECT_EQ(UBSE_OK, ret);
+}
+
+static void SeedAddrReturnSummaries(const std::string& name, bool withExport, bool withNumaInfo)
+{
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    UbseGlobalLedgerSummaryItem item{};
+    item.name = name;
+    item.importNodeId = NODE_ONE;
+    item.state = UBSE_MEM_IMPORT_SUCCESS;
+    if (withNumaInfo) {
+        item.userInfo.uid = 1000;
+        item.userInfo.username = "owner";
+        item.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = NODE_TWO});
+    }
+    store.PutNodeAddrImportItem(NODE_ONE, item);
+    if (withExport) {
+        auto exportItem = item;
+        exportItem.state = UBSE_MEM_EXPORT_SUCCESS;
+        store.PutNodeAddrExportItem(NODE_TWO, exportItem);
+    }
+}
+
+TEST_F(TestUbseMemControllerAddrApi, UbseMemAddrReturnClos_ParticipantAuthMatrix)
+{
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    struct Row {
+        const char* tag;
+        bool withExport;
+        bool withNumaInfo;
+        std::string realNode;
+        uint64_t requestId;
+        uint32_t uid;
+        const char* user;
+        bool allowed;
+    };
+    const Row rows[] = {
+        {"pair importer", true, true, NODE_ONE, 501, 2000, "non_owner", true},
+        {"pair exporter", true, true, NODE_TWO, 502, 2000, "non_owner", true},
+        {"residual exporter", false, true, NODE_TWO, 504, 2000, "non_owner", true},
+        {"third-party root", true, true, "third-node", 510, 0, "root", false},
+        {"empty real node", false, false, "", 520, 0, "root", false},
+    };
+    for (const auto& row : rows) {
+        GlobalMockObject::verify();
+        SCOPED_TRACE(row.tag);
+        store.Clear();
+        store.ResetAuthorityPolicyForTest();
+        UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
+        const std::string name = row.allowed      ? "addr_clos_return_allow" :
+                                 row.withNumaInfo ? "addr_clos_return_deny" :
+                                                    "addr_clos_return_empty_node";
+        SeedAddrReturnSummaries(name, row.withExport, row.withNumaInfo);
+        MOCKER(IsMemBorrowFeatureSupported).stubs().will(returnValue(true));
+        MOCKER(BorrowFailedAdvice).stubs();
+        MOCKER(CheckCommonReturnPermission).expects(never());
+        MOCKER(election::UbseGetMasterNodeId).expects(never());
+        UbseMemReturnReq req{};
+        req.name = name;
+        req.importNodeId = NODE_ONE;
+        req.requestNodeId = row.realNode.empty() ? NODE_ONE : row.realNode;
+        req.requestId = row.requestId;
+        req.udsInfo.uid = row.uid;
+        req.udsInfo.username = row.user;
+        UbseMemOperationResp resp{};
+        if (row.allowed) {
+            UbseMemAddrBorrowImportObj fullImportObj{};
+            fullImportObj.req.name = name;
+            fullImportObj.req.importNodeId = NODE_ONE;
+            fullImportObj.req.exportNodeId = NODE_TWO;
+            fullImportObj.algoResult.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = NODE_TWO});
+            fullImportObj.algoResult.importNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = NODE_ONE});
+
+            MOCKER(WaitInitLedgerSuccess).expects(once()).will(returnValue(UBSE_OK));
+            MOCKER(QueryAddrImport)
+                .expects(once())
+                .with(any(), outBound(fullImportObj), eq(true))
+                .will(returnValue(UBSE_OK));
+            MOCKER(ForwardAddrImportObjToCascade).expects(once()).will(returnValue(UBSE_OK));
+            MOCKER(BuildOperationRespWhenFail).expects(never());
+
+            EXPECT_EQ(UBSE_OK, UbseMemAddrReturnClos(req, resp, row.realNode));
+
+            UbseGlobalLedgerSummaryItem updated{};
+            ASSERT_EQ(UBSE_OK, store.GetAddrImportItem(name, NODE_ONE, updated));
+            EXPECT_EQ(UBSE_MEM_IMPORT_DESTROYING, updated.state);
+        } else {
+            MOCKER(WaitInitLedgerSuccess).expects(never());
+            MOCKER(QueryAddrImport).expects(never());
+            MOCKER(ForwardAddrImportObjToCascade).expects(never());
+            MOCKER(BuildOperationRespWhenFail)
+                .expects(once())
+                .will(invoke(+[](UbseMemOperationResp& outResp, const std::string& reqName,
+                                 const std::string& requestNodeId, std::string errMsg, uint32_t errorCode,
+                                 MemOperationType type) -> uint32_t {
+                    EXPECT_EQ(UBSE_ERR_AUTH_FAILED, errorCode);
+                    EXPECT_EQ(MemOperationType::ADDR_RETURN, type);
+                    outResp.name = reqName;
+                    outResp.requestNodeId = requestNodeId;
+                    outResp.errMsg = errMsg;
+                    outResp.errorCode = errorCode;
+                    return errorCode;
+                }));
+
+            EXPECT_EQ(UBSE_ERR_AUTH_FAILED, UbseMemAddrReturnClos(req, resp, row.realNode));
+            EXPECT_EQ(UBSE_ERR_AUTH_FAILED, resp.errorCode);
+        }
+    }
+}
+
+namespace {
+template <bool CheckImportMessage>
+uint32_t ExpectAddrBorrowFailure(UbseMemOperationResp& resp, const std::string& name, const std::string& requestNodeId,
+                                 std::string errMsg, uint32_t errorCode, MemOperationType type)
+{
+    EXPECT_EQ(UBSE_ERR_INTERNAL, errorCode);
+    EXPECT_EQ(MemOperationType::ADDR_BORROW, type);
+    if constexpr (CheckImportMessage) {
+        EXPECT_EQ("Invalid addr import result.", errMsg);
+    }
+    resp.name = name;
+    resp.requestNodeId = requestNodeId;
+    resp.errMsg = errMsg;
+    resp.errorCode = errorCode;
+    return errorCode;
+}
+} // namespace
+
+TEST_F(TestUbseMemControllerAddrApi, AddrImportCallbacksRejectEmptyImportResults)
+{
+    struct Row {
+        const char* tag;
+        uint64_t id;
+        bool global;
+    };
+    const Row rows[] = {
+        {"addr_empty_clos_import", 830, true},
+        {"addr_empty_local_import", 831, false},
+    };
+    for (const auto& row : rows) {
+        GlobalMockObject::verify();
+        SCOPED_TRACE(row.tag);
+        auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+        store.Clear();
+        store.ResetAuthorityPolicyForTest();
+        auto& ledger = UbseMemDebtLedger::GetInstance();
+        ledger.ClearAllNodeMaps();
+        const std::string name = row.tag;
+        if (row.global) {
+            UbseGlobalLedgerSummaryItem importSummary{};
+            importSummary.name = name;
+            importSummary.importNodeId = NODE_ONE;
+            importSummary.requestId = row.id;
+            importSummary.state = UBSE_MEM_IMPORT_RUNNING;
+            store.PutNodeAddrImportItem(NODE_ONE, importSummary);
+        } else {
+            election::UbseRoleInfo currentInfo{};
+            currentInfo.nodeId = NODE_ONE;
+            MOCKER(election::UbseGetCurrentNodeInfo).stubs().with(outBound(currentInfo)).will(returnValue(UBSE_OK));
+            election::UbseRoleInfo masterInfo{};
+            masterInfo.nodeId = NODE_ONE;
+            MOCKER_CPP(&election::UbseGetMasterInfo).stubs().with(outBound(masterInfo)).will(returnValue(UBSE_OK));
+        }
+        UbseMemAddrBorrowImportObj importObj{};
+        importObj.req.name = name;
+        importObj.req.importNodeId = NODE_ONE;
+        importObj.req.exportNodeId = NODE_TWO;
+        importObj.req.requestNodeId = NODE_ONE;
+        importObj.req.requestId = row.id;
+        importObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
+        importObj.status.expectState = UBSE_MEM_IMPORT_SUCCESS;
+
+        if (!row.global) {
+            auto storedObj = importObj;
+            storedObj.status.state = UBSE_MEM_IMPORT_RUNNING;
+            storedObj.isCreateReportReceived = false;
+            ledger.GetDebtMap<UbseMemAddrBorrowImportObj>().PutResource(NODE_ONE, name, storedObj);
+            importObj = storedObj;
+            importObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
+        }
+        MOCKER(&BuildOperationRespWhenFail).expects(once()).will(invoke(ExpectAddrBorrowFailure<true>));
+        MOCKER(&BuildOperationRespWhenSuccess).expects(never());
+        MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemAddrBorrowImportObj>).expects(never());
+
+        if (row.global) {
+            EXPECT_EQ(UBSE_ERR_INTERNAL, GlobalMasterHandlerAddrBorrowImportCallback(importObj));
+
+            UbseGlobalLedgerSummaryItem out{};
+            ASSERT_EQ(UBSE_OK, store.GetAddrImportItem(name, NODE_ONE, out));
+            EXPECT_EQ(UBSE_MEM_IMPORT_RUNNING, out.state);
+            EXPECT_TRUE(out.memids.empty());
+            store.Clear();
+        } else {
+            EXPECT_EQ(UBSE_ERR_INTERNAL, UbseMemAddrBorrowImportObjCallback(importObj));
+
+            auto after = ledger.GetDebtMap<UbseMemAddrBorrowImportObj>().GetResource(NODE_ONE, name);
+            ASSERT_NE(nullptr, after);
+            EXPECT_EQ(UBSE_MEM_IMPORT_RUNNING, after->status.state);
+            EXPECT_FALSE(after->isCreateReportReceived);
+        }
+    }
+}
+
+namespace {
+UbseGlobalLedgerSummaryItem Item(const std::string& name, uint64_t reqId, UbseMemState state)
+{
+    UbseGlobalLedgerSummaryItem item{};
+    item.name = name;
+    item.importNodeId = NODE_ONE;
+    item.requestId = reqId;
+    item.state = state;
+    return item;
+}
+
+UbseMemAddrBorrowExportObj AddrExportObj(const std::string& name, uint64_t reqId)
+{
+    UbseMemAddrBorrowExportObj obj{};
+    obj.req.name = name;
+    obj.req.importNodeId = NODE_ONE;
+    obj.req.exportNodeId = NODE_TWO;
+    obj.req.requestNodeId = NODE_ONE;
+    obj.req.requestId = reqId;
+    obj.status.state = UBSE_MEM_EXPORT_SUCCESS;
+    obj.status.expectState = UBSE_MEM_EXPORT_SUCCESS;
+    return obj;
+}
+} // namespace
+
+TEST_F(TestUbseMemControllerAddrApi, GlobalMasterAddrCallbacksStrictlyIgnoreDuplicateSuccessEvenWithoutMemIds)
+{
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    store.Clear();
+    const std::string name = "addr_strict_idempotency";
+
+    // 1. Duplicate EXPORT_SUCCESS ignored even when stored export item.memids is empty.
+    store.PutNodeAddrExportItem(NODE_TWO, Item(name, 840, UBSE_MEM_EXPORT_SUCCESS));
+    auto dupExport = AddrExportObj(name, 840);
+    UbseMemObmmInfo obmm{};
+    obmm.memId = 99;
+    dupExport.status.exportObmmInfo.push_back(obmm);
+
+    MOCKER(GetCnaInfoWhenImportClos).expects(never());
+    MOCKER(ForwardAddrImportObjToCascade).expects(never());
+    MOCKER(ForwardAddrExportObjToCascade).expects(never());
+    MOCKER(&BuildOperationRespWhenFail).expects(never());
+    MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemAddrBorrowExportObj>).expects(never());
+
+    EXPECT_EQ(UBSE_OK, GlobalMasterHandlerAddrBorrowExportCallback(dupExport));
+    UbseGlobalLedgerSummaryItem out{};
+    ASSERT_EQ(UBSE_OK, store.GetAddrExportItem(name, NODE_ONE, out));
+    EXPECT_EQ(UBSE_MEM_EXPORT_SUCCESS, out.state);
+    EXPECT_TRUE(out.memids.empty());
+
+    // 2. Duplicate IMPORT_SUCCESS ignored even when stored import item.memids is empty.
+    store.PutNodeAddrImportItem(NODE_ONE, Item(name, 840, UBSE_MEM_IMPORT_SUCCESS));
+    UbseMemAddrBorrowImportObj dupImport{};
+    dupImport.req = dupExport.req;
+    dupImport.status.state = UBSE_MEM_IMPORT_SUCCESS;
+    dupImport.status.expectState = UBSE_MEM_IMPORT_SUCCESS;
+    UbseMemImportResult res{};
+    res.memId = 88;
+    res.numaId = 2;
+    dupImport.status.importResults.push_back(res);
+
+    MOCKER(&BuildOperationRespWhenSuccess).expects(never());
+    MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemAddrBorrowImportObj>).expects(never());
+
+    EXPECT_EQ(UBSE_OK, GlobalMasterHandlerAddrBorrowImportCallback(dupImport));
+    ASSERT_EQ(UBSE_OK, store.GetAddrImportItem(name, NODE_ONE, out));
+    EXPECT_EQ(UBSE_MEM_IMPORT_SUCCESS, out.state);
+    EXPECT_TRUE(out.memids.empty());
+
+    // 3. Invalid expectState on RUNNING summary is ignored without triggering onFailure().
+    store.PutNodeAddrExportItem(NODE_TWO, Item("addr_invalid_expect", 841, UBSE_MEM_EXPORT_RUNNING));
+    auto invalidExport = AddrExportObj("addr_invalid_expect", 841);
+    invalidExport.status.expectState = UBSE_MEM_STATE_INIT;
+    invalidExport.status.state = UBSE_MEM_EXPORT_DESTROYED;
+    EXPECT_EQ(UBSE_OK, GlobalMasterHandlerAddrBorrowExportCallback(invalidExport));
+    ASSERT_EQ(UBSE_OK, store.GetAddrExportItem("addr_invalid_expect", NODE_ONE, out));
+    EXPECT_EQ(UBSE_MEM_EXPORT_RUNNING, out.state);
+
+    // 4. Empty nodeId in export/import callbacks is rejected with UBSE_ERR_INVALID_ARG.
+    invalidExport.req.exportNodeId.clear();
+    EXPECT_EQ(UBSE_ERR_INVALID_ARG, GlobalMasterHandlerAddrBorrowExportCallback(invalidExport));
+    dupImport.req.exportNodeId.clear();
+    EXPECT_EQ(UBSE_ERR_INVALID_ARG, GlobalMasterHandlerAddrBorrowImportCallback(dupImport));
+    store.Clear();
+}
+
+TEST_F(TestUbseMemControllerAddrApi, GlobalMasterAddrExportCallbackRejectsEmptyExportObmmInfoAndRollsBack)
+{
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    store.Clear();
+    const std::string name = "addr_empty_export_obmm";
+
+    auto summary = Item(name, 850, UBSE_MEM_EXPORT_RUNNING);
+    store.PutNodeAddrExportItem(NODE_TWO, summary);
+    store.PutNodeAddrImportItem(NODE_ONE, summary);
+    auto exportObj = AddrExportObj(name, 850);
+    exportObj.algoResult.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = NODE_TWO});
+
+    MOCKER(GetCnaInfoWhenImportClos).expects(never());
+    MOCKER(ForwardAddrImportObjToCascade).expects(never());
+    MOCKER(&BuildOperationRespWhenFail).expects(once()).will(invoke(ExpectAddrBorrowFailure<false>));
+    MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemAddrBorrowImportObj>)
+        .expects(once())
+        .will(invoke(+[](SchedulerImpl*, UbseMemAddrBorrowImportObj& obj) -> uint32_t {
+            EXPECT_EQ(UBSE_MEM_STATE_FAILED, obj.status.state);
+            return UBSE_OK;
+        }));
+    MOCKER(ForwardAddrExportObjToCascade)
+        .expects(once())
+        .will(invoke(+[](const UbseMemAddrBorrowExportObj& obj) -> UbseResult {
+            EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, obj.status.state);
+            EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYED, obj.status.expectState);
+            EXPECT_EQ(850U, obj.req.requestId);
+            return UBSE_OK;
+        }));
+
+    EXPECT_EQ(UBSE_ERR_INTERNAL, GlobalMasterHandlerAddrBorrowExportCallback(exportObj));
+
+    UbseGlobalLedgerSummaryItem out{};
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, store.GetAddrImportItem(name, NODE_ONE, out));
+    ASSERT_EQ(UBSE_OK, store.GetAddrExportItem(name, NODE_ONE, out));
+    EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, out.state);
+    EXPECT_TRUE(out.memids.empty());
+    store.Clear();
+}
+
+TEST_F(TestUbseMemControllerAddrApi, UbseMemAddrBorrowClos_LockAndScheduleFailure)
+{
+    UbseMemAddrBorrowReq req{};
+    req.name = "addr_clos_fail";
+    req.importNodeId = NODE_ONE;
+    req.exportNodeId = NODE_TWO;
+    req.requestNodeId = NODE_TWO;
+    req.requestId = 901;
+
+    struct Row {
+        const char* tag;
+        bool lockOk;
+        uint32_t expectedErr;
+        const char* expectedMsg;
+    };
+    const Row rows[] = {
+        {"lock failure", false, UBSE_ERR_INTERNAL, "node is online."},
+        {"schedule failure", true, UBSE_ERR_ALLOCATE, "Failed to allocate"},
+    };
+    for (const auto& row : rows) {
+        GlobalMockObject::verify();
+        SCOPED_TRACE(row.tag);
+        UbseGlobalLedgerSummaryStore::GetInstance().Clear();
+        MOCKER(IsMemBorrowFeatureSupported).stubs().will(returnValue(true));
+        MOCKER(WaitInitLedgerSuccess).stubs().will(returnValue(UBSE_OK));
+        MOCKER(NodeControllerTryReadLock).expects(once()).will(returnValue(row.lockOk));
+        if (row.lockOk) {
+            MOCKER(NodeControllerReadUnLock).expects(once());
+            MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemAddrBorrowImportObj>)
+                .expects(once())
+                .will(returnValue(UBSE_ERROR));
+        } else {
+            MOCKER(NodeControllerReadUnLock).expects(never());
+            MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemAddrBorrowImportObj>).expects(never());
+        }
+        MOCKER(&BuildOperationRespWhenFail)
+            .expects(once())
+            .will(invoke(+[](UbseMemOperationResp& outResp, const std::string&, const std::string&, std::string errMsg,
+                             uint32_t errorCode, MemOperationType) -> uint32_t {
+                outResp.errMsg = errMsg;
+                outResp.errorCode = errorCode;
+                return errorCode;
+            }));
+
+        UbseMemOperationResp resp{};
+        EXPECT_EQ(row.expectedErr, UbseMemAddrBorrowClos(req, resp));
+        EXPECT_EQ(row.expectedErr, resp.errorCode);
+        EXPECT_EQ(row.expectedMsg, resp.errMsg);
+    }
+}
+
+TEST_F(TestUbseMemControllerAddrApi, UbseMemAddrBorrowClosSuccess)
+{
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    store.Clear();
+    UbseMemAddrBorrowReq req{};
+    req.name = "addr_clos_borrow_success";
+    req.importNodeId = NODE_ONE;
+    req.exportNodeId = NODE_TWO;
+    req.requestNodeId = NODE_TWO;
+    req.requestId = 903;
+    req.trustRingData.trustRingId = "ring-clos";
+    req.trustRingData.reqSignedData = "clos-req-signature";
+
+    MOCKER(IsMemBorrowFeatureSupported).stubs().will(returnValue(true));
+    MOCKER(WaitInitLedgerSuccess).expects(once()).will(returnValue(UBSE_OK));
+    MOCKER(NodeControllerTryReadLock).expects(once()).will(returnValue(true));
+    MOCKER(NodeControllerReadUnLock).expects(once());
+    MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemAddrBorrowImportObj>)
+        .expects(once())
+        .will(invoke(+[](SchedulerImpl*, UbseMemAddrBorrowImportObj& obj) -> uint32_t {
+            EXPECT_EQ("addr_clos_borrow_success", obj.req.name);
+            EXPECT_EQ("ring-clos", obj.req.trustRingData.trustRingId);
+            EXPECT_TRUE(obj.req.trustRingData.reqSignedData.empty());
+            obj.algoResult.exportNumaInfos.emplace_back(
+                UbseMemDebtNumaInfo{.nodeId = NODE_TWO, .socketId = 0, .numaId = 0, .size = 0});
+            return UBSE_OK;
+        }));
+    MOCKER(ForwardAddrExportObjToCascade)
+        .expects(once())
+        .will(invoke(+[](const UbseMemAddrBorrowExportObj& obj) -> UbseResult {
+            EXPECT_EQ("addr_clos_borrow_success", obj.req.name);
+            EXPECT_EQ("ring-clos", obj.req.trustRingData.trustRingId);
+            EXPECT_EQ("clos-req-signature", obj.req.trustRingData.reqSignedData);
+            EXPECT_EQ(UBSE_MEM_EXPORT_RUNNING, obj.status.state);
+            EXPECT_EQ(UBSE_MEM_EXPORT_SUCCESS, obj.status.expectState);
+            return UBSE_OK;
+        }));
+
+    UbseMemOperationResp resp{};
+    EXPECT_EQ(UBSE_OK, UbseMemAddrBorrowClos(req, resp));
+
+    UbseGlobalLedgerSummaryItem out{};
+    ASSERT_EQ(UBSE_OK, store.GetAddrExportItem(req.name, req.importNodeId, out));
+    EXPECT_EQ(UBSE_MEM_EXPORT_RUNNING, out.state);
+    ASSERT_EQ(UBSE_OK, store.GetAddrImportItem(req.name, req.importNodeId, out));
+    EXPECT_EQ(UBSE_MEM_EXPORT_RUNNING, out.state);
+    store.Clear();
+}
+
+TEST_F(TestUbseMemControllerAddrApi, DeleteAddrExport_SendsToReqExportNodeId)
+{
+    auto& exportMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowExportObj>();
+    MOCKER(SendObj<UbseMemAddrBorrowExportObj>)
+        .expects(exactly(2))
+        .will(
+            invoke(+[](const std::string& nodeId, const UbseMemAddrBorrowExportObj& obj, bool isMaster) -> UbseResult {
+                EXPECT_EQ(NODE_TWO, nodeId);
+                EXPECT_TRUE(isMaster);
+                EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, obj.status.state);
+                EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYED, obj.status.expectState);
+                return UBSE_OK;
+            }));
+
+    for (const bool withDiffNuma : {false, true}) {
+        UbseMemAddrBorrowExportObj exportObj{};
+        exportObj.req.name = withDiffNuma ? "addr_delete_diff_numa_node" : "addr_delete_empty_infos";
+        exportObj.req.importNodeId = NODE_ONE;
+        exportObj.req.exportNodeId = NODE_TWO;
+        exportObj.status.state = UBSE_MEM_EXPORT_SUCCESS;
+        if (withDiffNuma) {
+            exportObj.algoResult.exportNumaInfos.push_back(
+                UbseMemDebtNumaInfo{.nodeId = "3", .socketId = 0, .numaId = 0});
+        }
+        EXPECT_EQ(UBSE_OK, DeleteAddrExport(exportObj));
+        const auto key = GenerateExportObjKey(exportObj.req.name, exportObj.req.importNodeId);
+        auto stored = exportMap.GetResource(NODE_TWO, key);
+        ASSERT_NE(nullptr, stored);
+        EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, stored->status.state);
+        if (withDiffNuma) {
+            EXPECT_EQ(nullptr, exportMap.GetResource("3", key));
+        }
+    }
+}
+
+TEST_F(TestUbseMemControllerAddrApi, ClosCbHandler_ExecuteFailureReturnsErrorAndSyncFailed)
+{
+    auto executor = ubse::task_executor::UbseTaskExecutor::Create("ubseMemController", 1, 1);
+    ASSERT_NE(executor, nullptr);
+    MOCKER_CPP(&ubse::mem::util::GetExecutor).stubs().will(returnValue(executor));
+    bool (ubse::task_executor::UbseTaskExecutor::*executeFn)(const std::function<void()>&) =
+        &ubse::task_executor::UbseTaskExecutor::Execute;
+    MOCKER(executeFn).expects(once()).will(returnValue(false));
+
+    const UbseBaseMessagePtr req = new (std::nothrow) mem::controller::message::UbseMemAddrBorrowReqSimpo();
+    const UbseMemCallbackMessagePtr rsp = new (std::nothrow) UbseMemCallbackMessage();
+    ASSERT_NE(req, nullptr);
+    ASSERT_NE(rsp, nullptr);
+
+    ClosCbHandler<ubse::mem::traits::AddrClosBorrowGlobalMasterFlow> handler{};
+    EXPECT_EQ(UBSE_ERROR, handler.Handle(req, rsp.Get(), nullptr));
+    EXPECT_EQ(SYNC_FAILED, rsp->data);
+}
+
+TEST_F(TestUbseMemControllerAddrApi, AddrReqInvoke_ClosForwardRejectsInvalidRealRequestNodeId)
+{
+    MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::FORWARD));
+    MOCKER(CascadeMasterSendAddrBorrowReqToGlobalMaster).expects(never());
+    MOCKER(CascadeMasterSendAddrReturnReqToGlobalMaster).expects(never());
+    MOCKER(UbseMemAddrBorrow).expects(never());
+    MOCKER(UbseMemAddrReturn).expects(never());
+
+    UbseMemAddrBorrowReq borrowReq{};
+    borrowReq.name = "addr_fwd_auth";
+    borrowReq.importNodeId = NODE_ONE;
+    borrowReq.exportNodeId = NODE_TWO;
+    borrowReq.requestNodeId = NODE_TWO;
+    borrowReq.requestId = 920;
+    mem::controller::message::UbseMemAddrBorrowReqSimpo borrowSimpo{};
+    borrowSimpo.SetUbseMesgInfo(borrowReq);
+
+    UbseMemReturnReq returnReq{};
+    returnReq.name = "addr_fwd_auth";
+    returnReq.importNodeId = NODE_ONE;
+    returnReq.requestNodeId = NODE_ONE;
+    returnReq.requestId = 921;
+    mem::controller::message::UbseMemReturnReqSimpo returnSimpo{};
+    returnSimpo.SetUbseMemReturnReq(returnReq);
+
+    // Empty realRequestNodeId is rejected without sending failure response or forwarding.
+    MOCKER(&BuildOperationRespWhenFail).expects(never());
+    ubse::mem::traits::adapter::AddrBorrowReqInvoke(borrowSimpo, "");
+    ubse::mem::traits::adapter::AddrReturnReqInvoke(returnSimpo, "");
+    GlobalMockObject::verify();
+
+    // Mismatched realRequestNodeId replies with UBSE_ERR_INVALID_ARG / UBSE_ERR_AUTH_FAILED without forwarding.
+    MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::FORWARD));
+    MOCKER(CascadeMasterSendAddrBorrowReqToGlobalMaster).expects(never());
+    MOCKER(CascadeMasterSendAddrReturnReqToGlobalMaster).expects(never());
+    MOCKER(&BuildOperationRespWhenFail)
+        .expects(exactly(2))
+        .will(invoke(+[](UbseMemOperationResp&, const std::string&, const std::string& requestNodeId, std::string,
+                         uint32_t errorCode, MemOperationType type) -> uint32_t {
+            EXPECT_EQ("attacker", requestNodeId);
+            if (type == MemOperationType::ADDR_BORROW) {
+                EXPECT_EQ(UBSE_ERR_INVALID_ARG, errorCode);
+            } else {
+                EXPECT_EQ(MemOperationType::ADDR_RETURN, type);
+                EXPECT_EQ(UBSE_ERR_AUTH_FAILED, errorCode);
+            }
+            return errorCode;
+        }));
+    ubse::mem::traits::adapter::AddrBorrowReqInvoke(borrowSimpo, "attacker");
+    ubse::mem::traits::adapter::AddrReturnReqInvoke(returnSimpo, "attacker");
+}
+
+TEST_F(TestUbseMemControllerAddrApi, CascadeMasterHandlerGlobalAddrExportObj_InFlightGuards)
+{
+    auto& exportMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowExportObj>();
+    auto obj = AddrExportObj("addr_inflight_guard", 930);
+    const auto key = GenerateExportObjKey(obj.req.name, obj.req.importNodeId);
+
+    // 1. Same-requestId borrow while RUNNING is idempotent without re-sending or removing ledger.
+    obj.status.state = UBSE_MEM_EXPORT_RUNNING;
+    obj.status.expectState = UBSE_MEM_EXPORT_SUCCESS;
+    exportMap.PutResource(NODE_TWO, key, obj);
+    MOCKER(SendObj<UbseMemAddrBorrowExportObj>).expects(never());
+    MOCKER(ForwardAddrExportCallbackToGlobal).expects(never());
+    EXPECT_EQ(UBSE_OK, CascadeMasterHandlerGlobalAddrExportObj(obj));
+    auto stored = exportMap.GetResource(NODE_TWO, key);
+    ASSERT_NE(nullptr, stored);
+    EXPECT_EQ(UBSE_MEM_EXPORT_RUNNING, stored->status.state);
+    GlobalMockObject::verify();
+
+    // 2. Delete SendObj failure while already DESTROYING preserves original DESTROYING object intact.
+    obj.status.state = UBSE_MEM_EXPORT_DESTROYING;
+    obj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
+    exportMap.PutResource(NODE_TWO, key, obj);
+    auto retryDelete = obj;
+    retryDelete.req.requestId = 931;
+    MOCKER(SendObj<UbseMemAddrBorrowExportObj>).expects(once()).will(returnValue(UBSE_ERROR));
+    MOCKER(ForwardAddrExportCallbackToGlobal).expects(once()).will(returnValue(UBSE_OK));
+    EXPECT_EQ(UBSE_OK, CascadeMasterHandlerGlobalAddrExportObj(retryDelete));
+    stored = exportMap.GetResource(NODE_TWO, key);
+    ASSERT_NE(nullptr, stored);
+    EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, stored->status.state);
+    EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYED, stored->status.expectState);
+    EXPECT_EQ(930U, stored->req.requestId);
 }
 } // namespace ubse::mem_controller::addr::ut

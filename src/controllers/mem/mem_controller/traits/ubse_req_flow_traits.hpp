@@ -17,7 +17,10 @@
 
 #include "ubse_com_base.h"
 #include "ubse_com_op_code.h"
+#include "ubse_logger.h"
 #include "ubse_mmi_interface.h"
+#include "api/ubse_mem_addr_forward.h"
+#include "api/ubse_mem_controller_addr_api.h"
 #include "api/ubse_mem_controller_api_common.h"
 #include "api/ubse_mem_controller_helper.h"
 #include "api/ubse_mem_controller_share_api.h"
@@ -25,13 +28,16 @@
 #include "message/ubse_mem_share_attach_req_simpo.h"
 #include "message/ubse_mem_share_borrow_req_simpo.h"
 #include "message/ubse_mem_share_detach_req_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 
 // UBSE_MEM_REQ_FLOWS 仅展开 ReqCbHandler 的 extern template 声明和显式实例化。
 // MemScheduleHandler 在 RegisterShareBorrowHandlers 和 RegisterReturnHandler 中注册 handler。
 #define UBSE_MEM_REQ_FLOWS(X) \
+    X(AddrBorrowReqFlow)      \
     X(ShareBorrowReqFlow)     \
     X(ShareAttachReqFlow)     \
     X(ShareDetachReqFlow)     \
+    X(AddrReturnReqFlow)      \
     X(ShareReturnReqFlow)
 
 namespace ubse::mem::traits {
@@ -93,6 +99,35 @@ void DispatchMemRequest(const Req& req, UbseMemOperationResp& resp, MemOperation
     }
 }
 
+inline void RejectAddrForward(UbseMemOperationResp& resp, const std::string& name, const std::string& realRequestNodeId,
+                              uint32_t errorCode, MemOperationType operation)
+{
+    if (realRequestNodeId.empty()) {
+        UBSE_LOGGER_ERROR("ubse", 0) << "Cannot forward ADDR request without realRequestNodeId, requestId="
+                                     << resp.requestId << ", errorCode=" << errorCode;
+        return;
+    }
+    controller::BuildOperationRespWhenFail(resp, name, realRequestNodeId, "Node ID does not match realRequestNodeId",
+                                           errorCode, operation);
+}
+
+inline void AddrBorrowReqInvoke(UbseMemAddrBorrowReqSimpo& request, const std::string& realRequestNodeId)
+{
+    auto req = request.GetUbseMesgInfo();
+    UbseMemOperationResp resp{};
+    DispatchMemRequest(
+        req, resp, MemOperationType::ADDR_BORROW, [&] { controller::UbseMemAddrBorrow(req, resp, realRequestNodeId); },
+        [&] {
+            if (realRequestNodeId.empty() || req.exportNodeId != realRequestNodeId ||
+                req.requestNodeId != realRequestNodeId) {
+                RejectAddrForward(resp, req.name, realRequestNodeId, UBSE_ERR_INVALID_ARG,
+                                  MemOperationType::ADDR_BORROW);
+                return;
+            }
+            controller::CascadeMasterSendAddrBorrowReqToGlobalMaster(req, resp);
+        });
+}
+
 inline void ShareBorrowReqInvoke(UbseMemShareBorrowReqSimpo& request, const std::string&)
 {
     auto req = request.GetUbseMemShareBorrowReq();
@@ -121,6 +156,22 @@ inline void ShareDetachReqInvoke(UbseMemShareDetachReqSimpo& request, const std:
         [&] { controller::UbseMemShareCascadeDetach(req, resp, realRequestNodeId); });
 }
 
+inline void AddrReturnReqInvoke(UbseMemReturnReqSimpo& request, const std::string& realRequestNodeId)
+{
+    auto req = request.GetUbseMemReturnReq();
+    UbseMemOperationResp resp{};
+    DispatchMemRequest(
+        req, resp, MemOperationType::ADDR_RETURN, [&] { controller::UbseMemAddrReturn(req, resp, realRequestNodeId); },
+        [&] {
+            if (realRequestNodeId.empty() || req.requestNodeId != realRequestNodeId) {
+                RejectAddrForward(resp, req.name, realRequestNodeId, UBSE_ERR_AUTH_FAILED,
+                                  MemOperationType::ADDR_RETURN);
+                return;
+            }
+            controller::CascadeMasterSendAddrReturnReqToGlobalMaster(req, resp);
+        });
+}
+
 inline void ShareReturnReqInvoke(UbseMemReturnReqSimpo& request, const std::string& realRequestNodeId)
 {
     auto req = request.GetUbseMemReturnReq();
@@ -132,6 +183,10 @@ inline void ShareReturnReqInvoke(UbseMemReturnReqSimpo& request, const std::stri
 }
 } // namespace adapter
 
+using AddrBorrowReqFlow =
+    ReqFlowWithNodeId<UbseMemAddrBorrowReqSimpo, UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW,
+                      UbseModuleCode::UBSE_MEM_BORROW, &adapter::AddrBorrowReqInvoke>;
+
 using ShareBorrowReqFlow = ReqFlow<UbseMemShareBorrowReqSimpo, UbseMemBorrowCallbackOpCode::UBSE_MEM_SHARE_BORROW,
                                    UbseModuleCode::UBSE_MEM_BORROW, &adapter::ShareBorrowReqInvoke>;
 
@@ -141,6 +196,9 @@ using ShareAttachReqFlow = ReqFlow<UbseMemShareAttachReqSimpo, UbseMemBorrowCall
 using ShareDetachReqFlow =
     ReqFlowWithNodeId<UbseMemShareDetachReqSimpo, UbseMemBorrowCallbackOpCode::UBSE_MEM_SHARE_DETACH,
                       UbseModuleCode::UBSE_MEM_BORROW, &adapter::ShareDetachReqInvoke>;
+
+using AddrReturnReqFlow = ReqFlowWithNodeId<UbseMemReturnReqSimpo, UbseMemRespCtrlOpCode::UBSE_MEM_ADDR_RETURN,
+                                            UbseModuleCode::UBSE_MEM_RESP, &adapter::AddrReturnReqInvoke>;
 
 using ShareReturnReqFlow = ReqFlowWithNodeId<UbseMemReturnReqSimpo, UbseMemRespCtrlOpCode::UBSE_MEM_SHARE_RETURN,
                                              UbseModuleCode::UBSE_MEM_RESP, &adapter::ShareReturnReqInvoke>;

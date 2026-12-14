@@ -40,6 +40,9 @@ public:
         common::def::UbseResult DoExecute(ObjType& obj);                            \
     };
 
+DEFINE_EXECUTOR(AddrImportExecutor, adapter_plugins::mmi::UbseMemAddrBorrowImportObj)
+DEFINE_EXECUTOR(AddrExportExecutor, adapter_plugins::mmi::UbseMemAddrBorrowExportObj)
+
 #undef DEFINE_EXECUTOR
 
 } // namespace ubse::obj::executor
