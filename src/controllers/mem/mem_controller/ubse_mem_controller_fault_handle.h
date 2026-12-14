@@ -13,7 +13,9 @@
 #ifndef UBSE_MANAGER_UBSE_MEM_CONTROLLER_RAS_HANDLER_H
 #define UBSE_MANAGER_UBSE_MEM_CONTROLLER_RAS_HANDLER_H
 
+#include <chrono>
 #include <cstdint>
+#include <functional>
 
 #include "ubse_mem_controller_def.h"
 #include "ubse_mmi_interface.h"
@@ -36,6 +38,15 @@ public:
     static UbseResult InitMemFaultManager();
 
     static UbseResult DeInitMemFaultManager();
+    static void SeedClosFaultCleanupOnTakeover();
+
+    using CleanupExecutor = std::function<bool(std::function<void()>)>;
+    using CleanupClock = std::function<std::chrono::steady_clock::time_point()>;
+    // Install/reset only with the cleanup executor idle. A fake executor can capture the actual worker task.
+    static void SetClosCleanupExecutorForTest(CleanupExecutor execute);
+    static void SetClosCleanupClockForTest(CleanupClock clock);
+    static void ResetClosCleanupForTest();
+    static size_t PendingClosFaultCleanupCountForTest();
 
     static UbseResult ReportSingleImportDebt(const std::string& targetNodeId,
                                              const def::ShareHandleInfoVec& shareHandleInfoVec,
@@ -59,6 +70,11 @@ private:
 
     static uint32_t MemFaultHandler(ras::ALARM_FAULT_TYPE alarmFaultEvent, std::string faultInfo);
 
+    static void ScheduleClosFaultCleanupTask();
+    static bool ProcessPendingClosFaultCleanups();
+    static void RunClosFaultCleanupAndSweepLoop();
+    static void SweepOrphanedClosPeerExports();
+    static void StopClosCleanupExecutor();
     static uint32_t ClosImportMemFaultHandler(ras::ALARM_FAULT_TYPE alarmFaultEvent, const std::string& faultNodeId);
 
     static UbseResult SendMemFaultMessageByType(const std::string& memType, uint64_t memId, const std::string& memName,

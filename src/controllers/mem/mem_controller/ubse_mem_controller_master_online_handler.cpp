@@ -8,6 +8,7 @@
 #include "ubse_event.h"
 #include "ubse_logger.h"
 #include "ubse_mem_controller_api.h"
+#include "ubse_mem_controller_fault_handle.h"
 #include "ubse_mem_controller_pre_online.h"
 #include "ubse_mem_global_ledger_report.h"
 #include "ubse_mem_global_ledger_summary_store.h"
@@ -29,15 +30,16 @@ uint32_t UbseMemControllerMasterOnlineHandler::MasterOnlineHandler(UbseElectionE
     return UBSE_OK;
 }
 
-uint32_t UbseMemControllerMasterOnlineHandler::GlobalMasterOnlineEventHandler(std::string &eventId,
-                                                                              std::string &eventMessage)
+uint32_t UbseMemControllerMasterOnlineHandler::GlobalMasterOnlineEventHandler(std::string& eventId,
+                                                                              std::string& eventMessage)
 {
     return HandleGlobalMasterOnline(eventMessage);
 }
 
-uint32_t UbseMemControllerMasterOnlineHandler::HandleGlobalMasterOnline(const std::string &nodeId)
+uint32_t UbseMemControllerMasterOnlineHandler::HandleGlobalMasterOnline(const std::string& nodeId)
 {
     UbseGlobalLedgerSummaryStore::GetInstance().Clear();
+    UbseMemFaultManager::SeedClosFaultCleanupOnTakeover();
     UBSE_LOG_INFO << "[CLOS_STATE] cleared global ledger summaries on global master online";
 
     auto curNode = UbseNodeController::GetInstance().GetCurNode();
@@ -53,7 +55,7 @@ uint32_t UbseMemControllerMasterOnlineHandler::HandleGlobalMasterOnline(const st
         return UBSE_OK;
     }
 
-    for (const auto &[nodeIdStr, nodeInfo] : allNodes) {
+    for (const auto& [nodeIdStr, nodeInfo] : allNodes) {
         if (nodeInfo.clusterState != UbseNodeClusterState::UBSE_NODE_WORKING) {
             continue;
         }
