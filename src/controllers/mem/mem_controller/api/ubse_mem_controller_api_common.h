@@ -97,34 +97,42 @@ uint32_t BuildMemFeatureNotSupportedResp(UbseMemOperationResp& resp, const std::
                                          const std::string& requestNodeId,
                                          MemOperationType type = MemOperationType::FD_BORROW);
 
-template <class importType>
-UbseResult GetErrorCodeByObjState(const importType& importObj, const bool& exportObjExist)
+// Return the duplicate-borrow result for the common import/export state machine.
+// The local and CLOS paths use different stores, but their state semantics are
+// identical.  Keep the state transition policy here and leave store lookup to
+// each borrow-mode adapter.
+inline UbseResult GetErrorCodeByObjState(const UbseMemState state, const bool exportObjExist)
 {
-    if (importObj.status.state == UBSE_MEM_IMPORT_RUNNING || importObj.status.state == UBSE_MEM_EXPORT_RUNNING ||
-        importObj.status.state == UBSE_MEM_EXPORT_SUCCESS) {
+    if (state == UBSE_MEM_IMPORT_RUNNING || state == UBSE_MEM_EXPORT_RUNNING || state == UBSE_MEM_EXPORT_SUCCESS) {
         return UBSE_ERR_CREATING;
     }
 
-    if (importObj.status.state == UBSE_MEM_IMPORT_DESTROYING || importObj.status.state == UBSE_MEM_EXPORT_DESTROYING) {
+    if (state == UBSE_MEM_IMPORT_DESTROYING || state == UBSE_MEM_EXPORT_DESTROYING) {
         return UBSE_ERR_DELETING;
     }
 
-    if (importObj.status.state == UBSE_MEM_IMPORT_DESTROYED) {
+    if (state == UBSE_MEM_IMPORT_DESTROYED) {
         if (exportObjExist) {
             return UBSE_ERR_UNIMPORT_SUCCESS;
         }
         return UBSE_ERR_NOT_EXIST;
     }
 
-    if (importObj.status.state == UBSE_MEM_IMPORT_SUCCESS) {
+    if (state == UBSE_MEM_IMPORT_SUCCESS) {
         return UBSE_ERR_EXISTED;
     }
 
-    if (importObj.status.state == UBSE_MEM_EXPORT_DESTROYED) {
+    if (state == UBSE_MEM_EXPORT_DESTROYED) {
         return UBSE_ERR_NOT_EXIST;
     }
 
     return UBSE_ERR_EXISTED;
+}
+
+template <class importType>
+UbseResult GetErrorCodeByObjState(const importType& importObj, const bool& exportObjExist)
+{
+    return GetErrorCodeByObjState(importObj.status.state, exportObjExist);
 }
 
 template <class importType>
