@@ -13,6 +13,7 @@
 #include <src/adapter_plugins/mmi/ubse_mmi_module.h>
 #include <ubse_com_module.h>
 #include <ubse_error.h>
+#include <array>
 #include "ubse_mem_scheduler_impl.h"
 
 using ubse::mem::scheduler::SchedulerImpl;
@@ -31,10 +32,14 @@ using ubse::mem::scheduler::SchedulerImpl;
 #include "ubse_mem_util.h"
 #include "ubse_thread_pool.h"
 #include "debt/ubse_mem_debt_ledger.h"
+#include "logging_lock_guard.h"
 #include "message/ubse_mem_operation_resp_simpo.h"
 #include "message/ubse_mem_simpo_types.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
+#include "traits/ubse_obj_traits.hpp"
+#include "ubse_mem_clos_callback_flow.hpp"
 #include "ubse_mem_clos_cb_handler.hpp"
+#include "ubse_mem_clos_object_flow.hpp"
 #include "ubse_mem_controller_common_api.hpp"
 #include "ubse_mem_obj_executor.hpp"
 
@@ -49,6 +54,703 @@ using namespace ubse::mem::controller::debt;
 using namespace ubse::adapter_plugins::mmi;
 const std::string NODE_ONE = "1";
 const std::string NODE_TWO = "2";
+
+// 对所有 FD/NUMA/ADDR 对象验证统一回调的幂等、失败重试与锁外回告行为。
+template <class Obj>
+class TestFdNumaAddrObjCallback : public testing::Test {
+protected:
+    void SetUp() override
+    {
+        UbseMemDebtLedger::GetInstance().GetDebtMap<Obj>().ClearAllNodeMaps();
+        election::UbseRoleInfo current{};
+        current.nodeId = NODE_ONE;
+        MOCKER(election::UbseGetCurrentNodeInfo).stubs().with(outBound(current)).will(returnValue(UBSE_OK));
+        obj_.req.name = "unified_callback";
+        obj_.req.importNodeId = NODE_ONE;
+        obj_.algoResult.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = NODE_ONE});
+        if constexpr (std::is_same_v<Obj, UbseMemAddrBorrowImportObj> ||
+                      std::is_same_v<Obj, UbseMemAddrBorrowExportObj>) {
+            obj_.req.exportNodeId = NODE_ONE;
+        }
+    }
+
+    void TearDown() override
+    {
+        UbseMemDebtLedger::GetInstance().GetDebtMap<Obj>().ClearAllNodeMaps();
+        GlobalMockObject::verify();
+    }
+
+    Obj obj_{};
+};
+
+using FdNumaAddrObjects =
+    testing::Types<UbseMemFdBorrowImportObj, UbseMemFdBorrowExportObj, UbseMemNumaBorrowImportObj,
+                   UbseMemNumaBorrowExportObj, UbseMemAddrBorrowImportObj, UbseMemAddrBorrowExportObj>;
+TYPED_TEST_SUITE(TestFdNumaAddrObjCallback, FdNumaAddrObjects);
+
+template <class Obj>
+struct ClosCallbackForwardProbe {
+    static inline uint32_t result = UBSE_OK;
+    static inline size_t calls = 0;
+    static inline Obj forwarded{};
+
+    static void Reset(uint32_t nextResult = UBSE_OK)
+    {
+        result = nextResult;
+        calls = 0;
+        forwarded = {};
+    }
+
+    static uint32_t Forward(const Obj& obj)
+    {
+        ++calls;
+        forwarded = obj;
+        return result;
+    }
+};
+
+template <class Obj>
+struct CoLocatedLoopBridge {
+    using Executor = typename mem::traits::ObjTraits<Obj>::ExecutorType;
+    static inline size_t masterSendCalls = 0;
+    static inline size_t agentSendCalls = 0;
+    static inline Obj dispatched{};
+
+    static void Reset()
+    {
+        masterSendCalls = 0;
+        agentSendCalls = 0;
+        dispatched = {};
+    }
+
+    static UbseResult RouteSend(const std::string&, const Obj& obj, bool isMaster)
+    {
+        if (isMaster) {
+            ++masterSendCalls;
+            dispatched = obj;
+            return UBSE_OK;
+        }
+        ++agentSendCalls;
+        return ForwardClosCallback<Obj, ClosCallbackForwardProbe<Obj>::Forward>(obj);
+    }
+
+    static common::def::UbseResult FailAfterRemovingLedger(Executor*, Obj& obj)
+    {
+        using Traits = mem::traits::ObjTraits<Obj>;
+        UbseMemDebtLedger::GetInstance().GetDebtMap<Obj>().RemoveResource(Traits::GetNodeId(obj), Traits::GetKey(obj));
+        return UBSE_ERROR;
+    }
+};
+
+TYPED_TEST(TestFdNumaAddrObjCallback, ForwardFailureRestoresPendingStateAndSanitizesDestroyFailure)
+{
+    using Traits = mem::traits::ObjTraits<TypeParam>;
+    using Probe = ClosCallbackForwardProbe<TypeParam>;
+    MOCKER(&ubse::mem::util::GetCurNodeId).stubs().will(returnValue(std::string{"cascade_master"}));
+    auto& map = UbseMemDebtLedger::GetInstance().GetDebtMap<TypeParam>();
+    const auto nodeId = Traits::GetNodeId(this->obj_);
+    const auto key = Traits::GetKey(this->obj_);
+
+    auto runRetry = [&](const char* tag, const TypeParam& pending, const TypeParam& incoming) {
+        SCOPED_TRACE(tag);
+        map.ClearAllNodeMaps();
+        map.PutResource(nodeId, key, pending);
+        Probe::Reset(UBSE_ERROR);
+        EXPECT_EQ(UBSE_ERROR, (ForwardClosCallback<TypeParam, Probe::Forward>(incoming)));
+        EXPECT_EQ(1U, Probe::calls);
+        auto restored = map.GetResource(nodeId, key);
+        ASSERT_NE(nullptr, restored);
+        EXPECT_EQ(pending.status.state, restored->status.state);
+        EXPECT_EQ(pending.status.expectState, restored->status.expectState);
+        EXPECT_EQ(pending.returnReq.requestNodeId, restored->returnReq.requestNodeId);
+        EXPECT_EQ(pending.returnReq.requestId, restored->returnReq.requestId);
+        EXPECT_EQ(pending.errorCode, restored->errorCode);
+
+        Probe::result = UBSE_OK;
+        EXPECT_EQ(UBSE_OK, (ForwardClosCallback<TypeParam, Probe::Forward>(incoming)));
+        EXPECT_EQ(2U, Probe::calls);
+    };
+
+    auto pendingBorrow = this->obj_;
+    pendingBorrow.req.requestId = 42;
+    pendingBorrow.status.state = Traits::RUNNING_STATE;
+    pendingBorrow.status.expectState = Traits::SUCCESS_STATE;
+    auto completed = pendingBorrow;
+    completed.status.state = Traits::SUCCESS_STATE;
+    runRetry("borrow success forward failure", pendingBorrow, completed);
+
+    auto pendingDestroy = this->obj_;
+    pendingDestroy.req.requestId = 42;
+    pendingDestroy.status.state = Traits::DESTROYING_STATE;
+    pendingDestroy.status.expectState = Traits::DESTROYED_STATE;
+    auto destroyed = pendingDestroy;
+    destroyed.status.state = Traits::DESTROYED_STATE;
+    runRetry("destroy success forward failure", pendingDestroy, destroyed);
+    EXPECT_EQ(nullptr, map.GetResource(nodeId, key));
+
+    pendingDestroy.returnReq.requestNodeId = "return_caller";
+    pendingDestroy.returnReq.requestId = 42;
+    auto destroyFailed = pendingDestroy;
+    destroyFailed.status.state = Traits::SUCCESS_STATE;
+    destroyFailed.errorCode = UBSE_ERROR;
+    runRetry("destroy failure forward error and sanitize", pendingDestroy, destroyFailed);
+    EXPECT_EQ(Traits::SUCCESS_STATE, Probe::forwarded.status.state);
+    EXPECT_EQ(Traits::DESTROYED_STATE, Probe::forwarded.status.expectState);
+    EXPECT_EQ("return_caller", Probe::forwarded.returnReq.requestNodeId);
+    EXPECT_EQ(42U, Probe::forwarded.returnReq.requestId);
+    EXPECT_EQ(UBSE_ERROR, Probe::forwarded.errorCode);
+    auto stored = map.GetResource(nodeId, key);
+    ASSERT_NE(nullptr, stored);
+    EXPECT_EQ(Traits::SUCCESS_STATE, stored->status.state);
+    EXPECT_EQ(Traits::SUCCESS_STATE, stored->status.expectState);
+    EXPECT_TRUE(stored->returnReq.requestNodeId.empty());
+    EXPECT_EQ(0U, stored->returnReq.requestId);
+    EXPECT_EQ(UBSE_OK, stored->errorCode);
+
+    // Duplicate destroy failure after sanitize is ignored, and follow-up borrow hits the SUCCESS fast path.
+    EXPECT_EQ(UBSE_OK, (ForwardClosCallback<TypeParam, Probe::Forward>(destroyFailed)));
+    EXPECT_EQ(2U, Probe::calls);
+
+    auto borrow = this->obj_;
+    borrow.req.requestId = 43;
+    borrow.status.state = UBSE_MEM_STATE_INIT;
+    borrow.status.expectState = Traits::SUCCESS_STATE;
+    MOCKER(SendObj<TypeParam>).expects(never());
+    EXPECT_EQ(UBSE_OK, (CascadeMasterHandlerGlobalObj<TypeParam, Probe::Forward>(borrow)));
+    EXPECT_EQ(3U, Probe::calls);
+    EXPECT_EQ(Traits::SUCCESS_STATE, Probe::forwarded.status.state);
+    EXPECT_EQ(Traits::SUCCESS_STATE, Probe::forwarded.status.expectState);
+    EXPECT_EQ(43U, Probe::forwarded.req.requestId);
+    EXPECT_EQ(UBSE_OK, Probe::forwarded.errorCode);
+}
+
+TYPED_TEST(TestFdNumaAddrObjCallback, CoLocatedCascadeLoopCoversBorrowAndDestroyOutcomes)
+{
+    using Traits = mem::traits::ObjTraits<TypeParam>;
+    using Executor = typename Traits::ExecutorType;
+    using Probe = ClosCallbackForwardProbe<TypeParam>;
+    using Bridge = CoLocatedLoopBridge<TypeParam>;
+
+    auto& map = UbseMemDebtLedger::GetInstance().GetDebtMap<TypeParam>();
+    const auto nodeId = Traits::GetNodeId(this->obj_);
+    const auto key = Traits::GetKey(this->obj_);
+    election::UbseRoleInfo current{};
+    current.nodeId = nodeId;
+
+    auto runLoop = [&](const char* tag, uint64_t seedId, uint64_t reqId, UbseMemState expectState, auto setupExec,
+                       UbseMemState forwardedState, uint32_t expectedErr, bool expectStored) {
+        SCOPED_TRACE(tag);
+        GlobalMockObject::verify();
+        map.ClearAllNodeMaps();
+        Probe::Reset(UBSE_OK);
+        Bridge::Reset();
+        MOCKER(&ubse::mem::util::GetCurNodeId).stubs().will(returnValue(nodeId));
+        MOCKER(election::UbseGetCurrentNodeInfo).stubs().with(outBound(current)).will(returnValue(UBSE_OK));
+        MOCKER(SendObj<TypeParam>).expects(exactly(2)).will(invoke(Bridge::RouteSend));
+        if (seedId != 0) {
+            auto seeded = this->obj_;
+            seeded.req.requestId = seedId;
+            seeded.status.state = Traits::SUCCESS_STATE;
+            seeded.status.expectState = Traits::SUCCESS_STATE;
+            map.PutResource(nodeId, key, seeded);
+        }
+        setupExec();
+
+        auto req = this->obj_;
+        req.req.requestId = reqId;
+        req.status.state = UBSE_MEM_STATE_INIT;
+        req.status.expectState = expectState;
+        if (expectState == Traits::DESTROYED_STATE) {
+            req.returnReq.requestNodeId = "return_caller";
+            req.returnReq.requestId = reqId;
+        }
+        EXPECT_EQ(UBSE_OK, (CascadeMasterHandlerGlobalObj<TypeParam, Probe::Forward>(req)));
+        EXPECT_EQ(1U, Bridge::masterSendCalls);
+        EXPECT_EQ(0U, Probe::calls);
+
+        EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(Bridge::dispatched));
+        EXPECT_EQ(1U, Bridge::agentSendCalls);
+        EXPECT_EQ(1U, Probe::calls);
+        EXPECT_EQ(reqId, Probe::forwarded.req.requestId);
+        EXPECT_EQ(forwardedState, Probe::forwarded.status.state);
+        EXPECT_EQ(expectState, Probe::forwarded.status.expectState);
+        EXPECT_EQ(expectedErr, Probe::forwarded.errorCode);
+        if (expectState == Traits::DESTROYED_STATE && expectedErr != UBSE_OK) {
+            EXPECT_EQ("return_caller", Probe::forwarded.returnReq.requestNodeId);
+            EXPECT_EQ(reqId, Probe::forwarded.returnReq.requestId);
+        }
+        auto stored = map.GetResource(nodeId, key);
+        if (!expectStored) {
+            EXPECT_EQ(nullptr, stored);
+            return;
+        }
+        ASSERT_NE(nullptr, stored);
+        EXPECT_EQ(reqId, stored->req.requestId);
+        EXPECT_EQ(Traits::SUCCESS_STATE, stored->status.state);
+        EXPECT_EQ(Traits::SUCCESS_STATE, stored->status.expectState);
+        EXPECT_TRUE(stored->returnReq.requestNodeId.empty());
+        EXPECT_EQ(0U, stored->returnReq.requestId);
+        EXPECT_EQ(UBSE_OK, stored->errorCode);
+    };
+
+    auto execReturn = [](UbseResult ret) {
+        return [ret] {
+            MOCKER(&Executor::DoExecute).expects(once()).will(returnValue(ret));
+        };
+    };
+    runLoop("co-located borrow success", 0, 501, Traits::SUCCESS_STATE, execReturn(UBSE_OK), Traits::SUCCESS_STATE,
+            UBSE_OK, true);
+    runLoop("co-located destroy failure", 501, 502, Traits::DESTROYED_STATE, execReturn(UBSE_ERROR),
+            Traits::SUCCESS_STATE, UBSE_ERROR, true);
+    runLoop("co-located borrow failure", 0, 503, Traits::SUCCESS_STATE, execReturn(UBSE_ERROR), Traits::DESTROYED_STATE,
+            UBSE_ERROR, false);
+    if constexpr (Traits::IS_IMPORT) {
+        runLoop(
+            "co-located import borrow failure after local ledger removal", 0, 504, Traits::SUCCESS_STATE,
+            [] { MOCKER(&Executor::DoExecute).expects(once()).will(invoke(Bridge::FailAfterRemovingLedger)); },
+            Traits::DESTROYED_STATE, UBSE_ERROR, false);
+    }
+    runLoop("co-located destroy success", 505, 506, Traits::DESTROYED_STATE, execReturn(UBSE_OK),
+            Traits::DESTROYED_STATE, UBSE_OK, false);
+}
+
+TYPED_TEST(TestFdNumaAddrObjCallback, CoLocatedForwardCallbackRetriesOnForwardFailure)
+{
+    using Traits = mem::traits::ObjTraits<TypeParam>;
+    using Probe = ClosCallbackForwardProbe<TypeParam>;
+
+    auto& map = UbseMemDebtLedger::GetInstance().GetDebtMap<TypeParam>();
+    const auto nodeId = Traits::GetNodeId(this->obj_);
+    const auto key = Traits::GetKey(this->obj_);
+    MOCKER(&ubse::mem::util::GetCurNodeId).stubs().will(returnValue(nodeId));
+
+    struct Row {
+        const char* tag;
+        uint64_t reqId;
+        bool seed;
+        UbseMemState seedState;
+        UbseMemState incomingState;
+        UbseMemState incomingExpect;
+        uint32_t errorCode;
+        bool withReturnReq;
+        bool keepAfterRetry;
+    };
+    const Row rows[] = {
+        {"already-applied borrow success retry", 601, true, Traits::SUCCESS_STATE, Traits::SUCCESS_STATE,
+         Traits::SUCCESS_STATE, UBSE_OK, false, true},
+        {"already-applied destroy failure retry", 602, true, Traits::SUCCESS_STATE, Traits::SUCCESS_STATE,
+         Traits::DESTROYED_STATE, UBSE_ERROR, true, true},
+        {"missing-entry borrow failure retry", 603, false, UBSE_MEM_STATE_INIT, Traits::DESTROYED_STATE,
+         Traits::SUCCESS_STATE, UBSE_ERROR, false, false},
+        {"early borrow failure restores running then removes on retry", 604, true, Traits::RUNNING_STATE,
+         Traits::DESTROYED_STATE, Traits::SUCCESS_STATE, UBSE_ERROR, false, false},
+    };
+    for (const auto& row : rows) {
+        SCOPED_TRACE(row.tag);
+        map.ClearAllNodeMaps();
+        if (row.seed) {
+            auto seeded = this->obj_;
+            seeded.req.requestId = row.reqId;
+            seeded.status.state = row.seedState;
+            seeded.status.expectState = Traits::SUCCESS_STATE;
+            seeded.errorCode = UBSE_OK;
+            map.PutResource(nodeId, key, seeded);
+        }
+        auto incoming = this->obj_;
+        incoming.req.requestId = row.reqId;
+        incoming.status.state = row.incomingState;
+        incoming.status.expectState = row.incomingExpect;
+        incoming.errorCode = row.errorCode;
+        if (row.withReturnReq) {
+            incoming.returnReq.requestNodeId = "return_caller";
+            incoming.returnReq.requestId = row.reqId;
+        }
+
+        Probe::Reset(UBSE_ERROR);
+        EXPECT_EQ(UBSE_ERROR, (ForwardClosCallback<TypeParam, Probe::Forward>(incoming)));
+        EXPECT_EQ(1U, Probe::calls);
+        auto stored = map.GetResource(nodeId, key);
+        if (row.seed) {
+            ASSERT_NE(nullptr, stored);
+            EXPECT_EQ(row.reqId, stored->req.requestId);
+            EXPECT_EQ(row.seedState, stored->status.state);
+            EXPECT_EQ(Traits::SUCCESS_STATE, stored->status.expectState);
+            EXPECT_TRUE(stored->returnReq.requestNodeId.empty());
+            EXPECT_EQ(0U, stored->returnReq.requestId);
+            EXPECT_EQ(UBSE_OK, stored->errorCode);
+        } else {
+            EXPECT_EQ(nullptr, stored);
+        }
+
+        Probe::result = UBSE_OK;
+        EXPECT_EQ(UBSE_OK, (ForwardClosCallback<TypeParam, Probe::Forward>(incoming)));
+        EXPECT_EQ(2U, Probe::calls);
+        EXPECT_EQ(row.incomingState, Probe::forwarded.status.state);
+        EXPECT_EQ(row.incomingExpect, Probe::forwarded.status.expectState);
+        EXPECT_EQ(row.errorCode, Probe::forwarded.errorCode);
+        if (row.withReturnReq) {
+            EXPECT_EQ("return_caller", Probe::forwarded.returnReq.requestNodeId);
+            EXPECT_EQ(row.reqId, Probe::forwarded.returnReq.requestId);
+        }
+        stored = map.GetResource(nodeId, key);
+        if (row.keepAfterRetry) {
+            ASSERT_NE(nullptr, stored);
+            EXPECT_EQ(Traits::SUCCESS_STATE, stored->status.state);
+            EXPECT_EQ(Traits::SUCCESS_STATE, stored->status.expectState);
+            EXPECT_TRUE(stored->returnReq.requestNodeId.empty());
+            EXPECT_EQ(0U, stored->returnReq.requestId);
+            EXPECT_EQ(UBSE_OK, stored->errorCode);
+        } else {
+            EXPECT_EQ(nullptr, stored);
+        }
+    }
+}
+
+TYPED_TEST(TestFdNumaAddrObjCallback, CoLocatedForwardCallbackIgnoresStaleAndInvalidCallbacks)
+{
+    using Traits = mem::traits::ObjTraits<TypeParam>;
+    using Probe = ClosCallbackForwardProbe<TypeParam>;
+
+    auto& map = UbseMemDebtLedger::GetInstance().GetDebtMap<TypeParam>();
+    const auto nodeId = Traits::GetNodeId(this->obj_);
+    const auto key = Traits::GetKey(this->obj_);
+    MOCKER(&ubse::mem::util::GetCurNodeId).stubs().will(returnValue(nodeId));
+
+    struct Row {
+        const char* tag;
+        bool seedLive;
+        uint64_t incomingReqId;
+        UbseMemState incomingState;
+        UbseMemState incomingExpect;
+    };
+    const Row rows[] = {
+        {"live ignores destroyed borrow fail", true, 605, Traits::DESTROYED_STATE, Traits::SUCCESS_STATE},
+        {"live ignores destroyed return", true, 605, Traits::DESTROYED_STATE, Traits::DESTROYED_STATE},
+        {"live ignores mismatched requestId borrow", true, 604, Traits::SUCCESS_STATE, Traits::SUCCESS_STATE},
+        {"live ignores mismatched requestId destroy fail", true, 604, Traits::SUCCESS_STATE, Traits::DESTROYED_STATE},
+        {"missing ignores success borrow", false, 605, Traits::SUCCESS_STATE, Traits::SUCCESS_STATE},
+        {"missing ignores success destroy fail", false, 605, Traits::SUCCESS_STATE, Traits::DESTROYED_STATE},
+        {"live ignores running state", true, 605, Traits::RUNNING_STATE, Traits::SUCCESS_STATE},
+        {"live ignores destroying state", true, 605, Traits::DESTROYING_STATE, Traits::DESTROYED_STATE},
+        {"live ignores init state", true, 605, UBSE_MEM_STATE_INIT, Traits::SUCCESS_STATE},
+        {"live ignores invalid expect running", true, 605, Traits::SUCCESS_STATE, Traits::RUNNING_STATE},
+        {"live ignores invalid expect destroying", true, 605, Traits::DESTROYED_STATE, Traits::DESTROYING_STATE},
+    };
+
+    for (const auto& row : rows) {
+        SCOPED_TRACE(row.tag);
+        map.ClearAllNodeMaps();
+        if (row.seedLive) {
+            auto live = this->obj_;
+            live.req.requestId = 605;
+            live.status.state = Traits::SUCCESS_STATE;
+            live.status.expectState = Traits::SUCCESS_STATE;
+            live.errorCode = UBSE_OK;
+            map.PutResource(nodeId, key, live);
+        }
+        auto incoming = this->obj_;
+        incoming.req.requestId = row.incomingReqId;
+        incoming.status.state = row.incomingState;
+        incoming.status.expectState = row.incomingExpect;
+        incoming.errorCode = UBSE_ERROR;
+
+        Probe::Reset(UBSE_OK);
+        EXPECT_EQ(UBSE_OK, (ForwardClosCallback<TypeParam, Probe::Forward>(incoming)));
+        EXPECT_EQ(0U, Probe::calls);
+        auto stored = map.GetResource(nodeId, key);
+        if (row.seedLive) {
+            ASSERT_NE(nullptr, stored);
+            EXPECT_EQ(605U, stored->req.requestId);
+            EXPECT_EQ(Traits::SUCCESS_STATE, stored->status.state);
+            EXPECT_EQ(Traits::SUCCESS_STATE, stored->status.expectState);
+            EXPECT_EQ(UBSE_OK, stored->errorCode);
+        } else {
+            EXPECT_EQ(nullptr, stored);
+        }
+    }
+}
+
+template <class Obj>
+UbseResult CheckDestroyReply(const std::string&, const Obj& obj, bool isMaster)
+{
+    using Traits = mem::traits::ObjTraits<Obj>;
+    // 同步取得同一把锁：若回告仍在锁内，会直接暴露重复加锁问题。
+    auto lock = LoggingLockGuard(Traits::GetLockKey(obj));
+    EXPECT_FALSE(isMaster);
+    EXPECT_EQ(Traits::DESTROYED_STATE, obj.status.state);
+    EXPECT_EQ(nullptr, UbseMemDebtLedger::GetInstance().GetDebtMap<Obj>().GetResource(Traits::GetNodeId(obj),
+                                                                                      Traits::GetKey(obj)));
+    return UBSE_OK;
+}
+
+TYPED_TEST(TestFdNumaAddrObjCallback, DestroyWithoutLedgerRepliesAfterUnlock)
+{
+    using Traits = mem::traits::ObjTraits<TypeParam>;
+    using Executor = typename Traits::ExecutorType;
+    this->obj_.status.state = Traits::DESTROYING_STATE;
+    this->obj_.status.expectState = Traits::DESTROYED_STATE;
+    MOCKER(&Executor::DoExecute).expects(never());
+    MOCKER(SendObj<TypeParam>).expects(once()).will(invoke(CheckDestroyReply<TypeParam>));
+    EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(this->obj_));
+}
+
+TYPED_TEST(TestFdNumaAddrObjCallback, RepeatedBorrowDoesNotExecuteAgain)
+{
+    using Traits = mem::traits::ObjTraits<TypeParam>;
+    using Executor = typename Traits::ExecutorType;
+    auto& map = UbseMemDebtLedger::GetInstance().GetDebtMap<TypeParam>();
+    this->obj_.req.requestId = 88;
+    this->obj_.status.state = Traits::SUCCESS_STATE;
+    this->obj_.status.expectState = Traits::SUCCESS_STATE;
+    map.PutResource(Traits::GetNodeId(this->obj_), Traits::GetKey(this->obj_), this->obj_);
+    MOCKER(&Executor::DoExecute).expects(never());
+    MOCKER(SendObj<TypeParam>).expects(never());
+    for (uint64_t requestId : {88ULL, 89ULL}) {
+        SCOPED_TRACE(requestId);
+        auto duplicate = this->obj_;
+        duplicate.req.requestId = requestId;
+        duplicate.status.state = Traits::RUNNING_STATE;
+        duplicate.status.expectState = Traits::SUCCESS_STATE;
+        EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(duplicate));
+    }
+    auto stored = map.GetResource(Traits::GetNodeId(this->obj_), Traits::GetKey(this->obj_));
+    ASSERT_NE(nullptr, stored);
+    EXPECT_EQ(88U, stored->req.requestId);
+    EXPECT_EQ(Traits::SUCCESS_STATE, stored->status.state);
+}
+
+template <class Obj>
+UbseResult CheckFailedDestroyReply(const std::string&, const Obj& obj, bool)
+{
+    using Traits = mem::traits::ObjTraits<Obj>;
+    auto lock = LoggingLockGuard(Traits::GetLockKey(obj));
+    EXPECT_EQ(Traits::SUCCESS_STATE, obj.status.state);
+    EXPECT_EQ(Traits::DESTROYED_STATE, obj.status.expectState);
+    EXPECT_EQ("return_caller", obj.returnReq.requestNodeId);
+    EXPECT_EQ(77U, obj.returnReq.requestId);
+    EXPECT_EQ(UBSE_ERROR, obj.errorCode);
+    auto existing =
+        UbseMemDebtLedger::GetInstance().GetDebtMap<Obj>().GetResource(Traits::GetNodeId(obj), Traits::GetKey(obj));
+    EXPECT_NE(nullptr, existing);
+    if (existing) {
+        EXPECT_EQ(Traits::SUCCESS_STATE, existing->status.state);
+        EXPECT_EQ(Traits::SUCCESS_STATE, existing->status.expectState);
+        EXPECT_TRUE(existing->returnReq.requestNodeId.empty());
+        EXPECT_EQ(0U, existing->returnReq.requestId);
+        EXPECT_EQ(UBSE_OK, existing->errorCode);
+    }
+    return UBSE_OK;
+}
+
+TYPED_TEST(TestFdNumaAddrObjCallback, FailedDestroyPreservesLedgerForRetry)
+{
+    using Traits = mem::traits::ObjTraits<TypeParam>;
+    using Executor = typename Traits::ExecutorType;
+    this->obj_.status.state = Traits::SUCCESS_STATE;
+    this->obj_.status.expectState = Traits::SUCCESS_STATE;
+    UbseMemDebtLedger::GetInstance().GetDebtMap<TypeParam>().PutResource(Traits::GetNodeId(this->obj_),
+                                                                         Traits::GetKey(this->obj_), this->obj_);
+    this->obj_.status.state = Traits::DESTROYING_STATE;
+    this->obj_.status.expectState = Traits::DESTROYED_STATE;
+    this->obj_.returnReq.requestNodeId = "return_caller";
+    this->obj_.returnReq.requestId = 77;
+    MOCKER(&Executor::DoExecute).expects(once()).will(returnValue(UBSE_ERROR));
+    MOCKER(SendObj<TypeParam>).expects(once()).will(invoke(CheckFailedDestroyReply<TypeParam>));
+    EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(this->obj_));
+}
+
+namespace {
+template <class Obj>
+struct CallbackExecutionProbe {
+    using Executor = typename mem::traits::ObjTraits<Obj>::ExecutorType;
+    struct Capture {
+        size_t execCalls = 0;
+        Obj executedObj{};
+        UbseResult execResult = UBSE_OK;
+        size_t sendCalls = 0;
+        Obj sentObj{};
+    };
+    static inline Capture capture{};
+
+    static common::def::UbseResult CaptureExecute(Executor*, Obj& obj)
+    {
+        ++capture.execCalls;
+        capture.executedObj = obj;
+        return capture.execResult;
+    }
+
+    static UbseResult CaptureSend(const std::string&, const Obj& obj, bool)
+    {
+        ++capture.sendCalls;
+        capture.sentObj = obj;
+        return UBSE_OK;
+    }
+
+    static const Capture& ExpectCallback(UbseResult result)
+    {
+        GlobalMockObject::verify();
+        SCOPED_TRACE(result);
+        UbseMemDebtLedger::GetInstance().GetDebtMap<Obj>().ClearAllNodeMaps();
+        capture = {};
+        capture.execResult = result;
+        election::UbseRoleInfo current{};
+        current.nodeId = NODE_ONE;
+        MOCKER(election::UbseGetCurrentNodeInfo).stubs().with(outBound(current)).will(returnValue(UBSE_OK));
+        MOCKER(&Executor::DoExecute).expects(once()).will(invoke(CaptureExecute));
+        MOCKER(SendObj<Obj>).expects(once()).will(invoke(CaptureSend));
+        return capture;
+    }
+};
+} // namespace
+
+TYPED_TEST(TestFdNumaAddrObjCallback, DestroyExecutesInboundObjectAsReceived)
+{
+    using Traits = mem::traits::ObjTraits<TypeParam>;
+    using Probe = CallbackExecutionProbe<TypeParam>;
+    constexpr uint64_t LOCAL_DECODER_HANDLE = 0x1111ULL;
+    constexpr uint64_t INBOUND_DECODER_HANDLE = 0x2222ULL;
+    constexpr uint64_t LOCAL_OBMM_MEM_ID = 111ULL;
+    constexpr uint64_t INBOUND_OBMM_MEM_ID = 222ULL;
+
+    const auto& capture = Probe::ExpectCallback(UBSE_OK);
+    auto& map = UbseMemDebtLedger::GetInstance().GetDebtMap<TypeParam>();
+    auto makeObj = [this](bool inbound) {
+        auto obj = this->obj_;
+        obj.req.requestId = inbound ? 200 : 100;
+        obj.req.requestNodeId = inbound ? "inbound_request_node" : "local_request_node";
+        obj.algoResult.exportNumaInfos[0].numaId = inbound ? 2 : 1;
+        obj.status.state = inbound ? Traits::DESTROYING_STATE : Traits::SUCCESS_STATE;
+        obj.status.expectState = inbound ? Traits::DESTROYED_STATE : Traits::SUCCESS_STATE;
+        if constexpr (Traits::IS_IMPORT) {
+            adapter_plugins::mti::mami::UbseMamiMemImportResult decoder{};
+            decoder.marId = inbound ? 2 : 1;
+            decoder.handle = inbound ? INBOUND_DECODER_HANDLE : LOCAL_DECODER_HANDLE;
+            decoder.valid = true;
+            obj.status.decoderResult.push_back(decoder);
+        } else {
+            UbseMemObmmInfo obmm{};
+            obmm.memId = inbound ? INBOUND_OBMM_MEM_ID : LOCAL_OBMM_MEM_ID;
+            obj.status.exportObmmInfo.push_back(obmm);
+        }
+        return obj;
+    };
+    auto existing = makeObj(false);
+    map.PutResource(Traits::GetNodeId(existing), Traits::GetKey(existing), existing);
+    auto inbound = makeObj(true);
+
+    EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(inbound));
+    EXPECT_EQ(1U, capture.execCalls);
+    EXPECT_EQ(1U, capture.sendCalls);
+    EXPECT_EQ(200U, capture.executedObj.req.requestId);
+    EXPECT_EQ("inbound_request_node", capture.executedObj.req.requestNodeId);
+    ASSERT_EQ(1U, capture.executedObj.algoResult.exportNumaInfos.size());
+    EXPECT_EQ(2, capture.executedObj.algoResult.exportNumaInfos[0].numaId);
+    if constexpr (Traits::IS_IMPORT) {
+        ASSERT_EQ(1U, capture.executedObj.status.decoderResult.size());
+        EXPECT_EQ(INBOUND_DECODER_HANDLE, capture.executedObj.status.decoderResult[0].handle);
+    } else {
+        ASSERT_EQ(1U, capture.executedObj.status.exportObmmInfo.size());
+        EXPECT_EQ(INBOUND_OBMM_MEM_ID, capture.executedObj.status.exportObmmInfo[0].memId);
+    }
+    EXPECT_EQ(Traits::DESTROYED_STATE, capture.sentObj.status.state);
+    EXPECT_EQ(nullptr, map.GetResource(Traits::GetNodeId(inbound), Traits::GetKey(inbound)));
+}
+
+TYPED_TEST(TestFdNumaAddrObjCallback, ErrorCodeAssignedOnlyOnFailure)
+{
+    using Traits = mem::traits::ObjTraits<TypeParam>;
+    using Probe = CallbackExecutionProbe<TypeParam>;
+    constexpr uint32_t PRESET_ERROR_CODE = 12345U;
+
+    auto& map = UbseMemDebtLedger::GetInstance().GetDebtMap<TypeParam>();
+    auto makeObj = [this](uint32_t errorCode) {
+        auto obj = this->obj_;
+        obj.errorCode = errorCode;
+        obj.status.state = Traits::RUNNING_STATE;
+        obj.status.expectState = Traits::SUCCESS_STATE;
+        return obj;
+    };
+    const auto& capture = Probe::ExpectCallback(UBSE_OK);
+    auto successObj = makeObj(PRESET_ERROR_CODE);
+    EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(successObj));
+    EXPECT_EQ(1U, capture.sendCalls);
+    EXPECT_EQ(Traits::SUCCESS_STATE, capture.sentObj.status.state);
+    EXPECT_EQ(PRESET_ERROR_CODE, capture.sentObj.errorCode);
+    auto stored = map.GetResource(Traits::GetNodeId(successObj), Traits::GetKey(successObj));
+    ASSERT_NE(nullptr, stored);
+    EXPECT_EQ(PRESET_ERROR_CODE, stored->errorCode);
+
+    Probe::ExpectCallback(UBSE_ERR_INTERNAL);
+    auto failObj = makeObj(0);
+    EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(failObj));
+    EXPECT_EQ(1U, capture.sendCalls);
+    EXPECT_EQ(Traits::DESTROYED_STATE, capture.sentObj.status.state);
+    EXPECT_EQ(UBSE_ERR_INTERNAL, capture.sentObj.errorCode);
+}
+
+TYPED_TEST(TestFdNumaAddrObjCallback, MismatchedExecStateFallsThroughToMasterCallback)
+{
+    using Traits = mem::traits::ObjTraits<TypeParam>;
+    using Executor = typename Traits::ExecutorType;
+    constexpr UbseResult MASTER_CALLBACK_SENTINEL = UBSE_ERR_INTERNAL;
+    const std::array<UbseMemState, 2> mismatchedStates =
+        Traits::IS_IMPORT ? std::array<UbseMemState, 2>{UBSE_MEM_EXPORT_RUNNING, UBSE_MEM_EXPORT_DESTROYING} :
+                            std::array<UbseMemState, 2>{UBSE_MEM_IMPORT_RUNNING, UBSE_MEM_IMPORT_DESTROYING};
+
+    auto& map = UbseMemDebtLedger::GetInstance().GetDebtMap<TypeParam>();
+    const auto nodeId = Traits::GetNodeId(this->obj_);
+    const auto key = Traits::GetKey(this->obj_);
+    election::UbseRoleInfo current{};
+    current.nodeId = nodeId;
+
+    for (bool seedExisting : {false, true}) {
+        for (UbseMemState mismatchedState : mismatchedStates) {
+            GlobalMockObject::verify();
+            map.ClearAllNodeMaps();
+            SCOPED_TRACE(testing::Message() << "seedExisting=" << seedExisting << ", state=" << mismatchedState);
+
+            if (seedExisting) {
+                auto seeded = this->obj_;
+                seeded.req.requestId = 700;
+                seeded.status.state = Traits::SUCCESS_STATE;
+                seeded.status.expectState = Traits::SUCCESS_STATE;
+                map.PutResource(nodeId, key, seeded);
+            }
+
+            MOCKER(election::UbseGetCurrentNodeInfo).stubs().with(outBound(current)).will(returnValue(UBSE_OK));
+            MOCKER(&Executor::DoExecute).expects(never());
+            MOCKER(SendObj<TypeParam>).expects(never());
+            if constexpr (std::is_same_v<TypeParam, UbseMemFdBorrowExportObj>) {
+                MOCKER(&mem::traits::CallbackPolicy<UbseMemFdBorrowExportObj>::ExportExpectSuccess)
+                    .expects(once())
+                    .will(returnValue(MASTER_CALLBACK_SENTINEL));
+            } else if constexpr (std::is_same_v<TypeParam, UbseMemFdBorrowImportObj>) {
+                MOCKER(&mem::traits::CallbackPolicy<UbseMemFdBorrowImportObj>::ImportExpectSuccess)
+                    .expects(once())
+                    .will(returnValue(MASTER_CALLBACK_SENTINEL));
+            } else {
+                MOCKER(&mem::traits::CallbackPolicy<TypeParam>::MasterCallback)
+                    .expects(once())
+                    .will(returnValue(MASTER_CALLBACK_SENTINEL));
+            }
+
+            auto incoming = this->obj_;
+            incoming.req.requestId = 701;
+            incoming.status.state = mismatchedState;
+            incoming.status.expectState = Traits::SUCCESS_STATE;
+            EXPECT_EQ(MASTER_CALLBACK_SENTINEL, Traits::LOCAL_CALLBACK(incoming));
+
+            auto stored = map.GetResource(nodeId, key);
+            if (seedExisting) {
+                ASSERT_NE(nullptr, stored);
+                EXPECT_EQ(700U, stored->req.requestId);
+                EXPECT_EQ(Traits::SUCCESS_STATE, stored->status.state);
+            } else {
+                EXPECT_EQ(nullptr, stored);
+            }
+        }
+    }
+}
 
 TEST_F(TestUbseMemControllerAddrApi, ExecutorsRejectMissingExportNumaInfo)
 {

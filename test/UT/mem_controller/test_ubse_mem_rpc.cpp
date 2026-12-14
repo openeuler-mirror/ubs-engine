@@ -53,12 +53,50 @@ using namespace ubse::adapter_plugins::mmi;
 using namespace ubse::context;
 
 namespace {
+int gCapturedRpcForwardCount = 0;
+
 bool ExecuteTaskInline(UbseTaskExecutor*, const std::function<void()>& task)
 {
     if (task) {
         task();
     }
     return true;
+}
+
+template <typename Req>
+void CaptureRpcCascadeForward(const Req&, UbseMemOperationResp&)
+{
+    ++gCapturedRpcForwardCount;
+}
+
+template <class Handler, class Simpo, class Req>
+void VerifyBorrowHandlerNullAndValidCtx(const char* tag, const UbseTaskExecutorPtr& executor,
+                                        UbseComBaseMessageHandlerCtx& validCtx,
+                                        void (*cascadeFn)(const Req&, UbseMemOperationResp&))
+{
+    GlobalMockObject::verify();
+    SCOPED_TRACE(tag);
+    gCapturedRpcForwardCount = 0;
+    Handler handler{};
+    const UbseBaseMessagePtr req = new (std::nothrow) Simpo();
+    ASSERT_NE(req, nullptr);
+
+    bool (UbseTaskExecutor::*executeFn)(const std::function<void()>&) = &UbseTaskExecutor::Execute;
+    MOCKER_CPP(&GetExecutor).stubs().will(returnValue(executor));
+    MOCKER(executeFn).stubs().will(invoke(ExecuteTaskInline));
+    MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::FORWARD));
+    MOCKER(cascadeFn).expects(exactly(2)).will(invoke(CaptureRpcCascadeForward<Req>));
+
+    const UbseBaseMessagePtr rsp = new (std::nothrow) UbseMemCallbackMessage();
+    ASSERT_NE(rsp, nullptr);
+
+    // Null ctx must not crash and forwards once.
+    EXPECT_EQ(handler.Handle(req, rsp, nullptr), UBSE_OK);
+    EXPECT_EQ(gCapturedRpcForwardCount, 1);
+
+    // Valid ctx also forwards once without crashing.
+    EXPECT_EQ(handler.Handle(req, rsp, &validCtx), UBSE_OK);
+    EXPECT_EQ(gCapturedRpcForwardCount, 2);
 }
 
 template <typename ObjType>
@@ -1435,6 +1473,43 @@ TEST_F(TestUbseMemRpc, UbseMemFdPermissionRespMessage)
 
     message.SetInputRawData(message.SerializedData(), message.SerializedDataSize());
     EXPECT_EQ(message.Deserialize(), UBSE_OK);
+}
+
+TEST_F(TestUbseMemRpc, ReqCbHandlerBorrowFlowsHandleNullAndValidCtxSafely)
+{
+    UbseComBaseMessageHandlerCtx validCtx("test-engine", 0, 0, "real-borrow-src");
+    auto checkEmptySource = [&](auto getSource) {
+        EXPECT_EQ("", getSource(nullptr));
+        EXPECT_EQ("", getSource(&validCtx));
+    };
+    checkEmptySource(ubse::mem::traits::FdBorrowReqFlow::GetRealRequestNodeId);
+    checkEmptySource(ubse::mem::traits::NumaBorrowReqFlow::GetRealRequestNodeId);
+    checkEmptySource(ubse::mem::traits::ShareBorrowReqFlow::GetRealRequestNodeId);
+    checkEmptySource(ubse::mem::traits::ShareAttachReqFlow::GetRealRequestNodeId);
+
+    auto checkNodeIdSource = [&](auto getSource) {
+        EXPECT_EQ("", getSource(nullptr));
+        EXPECT_EQ("real-borrow-src", getSource(&validCtx));
+    };
+    checkNodeIdSource(ubse::mem::traits::AddrBorrowReqFlow::GetRealRequestNodeId);
+    checkNodeIdSource(ubse::mem::traits::ShareDetachReqFlow::GetRealRequestNodeId);
+    checkNodeIdSource(ubse::mem::traits::FdReturnReqFlow::GetRealRequestNodeId);
+    checkNodeIdSource(ubse::mem::traits::NumaReturnReqFlow::GetRealRequestNodeId);
+    checkNodeIdSource(ubse::mem::traits::AddrReturnReqFlow::GetRealRequestNodeId);
+    checkNodeIdSource(ubse::mem::traits::ShareReturnReqFlow::GetRealRequestNodeId);
+
+    auto executor = UbseTaskExecutor::Create("ubseMemController", 1, 1000);
+    ASSERT_NE(executor, nullptr);
+
+    using ubse::simpo::util::UbseAutoSimpo;
+    VerifyBorrowHandlerNullAndValidCtx<UbseMemFdBorrowMessageHandler, UbseAutoSimpo<UbseMemFdBorrowReq>>(
+        "FdBorrow", executor, validCtx, CascadeMasterSendFdBorrowReqToGlobalMaster);
+    VerifyBorrowHandlerNullAndValidCtx<UbseMemNumaBorrowMessageHandler, UbseAutoSimpo<UbseMemNumaBorrowReq>>(
+        "NumaBorrow", executor, validCtx, CascadeMasterSendNumaBorrowReqToGlobalMaster);
+    VerifyBorrowHandlerNullAndValidCtx<UbseMemShareBorrowMessageHandler, UbseMemShareBorrowReqSimpo>(
+        "ShareBorrow", executor, validCtx, CascadeMasterSendBorrowReqToGlobalMaster);
+    VerifyBorrowHandlerNullAndValidCtx<UbseMemShareAttachMessageHandler, UbseMemShareAttachReqSimpo>(
+        "ShareAttach", executor, validCtx, CascadeMasterSendAttachReqToGlobalMaster);
 }
 
 TEST_F(TestUbseMemRpc, ObjCbHandlerNonExecRouting)
