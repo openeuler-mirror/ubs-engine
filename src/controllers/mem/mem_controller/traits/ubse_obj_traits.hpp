@@ -44,6 +44,9 @@ using namespace ubse::mem::controller::message;
 template <class T>
 struct ObjTraits;
 
+template <class T>
+struct CallbackPolicy;
+
 template <>
 struct ObjTraits<UbseMemShareBorrowExportObj> {
     static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
@@ -105,6 +108,105 @@ struct ObjTraits<UbseMemShareBorrowImportObj> {
                    controller::CascadeMasterHandlerAgentAttachImportCallback(obj);
     }
 };
+
+// CallbackPolicy: 将 FD 与其他类型的回调行为差异收拢到 Policy 特化中，
+// ObjCallBackContext 通过 if constexpr 钩子接入，无需修改模板类内部。
+namespace detail {
+struct StoredBeforeExecutionLedgerPolicy {
+    template <class Map, class Obj>
+    static void Before(Map& map, const std::string& nodeId, const std::string& key, const Obj& obj)
+    {
+        map.PutResource(nodeId, key, obj);
+    }
+
+    template <class Map, class Obj>
+    static void After(Map& map, const std::string& nodeId, const std::string& key, const Obj& obj, bool runFailed,
+                      bool destroyed)
+    {
+        if (runFailed || destroyed) {
+            map.RemoveResource(nodeId, key);
+        } else {
+            map.PutResource(nodeId, key, obj);
+        }
+    }
+};
+
+struct DecoderStagedImportLedgerPolicy {
+    template <class Map, class Obj>
+    static void Before(Map&, const std::string&, const std::string&, const Obj&)
+    {
+    }
+
+    template <class Map, class Obj>
+    static void After(Map& map, const std::string& nodeId, const std::string& key, const Obj& obj, bool runFailed,
+                      bool destroyed)
+    {
+        if (destroyed) {
+            map.RemoveResource(nodeId, key);
+        } else if (!runFailed) {
+            map.PutResource(nodeId, key, obj);
+        }
+    }
+};
+
+template <class Obj>
+struct CallbackPolicyBase {
+    // agent 侧钩子
+    using Ledger = StoredBeforeExecutionLedgerPolicy;
+    static constexpr bool DESTROYED_IS_IDEMPOTENT = true;
+    static constexpr bool CHECK_CURRENT_NODE_RESULT = false;
+
+    // 回告 master 失败时的告警（默认无）
+    static void AdviceSendFailed(const Obj&, UbseMemState) {}
+
+    static common::def::UbseResult MasterCallback(Obj& obj, const std::string& execNodeId)
+    {
+        using Policy = CallbackPolicy<Obj>;
+        switch (obj.status.expectState) {
+            case UBSE_MEM_IMPORT_SUCCESS:
+                return Policy::ImportExpectSuccess(obj, execNodeId);
+            case UBSE_MEM_IMPORT_DESTROYED:
+                return Policy::ImportExpectDestroy(obj, execNodeId);
+            case UBSE_MEM_EXPORT_SUCCESS:
+                return Policy::ExportExpectSuccess(obj, execNodeId);
+            case UBSE_MEM_EXPORT_DESTROYED:
+                return Policy::ExportExpectDestroy(obj, execNodeId);
+            default:
+                return UBSE_OK;
+        }
+    }
+
+    // 防御性兜底：导出对象不会收到 IMPORT_* 期望态，导入对象不会收到 EXPORT_* 期望态
+    static common::def::UbseResult ExportExpectSuccess(Obj&, const std::string&)
+    {
+        return UBSE_ERROR;
+    }
+    static common::def::UbseResult ExportExpectDestroy(Obj&, const std::string&)
+    {
+        return UBSE_ERROR;
+    }
+    static common::def::UbseResult ImportExpectSuccess(Obj&, const std::string&)
+    {
+        return UBSE_ERROR;
+    }
+    static common::def::UbseResult ImportExpectDestroy(Obj&, const std::string&)
+    {
+        return UBSE_ERROR;
+    }
+};
+} // namespace detail
+
+// 导入对象统一在 Decoder 锁内落账、MMI 失败时清理；导出对象在执行前落账、失败与销毁成功删除本地账本。
+namespace detail {
+template <class Obj>
+struct ImportCallbackPolicy : CallbackPolicyBase<Obj> {
+    using Ledger = DecoderStagedImportLedgerPolicy;
+};
+
+template <class Obj>
+struct ExportCallbackPolicy : CallbackPolicyBase<Obj> {
+};
+} // namespace detail
 
 } // namespace ubse::mem::traits
 
