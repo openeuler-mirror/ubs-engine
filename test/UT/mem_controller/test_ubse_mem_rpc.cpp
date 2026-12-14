@@ -12,19 +12,25 @@
 
 #include "test_ubse_mem_rpc.h"
 
+#include <optional>
+
 #include <mockcpp/mockcpp.hpp>
 
 #include "ubse_api_server_module.h"
 #include "ubse_com_module.h"
 #include "ubse_context.h"
+#include "ubse_election_module.h"
 #include "ubse_mem_api.h"
 #include "ubse_mem_async_processor.h"
 #include "ubse_mem_controller_fd_api.h"
+#include "ubse_mem_controller_helper.h"
 #include "ubse_mem_controller_module.h"
 #include "ubse_mem_controller_msg.h"
+#include "ubse_mem_controller_share_api.h"
 #include "ubse_mem_debt_info_query_handler.h"
 #include "ubse_mem_rpc_processor.h"
 #include "ubse_mem_util.h"
+#include "ubse_smbios.h"
 #include "ubse_thread_pool.h"
 #include "message/ubse_mem_operation_resp_simpo.h"
 #include "message/ubse_mem_return_req_simpo.h"
@@ -45,6 +51,121 @@ using namespace ubse::mem::util;
 using namespace ubse::com;
 using namespace ubse::adapter_plugins::mmi;
 using namespace ubse::context;
+
+namespace {
+bool ExecuteTaskInline(UbseTaskExecutor*, const std::function<void()>& task)
+{
+    if (task) {
+        task();
+    }
+    return true;
+}
+
+template <typename ObjType>
+UbseBaseMessagePtr MakeObjCbSimpo(const ObjType& obj)
+{
+    using Traits = ubse::mem::traits::ObjTraits<ObjType>;
+    auto* simpo = new (std::nothrow) typename Traits::SimpoType();
+    if (simpo == nullptr) {
+        return nullptr;
+    }
+    if constexpr (std::is_same_v<ObjType, UbseMemShareBorrowExportObj>) {
+        simpo->SetUbseMemShareBorrowExportobj(obj);
+    } else {
+        static_assert(std::is_same_v<ObjType, UbseMemShareBorrowImportObj>);
+        simpo->SetUbseMemShareBorrowImportobj(obj);
+    }
+    return simpo;
+}
+
+template <typename ObjType>
+ObjType MakeNonExecCallbackObj()
+{
+    ObjType obj{};
+    obj.req.name = "obj_cb_route";
+    obj.req.requestId = 1;
+    if constexpr (std::is_same_v<ObjType, UbseMemShareBorrowExportObj>) {
+        obj.algoResult.exportNumaInfos.emplace_back(UbseMemDebtNumaInfo{.nodeId = "agent-node"});
+        obj.status.state = UBSE_MEM_EXPORT_SUCCESS;
+        obj.status.expectState = UBSE_MEM_EXPORT_SUCCESS;
+    } else {
+        static_assert(std::is_same_v<ObjType, UbseMemShareBorrowImportObj>);
+        obj.importNodeId = "agent-node";
+        obj.status.state = UBSE_MEM_IMPORT_SUCCESS;
+        obj.status.expectState = UBSE_MEM_IMPORT_SUCCESS;
+    }
+    return obj;
+}
+
+template <typename ObjType>
+void VerifyObjCbHandlerNonExecRoute(const UbseTaskExecutorPtr& executor, std::optional<MemRequestRoute> mockedRoute,
+                                    bool expectClosForward)
+{
+    using Traits = ubse::mem::traits::ObjTraits<ObjType>;
+    GlobalMockObject::verify();
+    SCOPED_TRACE(Traits::OBJ_NAME);
+
+    ObjType obj = MakeNonExecCallbackObj<ObjType>();
+    const UbseBaseMessagePtr req = MakeObjCbSimpo(obj);
+    const UbseMemCallbackMessagePtr rsp = new (std::nothrow) UbseMemCallbackMessage();
+    ASSERT_NE(req, nullptr);
+    ASSERT_NE(rsp, nullptr);
+
+    bool (UbseTaskExecutor::*executeFn)(const std::function<void()>&) = &UbseTaskExecutor::Execute;
+    MOCKER_CPP(&GetExecutor).stubs().will(returnValue(executor));
+    MOCKER(executeFn).stubs().will(invoke(ExecuteTaskInline));
+    MOCKER(&ubse::mem::util::GetCurNodeId).stubs().will(returnValue(std::string{"master-node"}));
+    MOCKER(UbseCheckWithoutGlobalMasterNodeId).expects(never());
+
+    if (mockedRoute.has_value()) {
+        MOCKER(SelectMemRequestRoute).expects(once()).will(returnValue(*mockedRoute));
+    } else {
+        // Non-CLOS: run real SelectMemRequestRoute() without stubbing it; it returns LOCAL
+        // without querying UbseElectionModule / topology.
+        MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).expects(once()).will(returnValue(false));
+        MOCKER(&UbseContext::GetModule<ubse::election::UbseElectionModule>).expects(never());
+    }
+
+    MOCKER(&ShareBorrowRpcObjCheck<ObjType>).stubs().will(returnValue(UBSE_OK));
+
+    if (expectClosForward) {
+        MOCKER(Traits::LOCAL_CALLBACK).expects(never());
+    } else {
+        MOCKER(Traits::LOCAL_CALLBACK).expects(once()).will(returnValue(UBSE_OK));
+    }
+
+    if constexpr (std::is_same_v<ObjType, UbseMemShareBorrowExportObj>) {
+        if (expectClosForward) {
+            MOCKER(CascadeMasterHandlerAgentBorrowExportCallback).expects(once()).will(returnValue(UBSE_OK));
+        } else {
+            MOCKER(CascadeMasterHandlerAgentBorrowExportCallback).expects(never());
+        }
+        MOCKER(CascadeMasterHandlerAgentDeleteExportCallback).expects(never());
+    } else {
+        static_assert(std::is_same_v<ObjType, UbseMemShareBorrowImportObj>);
+        if (expectClosForward) {
+            MOCKER(CascadeMasterHandlerAgentAttachImportCallback).expects(once()).will(returnValue(UBSE_OK));
+        } else {
+            MOCKER(CascadeMasterHandlerAgentAttachImportCallback).expects(never());
+        }
+        MOCKER(CascadeMasterHandlerAgentDetachImportCallback).expects(never());
+    }
+
+    ObjCbHandler<ObjType> handler{};
+    EXPECT_EQ(UBSE_OK, handler.Handle(req, rsp.Get(), nullptr));
+    EXPECT_EQ(SYNC_SUCCESS, rsp->data);
+    GlobalMockObject::verify();
+}
+
+void VerifyAllObjCbHandlersNonExecRoute(const UbseTaskExecutorPtr& executor, std::optional<MemRequestRoute> mockedRoute,
+                                        bool expectClosForward)
+{
+#define VERIFY_OBJ_CB_NON_EXEC_ROUTE(ObjType) \
+    VerifyObjCbHandlerNonExecRoute<ObjType>(executor, mockedRoute, expectClosForward);
+    UBSE_MEM_RPC_OBJ_TYPES(VERIFY_OBJ_CB_NON_EXEC_ROUTE)
+#undef VERIFY_OBJ_CB_NON_EXEC_ROUTE
+}
+} // namespace
 
 void TestUbseMemRpc::SetUp()
 {
@@ -1292,5 +1413,26 @@ TEST_F(TestUbseMemRpc, UbseMemFdPermissionRespMessage)
 
     message.SetInputRawData(message.SerializedData(), message.SerializedDataSize());
     EXPECT_EQ(message.Deserialize(), UBSE_OK);
+}
+
+TEST_F(TestUbseMemRpc, ObjCbHandlerNonExecRouting)
+{
+    auto executor = UbseTaskExecutor::Create("ubseMemController", 1, 1000);
+    ASSERT_NE(executor, nullptr);
+    struct RouteCase {
+        const char* tag;
+        std::optional<MemRequestRoute> mockedRoute;
+        bool expectClosForward;
+    };
+    const RouteCase cases[] = {
+        {"NonClos", std::nullopt, false},
+        {"ClosLocal", MemRequestRoute::LOCAL, false},
+        {"ClosForward", MemRequestRoute::FORWARD, true},
+        {"ClosError", MemRequestRoute::ERROR, true},
+    };
+    for (const auto& routeCase : cases) {
+        SCOPED_TRACE(routeCase.tag);
+        VerifyAllObjCbHandlersNonExecRoute(executor, routeCase.mockedRoute, routeCase.expectClosForward);
+    }
 }
 } // namespace ubse::mem_controller::ut

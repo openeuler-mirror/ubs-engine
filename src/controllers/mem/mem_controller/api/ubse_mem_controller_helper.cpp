@@ -13,18 +13,19 @@
 #include "ubse_mem_controller_helper.h"
 #include <securec.h>
 #include <string>
+#include "ubse_common_def.h"
+#include "ubse_context.h"
 #include "ubse_election.h"
+#include "ubse_election_def.h"
+#include "ubse_election_module.h"
 #include "ubse_error.h"
+#include "ubse_logger.h"
 #include "ubse_logger_module.h"
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_util.h"
 #include "ubse_node_mgr.h"
 #include "ubse_request_id_util.h"
-#include "ubse_common_def.h"
-#include "ubse_context.h"
-#include "ubse_election_def.h"
-#include "ubse_election_module.h"
-#include "ubse_logger.h"
+#include "ubse_smbios.h"
 #include "role/ubse_election_role_mgr.h"
 
 namespace ubse::mem::controller {
@@ -234,9 +235,9 @@ UbseResult UbseMemAddrCreateReqIsValid(const std::string& name, const UbseMemBor
     return UBSE_OK;
 }
 
-UbseResult ConvertUbseMemAddrCreateReq(const std::string &name, const UbseMemBorrower &borrower,
-                                 const UbseMemProcessLender &lender, uint32_t flag, uint8_t exportAccessMode,
-                                 UbseMemAddrBorrowReq &addrBorrowReq)
+UbseResult ConvertUbseMemAddrCreateReq(const std::string& name, const UbseMemBorrower& borrower,
+                                       const UbseMemProcessLender& lender, uint32_t flag, uint8_t exportAccessMode,
+                                       UbseMemAddrBorrowReq& addrBorrowReq)
 {
     addrBorrowReq.name = name;
     addrBorrowReq.requestNodeId = GetCurNodeId();
@@ -259,9 +260,9 @@ UbseResult ConvertUbseMemAddrCreateReq(const std::string &name, const UbseMemBor
     return SetDefaultMemBorrowPrivData(addrBorrowReq.ubseMemPrivData, flag);
 }
 
-UbseResult UbseGetGlobalMasterNodeId(std::string &globalMasterNodeId)
+UbseResult UbseGetGlobalMasterNodeId(std::string& globalMasterNodeId)
 {
-    auto &ubseContext = ubse::context::UbseContext::GetInstance();
+    auto& ubseContext = ubse::context::UbseContext::GetInstance();
     auto electionModule = ubseContext.GetModule<UbseElectionModule>();
     if (electionModule == nullptr) {
         UBSE_LOG_ERROR << "election module is not loaded";
@@ -282,13 +283,13 @@ UbseResult UbseGetGlobalMasterNodeId(std::string &globalMasterNodeId)
 }
 
 // 在全局主拓扑中查找agent节点的级联主节点ID
-UbseResult UbseGetCascadeMasterNodeIdByAgentNodeId(const std::string &agentNodeId, std::string &cascadeMasterNodeId)
+UbseResult UbseGetCascadeMasterNodeIdByAgentNodeId(const std::string& agentNodeId, std::string& cascadeMasterNodeId)
 {
     if (agentNodeId.empty()) {
         UBSE_LOG_ERROR << "agentNodeId is empty";
         return UBSE_ERROR;
     }
-    auto &ubseContext = ubse::context::UbseContext::GetInstance();
+    auto& ubseContext = ubse::context::UbseContext::GetInstance();
     auto electionModule = ubseContext.GetModule<UbseElectionModule>();
     if (electionModule == nullptr) {
         UBSE_LOG_ERROR << "election module is not loaded";
@@ -300,12 +301,12 @@ UbseResult UbseGetCascadeMasterNodeIdByAgentNodeId(const std::string &agentNodeI
         UBSE_LOG_ERROR << "get current node global topo info failed";
         return UBSE_ERROR;
     }
-    auto &curGroup = topoInfo.currentGroup;
+    auto& curGroup = topoInfo.currentGroup;
     if (curGroup.groupId == groupId) {
         cascadeMasterNodeId = curGroup.groupMasterId;
         return UBSE_OK;
     }
-    for (const auto &group : topoInfo.groups) {
+    for (const auto& group : topoInfo.groups) {
         if (group.groupId == groupId) {
             cascadeMasterNodeId = group.groupMasterId;
             return UBSE_OK;
@@ -313,7 +314,7 @@ UbseResult UbseGetCascadeMasterNodeIdByAgentNodeId(const std::string &agentNodeI
     }
     std::string groupIds;
     groupIds += curGroup.groupId + ",";
-    for (const auto &group : topoInfo.groups) {
+    for (const auto& group : topoInfo.groups) {
         groupIds += group.groupId + ",";
     }
     UBSE_LOG_ERROR << "cascade master for agent node not found in topology, agentNodeId=" << agentNodeId
@@ -321,9 +322,9 @@ UbseResult UbseGetCascadeMasterNodeIdByAgentNodeId(const std::string &agentNodeI
     return UBSE_ERROR;
 }
 
-UbseResult UbseGetCurManagerMasterNodeId(std::string &managerMasterNodeId)
+UbseResult UbseGetCurManagerMasterNodeId(std::string& managerMasterNodeId)
 {
-    auto &ubseContext = ubse::context::UbseContext::GetInstance();
+    auto& ubseContext = ubse::context::UbseContext::GetInstance();
     auto electionModule = ubseContext.GetModule<UbseElectionModule>();
     if (electionModule == nullptr) {
         UBSE_LOG_ERROR << "election module is not loaded";
@@ -337,7 +338,7 @@ UbseResult UbseGetCurManagerMasterNodeId(std::string &managerMasterNodeId)
         managerMasterNodeId = topoInfo.currentGroup.groupMasterId;
         return UBSE_OK;
     }
-    for (auto &group : topoInfo.groups) {
+    for (auto& group : topoInfo.groups) {
         if (group.isManagingGroup) {
             managerMasterNodeId = group.groupMasterId;
             return UBSE_OK;
@@ -348,14 +349,14 @@ UbseResult UbseGetCurManagerMasterNodeId(std::string &managerMasterNodeId)
 }
 
 // 管理组调用，检查 unImportNodeId 是否在 cascadeMasterNodeId 管理的级联域内
-bool UbseDetachNodeIdInCascadeDomain(const std::string &unImportNodeId, const std::string &cascadeMasterNodeId)
+bool UbseDetachNodeIdInCascadeDomain(const std::string& unImportNodeId, const std::string& cascadeMasterNodeId)
 {
     if (unImportNodeId.empty() || cascadeMasterNodeId.empty()) {
         UBSE_LOG_ERROR << "invalid input, unImportNodeId=" << unImportNodeId
                        << ", cascadeMasterNodeId=" << cascadeMasterNodeId;
         return false;
     }
-    auto &ubseContext = ubse::context::UbseContext::GetInstance();
+    auto& ubseContext = ubse::context::UbseContext::GetInstance();
     auto electionModule = ubseContext.GetModule<UbseElectionModule>();
     if (electionModule == nullptr) {
         UBSE_LOG_ERROR << "election module is not loaded";
@@ -367,38 +368,39 @@ bool UbseDetachNodeIdInCascadeDomain(const std::string &unImportNodeId, const st
         return false;
     }
     if (topoInfo.currentNode.nodeId == cascadeMasterNodeId) {
-        bool found = std::find(topoInfo.currentGroup.groupNodes.begin(),
-        topoInfo.currentGroup.groupNodes.end(), unImportNodeId) != topoInfo.currentGroup.groupNodes.end();
+        bool found = std::find(topoInfo.currentGroup.groupNodes.begin(), topoInfo.currentGroup.groupNodes.end(),
+                               unImportNodeId) != topoInfo.currentGroup.groupNodes.end();
         return found;
     }
-    for (auto &group : topoInfo.groups) {
+    for (auto& group : topoInfo.groups) {
         if (group.groupMasterId == cascadeMasterNodeId) {
-            bool found = std::find(group.groupNodes.begin(), group.groupNodes.end(), unImportNodeId) != group.groupNodes.end();
+            bool found = std::find(group.groupNodes.begin(), group.groupNodes.end(), unImportNodeId) !=
+                         group.groupNodes.end();
             return found;
         }
     }
     std::stringstream ss;
-    for (auto &group : topoInfo.groups) {
+    for (auto& group : topoInfo.groups) {
         ss << "groupMasterId=" << group.groupMasterId << ", nodes=[";
-        for (const auto &node : group.groupNodes) {
+        for (const auto& node : group.groupNodes) {
             ss << node << ", ";
         }
         ss << "]";
     }
-    UBSE_LOG_ERROR << "cascadeMaster not found in topology, groups=" << ss.str() << ", unImportNodeId=" << unImportNodeId
-                       << ", cascadeMasterNodeId=" << cascadeMasterNodeId;
+    UBSE_LOG_ERROR << "cascadeMaster not found in topology, groups=" << ss.str()
+                   << ", unImportNodeId=" << unImportNodeId << ", cascadeMasterNodeId=" << cascadeMasterNodeId;
     return false;
 }
 
 // 在全局主上面调用，检查 unImportNodeId 是否在manageMasterNodeId管理的机柜中
-bool UbseCheckDetachNodeIdInManageDomain(const std::string &unImportNodeId, const std::string &manageMasterNodeId)
+bool UbseCheckDetachNodeIdInManageDomain(const std::string& unImportNodeId, const std::string& manageMasterNodeId)
 {
     if (unImportNodeId.empty() || manageMasterNodeId.empty()) {
         UBSE_LOG_ERROR << "invalid input, unImportNodeId=" << unImportNodeId
                        << ", manageMasterNodeId=" << manageMasterNodeId;
         return false;
     }
-    auto &ubseContext = ubse::context::UbseContext::GetInstance();
+    auto& ubseContext = ubse::context::UbseContext::GetInstance();
     auto electionModule = ubseContext.GetModule<UbseElectionModule>();
     if (electionModule == nullptr) {
         UBSE_LOG_ERROR << "election module is not loaded";
@@ -421,7 +423,7 @@ bool UbseCheckDetachNodeIdInManageDomain(const std::string &unImportNodeId, cons
     }
 
     auto nodeIds = electionModule->GetStaticNodeIdsInManageAndCascadeGroup(manageMasterNodeId);
-    for (const auto &nodeId : nodeIds) {
+    for (const auto& nodeId : nodeIds) {
         if (nodeId == unImportNodeId) {
             return true;
         }
@@ -431,25 +433,42 @@ bool UbseCheckDetachNodeIdInManageDomain(const std::string &unImportNodeId, cons
     return false;
 }
 
-bool UbseCheckWithoutGlobalMasterNodeId()
+namespace {
+MemRequestRoute SelectRouteFromTopology()
 {
-    auto &ubseContext = ubse::context::UbseContext::GetInstance();
+    auto& ubseContext = ubse::context::UbseContext::GetInstance();
     auto electionModule = ubseContext.GetModule<UbseElectionModule>();
     if (electionModule == nullptr) {
         UBSE_LOG_ERROR << "election module is not loaded";
-        return false;
+        return MemRequestRoute::ERROR;
     }
     HaTopologyInfo topoInfo;
     if (electionModule->GetCurNodeGlobalTopoInfo(topoInfo) != UBSE_OK) {
         UBSE_LOG_ERROR << "get global topo info failed";
-        return false;
+        return MemRequestRoute::ERROR;
     }
-    UBSE_LOG_INFO << "current nodeId=" << topoInfo.currentNode.nodeId << ", global role=" << static_cast<int>(topoInfo.currentNode.globalRole)
-                   << ", group role=" << static_cast<int>(topoInfo.currentNode.groupRole);    
-    if (topoInfo.currentNode.groupRole == RoleType::MASTER && topoInfo.currentNode.globalRole == GlobalRoleType::GLOBAL_NONE) {
+    UBSE_LOG_INFO << "current nodeId=" << topoInfo.currentNode.nodeId
+                  << ", global role=" << static_cast<int>(topoInfo.currentNode.globalRole)
+                  << ", group role=" << static_cast<int>(topoInfo.currentNode.groupRole);
+    if (topoInfo.currentNode.groupRole == RoleType::MASTER &&
+        topoInfo.currentNode.globalRole == GlobalRoleType::GLOBAL_NONE) {
         // 满足此条件说明当前没有全局主节点, 且当前节点是主节点
-        return true;
+        return MemRequestRoute::LOCAL;
     }
-    return false;
+    return MemRequestRoute::FORWARD;
+}
+} // namespace
+
+MemRequestRoute SelectMemRequestRoute()
+{
+    if (!adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType()) {
+        return MemRequestRoute::LOCAL;
+    }
+    return SelectRouteFromTopology();
+}
+
+bool UbseCheckWithoutGlobalMasterNodeId()
+{
+    return SelectRouteFromTopology() == MemRequestRoute::LOCAL;
 }
 } // namespace ubse::mem::controller

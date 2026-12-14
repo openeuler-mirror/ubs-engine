@@ -24,18 +24,23 @@
 #include "ubse_init_ledger_state.h"
 #include "ubse_logger.h"
 #include "ubse_mem_configuration.h"
+#include "ubse_mem_controller_helper.h"
 #include "ubse_mem_controller_pre_online.h"
-#include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
-#include "src/controllers/mem/mem_decoder_utils/ubse_mem_prehandle_manager.h"
 #include "ubse_mem_sign_verifier.h"
 #include "ubse_mmi_interface.h"
+#include "ubse_node_controller.h"
+#include "ubse_node_mgr.h"
 #include "ubse_sign_token_bucket.h"
+#include "ubse_smbios.h"
 #include "../message/node_mem_debtInfo_query_req_simpo.h"
+#include "../message/ubse_mem_operation_resp_forward_simpo.h"
 #include "../message/ubse_mem_operation_resp_simpo.h"
 #include "../ubse_mem_account.h"
 #include "../ubse_mem_residual_decoder.h"
 #include "../ubse_mem_rpc_processor.h"
 #include "adapter_plugins/mti/ubse_mti_interface.h"
+#include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
+#include "src/controllers/mem/mem_decoder_utils/ubse_mem_prehandle_manager.h"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -158,12 +163,114 @@ void SendParamSwitcher(const MemOperationType& type, SendParam& sendParam)
     }
 }
 
+bool IsAllowedBorrowResultNotifyForwardOpCode(uint32_t forwardOpCode)
+{
+    switch (forwardOpCode) {
+        case static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_BORROW_RESULT_NOTIFY):
+        case static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_SHARE_BORROW_RESP):
+        case static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_SHARE_ATTACH_RESP):
+        case static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_SHARE_DETACH_RESP):
+        case static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_FD_BORROW_RESP):
+        case static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_NUMA_BORROW_RESP):
+        case static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_COMMON_RETURN_RESP):
+            return true;
+        default:
+            return false;
+    }
+}
+
+// In hierarchical CLOS, reply directly to same-group agents without consulting the global topology.
+// For other groups, forward via the request node's cascade master and fail closed if it cannot be resolved.
+static UbseResult NeedForwardRespToCascadeMaster(const std::string& requestNodeId, const std::string& currNodeId,
+                                                 std::string& cascadeMasterNodeId, bool& needForward)
+{
+    cascadeMasterNodeId.clear();
+    needForward = false;
+    if (!adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType() ||
+        !nodeController::UbseNodeController::GetInstance().IsHierarchical()) {
+        return UBSE_OK;
+    }
+    if (requestNodeId.empty()) {
+        UBSE_LOG_ERROR << "Request node ID is empty.";
+        return UBSE_ERROR;
+    }
+    if (requestNodeId == currNodeId) {
+        return UBSE_OK;
+    }
+    const auto reqNode = nodeMgr::GetUbseNodeById(requestNodeId);
+    if (reqNode.nodeId.empty()) {
+        UBSE_LOG_ERROR << "Unknown request node, requestNodeId=" << requestNodeId;
+        return UBSE_ERROR;
+    }
+    const auto currNode = nodeMgr::GetUbseNodeById(currNodeId);
+    if (!currNode.nodeId.empty() && reqNode.groupId != 0 && reqNode.groupId == currNode.groupId) {
+        return UBSE_OK;
+    }
+    if (UbseGetCascadeMasterNodeIdByAgentNodeId(requestNodeId, cascadeMasterNodeId) != UBSE_OK ||
+        cascadeMasterNodeId.empty()) {
+        UBSE_LOG_ERROR << "Failed to get cascade master, requestNodeId=" << requestNodeId;
+        return UBSE_ERROR;
+    }
+    needForward = (cascadeMasterNodeId != currNodeId);
+    return UBSE_OK;
+}
+
+// 借用/归还结果通知经级联主转发（全局主→级联主）：
+// agent的HA校验只放行本地主消息，全局主直发跨组agent会被拒收，需先发级联主，
+// 由级联主以原opcode异步转发给发起agent。SYNC_SUCCESS 仅表示校验通过且任务已入队，
+// 不表示 agent 已收到通知；SYNC_FAILED 触发全局主重试。
+static UbseResult SendOperationRespToCascadeMaster(const std::shared_ptr<UbseComModule>& comModule,
+                                                   const std::string& cascadeMasterNodeId, uint32_t forwardOpCode,
+                                                   const UbseMemOperationResp& resp)
+{
+    UbseMemOperationRespForwardSimpoPtr ptr = new (std::nothrow) UbseMemOperationRespForwardSimpo();
+    if (ptr == nullptr) {
+        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << resp.requestId;
+        return UBSE_ERROR_NULLPTR;
+    }
+    ptr->SetForwardOpCode(forwardOpCode);
+    ptr->SetUbseMemOperationResp(resp);
+    UbseMemCallbackMessagePtr callbackResp = new (std::nothrow) UbseMemCallbackMessage();
+    if (callbackResp == nullptr) {
+        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << resp.requestId;
+        return UBSE_ERROR_NULLPTR;
+    }
+    auto ubseResponsePtr = UbseBaseMessage::Convert<UbseMemCallbackMessage>(callbackResp);
+    SendParam sendParam(cascadeMasterNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
+                        static_cast<uint16_t>(UbseMemRespCtrlOpCode::UBSE_MEM_BORROW_RESULT_NOTIFY_TO_CASCADE));
+    UbseResult ret = UBSE_ERROR;
+    for (int i = 0; i < RPC_RETRY_TIMES; ++i) {
+        callbackResp->data.clear();
+        ret = comModule->RpcSend(sendParam, ptr, ubseResponsePtr);
+        if (ret == UBSE_OK && callbackResp->data == SYNC_SUCCESS) {
+            UBSE_LOG_INFO << "Cascade master accepted resp forward, name=" << resp.name
+                          << ", cascadeMasterNodeId=" << cascadeMasterNodeId << ", requestNodeId=" << resp.requestNodeId
+                          << ", requestId=" << resp.requestId;
+            return UBSE_OK;
+        }
+        if (ret == UBSE_OK) {
+            UBSE_LOG_ERROR << "Cascade master rejected or failed to enqueue resp forward, name=" << resp.name
+                           << ", cascadeMasterNodeId=" << cascadeMasterNodeId
+                           << ", requestNodeId=" << resp.requestNodeId << ", requestId=" << resp.requestId
+                           << ", respData=" << callbackResp->data;
+            ret = UBSE_ERROR;
+        }
+    }
+    UBSE_LOG_ERROR << "Failed to send resp via cascade master, name=" << resp.name
+                   << ", cascadeMasterNodeId=" << cascadeMasterNodeId << ", requestNodeId=" << resp.requestNodeId
+                   << ", requestId=" << resp.requestId;
+    return ret;
+}
+
 uint32_t BuildOperationRespWhenFail(UbseMemOperationResp& resp, const std::string& name,
                                     const std::string& requestNodeId, std::string errMsg, uint32_t errorCode,
                                     MemOperationType type)
 {
     election::UbseRoleInfo currNodeInfo;
-    election::UbseGetCurrentNodeInfo(currNodeInfo);
+    if (election::UbseGetCurrentNodeInfo(currNodeInfo) != UBSE_OK) {
+        UBSE_LOG_ERROR << "Failed to get current node info, requestId=" << resp.requestId;
+        return UBSE_ERROR;
+    }
     if (currNodeInfo.nodeRole != election::ELECTION_ROLE_MASTER) {
         UBSE_LOG_WARN << "currNode is not master, stop send response";
         return UBSE_ERROR;
@@ -179,11 +286,25 @@ uint32_t BuildOperationRespWhenFail(UbseMemOperationResp& resp, const std::strin
     resp.errMsg = errMsg;
     resp.name = name;
     resp.requestNodeId = requestNodeId;
-    resp.errorCode = errorCode;
+    // 兜底：调用方可能以 errorCode=0 传入（对象中间态未携带错误码），失败响应必须携带明确非零错误码
+    if (errorCode == 0) {
+        UBSE_LOG_WARN << "Fail response built with errorCode=0, name=" << name << ", requestId=" << resp.requestId;
+    }
+    resp.errorCode = (errorCode != 0) ? errorCode : UBSE_ERROR;
     SendParam sendParam(resp.requestNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
                         static_cast<uint16_t>(UbseMemRespCtrlOpCode::UBSE_MEM_BORROW_RESULT_NOTIFY));
     if (IsSdkRequest(resp.requestId)) {
         SendParamSwitcher(type, sendParam);
+    }
+    // Hierarchical CLOS: forward through the cascade master (see SendOperationRespToCascadeMaster).
+    std::string cascadeMasterNodeId;
+    bool needForward = false;
+    if (NeedForwardRespToCascadeMaster(resp.requestNodeId, currNodeInfo.nodeId, cascadeMasterNodeId, needForward) !=
+        UBSE_OK) {
+        return UBSE_ERROR;
+    }
+    if (needForward) {
+        return SendOperationRespToCascadeMaster(comModule, cascadeMasterNodeId, sendParam.GetOpCode(), resp);
     }
     UbseMemOperationRespSimpoPtr ptr = new (std::nothrow) UbseMemOperationRespSimpo();
     if (ptr == nullptr) {
@@ -212,7 +333,10 @@ uint32_t BuildOperationRespWhenFail(UbseMemOperationResp& resp, const std::strin
 uint32_t BuildOperationRespWhenSuccess(UbseMemOperationResp& resp, UbseResult errorCode, MemOperationType type)
 {
     election::UbseRoleInfo currNodeInfo;
-    election::UbseGetCurrentNodeInfo(currNodeInfo);
+    if (election::UbseGetCurrentNodeInfo(currNodeInfo) != UBSE_OK) {
+        UBSE_LOG_ERROR << "Failed to get current node info, requestId=" << resp.requestId;
+        return UBSE_ERROR;
+    }
     if (currNodeInfo.nodeRole != election::ELECTION_ROLE_MASTER) {
         UBSE_LOG_WARN << "currNode is not master, stop send response";
         return UBSE_ERROR;
@@ -228,6 +352,16 @@ uint32_t BuildOperationRespWhenSuccess(UbseMemOperationResp& resp, UbseResult er
     if (IsSdkRequest(resp.requestId)) {
         resp.errorCode = UBSE_OK;
         SendParamSwitcher(type, sendParam);
+    }
+    // Hierarchical CLOS: forward through the cascade master (see SendOperationRespToCascadeMaster).
+    std::string cascadeMasterNodeId;
+    bool needForward = false;
+    if (NeedForwardRespToCascadeMaster(resp.requestNodeId, currNodeInfo.nodeId, cascadeMasterNodeId, needForward) !=
+        UBSE_OK) {
+        return UBSE_ERROR;
+    }
+    if (needForward) {
+        return SendOperationRespToCascadeMaster(comModule, cascadeMasterNodeId, sendParam.GetOpCode(), resp);
     }
     UbseMemOperationRespSimpoPtr ptr = new (std::nothrow) UbseMemOperationRespSimpo();
     if (ptr == nullptr) {
@@ -260,6 +394,52 @@ void InitializeResponse(const UbseMemReturnReq& req, UbseMemOperationResp& resp)
     resp.requestId = req.requestId;
 }
 
+UbseResult ForwardBorrowResultNotifyToAgent(uint32_t forwardOpCode, const UbseMemOperationResp& memResp)
+{
+    if (!IsAllowedBorrowResultNotifyForwardOpCode(forwardOpCode)) {
+        UBSE_LOG_ERROR << "Disallowed borrow result notify forwardOpCode=" << forwardOpCode
+                       << ", requestNodeId=" << memResp.requestNodeId << ", requestId=" << memResp.requestId;
+        return UBSE_ERROR;
+    }
+    if (memResp.requestNodeId.empty()) {
+        UBSE_LOG_ERROR << "Borrow result notify forward message has empty requestNodeId, requestId="
+                       << memResp.requestId;
+        return UBSE_ERROR;
+    }
+    auto comModule = UbseContext::GetInstance().GetModule<UbseComModule>();
+    if (comModule == nullptr) {
+        UBSE_LOG_ERROR << "Failed to get com module, requestId=" << memResp.requestId;
+        return UBSE_ERROR_NULLPTR;
+    }
+    UbseMemOperationRespSimpoPtr ptr = new (std::nothrow) UbseMemOperationRespSimpo();
+    if (ptr == nullptr) {
+        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << memResp.requestId;
+        return UBSE_ERROR_NULLPTR;
+    }
+    ptr->SetUbseMemOperationResp(memResp);
+    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) UbseMemCallbackMessage();
+    if (ubseResponsePtr == nullptr) {
+        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << memResp.requestId;
+        return UBSE_ERROR_NULLPTR;
+    }
+    // This node is the agent's local master.
+    SendParam sendParam(memResp.requestNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
+                        static_cast<uint16_t>(forwardOpCode));
+    UbseResult ret = UBSE_ERROR;
+    for (int i = 0; i < RPC_RETRY_TIMES; ++i) {
+        ret = comModule->RpcSend(sendParam, ptr, ubseResponsePtr);
+        if (ret == UBSE_OK) {
+            UBSE_LOG_INFO << "Success to forward borrow result notify, name=" << memResp.name
+                          << ", requestNodeId=" << memResp.requestNodeId << ", requestId=" << memResp.requestId;
+            return ret;
+        }
+    }
+    UBSE_LOG_ERROR << "Failed to forward borrow result notify, name=" << memResp.name
+                   << ", requestNodeId=" << memResp.requestNodeId << ", requestId=" << memResp.requestId
+                   << ", forwardOpCode=" << forwardOpCode << ", " << FormatRetCode(ret);
+    return ret;
+}
+
 void SetMamiImportInfoByDecoderParam(const std::pair<uint32_t, uint32_t>& chipDiePair,
                                      const decoder::utils::ImportDecoderParam& importDecoderParam,
                                      UbseMamiMemImportInfo& mamiImportInfo)
@@ -282,7 +462,7 @@ void SetMamiImportInfoByExportInfo(const UbseMemObmmInfo& exportInfo, UbseMamiMe
     mamiImportInfo.marId = exportInfo.desc.marId;
 }
 
-void SetDecoderLocByMamiImportInfo(const UbseMamiMemImportInfo &mamiImportInfo, service::mem::DecoderEntryLoc &loc)
+void SetDecoderLocByMamiImportInfo(const UbseMamiMemImportInfo& mamiImportInfo, service::mem::DecoderEntryLoc& loc)
 {
     loc.ubpuId = mamiImportInfo.ubpuId;
     loc.iouId = mamiImportInfo.iouId;
@@ -290,9 +470,9 @@ void SetDecoderLocByMamiImportInfo(const UbseMamiMemImportInfo &mamiImportInfo, 
     loc.marId = mamiImportInfo.marId;
 }
 
-UbseResult AddDecoderEntryByPreOnline(const service::mem::DecoderEntryLoc &loc, UbseMamiMemImportInfo &mamiImportInfo,
-                                      UbseMemImportStatus &status,
-                                      const ubse::adapter_plugins::mti::UbseDecoderTrustRingData &trustRingData)
+UbseResult AddDecoderEntryByPreOnline(const service::mem::DecoderEntryLoc& loc, UbseMamiMemImportInfo& mamiImportInfo,
+                                      UbseMemImportStatus& status,
+                                      const ubse::adapter_plugins::mti::UbseDecoderTrustRingData& trustRingData)
 {
     UbseMamiMemImportResult importResult{};
     auto res = decoder::utils::UbseMemPrehandleManager::GetInstance().GetPreHandleByDcna(loc, mamiImportInfo.dstCNA,
@@ -508,6 +688,9 @@ bool CheckCommonReturnPermission(const UbseUdsInfo& memUds, const UbseUdsInfo& r
                                  const std::string& realRequestNodeId, const std::string& importNodeId,
                                  const std::string& exportNodeId)
 {
+    if (realRequestNodeId.empty()) {
+        return false;
+    }
     std::string masterId;
     if (ubse::election::UbseGetMasterNodeId(masterId) != UBSE_OK) {
         return false;

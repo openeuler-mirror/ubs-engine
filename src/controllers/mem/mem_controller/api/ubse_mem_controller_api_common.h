@@ -76,6 +76,11 @@ uint32_t BuildOperationRespWhenFail(UbseMemOperationResp& resp, const std::strin
 uint32_t BuildOperationRespWhenSuccess(UbseMemOperationResp& resp, UbseResult errorCode,
                                        MemOperationType type = MemOperationType::FD_BORROW);
 
+bool IsAllowedBorrowResultNotifyForwardOpCode(uint32_t forwardOpCode);
+
+// The cascade master forwards a borrow/return result notification to the requesting agent with the original opcode.
+UbseResult ForwardBorrowResultNotifyToAgent(uint32_t forwardOpCode, const UbseMemOperationResp& memResp);
+
 std::shared_mutex& GetDecoderImportMutex();
 
 inline std::string GenerateExportObjKey(const std::string& name, const std::string& importNodeId)
