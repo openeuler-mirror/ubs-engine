@@ -26,7 +26,6 @@
 #include "ubse_mem_rpc_processor.h"
 #include "ubse_mem_util.h"
 #include "ubse_thread_pool.h"
-#include "message/ubse_mem_borrow_simpo.h"
 #include "message/ubse_mem_operation_resp_simpo.h"
 #include "message/ubse_mem_return_req_simpo.h"
 #include "message/ubse_mem_share_attach_req_simpo.h"
@@ -34,6 +33,7 @@
 #include "message/ubse_mem_share_borrow_importobj_simpo.h"
 #include "message/ubse_mem_share_borrow_req_simpo.h"
 #include "message/ubse_mem_share_detach_req_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 
 namespace ubse::mem_controller::ut {
 using namespace task_executor;
@@ -135,8 +135,7 @@ TEST_F(TestUbseMemRpc, UbseMemAddrBorrowMessageHandler)
     const UbseBaseMessagePtr rsp = new (std::nothrow) UbseMemCallbackMessage();
     EXPECT_NE(req, nullptr);
     EXPECT_NE(rsp, nullptr);
-    auto ctx = new (std::nothrow)
-        UbseComBaseMessageHandlerCtx("test", 0, 0, "1");
+    auto ctx = new (std::nothrow) UbseComBaseMessageHandlerCtx("test", 0, 0, "1");
 
     UbseMemAddrBorrowMessageHandler ubseMemAddrBorrowMessageHandler{};
     EXPECT_EQ(ubseMemAddrBorrowMessageHandler.Handle(req, rsp, ctx), UBSE_ERROR);
@@ -276,7 +275,6 @@ TEST_F(TestUbseMemRpc, UbseMemFdReturnHandler)
     auto ctx = new (std::nothrow) UbseComBaseMessageHandlerCtx("test", 0, 0, "1");
     EXPECT_NE(ctx, nullptr);
 
-    MOCKER_CPP(&DoReturnAsync).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
     UbseMemFdReturnHandler ubseMemFdReturnHandler{};
     EXPECT_EQ(ubseMemFdReturnHandler.Handle(req, rsp, ctx), UBSE_ERROR);
     EXPECT_EQ(ubseMemFdReturnHandler.Handle(req, rsp, ctx), UBSE_OK);
@@ -311,7 +309,6 @@ TEST_F(TestUbseMemRpc, UbseMemNumaReturnHandler)
     EXPECT_NE(rsp, nullptr);
     auto ctx = new (std::nothrow) UbseComBaseMessageHandlerCtx("test", 0, 0, "1");
 
-    MOCKER_CPP(&DoReturnAsync).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
     UbseMemNumaReturnHandler ubseMemNumaReturnHandler{};
     EXPECT_EQ(ubseMemNumaReturnHandler.Handle(req, rsp, ctx), UBSE_ERROR);
     EXPECT_EQ(ubseMemNumaReturnHandler.Handle(req, rsp, ctx), UBSE_OK);
@@ -346,7 +343,6 @@ TEST_F(TestUbseMemRpc, UbseMemShareReturnHandler)
     EXPECT_NE(rsp, nullptr);
     auto ctx = new (std::nothrow) UbseComBaseMessageHandlerCtx("test", 0, 0, "1");
 
-    MOCKER_CPP(&DoReturnAsync).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
     UbseMemShareReturnHandler ubseMemShareReturnHandler{};
     EXPECT_EQ(ubseMemShareReturnHandler.Handle(req, rsp, ctx), UBSE_ERROR);
     EXPECT_EQ(ubseMemShareReturnHandler.Handle(req, rsp, ctx), UBSE_OK);
@@ -382,7 +378,8 @@ TEST_F(TestUbseMemRpc, Deserialize)
 
 TEST_F(TestUbseMemRpc, UbseMemFdBorrowExportObjCallbackMessageHandler)
 {
-    UbseMemFdBorrowExportobjSimpoPtr ptr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>();
+    UbseMemFdBorrowExportobjSimpoPtr ptr = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>();
     EXPECT_NE(ptr, nullptr);
     UbseMemFdBorrowExportObj exportObj{};
     exportObj.algoResult.exportNumaInfos.emplace_back(UbseMemDebtNumaInfo{});
@@ -467,7 +464,6 @@ TEST_F(TestUbseMemRpc, UbseMemFdBorrowImportObjForPermissionCallbackMessageHandl
     EXPECT_NE(rsp, nullptr);
     UbseComBaseMessageHandlerCtxPtr ctx{};
 
-    MOCKER_CPP(&DoReturnAsync).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
     UbseMemFdBorrowImportObjForPermissionCallbackMessageHandler handler{};
     EXPECT_EQ(handler.Handle(req, rsp, ctx), UBSE_OK);
 }
@@ -490,7 +486,8 @@ TEST_F(TestUbseMemRpc, UbseMemFdBorrowImportObjCallbackMessageHandler_GetModuleC
 
 TEST_F(TestUbseMemRpc, UbseMemNumaBorrowExportObjCallbackMessageHandler)
 {
-    UbseMemNumaBorrowExportobjSimpoPtr ptr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj>();
+    UbseMemNumaBorrowExportobjSimpoPtr ptr = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj>();
     EXPECT_NE(ptr, nullptr);
     UbseMemNumaBorrowExportObj exportObj{};
     exportObj.algoResult.exportNumaInfos.emplace_back(UbseMemDebtNumaInfo{});
@@ -646,7 +643,8 @@ TEST_F(TestUbseMemRpc, UbseMemShareBorrowImportObjCallbackMessageHandler_GetModu
 // UbseMemAddrBorrowExportObjCallbackMessageHandler
 TEST_F(TestUbseMemRpc, UbseMemAddrBorrowExportObjCallbackMessageHandler)
 {
-    UbseMemAddrBorrowExportobjSimpoPtr ptr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowExportObj>();
+    UbseMemAddrBorrowExportobjSimpoPtr ptr = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowExportObj>();
     EXPECT_NE(ptr, nullptr);
     UbseMemAddrBorrowExportObj exportObj{};
     exportObj.algoResult.exportNumaInfos.emplace_back(UbseMemDebtNumaInfo{});
@@ -688,7 +686,8 @@ TEST_F(TestUbseMemRpc, UbseMemAddrBorrowExportObjCallbackMessageHandler_GetModul
 // UbseMemAddrBorrowImportObjCallbackMessageHandler
 TEST_F(TestUbseMemRpc, UbseMemAddrBorrowImportObjCallbackMessageHandler)
 {
-    UbseMemAddrBorrowImportobjSimpoPtr ptr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowImportObj>();
+    UbseMemAddrBorrowImportobjSimpoPtr ptr = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowImportObj>();
     EXPECT_NE(ptr, nullptr);
     UbseMemAddrBorrowImportObj exportObj{};
     exportObj.algoResult.exportNumaInfos.emplace_back(UbseMemDebtNumaInfo{});
@@ -854,7 +853,8 @@ TEST_F(TestUbseMemRpc, RegFdHandlerFailed)
     MOCKER(operationRespSimpoRegFunc).stubs().will(returnValue(UBSE_OK));
     EXPECT_NE(ubseMemControllerModule.Start(), UBSE_OK);
 
-    const auto fdBorrowReqSimpoRegFunc = &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowReq>, UbseMemCallbackMessage>;
+    const auto fdBorrowReqSimpoRegFunc =
+        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowReq>, UbseMemCallbackMessage>;
     MOCKER(fdBorrowReqSimpoRegFunc)
         .stubs()
         .will(returnValue(UBSE_COM_ERROR_MESSAGE_INVALID_OP_CODE))
@@ -862,7 +862,8 @@ TEST_F(TestUbseMemRpc, RegFdHandlerFailed)
     EXPECT_NE(ubseMemControllerModule.Start(), UBSE_OK);
 
     const auto fdBorrowExportobjSimpoRegFunc =
-        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>, UbseMemCallbackMessage>;
+        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>,
+                                      UbseMemCallbackMessage>;
     MOCKER(fdBorrowExportobjSimpoRegFunc)
         .stubs()
         .will(returnValue(UBSE_COM_ERROR_MESSAGE_INVALID_OP_CODE))
@@ -870,7 +871,8 @@ TEST_F(TestUbseMemRpc, RegFdHandlerFailed)
     EXPECT_NE(ubseMemControllerModule.Start(), UBSE_OK);
 
     const auto fdBorrowImportobjSimpoRegFunc =
-        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowImportObj>, UbseMemCallbackMessage>;
+        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowImportObj>,
+                                      UbseMemCallbackMessage>;
     MOCKER(fdBorrowImportobjSimpoRegFunc)
         .stubs()
         .will(returnValue(UBSE_COM_ERROR_MESSAGE_INVALID_OP_CODE))
@@ -910,15 +912,18 @@ TEST_F(TestUbseMemRpc, RegNumaHandlerFailed)
         &UbseComModule::RegRpcService<UbseMemOperationRespSimpo, UbseMemCallbackMessage>;
     MOCKER(operationRespSimpoRegFunc).stubs().will(returnValue(UBSE_OK));
 
-    const auto fdBorrowReqSimpoRegFunc = &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowReq>, UbseMemCallbackMessage>;
+    const auto fdBorrowReqSimpoRegFunc =
+        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowReq>, UbseMemCallbackMessage>;
     MOCKER(fdBorrowReqSimpoRegFunc).stubs().will(returnValue(UBSE_OK));
 
     const auto fdBorrowExportobjSimpoRegFunc =
-        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>, UbseMemCallbackMessage>;
+        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>,
+                                      UbseMemCallbackMessage>;
     MOCKER(fdBorrowExportobjSimpoRegFunc).stubs().will(returnValue(UBSE_OK));
 
     const auto fdBorrowImportobjSimpoRegFunc =
-        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowImportObj>, UbseMemCallbackMessage>;
+        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowImportObj>,
+                                      UbseMemCallbackMessage>;
     MOCKER(fdBorrowImportobjSimpoRegFunc).stubs().will(returnValue(UBSE_OK));
     EXPECT_NE(ubseMemControllerModule.Start(), UBSE_OK);
 
@@ -931,7 +936,8 @@ TEST_F(TestUbseMemRpc, RegNumaHandlerFailed)
     EXPECT_NE(ubseMemControllerModule.Start(), UBSE_OK);
 
     const auto numaBorrowExportobjSimpoRegFunc =
-        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj>, UbseMemCallbackMessage>;
+        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj>,
+                                      UbseMemCallbackMessage>;
     MOCKER(numaBorrowExportobjSimpoRegFunc)
         .stubs()
         .will(returnValue(UBSE_COM_ERROR_MESSAGE_INVALID_OP_CODE))
@@ -939,7 +945,8 @@ TEST_F(TestUbseMemRpc, RegNumaHandlerFailed)
     EXPECT_NE(ubseMemControllerModule.Start(), UBSE_OK);
 
     const auto numaBorrowImportobjSimpoRegFunc =
-        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowImportObj>, UbseMemCallbackMessage>;
+        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowImportObj>,
+                                      UbseMemCallbackMessage>;
     MOCKER(numaBorrowImportobjSimpoRegFunc)
         .stubs()
         .will(returnValue(UBSE_COM_ERROR_MESSAGE_INVALID_OP_CODE))
@@ -1143,15 +1150,18 @@ TEST_F(TestUbseMemRpc, RegisterNumaBorrowHandlers)
 {
     std::shared_ptr<UbseComModule> comModule = std::make_shared<UbseComModule>();
     MemScheduleHandler::RegisterNumaBorrowHandlers(comModule);
-    const auto func = &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowReq>, UbseMemCallbackMessage>;
+    const auto func =
+        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowReq>, UbseMemCallbackMessage>;
     MOCKER(func).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
     EXPECT_EQ(MemScheduleHandler::RegisterNumaBorrowHandlers(comModule), UBSE_ERROR);
 
-    const auto func1 = &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj>, UbseMemCallbackMessage>;
+    const auto func1 = &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj>,
+                                                     UbseMemCallbackMessage>;
     MOCKER(func1).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
     EXPECT_EQ(MemScheduleHandler::RegisterNumaBorrowHandlers(comModule), UBSE_ERROR);
 
-    const auto func3 = &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowImportObj>, UbseMemCallbackMessage>;
+    const auto func3 = &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowImportObj>,
+                                                     UbseMemCallbackMessage>;
     MOCKER(func3).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
     EXPECT_EQ(MemScheduleHandler::RegisterNumaBorrowHandlers(comModule), UBSE_ERROR);
 
@@ -1166,15 +1176,18 @@ TEST_F(TestUbseMemRpc, RegisterAddrBorrowHandlers)
 {
     std::shared_ptr<UbseComModule> comModule = std::make_shared<UbseComModule>();
     MemScheduleHandler::RegisterNumaBorrowHandlers(comModule);
-    const auto func1 = &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowReq>, UbseMemCallbackMessage>;
+    const auto func1 =
+        &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowReq>, UbseMemCallbackMessage>;
     MOCKER(func1).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
     EXPECT_EQ(MemScheduleHandler::RegisterAddrBorrowHandlers(comModule), UBSE_ERROR);
 
-    const auto func = &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowExportObj>, UbseMemCallbackMessage>;
+    const auto func = &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowExportObj>,
+                                                    UbseMemCallbackMessage>;
     MOCKER(func).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
     EXPECT_EQ(MemScheduleHandler::RegisterAddrBorrowHandlers(comModule), UBSE_ERROR);
 
-    const auto func2 = &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowImportObj>, UbseMemCallbackMessage>;
+    const auto func2 = &UbseComModule::RegRpcService<ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowImportObj>,
+                                                     UbseMemCallbackMessage>;
     MOCKER(func2).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
     EXPECT_EQ(MemScheduleHandler::RegisterAddrBorrowHandlers(comModule), UBSE_ERROR);
 

@@ -13,6 +13,8 @@ add_library(mem_plugin SHARED
         ubse_mem_controller_api.cpp
         ubse_mem_controller_fault_handle.cpp
         ubse_mem_controller_dispatcher.cpp
+        dispatcher/ubse_mem_dispatcher_fd.cpp
+        dispatcher/ubse_mem_dispatcher_numa.cpp
         ubse_mem_controller_api_agent.cpp
         ubse_mem_util.cpp
         ubse_mem_task_executor.cpp
