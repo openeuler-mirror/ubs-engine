@@ -42,8 +42,10 @@
 #include <thread>
 
 #include "it_obmm_stub_control.h"
+#include "it_shm_scope.h"
 
 using ubse::it::infra::ObmmStubControl;
+using ubse::it::infra::ShmScopePrefix;
 
 #ifndef UBSE_EID_LENGTH
 #define UBSE_EID_LENGTH 16
@@ -158,7 +160,7 @@ static void ensure_ctrl_loaded()
         if (nodeId == nullptr || nodeId[0] == '\0') {
             return;
         }
-        std::string name = "/obmm_stub_" + std::string(nodeId);
+        std::string name = "/obmm_stub_" + ShmScopePrefix() + nodeId;
         int fd = shm_open(name.c_str(), O_RDWR, 0600);
         if (fd < 0) {
             return;
