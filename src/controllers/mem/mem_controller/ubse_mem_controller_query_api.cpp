@@ -252,9 +252,6 @@ uint32_t UbseMemShmStatusGet(const std::string& name, def::UbseMemShmMemStatusDe
 
 uint32_t UbseMemNumaGet(const std::string& name, def::UbseMemNumaDesc& numaDesc, const UbseUdsInfo* udsInfo)
 {
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return UBSE_ERR_NOT_SUPPORTED;
-    }
     if (!IsMemBorrowFeatureSupported()) {
         return UBSE_ERR_NOT_SUPPORTED;
     }
@@ -296,9 +293,6 @@ uint32_t UbseMemNumaGet(const std::string& name, def::UbseMemNumaDesc& numaDesc,
 uint32_t UbseMemNumaList(const def::UbseUdsInfo& udsInfo, std::vector<def::UbseMemNumaDesc>& numaDescs)
 {
     numaDescs.clear();
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return UBSE_ERR_NOT_SUPPORTED;
-    }
     if (!IsMemBorrowFeatureSupported()) {
         return UBSE_ERR_NOT_SUPPORTED;
     }
@@ -481,9 +475,6 @@ int32_t UbseMemAddrGet(const std::string& name, const std::string& importNodeId,
 int32_t UbseMemNumaGetWithImportNode(const std::string& name, const std::string& importNodeId,
                                      UbseMemNumaDesc& numaDesc)
 {
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return UBSE_ERR_NOT_SUPPORTED;
-    }
     if (!IsMemBorrowFeatureSupported()) {
         return UBSE_ERR_NOT_SUPPORTED;
     }

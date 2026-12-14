@@ -35,6 +35,8 @@ public:
 };
 
 // Aliases used by UT; registration uses RegisterObjCbHandler<ObjType> in ubse_mem_rpc_processor.cpp.
+using UbseMemNumaBorrowExportObjCallbackMessageHandler = ObjCbHandler<adapter_plugins::mmi::UbseMemNumaBorrowExportObj>;
+using UbseMemNumaBorrowImportObjCallbackMessageHandler = ObjCbHandler<adapter_plugins::mmi::UbseMemNumaBorrowImportObj>;
 using UbseMemAddrBorrowExportObjCallbackMessageHandler = ObjCbHandler<adapter_plugins::mmi::UbseMemAddrBorrowExportObj>;
 using UbseMemAddrBorrowImportObjCallbackMessageHandler = ObjCbHandler<adapter_plugins::mmi::UbseMemAddrBorrowImportObj>;
 using UbseMemShareBorrowExportObjCallbackMessageHandler =

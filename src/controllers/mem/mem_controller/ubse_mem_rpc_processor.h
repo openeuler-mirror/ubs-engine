@@ -33,27 +33,7 @@ public:
     uint16_t GetModuleCode() override;
 };
 
-class UbseMemNumaBorrowMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
 class UbseMemFdReturnHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemNumaReturnHandler : public UbseComBaseMessageHandler {
 public:
     UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
@@ -101,26 +81,6 @@ public:
 };
 
 class UbseMemFdBorrowImportObjForPermissionCallbackMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemNumaBorrowExportObjCallbackMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemNumaBorrowImportObjCallbackMessageHandler : public UbseComBaseMessageHandler {
 public:
     UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
@@ -411,6 +371,7 @@ private:
     static UbseResult RegisterShmAttachRespHandlers(const std::shared_ptr<UbseComModule>& comModule);
     static UbseResult RegisterShmDetachRespHandlers(const std::shared_ptr<UbseComModule>& comModule);
     static UbseResult RegisterClosShmMemHandlers(const std::shared_ptr<UbseComModule>& comModule);
+    static UbseResult RegisterClosNumaMemHandlers(const std::shared_ptr<UbseComModule>& comModule);
     static UbseResult RegisterClosMemHandlers(const std::shared_ptr<UbseComModule>& comModule);
 };
 } // namespace ubse::mem::controller

@@ -268,6 +268,16 @@ UbseResult ExecuteExportObject(Obj& obj)
 }
 } // namespace
 
+common::def::UbseResult NumaImportExecutor::DoExecute(UbseMemNumaBorrowImportObj& obj)
+{
+    return ExecuteImportObject(obj);
+}
+
+common::def::UbseResult NumaExportExecutor::DoExecute(UbseMemNumaBorrowExportObj& obj)
+{
+    return ExecuteExportObject(obj);
+}
+
 common::def::UbseResult AddrImportExecutor::DoExecute(UbseMemAddrBorrowImportObj& obj)
 {
     return ExecuteImportObject(obj);
@@ -311,6 +321,18 @@ void AdviceObjectSendFailed(const Obj& obj, UbseMemState driveState)
                                     size, exportNodeId, requestNodeId, requestNodeId});
 }
 } // namespace
+
+void CallbackPolicy<UbseMemNumaBorrowImportObj>::AdviceSendFailed(const UbseMemNumaBorrowImportObj& obj,
+                                                                  UbseMemState driveState)
+{
+    AdviceObjectSendFailed(obj, driveState);
+}
+
+void CallbackPolicy<UbseMemNumaBorrowExportObj>::AdviceSendFailed(const UbseMemNumaBorrowExportObj& obj,
+                                                                  UbseMemState driveState)
+{
+    AdviceObjectSendFailed(obj, driveState);
+}
 
 void CallbackPolicy<UbseMemAddrBorrowImportObj>::AdviceSendFailed(const UbseMemAddrBorrowImportObj& obj,
                                                                   UbseMemState driveState)

@@ -27,6 +27,7 @@
 
 namespace ubse::mem::controller {
 uint32_t GetSrcSocketId(adapter_plugins::mmi::UbseMemNumaBorrowReq& req);
+uint32_t GetSrcNuma(adapter_plugins::mmi::UbseMemNumaBorrowReq& req);
 } // namespace ubse::mem::controller
 
 namespace ubse::mem_controller::ut {
@@ -786,5 +787,23 @@ TEST_F(TestUbseMemControllerDispatcher, NumaDispatcherGetSrcSocketIdRejectsSocke
 
     EXPECT_EQ(GetSrcSocketId(req), UBSE_ERROR);
     EXPECT_EQ(req.srcSocket, INVALID_SOCKET_ID);
+}
+
+TEST_F(TestUbseMemControllerDispatcher, NumaDispatcherClosSkipsTopologyLookupForValidLenderLink)
+{
+    MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
+    MOCKER(&UbseNodeController::GetAllNodes).expects(never());
+    MOCKER(&UbseNodeController::GetNodeById).expects(never());
+
+    auto validReq = MakeNumaReq();
+    validReq.srcSocket = INVALID_SOCKET_ID;
+    EXPECT_EQ(GetSrcSocketId(validReq), UBSE_OK);
+    EXPECT_EQ(validReq.srcSocket, INVALID_SOCKET_ID);
+    EXPECT_EQ(GetSrcNuma(validReq), UBSE_OK);
+
+    auto invalidNodeReq = MakeNumaReq("");
+    EXPECT_EQ(GetSrcSocketId(invalidNodeReq), UBSE_ERROR);
+    auto invalidSocketReq = MakeNumaReq("1", -1);
+    EXPECT_EQ(GetSrcSocketId(invalidSocketReq), UBSE_ERROR);
 }
 } // namespace ubse::mem_controller::ut

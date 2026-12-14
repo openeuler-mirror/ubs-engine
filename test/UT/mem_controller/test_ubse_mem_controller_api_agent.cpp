@@ -33,6 +33,8 @@
 #include "ubse_mem_util.h"
 #include "ubse_node_controller.h"
 #include "ubse_serial_util.h"
+#include "ubse_smbios.h"
+#include "ubse_str_util.h"
 #include "ubse_thread_pool_module.h"
 #include "framework/misc/ubse_future_mgr.h"
 #include "message/test_ubse_mem_share_detach_req_simpo.h"
@@ -1113,6 +1115,49 @@ TEST_F(TestUbseMemControllerApiAgent, DealLinkInfo_SecondLinkMatch)
     EXPECT_EQ(ret, UBSE_OK);
     EXPECT_EQ(numaBorrowReq.srcSocket, 0);
     EXPECT_EQ(numaBorrowReq.linkInfo.lenderNode, "0");
+}
+
+TEST_F(TestUbseMemControllerApiAgent, DealLinkInfo_ClosSkipsDirectTopologyCheck)
+{
+    const std::string linkInfo = "0/36/5-1/36/5";
+    UbseMemNumaBorrowReq numaBorrowReq;
+    UbseRoleInfo currentNodeInfo;
+    currentNodeInfo.nodeId = "0";
+    std::string errorMsg;
+    MOCKER_CPP(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::mem::controller::agent::CheckLinkExist).stubs().will(returnValue(UBSE_ERROR));
+
+    auto ret = DealLinkInfo(linkInfo, numaBorrowReq, currentNodeInfo, errorMsg);
+    EXPECT_EQ(ret, UBSE_OK);
+    EXPECT_EQ(numaBorrowReq.srcSocket, 36);
+    EXPECT_EQ(numaBorrowReq.linkInfo.lenderNode, "1");
+    EXPECT_EQ(numaBorrowReq.linkInfo.lenderSocketId, 36);
+    EXPECT_EQ(numaBorrowReq.linkInfo.lenderPort, 5);
+}
+
+TEST_F(TestUbseMemControllerApiAgent, DealLinkInfo_ClosRejectsMismatchedPorts)
+{
+    UbseMemNumaBorrowReq numaBorrowReq;
+    UbseRoleInfo currentNodeInfo;
+    currentNodeInfo.nodeId = "0";
+    std::string errorMsg;
+    MOCKER_CPP(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::mem::controller::agent::CheckLinkExist).stubs().will(returnValue(UBSE_ERROR));
+
+    EXPECT_EQ(DealLinkInfo("0/36/2-1/36/5", numaBorrowReq, currentNodeInfo, errorMsg), UBSE_ERROR);
+    EXPECT_EQ(errorMsg, "CLOS linkInfo requires matching non-negative port IDs on both endpoints.");
+
+    EXPECT_EQ(DealLinkInfo("0/36/5-/36/5", numaBorrowReq, currentNodeInfo, errorMsg), UBSE_ERROR);
+    EXPECT_EQ(errorMsg, "CLOS linkInfo requires a non-empty remote nodeId and non-negative socket IDs.");
+
+    MOCKER_CPP(ubse::utils::ConvertStrToInt).stubs().will(invoke(+[](const std::string& str, int& out) -> UbseResult {
+        out = (str == "neg") ? -1 : std::stoi(str);
+        return UBSE_OK;
+    }));
+    EXPECT_EQ(DealLinkInfo("0/neg/5-1/36/5", numaBorrowReq, currentNodeInfo, errorMsg), UBSE_ERROR);
+    EXPECT_EQ(errorMsg, "CLOS linkInfo requires a non-empty remote nodeId and non-negative socket IDs.");
+    EXPECT_EQ(DealLinkInfo("0/36/5-1/neg/5", numaBorrowReq, currentNodeInfo, errorMsg), UBSE_ERROR);
+    EXPECT_EQ(errorMsg, "CLOS linkInfo requires a non-empty remote nodeId and non-negative socket IDs.");
 }
 
 TEST_F(TestUbseMemControllerApiAgent, DealLinkInfo_ConvertSrcSocketFail)

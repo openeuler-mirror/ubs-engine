@@ -39,15 +39,173 @@ using ubse::mem::util::GetAddrSize;
 template <class Obj>
 struct ImportTraits;
 
+template <>
+struct ImportTraits<UbseMemNumaBorrowImportObj> {
+    static constexpr MemType MEM_TYPE = MemType::NUMA;
+    static constexpr auto DECODER_TYPE = mem::decoder::utils::DecoderBorrowType::NUMA;
+    static constexpr const char* MISSING_NUMA_MESSAGE = "Numa import has no export numa info, name=";
+    static constexpr const char* SUCCESS_MESSAGE = "Success to import numa, name=";
+    static constexpr const char* AUDIT_NAME = "NumaMemory Import ";
+    static constexpr const char* AUDIT_SUFFIX = " Bytes Success";
+
+    static size_t GetSize(const UbseMemNumaBorrowImportObj& obj)
+    {
+        return obj.req.size;
+    }
+    static const std::string& GetExportNodeId(const UbseMemNumaBorrowImportObj& obj)
+    {
+        return obj.algoResult.exportNumaInfos[0].nodeId;
+    }
+    static const std::string& GetAdviceImportNodeId(const UbseMemNumaBorrowImportObj&, const std::string& nodeId)
+    {
+        return nodeId;
+    }
+    static const std::string& GetAdviceRequestNodeId(const UbseMemNumaBorrowImportObj&, const std::string& nodeId)
+    {
+        return nodeId;
+    }
+    static void ConfigureDecoder(mem::decoder::utils::ImportDecoderParam& param, const UbseMemNumaBorrowImportObj&)
+    {
+        mem::decoder::utils::MemDecoderUtils::SetImportDecoderParam(param);
+    }
+    static std::string GetAuditSizeText(const UbseMemNumaBorrowImportObj& obj)
+    {
+        return std::to_string(obj.req.size);
+    }
+    static const std::string& GetMmiFailureRequestNodeId(const UbseMemNumaBorrowImportObj& obj,
+                                                         const std::string& adviceNodeId)
+    {
+        return GetAdviceRequestNodeId(obj, adviceNodeId);
+    }
+    static std::atomic<uint64_t>& FailedCount()
+    {
+        return mem::controller::g_numaUnimportFailedCount;
+    }
+    static UbseResult GetMmiResult(UbseMemNumaBorrowImportObj& obj)
+    {
+        return UbseMmiInterface::GetInstance().NumaImportExecutor(obj);
+    }
+};
+
 template <class Obj>
 struct UnImportTraits;
+
+template <>
+struct UnImportTraits<UbseMemNumaBorrowImportObj> {
+    static constexpr MemType MEM_TYPE = MemType::NUMA;
+    static constexpr MemFault SOCKET_FAILURE_FAULT = MemFault::RETURN_FAULT_IMPORT_INTERNAL;
+    static constexpr const char* SUCCESS_MESSAGE = "Success to unimport numa, name=";
+    static constexpr const char* AUDIT_NAME = "NumaMemory UnImport ";
+    static constexpr const char* AUDIT_SUFFIX = " Bytes Success";
+
+    static std::string GetExportNodeId(const UbseMemNumaBorrowImportObj& obj)
+    {
+        return obj.algoResult.exportNumaInfos.empty() ? "" : obj.algoResult.exportNumaInfos[0].nodeId;
+    }
+    static size_t GetAdviceSize(const UbseMemNumaBorrowImportObj&)
+    {
+        return 0;
+    }
+    static const std::string& GetAdviceImportNodeId(const UbseMemNumaBorrowImportObj&, const std::string& nodeId)
+    {
+        return nodeId;
+    }
+    static const std::string& GetAdviceRequestNodeId(const UbseMemNumaBorrowImportObj&, const std::string& nodeId)
+    {
+        return nodeId;
+    }
+    static std::string GetAuditSizeText(const UbseMemNumaBorrowImportObj& obj)
+    {
+        return std::to_string(obj.req.size);
+    }
+    static UbseResult GetMmiResult(const UbseMemNumaBorrowImportObj& obj)
+    {
+        return UbseMmiInterface::GetInstance().NumaUnImportExecutor(obj);
+    }
+};
 
 template <class Obj>
 struct ExportTraits;
 
+template <>
+struct ExportTraits<UbseMemNumaBorrowExportObj> {
+    static constexpr bool CHECK_EXPORT_NUMA_INFO = true;
+    static constexpr MemType MEM_TYPE = MemType::NUMA;
+    static constexpr const char* MISSING_NUMA_MESSAGE = "Numa export has no export numa info, name=";
+    static constexpr const char* SUCCESS_MESSAGE = "Success to export numa, name=";
+    static constexpr const char* AUDIT_NAME = "NumaMemory Export ";
+    static constexpr const char* AUDIT_SUFFIX = "Bytes Success";
+    static constexpr const char* SIGN_TYPE = "numa";
+
+    static size_t GetSize(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return obj.req.size;
+    }
+    static const std::string& GetExportNodeId(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return obj.algoResult.exportNumaInfos[0].nodeId;
+    }
+    static const std::string& GetAdviceImportNodeId(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return obj.req.importNodeId;
+    }
+    static const std::string& GetAdviceRequestNodeId(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return obj.req.importNodeId;
+    }
+    static std::string GetAuditSizeText(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return std::to_string(obj.req.size);
+    }
+    static UbseResult GetMmiResult(UbseMemNumaBorrowExportObj& obj)
+    {
+        return UbseMmiInterface::GetInstance().NumaExportExecutor(obj);
+    }
+    static UbseResult OnSignFailure(UbseMemNumaBorrowExportObj&, UbseResult ret)
+    {
+        return ret;
+    }
+};
+
 template <class Obj>
 struct UnExportTraits;
 
+template <>
+struct UnExportTraits<UbseMemNumaBorrowExportObj> {
+    static constexpr MemType MEM_TYPE = MemType::NUMA;
+    static constexpr const char* SUCCESS_MESSAGE = "Success to unexport numa, name=";
+    static constexpr const char* AUDIT_NAME = "NumaMemory UnExport ";
+    static constexpr const char* AUDIT_SUFFIX = " Bytes Success";
+
+    static std::string GetExportNodeId(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return obj.algoResult.exportNumaInfos.empty() ? "" : obj.algoResult.exportNumaInfos[0].nodeId;
+    }
+    static size_t GetAdviceSize(const UbseMemNumaBorrowExportObj&)
+    {
+        return 0;
+    }
+    static const std::string& GetAdviceImportNodeId(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return obj.req.requestNodeId;
+    }
+    static const std::string& GetAdviceRequestNodeId(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return obj.req.requestNodeId;
+    }
+    static std::string GetAuditSizeText(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return std::to_string(obj.req.size);
+    }
+    static uint64_t GetLogRequestId(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return obj.req.requestId;
+    }
+    static UbseResult GetMmiResult(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return UbseMmiInterface::GetInstance().NumaUnExportExecutor(obj);
+    }
+};
 template <>
 struct ImportTraits<UbseMemAddrBorrowImportObj> {
     static constexpr MemType MEM_TYPE = MemType::ADDR;

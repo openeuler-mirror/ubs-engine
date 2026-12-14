@@ -1457,4 +1457,36 @@ TEST_F(TestUbseMemRpc, ObjCbHandlerNonExecRouting)
         VerifyAllObjCbHandlersNonExecRoute(executor, routeCase.mockedRoute, routeCase.expectClosForward);
     }
 }
+
+TEST_F(TestUbseMemRpc, NumaReturnReqInvoke_ClosForwardRejectsInvalidRealRequestNodeId)
+{
+    UbseMemReturnReq returnReq{};
+    returnReq.name = "numa_fwd_auth";
+    returnReq.importNodeId = "1";
+    returnReq.requestNodeId = "1";
+    returnReq.requestId = 921;
+    UbseMemReturnReqSimpo returnSimpo{};
+    returnSimpo.SetUbseMemReturnReq(returnReq);
+
+    MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::FORWARD));
+    MOCKER(CascadeMasterSendNumaReturnReqToGlobalMaster).expects(never());
+    MOCKER(UbseMemNumaReturn).expects(never());
+    MOCKER(&BuildOperationRespWhenFail).expects(never());
+    ubse::mem::traits::adapter::NumaReturnReqInvoke(returnSimpo, "");
+    GlobalMockObject::verify();
+
+    MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::FORWARD));
+    MOCKER(CascadeMasterSendNumaReturnReqToGlobalMaster).expects(never());
+    MOCKER(UbseMemNumaReturn).expects(never());
+    MOCKER(&BuildOperationRespWhenFail)
+        .expects(once())
+        .will(invoke(+[](UbseMemOperationResp&, const std::string&, const std::string& requestNodeId, std::string,
+                         uint32_t errorCode, MemOperationType type) -> uint32_t {
+            EXPECT_EQ("attacker", requestNodeId);
+            EXPECT_EQ(UBSE_ERR_AUTH_FAILED, errorCode);
+            EXPECT_EQ(MemOperationType::NUMA_RETURN, type);
+            return errorCode;
+        }));
+    ubse::mem::traits::adapter::NumaReturnReqInvoke(returnSimpo, "attacker");
+}
 } // namespace ubse::mem_controller::ut

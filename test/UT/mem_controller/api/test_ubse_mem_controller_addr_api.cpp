@@ -50,6 +50,24 @@ using namespace ubse::adapter_plugins::mmi;
 const std::string NODE_ONE = "1";
 const std::string NODE_TWO = "2";
 
+TEST_F(TestUbseMemControllerAddrApi, ExecutorsRejectMissingExportNumaInfo)
+{
+    UbseMemNumaBorrowImportObj numaImport{};
+    numaImport.req.name = "numa_missing_import_numa";
+    numaImport.status.state = UBSE_MEM_IMPORT_RUNNING;
+    EXPECT_EQ(UBSE_ERR_INTERNAL, ubse::obj::executor::NumaImportExecutor{}.DoExecute(numaImport));
+
+    UbseMemAddrBorrowImportObj addrImport{};
+    addrImport.req.name = "addr_missing_import_numa";
+    addrImport.status.state = UBSE_MEM_IMPORT_RUNNING;
+    EXPECT_EQ(UBSE_ERR_INTERNAL, ubse::obj::executor::AddrImportExecutor{}.DoExecute(addrImport));
+
+    UbseMemNumaBorrowExportObj numaExport{};
+    numaExport.req.name = "numa_missing_export_numa";
+    numaExport.status.state = UBSE_MEM_EXPORT_RUNNING;
+    EXPECT_EQ(UBSE_ERR_INTERNAL, ubse::obj::executor::NumaExportExecutor{}.DoExecute(numaExport));
+}
+
 void TestUbseMemControllerAddrApi::SetUp()
 {
     Test::SetUp();

@@ -170,6 +170,9 @@ uint32_t GetSrcSocketId(UbseMemNumaBorrowReq& req)
                        << ", portId=" << exportPort;
         return UBSE_ERROR;
     }
+    if (adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType()) {
+        return UBSE_OK;
+    }
     const auto importNodeId = req.importNodeId;
     ubse::nodeController::UbseNodeInfo exportNodeInfo{};
     if (GetNodeInfo(exportNodeId, exportNodeInfo)) {
@@ -217,7 +220,8 @@ uint32_t GetSrcSocketId(UbseMemNumaBorrowReq& req)
 
 uint32_t GetSrcNuma(UbseMemNumaBorrowReq& req)
 {
-    if (req.linkInfo.lenderPort == INVALID_PORT_ID) {
+    if (req.linkInfo.lenderPort == INVALID_PORT_ID ||
+        (adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType() && req.srcSocket < 0)) {
         return UBSE_OK;
     }
     auto importNodeId = req.importNodeId;
@@ -273,10 +277,6 @@ uint32_t MemNumaBorrowRpc(const std::string& masterNodeId, const UbseMemNumaBorr
 
 uint32_t UbseMemControllerDispatcher::UbseMemNumaBorrowRpc(UbseMemNumaBorrowReq& req, const UbseRequestContext& context)
 {
-    if (adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType()) {
-        UBSE_LOG_ERROR << "NUMA borrow not supported in clos mode, requestId=" << context.requestId;
-        return UBSE_ERR_NOT_SUPPORTED;
-    }
     std::string masterNodeId{};
     std::string localNodeId{};
     UbseMemControllerDispatcher dispatcher = UbseMemControllerDispatcher::GetInstance();
@@ -366,10 +366,6 @@ UbseResult UbseMemControllerDispatcher::UbseMemNumaDelete(const UbseIpcMessage& 
                                                           const UbseRequestContext& context)
 {
     UBSE_LOG_INFO << "UbseMemNumaDelete, requestId=" << context.requestId;
-    if (adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType()) {
-        UBSE_LOG_ERROR << "NUMA delete not supported in clos mode, requestId=" << context.requestId;
-        return UBSE_ERR_NOT_SUPPORTED;
-    }
     // 获取主节点以及当前节点
     std::string masterNodeId{};
     std::string localNodeId{};

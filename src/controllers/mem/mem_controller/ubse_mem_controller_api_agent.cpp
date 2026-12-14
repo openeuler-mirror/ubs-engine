@@ -225,6 +225,49 @@ UbseResult DealLinkInfo(const std::string& linkInfo, UbseMemNumaBorrowReq& numaB
         UBSE_LOG_ERROR << "Invalid link infos.";
         return UBSE_ERROR;
     }
+    if (UbseSmbios::GetInstance().IsClosType()) {
+        const std::vector<std::string>* localLink = nullptr;
+        const std::vector<std::string>* remoteLink = nullptr;
+        if (firstLink[0] == currentNodeInfo.nodeId && secondLink[0] != currentNodeInfo.nodeId) {
+            localLink = &firstLink;
+            remoteLink = &secondLink;
+        } else if (secondLink[0] == currentNodeInfo.nodeId && firstLink[0] != currentNodeInfo.nodeId) {
+            localLink = &secondLink;
+            remoteLink = &firstLink;
+        } else {
+            errorMsg = "The node and the linkInfo is not matched.";
+            UBSE_LOG_ERROR << errorMsg;
+            return UBSE_ERROR;
+        }
+
+        if (auto ret = ubse::utils::ConvertStrToInt((*localLink)[1], numaBorrowReq.srcSocket); ret != UBSE_OK) {
+            errorMsg = "Invalid local socket in linkInfo.";
+            return ret;
+        }
+        int localPort{};
+        if (auto ret = ubse::utils::ConvertStrToInt((*localLink)[2], localPort); ret != UBSE_OK) {
+            errorMsg = "Invalid local port in linkInfo.";
+            return ret;
+        }
+        if (auto ret = FillLinkInfo(*remoteLink, numaBorrowReq); ret != UBSE_OK) {
+            errorMsg = "Invalid remote endpoint in linkInfo.";
+            return ret;
+        }
+        if ((*remoteLink)[0].empty() || numaBorrowReq.srcSocket < 0 || numaBorrowReq.linkInfo.lenderSocketId < 0) {
+            errorMsg = "CLOS linkInfo requires a non-empty remote nodeId and non-negative socket IDs.";
+            UBSE_LOG_ERROR << errorMsg << " remoteNode=" << (*remoteLink)[0]
+                           << ", srcSocket=" << numaBorrowReq.srcSocket
+                           << ", lenderSocketId=" << numaBorrowReq.linkInfo.lenderSocketId;
+            return UBSE_ERROR;
+        }
+        if (localPort < 0 || localPort != numaBorrowReq.linkInfo.lenderPort) {
+            errorMsg = "CLOS linkInfo requires matching non-negative port IDs on both endpoints.";
+            UBSE_LOG_ERROR << errorMsg << " localPort=" << localPort
+                           << ", lenderPort=" << numaBorrowReq.linkInfo.lenderPort;
+            return UBSE_ERROR;
+        }
+        return UBSE_OK;
+    }
     if (auto ret = CheckLinkExist(firstLink, secondLink); ret != UBSE_OK) {
         errorMsg = "Link not exist.";
         UBSE_LOG_ERROR << "Link not exist.";
@@ -561,9 +604,6 @@ uint32_t UbseMemNumaBorrow(UbseMemNumaBorrowReq& req, UbseMemOperationResp& resp
 {
     UBSE_LOG_INFO << "begin numa borrow, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", request_id=" << req.requestId;
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return ClosModeNotSupported(resp, req.name, req.requestNodeId, "NUMA borrow");
-    }
     if (IsHighSafety()) {
         if (const auto res =
                 UbseMemSignVerifier::Sign("numa", req.trustRingData.reqSignedData, req.trustRingData.trustRingId);
@@ -974,9 +1014,9 @@ uint32_t UbseMemReturn(const UbseMemReturnReq& req, const MemOperationType& type
 {
     UBSE_LOG_INFO << "begin mem return, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", request_id=" << req.requestId;
-    if (type != MemOperationType::SHARED_RETURN && type != MemOperationType::ADDR_RETURN &&
-        UbseSmbios::GetInstance().IsClosType()) {
-        return ClosModeNotSupported(resp, req.name, req.requestNodeId, "Fd return and numa return");
+    if (type != MemOperationType::SHARED_RETURN && type != MemOperationType::NUMA_RETURN &&
+        type != MemOperationType::ADDR_RETURN && UbseSmbios::GetInstance().IsClosType()) {
+        return ClosModeNotSupported(resp, req.name, req.requestNodeId, "Fd return");
     }
     // 创建请求
     auto requestId = GetRequestIdNew(req.name, req.requestNodeId);

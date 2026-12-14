@@ -28,6 +28,14 @@
 // GlobalToCascade / CascadeToGlobal 两个方向），因此按“流程”而非 payload 类型索引。
 // 通用流程用 ClosFlow<Payload, OpCode, InvokeFn> 描述；新增流程在对应类型清单中追加一行，
 // 并在下方提供 adapter 函数与 using 别名。handler 的 extern template/显式实例化/注册均由清单展开。
+#define UBSE_CLOS_NUMA_FLOWS(X)          \
+    X(NumaClosBorrowGlobalMasterFlow)    \
+    X(NumaClosReturnGlobalMasterFlow)    \
+    X(NumaClosExportGlobalToCascadeFlow) \
+    X(NumaClosExportCascadeToGlobalFlow) \
+    X(NumaClosImportGlobalToCascadeFlow) \
+    X(NumaClosImportCascadeToGlobalFlow)
+
 #define UBSE_CLOS_ADDR_FLOWS(X)          \
     X(AddrClosBorrowGlobalMasterFlow)    \
     X(AddrClosReturnGlobalMasterFlow)    \
@@ -81,6 +89,41 @@ struct ClosFlow : ClosFlowBase<SimpoT> {
 };
 
 namespace adapter {
+// --- NUMA 流程实现（全局主 <-> 级联主） ---
+inline void NumaClosBorrowGlobalMasterInvoke(UbseMemNumaBorrowReqSimpo& request)
+{
+    UbseMemOperationResp resp{};
+    controller::UbseMemNumaBorrowClos(request.GetUbseMesgInfo(), resp);
+}
+
+inline void NumaClosReturnGlobalMasterInvoke(UbseMemReturnReqSimpo& request)
+{
+    auto returnReq = request.GetUbseMemReturnReq();
+    // requestNodeId 为原始请求节点（由请求侧 dispatcher 填充），用于权限校验
+    UbseMemOperationResp resp{};
+    controller::UbseMemNumaReturnClos(returnReq, resp, returnReq.requestNodeId);
+}
+
+inline void NumaClosExportGlobalToCascadeInvoke(UbseMemNumaBorrowExportobjSimpo& request)
+{
+    controller::CascadeMasterHandlerGlobalNumaExportObj(request.GetUbseMesgInfo());
+}
+
+inline void NumaClosExportCascadeToGlobalInvoke(UbseMemNumaBorrowExportobjSimpo& request)
+{
+    controller::GlobalMasterHandlerNumaBorrowExportCallback(request.GetUbseMesgInfo());
+}
+
+inline void NumaClosImportGlobalToCascadeInvoke(UbseMemNumaBorrowImportobjSimpo& request)
+{
+    controller::CascadeMasterHandlerGlobalNumaImportObj(request.GetUbseMesgInfo());
+}
+
+inline void NumaClosImportCascadeToGlobalInvoke(UbseMemNumaBorrowImportobjSimpo& request)
+{
+    controller::GlobalMasterHandlerNumaBorrowImportCallback(request.GetUbseMesgInfo());
+}
+
 // --- ADDR 流程实现（全局主 <-> 级联主） ---
 inline void AddrClosBorrowGlobalMasterInvoke(UbseMemAddrBorrowReqSimpo& request)
 {
@@ -116,6 +159,37 @@ inline void AddrClosImportCascadeToGlobalInvoke(UbseMemAddrBorrowImportobjSimpo&
     controller::GlobalMasterHandlerAddrBorrowImportCallback(request.GetUbseMesgInfo());
 }
 } // namespace adapter
+
+// NUMA 流程与 FD 一一对应，payload 换 NUMA simpo 类型，opCode 换 NUMA CLOS 回调码
+using NumaClosBorrowGlobalMasterFlow =
+    ClosFlow<UbseMemNumaBorrowReqSimpo,
+             UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER,
+             &adapter::NumaClosBorrowGlobalMasterInvoke>;
+
+using NumaClosReturnGlobalMasterFlow =
+    ClosFlow<UbseMemReturnReqSimpo,
+             UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_RETURN_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER,
+             &adapter::NumaClosReturnGlobalMasterInvoke>;
+
+using NumaClosExportGlobalToCascadeFlow =
+    ClosFlow<UbseMemNumaBorrowExportobjSimpo,
+             UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_GLOBAL_MASTER_TO_EXPORT_CASCADE_MASTER,
+             &adapter::NumaClosExportGlobalToCascadeInvoke>;
+
+using NumaClosExportCascadeToGlobalFlow =
+    ClosFlow<UbseMemNumaBorrowExportobjSimpo,
+             UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_EXPORT_CASCADE_MASTER_TO_GLOBAL_MASTER,
+             &adapter::NumaClosExportCascadeToGlobalInvoke>;
+
+using NumaClosImportGlobalToCascadeFlow =
+    ClosFlow<UbseMemNumaBorrowImportobjSimpo,
+             UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_GLOBAL_MASTER_TO_IMPORT_CASCADE_MASTER,
+             &adapter::NumaClosImportGlobalToCascadeInvoke>;
+
+using NumaClosImportCascadeToGlobalFlow =
+    ClosFlow<UbseMemNumaBorrowImportobjSimpo,
+             UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_IMPORT_CASCADE_MASTER_TO_GLOBAL_MASTER,
+             &adapter::NumaClosImportCascadeToGlobalInvoke>;
 
 // ADDR 流程与 FD/NUMA 一一对应，payload 换 ADDR simpo 类型，opCode 换 ADDR CLOS 回调码
 using AddrClosBorrowGlobalMasterFlow =
