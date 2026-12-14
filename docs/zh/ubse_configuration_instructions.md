@@ -360,6 +360,7 @@ virt.sceneType=1
 |5|rmrs.fragment.mustSamePlane|内存碎片场景，内存借用、迁出策略、迁出执行、故障处理，是否必须同平面(true:必须同平面，false:优先同平面)。|默认值：true<br>配置范围：false/true|所有节点|通算虚拟化场景|
 |6|rmrs.fragment.enableBorrowSplit|内存碎片场景，借用是否切分为 4G 粒度（true: 切分，false: 不切分）。|默认值：true<br>配置范围：false/true|所有节点|通算虚拟化场景|
 |7|overcommit.enableMultiNuma|容器超分场景，是否为虚机多numa场景（true: 虚机多numa场景，false: 单numa场景）。|默认值：false<br>配置范围：false/true|所有节点|容器超分场景|
+|8|rmrs.fault.simplified|是否是裸机超分场景（true：是，false：否）|默认值：false<br>配置范围：false/true|所有节点|裸机超分场景|
 
 **配置示例**
 
@@ -444,4 +445,64 @@ strategy.maxReliableTimes=3
 master.masterInterval=10
 # Maximum borrowed memory, Byte
 master.maxBorrowSize=1073741824
+```
+
+### plugin\_process\_mem.conf
+
+**参数说明**
+
+参考[表1 plugin\_process\_mem.conf配置说明](#table10)修改/etc/ubse/plugins/plugin\_process\_mem.conf。
+
+> [!NOTE] 说明
+>
+> - 进程内存调度场景，ProcessMem插件依赖RMRS（libmempooling.so）提供的SMAP迁移能力，需已安装RMRS插件。
+> - 除ubse.plugin.name、ubse.plugin.pkg外，其他参数均需置于对应配置段（见下表「所属段」列）内，否则段限定读取取不到键值，会回退默认值并打印 `config invalid` 告警；参数配置取值范围之外或错误值也会被重置为默认值。
+
+**表 1** plugin\_process\_mem.conf配置说明 <a id="table10"></a>
+
+|序号|参数|所属段|说明|取值|配置节点|应用场景|
+|--|--|--|--|--|--|--|
+|1|ubse.plugin.name|-|ProcessMem模块插件名。|固定值为process\_mem|所有节点|内存池化场景|
+|2|ubse.plugin.pkg|-|ProcessMem模块依赖的so文件名称。|固定值为libprocess\_mem.so|所有节点|内存池化场景|
+|3|collect\_process\_interval|[process\_mem]|进程发现与采集周期，周期内扫描/proc、采集纳管进程VmRSS与本地/远端NUMA内存水位快照（进程逐NUMA驻留分布按需采样估算）。|默认值：5<br>单位：s<br>取值范围：[1,3600]<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|内存池化场景|
+|4|filter\_root\_process|[process\_mem]|是否过滤root进程（uid 0）。开启后root进程不纳管、不参与借用，按PID配置root进程会被拒绝。|默认值：true<br>配置范围：false/true|所有节点|内存池化场景|
+|5|schedule\_interval|[process\_mem]|调度决策周期，周期内执行借用超时检查、借用决策与被动归还广播。|默认值：5<br>单位：s<br>取值范围：[1,3600]<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|内存池化场景|
+|6|pressing\_free\_threshold|[process\_mem]|触发借用的空闲内存水位，按各本地NUMA的MemTotal占比拆分，任一NUMA空闲内存低于其份额时触发借用。|默认值：15<br>单位：GB<br>取值范围：[1,4096]<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|内存池化场景|
+|7|borrow.timeout|[process\_mem]|每128MB借用量对应的借用超时时间，超时未完成的借用将被清理并归还。|默认值：1000<br>单位：毫秒/128MB<br>取值范围：[1,1800000]（30分钟）<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|内存池化场景|
+|8|borrow.must\_same\_plane|[process\_mem]|借用是否必须落在同平面节点。|默认值：false<br>配置范围：false/true<br>true：必须同平面（严格过滤）；false：软偏好，按评分加权选择借出节点。|所有节点|内存池化场景|
+|9|observe\_cycles|[process\_mem.return]|主动归还的连续快速轮询周期数：快速轮询（200ms）期间逐本地NUMA采样空闲内存，每n次采样按NUMA结算一次观测窗口，窗口内空闲最小值高于其pressing份额时触发主动归还。|默认值：300<br>取值范围：[1,4096]<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|内存池化场景|
+|10|collect\_node\_interval|[process\_mem.oom]|OOM紧急快速轮询间隔，用于本地空闲内存的持续监控（逐NUMA紧急判定与观测窗口采样）。|默认值：200<br>单位：毫秒<br>取值范围：[50,60000]<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|内存池化场景|
+|11|emergency\_free\_threshold|[process\_mem.oom]|紧急借用/让出水位，按各本地NUMA的MemTotal占比拆分，任一NUMA空闲内存低于其份额时触发紧急借用。|默认值：5<br>单位：GB<br>取值范围：[1,4096]<br>参数配置取值范围之外或错误值都会被重置为默认值。|所有节点|内存池化场景|
+
+**配置示例**
+
+示例如下：
+
+```shell
+ubse.plugin.name=process_mem
+ubse.plugin.pkg=libprocess_mem.so
+
+[process_mem]
+# Collect cycle: interval between /proc scans (valid range 1-3600s)
+collect_process_interval=5
+# Whether to filter root processes (uid 0)
+filter_root_process=true
+# Decision cycle: interval between borrow rounds (valid range 1-3600s)
+schedule_interval=5
+# Free-memory threshold that triggers borrowing (GB)
+pressing_free_threshold=15
+# Borrow timeout per 128MB block (ms)
+borrow.timeout=1000
+# Whether borrowing must stay on the same plane (true: must, false: prefer)
+borrow.must_same_plane=false
+
+[process_mem.return]
+# Active return: number of consecutive fast-poll cycles (200ms each)
+observe_cycles=300
+
+[process_mem.oom]
+# OOM fast detection: emergency fast-poll interval (ms)
+collect_node_interval=200
+# Emergency borrow/pass-off threshold (GB)
+emergency_free_threshold=5
 ```

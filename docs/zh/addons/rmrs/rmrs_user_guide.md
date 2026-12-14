@@ -7,11 +7,9 @@ date: 2026-05-21
 
 # RMRS 用户指南
 
-## RMRS 简介
+## 1 RMRS 简介
 
 UBS RMRS 的英文全名为 UB Server Core RackMemoryResourceSchedule，是用于集群内存资源调度的组件。本项目为UBS Engine 内rmrs插件。
-
-## 关键技术方案
 
 ### 1.1 虚机碎片关键技术方案
 
@@ -89,23 +87,26 @@ PageCache管理模块采集IO信息识别瓶颈，自动调节PageCache与匿名
 
 同7.4.1虚机碎片故障处理方案
 
-## 须知
+## 2 RMRS 安装与部署
+
+### 2.1 须知
 
 - 需切换为 root 用户执行安装与启动。
 - 初始安装需保证环境纯净，否则可能使用环境中的配置导致业务异常。
 - 依赖 UBTurbo 服务启动正常，否则无法启动 UBSE。
 
-## 安装RMRS
+### 2.2 安装 RMRS
 
-- 仅有libmempooling.so文件
+从 `memorypooling` 仓库构建出对应包并安装 `mempooling`。
 
-    从 `memorypooling` 仓库构建出对应包并安装 `mempooling`，将 `libmempooling.so` 放到 `/usr/lib64`。
+**方式一：仅有 `libmempooling.so`**
+将 `libmempooling.so` 放到 `/usr/lib64`。
 
-- RPM包安装
+**方式二：RPM 包**
 
-    ```bash
-    rpm -ivh rmrs-*.aarch64.rpm
-    ```
+```bash
+rpm -ivh rmrs-*.aarch64.rpm
+```
 
 安装完成后，需将 `ubse` 用户加入 `libvirt` 用户组和 `ubturbo` 用户组，并检查加入是否成功：
 
@@ -123,9 +124,9 @@ groups ubse
 ubse : ubse libvirt ubturbo
 ```
 
-## 修改配置文件
+### 2.3 修改配置文件
 
-### /etc/ubse/plugins/plugin_mempooling.conf
+**`/etc/ubse/plugins/plugin_mempooling.conf`**
 
 ```ini
 ubse.plugin.name=mempooling
@@ -159,7 +160,7 @@ rmrs.fragment.enableBorrowSplit=false
 rmrs.fault.simplified=true
 ```
 
-### /etc/ubse/ubse_plugin_admission.conf
+**`/etc/ubse/ubse_plugin_admission.conf`**
 
 取消 `mempooling=777` 的注释，示例如下：
 
@@ -174,15 +175,15 @@ mempooling=777
 # ucache=778
 ```
 
-## 常用命令
+## 3 常用命令
 
-### 重启 UBSE
+### 3.1 重启 UBSE
 
 ```bash
 systemctl restart ubse
 ```
 
-### 检查 mempooling 日志
+### 3.2 检查 mempooling 日志
 
 ```bash
 ls -l /var/log/ubse/mempooling_plugin.log
