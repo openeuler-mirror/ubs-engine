@@ -155,6 +155,11 @@ public:
         return defaultImpl_.GetMtiComEid(comUrmaInfoMap);
     }
 
+    common::def::UbseResult RefreshMtiComEid() override
+    {
+        return defaultImpl_.RefreshMtiComEid();
+    }
+
     common::def::UbseResult UbseGetFeEid(UbseMtiIouInfo iouInfo, std::vector<UbseMtiFeInfo>& allFeInfos) override
     {
         return defaultImpl_.UbseGetFeEid(iouInfo, allFeInfos);

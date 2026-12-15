@@ -14,6 +14,8 @@
 #define UBSE_TOPOLOGY_MODULE_H
 
 #include <sys/epoll.h>
+#include <atomic>
+#include <mutex>
 #include <shared_mutex>
 #include <vector>
 
@@ -65,6 +67,11 @@ public:
 
     std::string GetCurSlotId();
 
+    UbseResult RefreshComUrmaInfo();
+
+    void GetCpuTopoInputs(std::map<UbseMtiIouInfo, UbseMtiEidGroup>& eids,
+                          std::map<UbseMtiIouInfo, UbseLcneIODieInfo>& ioInfo);
+
     const std::map<adapter_plugins::mti::UbseMtiIouInfo, adapter_plugins::mti::UbseMtiEidGroup> GetMtiComEid();
     const std::map<adapter_plugins::mti::UbseMtiIouInfo, UbseLcneIODieInfo> GetLocalBoardIOInfo();
 
@@ -75,7 +82,7 @@ public:
     // 是否为 ssu 场景，Initialize 时确定
     bool IsSsuScenario() const
     {
-        return isSsuScenario_;
+        return isSsuScenario_.load(std::memory_order_acquire);
     }
 
 private:
@@ -83,16 +90,23 @@ private:
     UbseResult GetLcneConf();
     UbseResult ConvertPortConfStrToInt(const std::string& portStr, int& port);
 
-    UbseResult GetLcneData();
+    struct ComUrmaSnapshot {
+        UbseLcneBusInstanceInfo bus{};
+        std::map<UbseMtiIouInfo, UbseLcneIODieInfo> ioInfo;
+        UbseLcneOSInfo hostInfo{};
+        std::map<UbseMtiIouInfo, UbseMtiEidGroup> eids;
+        UbseMtiNodeInfo localNode{};
+        std::vector<UbseMtiNodeInfo> nodes;
+    };
+
+    UbseResult GetLcneData(ComUrmaSnapshot& data);
+    static UbseResult QueryComUrmaInfo(ComUrmaSnapshot& data);
+    static UbseResult GetComUrmaEid(ComUrmaSnapshot& data);
+    static UbseResult BuildNodeComInfo(ComUrmaSnapshot& data);
+    void PublishComUrmaInfo(ComUrmaSnapshot&& data, bool isSsuScenario);
 
     // ssu 场景下 lcne 接口不可用，仅从 urma_admin show 解析获取本节点 eid 数据
-    UbseResult GetLocalUrmaEidByUrmaAdmin();
-
-    UbseResult GetComUrmaEid();
-
-    UbseResult FillNodeComInfo();
-
-    bool IsPrimaryEidExist(const std::string& slotId);
+    static UbseResult GetLocalUrmaEidByUrmaAdmin(ComUrmaSnapshot& data);
 
     // 判断是否为 ssu 场景：clos 组网，ubse_plugin_admission.conf 配置了 ssu_plugin 且对应动态库存在
     bool CheckSsuScenario();
@@ -110,7 +124,7 @@ private:
     std::map<adapter_plugins::mti::UbseMtiIouInfo, UbseLcneIODieInfo> localBoardIOInfo;
 
     // 查询Host信息（逻辑意义）
-    UbseLcneOSInfo localBoardHostInfo;
+    UbseLcneOSInfo localBoardHostInfo{};
     // 查询节点物理上bus instance信息（物理主机与逻辑）
     UbseLcneBusInstanceInfo ubseLcneBusInstanceInfo;
 
@@ -118,8 +132,9 @@ private:
     std::vector<UbseMtiNodeInfo> ubseNodeInfos_; // fullmesh从lcne获取的集群节点信息,clos组网仅本节点信息
     std::string localIp;
     std::vector<std::string> clusterIpList;
+    std::mutex refreshMutex_;
     std::shared_mutex rw_mutex;
-    bool isSsuScenario_{false}; // ssu 场景标识，Initialize 时确定， ssu 场景下 eid 数据从 urma_admin 获取
+    std::atomic<bool> isSsuScenario_{false}; // ssu 场景标识，Initialize 时确定， ssu 场景下 eid 数据从 urma_admin 获取
 };
 } // namespace ubse::mti
 

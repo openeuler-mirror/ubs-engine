@@ -12,17 +12,17 @@
 
 #include "ubse_node_com_urma_collector.h"
 #include <vector>
-#include "securec.h"
 #include "ubse_common_def.h"
 #include "ubse_context.h"
 #include "ubse_lcne_module.h"
 #include "ubse_logger_module.h"
+#include "ubse_mti_eid_interface.h"
 #include "ubse_node_controller.h"
 #include "ubse_node_mgr.h"
 #include "ubse_smbios.h"
 #include "ubse_str_util.h"
-#include "ubse_mti_eid_interface.h"
 #include "ubse_urma_uvs_module.h"
+#include "securec.h"
 
 #include "adapter_plugins/mti/ubse_mti_interface.h"
 
@@ -37,14 +37,52 @@ using namespace ubse::log;
 using namespace ubse::nodeMgr;
 UBSE_DEFINE_THIS_MODULE("ubse");
 
+bool UbseNodeComUrmaCollector::HasComUrmaInfo() const
+{
+    std::shared_lock<std::shared_mutex> lock(comUrmaInfosMutex_);
+    return !comUrmaInfos.empty();
+}
+
+UbseResult UbseNodeComUrmaCollector::RefreshMtiComEid()
+{
+    // 刷新与填表分别加锁。填表可读取更新的快照，但节点和 EID 查询期间不能切换快照。
+    std::lock_guard<std::mutex> refreshLock(refreshMutex_);
+    auto ret = UbseMtiInterface::GetInstance().RefreshMtiComEid();
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "Refresh MTI communication EIDs failed, " << FormatRetCode(ret);
+    }
+    return ret;
+}
+
 UbseResult UbseNodeComUrmaCollector::FillComUrmaInfo()
 {
-    comUrmaInfos.clear();
+    // 串行化并发刷新，在局部 map 中完成 MTI 查询与组装，成功后持写锁原子 swap；
+    // 失败时原 comUrmaInfos 不受影响，读侧不会观察到空表或半成品表
+    std::lock_guard<std::mutex> refreshLock(refreshMutex_);
+    ComUrmaInfoMap newInfos;
+    auto ret = FillComUrmaInfoInner(newInfos);
+    if (ret != UBSE_OK) {
+        return ret;
+    }
+    {
+        std::unique_lock<std::shared_mutex> writeLock(comUrmaInfosMutex_);
+        comUrmaInfos.swap(newInfos);
+    }
+    return UBSE_OK;
+}
+
+UbseResult UbseNodeComUrmaCollector::FillComUrmaInfoInner(ComUrmaInfoMap& targetInfos)
+{
+    targetInfos.clear();
     std::vector<UbseMtiNodeInfo> ubseNodeInfos;
     auto ret = UbseMtiInterface::GetInstance().GetClusterNodeInfoList(ubseNodeInfos);
     if (ret != UBSE_OK) {
-        UBSE_LOG_WARN << "Get all cluster node info failed, " << FormatRetCode(ret);
+        UBSE_LOG_ERROR << "Get all cluster node info failed, " << FormatRetCode(ret);
         return ret;
+    }
+    if (ubseNodeInfos.empty()) {
+        UBSE_LOG_ERROR << "Cluster node list is empty";
+        return UBSE_ERROR;
     }
     std::map<UbseMtiIouInfo, UbseMtiEidGroup> comUrmaInfoMap{};
     ret = UbseMtiInterface::GetInstance().GetMtiComEid(comUrmaInfoMap);
@@ -53,40 +91,60 @@ UbseResult UbseNodeComUrmaCollector::FillComUrmaInfo()
         return ret;
     }
     for (const auto& ubseNodeInfo : ubseNodeInfos) {
-        comUrmaInfos[ubseNodeInfo.nodeId].urmaDevEid = ubseNodeInfo.eid;
+        targetInfos[ubseNodeInfo.nodeId].urmaDevEid = ubseNodeInfo.eid;
     }
 
-    for (const auto &socketComEid : comUrmaInfoMap) {
-        FillComUrmaFeInfo(socketComEid.first.slotId, socketComEid);
+    for (const auto& socketComEid : comUrmaInfoMap) {
+        FillComUrmaFeInfo(targetInfos, socketComEid.first.slotId, socketComEid);
     }
     return UBSE_OK;
 }
 
 UbseResult UbseNodeComUrmaCollector::FillComUrmaInfoClos()
 {
-    comUrmaInfos.clear();
+    // 与调用 FillComUrmaInfoInner 时相同：在 refreshMutex_ 保护下构建局部 map，成功后持写锁 swap。
+    std::lock_guard<std::mutex> refreshLock(refreshMutex_);
+    ComUrmaInfoMap newInfos;
+    auto ret = FillComUrmaInfoClosInner(newInfos);
+    if (ret != UBSE_OK) {
+        return ret;
+    }
+    {
+        std::unique_lock<std::shared_mutex> writeLock(comUrmaInfosMutex_);
+        comUrmaInfos.swap(newInfos);
+    }
+    return UBSE_OK;
+}
+
+UbseResult UbseNodeComUrmaCollector::FillComUrmaInfoClosInner(ComUrmaInfoMap& targetInfos)
+{
+    targetInfos.clear();
     UbseMtiNodeInfo curNodeInfo{};
     auto ret = UbseMtiInterface::GetInstance().GetLocalNodeInfo(curNodeInfo);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Get current node info failed, " << FormatRetCode(ret);
         return ret;
     }
-    comUrmaInfos[curNodeInfo.nodeId].urmaDevEid = curNodeInfo.eid;
+    targetInfos[curNodeInfo.nodeId].urmaDevEid = curNodeInfo.eid;
     std::map<UbseMtiIouInfo, UbseMtiEidGroup> comUrmaInfoMap{};
     ret = UbseMtiInterface::GetInstance().GetMtiComEid(comUrmaInfoMap);
-    if (ret != UBSE_OK || comUrmaInfoMap.size() != NO_2) {
+    if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Get all socket eid failed, " << FormatRetCode(ret);
         return ret;
     }
-    for (const auto &socketComEid : comUrmaInfoMap) {
-        FillComUrmaFeInfo(curNodeInfo.nodeId, socketComEid);
+    if (comUrmaInfoMap.size() != NO_2) {
+        UBSE_LOG_ERROR << "Unexpected CLOS socket EID count: " << comUrmaInfoMap.size();
+        return UBSE_ERROR;
+    }
+    for (const auto& socketComEid : comUrmaInfoMap) {
+        FillComUrmaFeInfo(targetInfos, curNodeInfo.nodeId, socketComEid);
     }
 
     // 仿真环境（QEMU虚拟机）CLOS组网节点容量为8，真机为UBSE_CLOS_MAX_NODE_NUM
-    const uint32_t closMaxNodeNum =
-        UbseSmbios::GetInstance().IsQemuVm() ? UBSE_CLOS_SIM_MAX_NODE_NUM : UBSE_CLOS_MAX_NODE_NUM;
+    const uint32_t closMaxNodeNum = UbseSmbios::GetInstance().IsQemuVm() ? UBSE_CLOS_SIM_MAX_NODE_NUM :
+                                                                           UBSE_CLOS_MAX_NODE_NUM;
     for (uint32_t serverIdx = 0; serverIdx < closMaxNodeNum; serverIdx++) {
-        ret = ProcessClusterNode(curNodeInfo.nodeId, serverIdx);
+        ret = ProcessClusterNode(targetInfos, curNodeInfo.nodeId, serverIdx);
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << "Process ClusterNode failed, serverIdx=" << serverIdx << ", ret=" << ret;
             return ret;
@@ -95,20 +153,21 @@ UbseResult UbseNodeComUrmaCollector::FillComUrmaInfoClos()
     return UBSE_OK;
 }
 
-void UbseNodeComUrmaCollector::FillComUrmaFeInfo(const std::string& nodeId,
+void UbseNodeComUrmaCollector::FillComUrmaFeInfo(ComUrmaInfoMap& targetInfos, const std::string& nodeId,
                                                  const std::pair<UbseMtiIouInfo, UbseMtiEidGroup>& socketComEid)
 {
     UbseUrmaUvsFe fe{};
     fe.ubpuId = socketComEid.first.ubpuId;
     fe.primaryEid = socketComEid.second.primaryEid;
     fe.entityId = socketComEid.second.entityId;
-    for (auto &port : socketComEid.second.portEids) {
+    for (auto& port : socketComEid.second.portEids) {
         fe.portEid[port.first] = port.second;
     }
-    comUrmaInfos[nodeId].feList.push_back(fe);
+    targetInfos[nodeId].feList.push_back(fe);
 }
 
-UbseResult UbseNodeComUrmaCollector::ProcessClusterNode(const std::string& curNodeId, uint32_t serverIdx)
+UbseResult UbseNodeComUrmaCollector::ProcessClusterNode(ComUrmaInfoMap& targetInfos, const std::string& curNodeId,
+                                                        uint32_t serverIdx)
 {
     uint32_t nodeId = serverIdx + 1;
     std::string targetNodeId = std::to_string(nodeId);
@@ -124,22 +183,25 @@ UbseResult UbseNodeComUrmaCollector::ProcessClusterNode(const std::string& curNo
     }
 
     // 处理当前节点的FE列表，生成聚合设备的FE信息
-    for (auto& fe : comUrmaInfos[curNodeId].feList) {
-        UbseUrmaUvsFe fe_aggr_dev{};
-        auto ret = ProcessFeDevice(serverIdx, fe, fe_aggr_dev);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "ProcessFeDevice failed, nodeId=" << nodeId << ", ret=" << ret;
-            return ret;
+    auto curIt = targetInfos.find(curNodeId);
+    if (curIt != targetInfos.end()) {
+        for (const auto& fe : curIt->second.feList) {
+            UbseUrmaUvsFe fe_aggr_dev{};
+            auto ret = ProcessFeDevice(serverIdx, fe, fe_aggr_dev);
+            if (ret != UBSE_OK) {
+                UBSE_LOG_ERROR << "ProcessFeDevice failed, nodeId=" << nodeId << ", ret=" << ret;
+                return ret;
+            }
+            aggr_dev.feList.push_back(fe_aggr_dev);
         }
-        aggr_dev.feList.push_back(fe_aggr_dev);
     }
 
-    comUrmaInfos[targetNodeId] = aggr_dev;
+    targetInfos[targetNodeId] = std::move(aggr_dev);
     return UBSE_OK;
 }
 
-UbseResult UbseNodeComUrmaCollector::ProcessFeDevice(uint32_t serverIdx,
-                                                     const UbseUrmaUvsFe& srcFe, UbseUrmaUvsFe& destFe)
+UbseResult UbseNodeComUrmaCollector::ProcessFeDevice(uint32_t serverIdx, const UbseUrmaUvsFe& srcFe,
+                                                     UbseUrmaUvsFe& destFe)
 {
     destFe.ubpuId = srcFe.ubpuId;
     destFe.entityId = srcFe.entityId;
@@ -147,7 +209,7 @@ UbseResult UbseNodeComUrmaCollector::ProcessFeDevice(uint32_t serverIdx,
     // 处理primaryEID
     auto ret = OverwriteEid(serverIdx, srcFe.primaryEid, destFe.primaryEid);
     if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Overwrite primaryEid failed, serverIdx=" << serverIdx << ", ret=" << ret;
+        UBSE_LOG_ERROR << "Overwrite primaryEid failed, serverIdx=" << serverIdx << ", " << FormatRetCode(ret);
         return ret;
     }
 
@@ -155,8 +217,8 @@ UbseResult UbseNodeComUrmaCollector::ProcessFeDevice(uint32_t serverIdx,
     for (const auto& port : srcFe.portEid) {
         ret = OverwriteEid(serverIdx, port.second, destFe.portEid[port.first]);
         if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "Overwrite portEid failed, serverIdx=" << serverIdx
-                           << ", port=" << port.first << ", ret=" << ret;
+            UBSE_LOG_ERROR << "Overwrite portEid failed, serverIdx=" << serverIdx << ", port=" << port.first << ", "
+                           << FormatRetCode(ret);
             return ret;
         }
     }
@@ -184,14 +246,24 @@ UbseResult UbseNodeComUrmaCollector::SetComUrma(std::vector<PhysicalLink>& allLi
     }
     ret = UbsePushTopoAndBondingToUvs(ubseNodeInfo.nodeId, allLinkInfo, hostUrmaInfos);
     if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Set urma_uvs failed.";
+        UBSE_LOG_ERROR << "Set urma_uvs failed, " << FormatRetCode(ret);
         return ret;
     }
 
     if (isBeforeElection) {
-        ret = UbseActiveBonding(comUrmaInfos[ubseNodeInfo.nodeId].urmaDevEid, UBSE_HOST_URMA_DEV_NAME);
+        std::string urmaDevEid;
+        {
+            std::shared_lock<std::shared_mutex> readLock(comUrmaInfosMutex_);
+            auto it = comUrmaInfos.find(ubseNodeInfo.nodeId);
+            if (it == comUrmaInfos.end() || it->second.urmaDevEid.empty()) {
+                UBSE_LOG_ERROR << "No bonding EID for nodeId=" << ubseNodeInfo.nodeId << ", cannot activate bonding.";
+                return UBSE_ERROR;
+            }
+            urmaDevEid = it->second.urmaDevEid;
+        }
+        ret = UbseActiveBonding(urmaDevEid, UBSE_HOST_URMA_DEV_NAME);
         if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "Activate urmaDevEid=" << comUrmaInfos[ubseNodeInfo.nodeId].urmaDevEid << " failed.";
+            UBSE_LOG_ERROR << "Activate urmaDevEid=" << urmaDevEid << " failed, " << FormatRetCode(ret);
         }
     }
     return ret;
@@ -222,6 +294,7 @@ UbseResult UbseNodeComUrmaCollector::GetPlanningHostBondingByNodeId(const std::s
                                                                     std::vector<UbseUrmaUvsNodeInfo>& hostUrmaInfos)
 {
     hostUrmaInfos.clear();
+    std::shared_lock<std::shared_mutex> readLock(comUrmaInfosMutex_);
     auto it = comUrmaInfos.find(nodeId);
     if (it == comUrmaInfos.end()) {
         UBSE_LOG_ERROR << "Node " << nodeId << " not found in comUrmaInfos";

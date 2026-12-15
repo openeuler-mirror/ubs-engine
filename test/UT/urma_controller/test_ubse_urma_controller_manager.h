@@ -46,7 +46,7 @@ UbseResult FillUrmaUvsNodeInfo(bool isBuildHostOnly, ubse::urma::UbseUrmaNodeInf
 bool IsSameFeWithHostUrmaDev(const std::string& nodeId, const ubse::urma::UbseUrmaUvsNodeInfo& hostUrmaInfo,
                              const ubse::adapter_plugins::mti::UbseMtiFeInfo& lcneFe);
 void SwapCommEidGroupToHostPosition(std::vector<ubse::adapter_plugins::mti::UbseMtiEidGroup>& eidGroups,
-                                    const std::string& commPrimaryEid, size_t hostIdx);
+                                    const ubse::urma::UbseUrmaUvsNodeInfo& hostUrmaInfo, size_t hostIdx);
 void FilterCommEidGroupFromContainer(
     std::vector<std::vector<ubse::adapter_plugins::mti::UbseMtiFeInfo>>& containerFeInfos,
     const ubse::urma::UbseUrmaUvsNodeInfo& hostUrmaInfo);

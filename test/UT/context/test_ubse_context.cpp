@@ -14,8 +14,11 @@
 
 #include <linux/limits.h>
 #include <unistd.h>
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <mockcpp/mockcpp.hpp>
+#include <thread>
 
 #include "ubse_error.h"
 #include "ubse_module.h"
@@ -112,7 +115,7 @@ TEST_F(TestUbseContext, RegisterArgError)
 TEST_F(TestUbseContext, ParserArgsError)
 {
     char empty[3] = "";
-    char *errArgv[] = {empty, const_cast<char *>(ARG_NAME.c_str()), const_cast<char *>(ARG_VAL.c_str())};
+    char* errArgv[] = {empty, const_cast<char*>(ARG_NAME.c_str()), const_cast<char*>(ARG_VAL.c_str())};
     auto module = std::make_shared<MockUbseModule>();
     RegisterMockModule(module);
     EXPECT_CALL(*module, RegArgs()).WillRepeatedly(Return());
@@ -258,9 +261,46 @@ TEST_F(TestUbseContext, GetExecutablePathUbseRunPath)
     }
 }
 
+TEST_F(TestUbseContext, WaitRetryOrStop_StopAndTimeout)
+{
+    struct Row {
+        const char* tag;
+        bool local;
+        bool timeout;
+    };
+    const Row rows[] = {
+        {"global", false, false},
+        {"local", true, false},
+        {"timeout", true, true},
+    };
+    for (const auto& row : rows) {
+        SCOPED_TRACE(row.tag);
+        g_globalStop.store(false);
+        std::atomic<bool> localStop{false};
+        if (row.timeout) {
+            EXPECT_FALSE(WaitRetryOrStop(0, &localStop));
+            continue;
+        }
+        bool stopped = false;
+        std::thread waiter([&]() { stopped = row.local ? WaitRetryOrStop(10, &localStop) : WaitRetryOrStop(10); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+
+        const auto stopBegin = std::chrono::steady_clock::now();
+        RequestStopAndNotify(row.local ? localStop : g_globalStop);
+        waiter.join();
+        const auto elapsed =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - stopBegin);
+
+        EXPECT_TRUE(stopped);
+        if (row.local) {
+            EXPECT_FALSE(g_globalStop.load());
+        }
+        EXPECT_LT(elapsed.count(), 500);
+    }
+}
+
 void TestUbseContext::SetUp()
 {
-    g_globalStop.store(false);
     registry.registry_.clear();
     // 完整复位单例状态，确保测试隔离
     g_globalStop.store(false);

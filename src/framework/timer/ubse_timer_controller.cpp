@@ -63,6 +63,7 @@ static std::mutex g_frameworkTeardownMutex{};
 // 框架拆除专用线程: timer池线程上执行的handler闭包注销最后一个handler时, 不得在调用线程
 // 同步Stop(UbseTaskExecutor::Stop会join timer池线程, 池线程join自身死锁), 拆除移交给该线程
 static std::thread g_frameworkStopperThread{};
+static thread_local bool g_isTimerHandlerThread = false;
 
 static void CheckHandlerExecTimeout()
 {
@@ -98,6 +99,19 @@ static void CheckHandlerExecTimeout()
 // 执行单个handler，包含超时记录
 static void ExecuteSingleHandler(const std::string& name, const UbseTimerHandler& handler)
 {
+    struct HandlerThreadScope {
+        bool prev_{g_isTimerHandlerThread};
+
+        HandlerThreadScope()
+        {
+            g_isTimerHandlerThread = true;
+        }
+        ~HandlerThreadScope()
+        {
+            g_isTimerHandlerThread = prev_;
+        }
+    };
+
     try {
         {
             std::unique_lock<std::shared_mutex> lock(g_handlerExecStartMtx);
@@ -108,6 +122,7 @@ static void ExecuteSingleHandler(const std::string& name, const UbseTimerHandler
             g_handlerExecStartRecord[name] = std::chrono::steady_clock::now();
         }
 
+        HandlerThreadScope handlerThreadScope;
         uint32_t ret = handler();
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << "Handler=" << name << " exec failed," << FormatRetCode(ret);
@@ -115,7 +130,6 @@ static void ExecuteSingleHandler(const std::string& name, const UbseTimerHandler
     } catch (const std::exception& exp) {
         UBSE_LOG_ERROR << "Handler=" << name << " exec encounter exception=" << exp.what();
     }
-
     {
         std::unique_lock<std::shared_mutex> lock(g_handlerExecStartMtx);
         g_handlerExecStartRecord.erase(name);
@@ -158,10 +172,17 @@ static uint32_t ExecTimerHandler() // 定时器触发位置直接计算需要执
     return UBSE_OK;
 }
 
+static void StopUbseTimer()
+{
+    UBSE_LOG_INFO << "Handlers empty, stopping ubse timer...";
+    g_ubseTimer.Stop();
+    UBSE_LOG_INFO << "Ubse timer stopped.";
+}
+
 uint32_t UbseTimerHandlerRegister(const std::string& name, UbseTimerHandler handler, uint32_t interval)
 {
     if (g_globalStop.load(std::memory_order_acquire)) {
-        UBSE_LOG_ERROR << "Global stop flag is set, skipping register timer.";
+        UBSE_LOG_ERROR << "Handler=" << name << " cannot register timer after global stop.";
         return UBSE_ERROR;
     }
     if (interval < UBSE_REGISTER_MIN_INTERVAL_SECONDS || interval > UBSE_REGISTER_MAX_INTERVAL_SECONDS) {
@@ -172,30 +193,50 @@ uint32_t UbseTimerHandlerRegister(const std::string& name, UbseTimerHandler hand
         UBSE_LOG_ERROR << "Handler=" << name << " handler null";
         return UBSE_ERROR_NULLPTR;
     }
-    // 拆除互斥保护整个重启段, 与"handlers清空后的异步拆除"串行化:
-    // 1) 重启前join回收上一轮stopper(joinable线程直接覆盖赋值会触发std::terminate,
-    //    且避免新Start与旧Stop并发交叉);
-    // 2) 重启段先join已退出的旧check线程再重新赋值, 消除覆盖joinable线程的UB;
-    // 3) 注销方持handlers锁时不等待本互斥(try_lock), 此处阻塞获取不构成环
+    // Stop 会等待池线程退出，池线程注册时不能等待拆除互斥锁。
+    if (g_isTimerHandlerThread) {
+        std::unique_lock<std::shared_mutex> lock(g_handlersMtx);
+        if (!g_isTimerRunning.load(std::memory_order_acquire)) {
+            UBSE_LOG_ERROR << "Handler=" << name << " cannot restart a stopped timer framework from a handler.";
+            return UBSE_ERROR;
+        }
+        g_handlers[name] = std::make_pair(interval, handler);
+        UBSE_LOG_INFO << "Register handler=" << name;
+        return UBSE_OK;
+    }
+    std::lock_guard<std::mutex> teardownLock(g_frameworkTeardownMutex);
+    if (g_frameworkStopperThread.joinable()) {
+        g_frameworkStopperThread.join();
+    }
+    bool needStart = false;
     {
-        std::lock_guard<std::mutex> teardownLock(g_frameworkTeardownMutex);
         std::unique_lock<std::shared_mutex> lock(g_handlersMtx);
         g_handlers[name] = std::make_pair(interval, handler);
         UBSE_LOG_INFO << "Register handler=" << name;
-        if (!g_isTimerRunning.load(std::memory_order_relaxed)) {
+        if (!g_isTimerRunning.load(std::memory_order_acquire)) {
+            if (g_checkHandlerThread.joinable()) {
+                g_checkHandlerThread.join();
+            }
             {
                 std::lock_guard<std::mutex> cvLock(g_handlerExecCheckCvMutex);
                 g_isTimerRunning.store(true, std::memory_order_release);
             }
-            if (g_checkHandlerThread.joinable()) {
-                g_checkHandlerThread.join(); // 旧check线程已随running=false退出, 快速回收
-            }
-            // 启动独立的超时检查线程
             g_checkHandlerThread = std::thread(CheckHandlerExecTimeout);
-            g_ubseTimer.Start(UBSE_TIMER_INTERVAL_SECONDS * UBSE_SECOND_TO_MILLISECONDS, ExecTimerHandler,
-                              UBSE_TIMER_NAME);
-            UBSE_LOG_INFO << "Ubse timer started.";
+            needStart = true;
         }
+    }
+    if (needStart) {
+        g_ubseTimer.Start(UBSE_TIMER_INTERVAL_SECONDS * UBSE_SECOND_TO_MILLISECONDS, ExecTimerHandler, UBSE_TIMER_NAME);
+        UBSE_LOG_INFO << "Ubse timer started.";
+    }
+    // 注册期间最后一个 handler 被注销时，注销方无法取得拆除互斥锁，由此处完成拆除。
+    if (!g_isTimerRunning.load(std::memory_order_acquire) && g_checkHandlerThread.joinable()) {
+        g_checkHandlerThread.join();
+        {
+            std::unique_lock<std::shared_mutex> startLock(g_handlerExecStartMtx);
+            g_handlerExecStartRecord.clear();
+        }
+        StopUbseTimer();
     }
     return UBSE_OK;
 }
@@ -214,12 +255,10 @@ static void TriggerFrameworkTeardown()
     // 复核: 锁内判定teardown到取得互斥期间, 框架可能已被并发Register重启(running重新置true
     // 且handlers非空), 此时不得拆除, 否则会join到重启后的新一代check线程导致永久阻塞;
     // Register重启段全程持本互斥, 此处复核结果可靠
-    if (g_isTimerRunning.load(std::memory_order_acquire)) {
+    if (g_isTimerRunning.load(std::memory_order_acquire) || !g_checkHandlerThread.joinable()) {
         return;
     }
-    if (g_checkHandlerThread.joinable()) {
-        g_checkHandlerThread.join(); // 检查线程仅依赖cv唤醒退出, join快速返回
-    }
+    g_checkHandlerThread.join(); // 检查线程仅依赖cv唤醒退出, join快速返回
     {
         std::unique_lock<std::shared_mutex> startLock(g_handlerExecStartMtx);
         g_handlerExecStartRecord.clear();
@@ -227,11 +266,7 @@ static void TriggerFrameworkTeardown()
     if (g_frameworkStopperThread.joinable()) {
         g_frameworkStopperThread.join(); // 防御: 新一轮拆除前上一轮stopper必已被重启方回收
     }
-    g_frameworkStopperThread = std::thread([] {
-        UBSE_LOG_INFO << "Handlers empty, stopping ubse timer...";
-        g_ubseTimer.Stop();
-        UBSE_LOG_INFO << "Ubse timer stopped.";
-    });
+    g_frameworkStopperThread = std::thread(StopUbseTimer);
 }
 
 void UbseTimerHandlerUnregister(const std::string& name)

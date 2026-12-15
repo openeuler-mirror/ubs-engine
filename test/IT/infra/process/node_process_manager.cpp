@@ -113,6 +113,10 @@ std::vector<std::string> NodeProcessManager::BuildChildEnvironment() const
     // Per-node plugin dir (consumed by the preload stub's path redirection
     // for non-privileged runs; privileged runs use launcher bind-mounts).
     environment.emplace_back("UBSE_IT_PLUGIN_DIR=" + workDir_ + "/plugin");
+    // Per-node storage data dir (daemon's storage module hardcodes
+    // /var/lib/ubse/data and mkdir's it during Initialize; non-root local runs
+    // cannot create the real path, so redirect it into the workDir).
+    environment.emplace_back("UBSE_IT_STORAGE_DIR=" + workDir_ + "/storage");
     return environment;
 }
 
@@ -347,6 +351,7 @@ UbseResult NodeProcessManager::Start()
     std::filesystem::create_directories(workDir_ + "/log");
     std::filesystem::create_directories(workDir_ + "/hcom");
     std::filesystem::create_directories(workDir_ + "/plugin");
+    std::filesystem::create_directories(workDir_ + "/storage");
 
     // Copy plugin .so files into per-node plugin directory so the daemon can
     // discover and dlopen them via the bind-mounted /usr/lib64/ubse_plugin.

@@ -12,13 +12,14 @@
 
 #include "ubse_node_controller_agent.h"
 
-#include <unistd.h>
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
 
 #include "ubse_common_def.h"
+#include "ubse_conf.h"
+#include "ubse_context.h"
 #include "ubse_election.h"
 #include "ubse_election_module.h"
 #include "ubse_error.h"
@@ -32,13 +33,13 @@
 #include "ubse_timer.h"
 #include "adapter_plugins/mti/ubse_smbios.h"
 
-const uint32_t UBSE_NODE_COLLECT_RETRY_INTERVAL = 2;  // 节点侧采集失败重试周期，单位/s
-const uint32_t UBSE_NODE_REPORT_INTERVAL = 2;         // 节点侧主动向中心侧上报节点内存，拓扑周期；单位秒
-constexpr int UBSE_RPC_TIMEOUT_MS = 60000;            // 60秒超时
+constexpr uint32_t UBSE_NODE_COM_URMA_MAX_RETRY = 3;
+const uint32_t UBSE_NODE_COLLECT_RETRY_INTERVAL = 2; // 节点侧采集失败重试周期，单位/s
+const uint32_t UBSE_NODE_REPORT_INTERVAL = 2; // 节点侧主动向中心侧上报节点内存，拓扑周期；单位秒
+constexpr int UBSE_RPC_TIMEOUT_MS = 60000;    // 60秒超时
 
 const std::string UBSE_NODE_CABINET_REPORT_TIMER = "UbseCabinetReport";
 const std::string UBSE_NODE_GLOBAL_REPORT_TIMER = "UbseGlobalReport";
-
 
 UBSE_DEFINE_THIS_MODULE("ubse");
 namespace ubse::nodeController {
@@ -165,27 +166,36 @@ UbseResult UbseNodeControllerAgent::Initialize()
     return UBSE_OK;
 }
 
-void CollectBaseInfo(UbseNodeInfo& info)
+static bool IsCollectionStopped(const std::atomic<bool>* localStop)
 {
-    while (!g_globalStop.load()) {
+    return g_globalStop.load() || (localStop != nullptr && localStop->load());
+}
+
+void CollectBaseInfo(UbseNodeInfo& info, const std::atomic<bool>* localStop = nullptr)
+{
+    while (!IsCollectionStopped(localStop)) {
         auto ret = CollectNodeBaseInfo(info);
         if (ret == UBSE_OK) {
             return;
         }
         UBSE_LOG_ERROR << "collect node base info failed, " << FormatRetCode(ret);
-        sleep(UBSE_NODE_COLLECT_RETRY_INTERVAL);
+        if (WaitRetryOrStop(UBSE_NODE_COLLECT_RETRY_INTERVAL, localStop)) {
+            return;
+        }
     }
 }
 
-void CollectTopology(UbseNodeInfo& info)
+void CollectTopology(UbseNodeInfo& info, const std::atomic<bool>* localStop = nullptr)
 {
-    while (!g_globalStop.load()) {
+    while (!IsCollectionStopped(localStop)) {
         auto ret = CollectNodeTopology(info);
         if (ret == UBSE_OK) {
             return;
         }
         UBSE_LOG_ERROR << "collect node topology failed, " << FormatRetCode(ret);
-        sleep(UBSE_NODE_COLLECT_RETRY_INTERVAL);
+        if (WaitRetryOrStop(UBSE_NODE_COLLECT_RETRY_INTERVAL, localStop)) {
+            return;
+        }
     }
 }
 
@@ -231,7 +241,7 @@ UbseNodeInfo UbseNodeInfoCollect()
     return info;
 }
 
-static void FillCachedNodeState(UbseNodeInfo &info)
+static void FillCachedNodeState(UbseNodeInfo& info)
 {
     auto cachedInfo = UbseNodeController::GetInstance().GetNodeById(info.nodeId);
     if (cachedInfo.nodeId.empty()) {
@@ -316,17 +326,62 @@ UbseResult UbseNodeControllerAgent::UbseGlobalInfoReportTimerHandler()
     return UBSE_OK;
 }
 
+static void PrepareComUrmaInfo(const std::atomic<bool>& localStop)
+{
+    auto& collector = UbseNodeComUrmaCollector::GetInstance();
+    const bool isClos = UbseSmbios::GetInstance().IsClosType();
+    for (uint32_t attempt = 0; attempt < UBSE_NODE_COM_URMA_MAX_RETRY; ++attempt) {
+        auto ret = attempt == 0 ? UBSE_OK : collector.RefreshMtiComEid();
+        if (IsCollectionStopped(&localStop)) {
+            return;
+        }
+        if (ret == UBSE_OK) {
+            ret = isClos ? collector.FillComUrmaInfoClos() : collector.FillComUrmaInfo();
+        }
+        if (ret == UBSE_OK || IsCollectionStopped(&localStop)) {
+            return;
+        }
+        if (ret == UBSE_ERROR_MODULE_LOAD_FAILED || attempt + 1 == UBSE_NODE_COM_URMA_MAX_RETRY) {
+            UBSE_LOG_WARN << "Continuing startup without COM URMA information, " << FormatRetCode(ret);
+            return;
+        }
+        UBSE_LOG_WARN << "Failed to prepare COM URMA information, will retry, " << FormatRetCode(ret);
+        if (WaitRetryOrStop(UBSE_NODE_COLLECT_RETRY_INTERVAL, &localStop)) {
+            return;
+        }
+    }
+}
+
 void UbseNodeControllerAgent::StartExec()
 {
+    if (IsCollectionStopped(&stopRequested_)) {
+        return;
+    }
+    const bool needComUrma = ubse::nodeMgr::IsUrma() || ubse::config::UbseIsUrmaSupported();
+    if (needComUrma) {
+        PrepareComUrmaInfo(stopRequested_);
+        if (IsCollectionStopped(&stopRequested_)) {
+            return;
+        }
+    }
     UbseNodeInfo info{};
-    CollectBaseInfo(info);
-    CollectTopology(info);
+    CollectBaseInfo(info, &stopRequested_);
+    if (IsCollectionStopped(&stopRequested_)) {
+        return;
+    }
+    CollectTopology(info, &stopRequested_);
+    if (IsCollectionStopped(&stopRequested_)) {
+        return;
+    }
     UbseNodeController::GetInstance().SetCurrentNodeId(info.nodeId);
     // 将节点刷新至内存，mem ctl从obmm采集账本；海量账本场景下，采集时间较长；需要交由子线程处理
 
     UbseNodeController::GetInstance().UpdateNodeInfo(info.nodeId, info);
     // 更新 link id
     UbseNodeController::GetInstance().UpdateDevDirConnectInfo();
+    if (IsCollectionStopped(&stopRequested_)) {
+        return;
+    }
     // 将节点本地状态刷新至 ready，加入集群选主
     UbseNodeController::GetInstance().UpdateNodeInfoLocalState(UbseNodeLocalState::UBSE_NODE_READY);
     // 注册采集定时器并启动
@@ -351,15 +406,14 @@ void UbseNodeControllerAgent::StartExec()
 
 UbseResult UbseNodeControllerAgent::Start()
 {
+    stopRequested_.store(false);
     // 注册消息处理器
     auto ret = RegAgentMsgHandler();
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Register agent message handler failed, " << FormatRetCode(ret);
         return ret;
     }
-    taskExecutor_->Execute([this]() -> void {
-        StartExec();
-    });
+    taskExecutor_->Execute([this]() -> void { StartExec(); });
     return UBSE_OK;
 }
 
@@ -394,6 +448,7 @@ void UbseNodeControllerAgent::UnInitialize() {}
 
 void UbseNodeControllerAgent::Stop()
 {
+    RequestStopAndNotify(stopRequested_);
     UBSE_LOG_INFO << "ubse node agent start to stop executor.";
     if (taskExecutor_ != nullptr) {
         taskExecutor_->Stop();
@@ -677,23 +732,23 @@ void UbseNodeControllerAgent::PullNodeInfoFromMaster()
     std::mutex mtx;
     std::condition_variable cv;
 
-    auto ret = UbseRpcSend(endpoint, reqBuffer, nullptr,
-                           [this, &pullRet, &callbackCalled, &mtx, &cv](void* ctx, const UbseByteBuffer& respData,
-                                                                       uint32_t resCode) {
-                               if (resCode != UBSE_OK) {
-                                   UBSE_LOG_WARN << "pull node info from master failed, " << FormatRetCode(resCode);
-                                   pullRet = resCode;
-                               } else if (respData.data != nullptr && respData.len != 0) {
-                                   pullRet = ProcessNodeInfoSyncFull(respData.data, respData.len, true);
-                               } else {
-                                   pullRet = UBSE_ERROR_NULLPTR;
-                               }
-                               {
-                                   std::lock_guard<std::mutex> lock(mtx);
-                                   callbackCalled = true;
-                               }
-                               cv.notify_one();
-                           });
+    auto ret = UbseRpcSend(
+        endpoint, reqBuffer, nullptr,
+        [this, &pullRet, &callbackCalled, &mtx, &cv](void* ctx, const UbseByteBuffer& respData, uint32_t resCode) {
+            if (resCode != UBSE_OK) {
+                UBSE_LOG_WARN << "pull node info from master failed, " << FormatRetCode(resCode);
+                pullRet = resCode;
+            } else if (respData.data != nullptr && respData.len != 0) {
+                pullRet = ProcessNodeInfoSyncFull(respData.data, respData.len, true);
+            } else {
+                pullRet = UBSE_ERROR_NULLPTR;
+            }
+            {
+                std::lock_guard<std::mutex> lock(mtx);
+                callbackCalled = true;
+            }
+            cv.notify_one();
+        });
     if (ret != UBSE_OK) {
         UBSE_LOG_WARN << "send node info sync req failed, " << FormatRetCode(ret);
         return;
@@ -710,9 +765,9 @@ void UbseNodeControllerAgent::PullNodeInfoFromMaster()
 }
 
 // 安全的序列化辅助函数
-static UbseResult SafeSerializeUbseNode(const UbseNodeInfo &info, UbseByteBuffer &buffer)
+static UbseResult SafeSerializeUbseNode(const UbseNodeInfo& info, UbseByteBuffer& buffer)
 {
-    uint8_t *data = nullptr;
+    uint8_t* data = nullptr;
     size_t size = 0;
     auto ret = SerializeUbseNode(info, data, size);
     if (ret != UBSE_OK) {
@@ -722,15 +777,15 @@ static UbseResult SafeSerializeUbseNode(const UbseNodeInfo &info, UbseByteBuffer
         return ret;
     }
 
-    buffer = {data, size, [size](uint8_t *p) noexcept {
-        SafeDeleteArray(p, size);
-    }};
+    buffer = {data, size, [size](uint8_t* p) noexcept {
+                  SafeDeleteArray(p, size);
+              }};
     return UBSE_OK;
 }
 
-static UbseResult SafeSerializeUbseNodeList(const std::vector<UbseNodeInfo> &infos, UbseByteBuffer &buffer)
+static UbseResult SafeSerializeUbseNodeList(const std::vector<UbseNodeInfo>& infos, UbseByteBuffer& buffer)
 {
-    uint8_t *data = nullptr;
+    uint8_t* data = nullptr;
     size_t size = 0;
     auto ret = SerializeUbseNodeList(infos, data, size);
     if (ret != UBSE_OK) {
@@ -740,14 +795,14 @@ static UbseResult SafeSerializeUbseNodeList(const std::vector<UbseNodeInfo> &inf
         return ret;
     }
 
-    buffer = {data, size, [size](uint8_t *p) noexcept {
-        SafeDeleteArray(p, size);
-    }};
+    buffer = {data, size, [size](uint8_t* p) noexcept {
+                  SafeDeleteArray(p, size);
+              }};
     return UBSE_OK;
 }
 
-static UbseResult SendSingleNodeReportByOpCode(const std::string &nodeId, const UbseNodeInfo &info,
-                                               UbseNodeControllerOpCode opCode, const std::string &action)
+static UbseResult SendSingleNodeReportByOpCode(const std::string& nodeId, const UbseNodeInfo& info,
+                                               UbseNodeControllerOpCode opCode, const std::string& action)
 {
     const ubse::com::UbseComEndpoint endpoint{
         .moduleId = static_cast<uint16_t>(ubse::com::UbseModuleCode::NODE_CONTROLLER),
@@ -771,19 +826,19 @@ static UbseResult SendSingleNodeReportByOpCode(const std::string &nodeId, const 
     }
 
     ret = UbseRpcSend(endpoint, reqBuffer, nullptr,
-                      [syncData, nodeId, action](void *, const UbseByteBuffer &, uint32_t resCode) -> void {
-        if (resCode != UBSE_OK) {
-            UBSE_LOG_ERROR << action << " nodeId=" << nodeId << " failed, " << FormatRetCode(resCode);
-            syncData->reportRet = resCode;
-        }
-        {
-            std::lock_guard<std::mutex> lock(syncData->mtx);
-            syncData->callbackCalled = true;
-        }
-        syncData->cv.notify_one();
-    });
+                      [syncData, nodeId, action](void*, const UbseByteBuffer&, uint32_t resCode) -> void {
+                          if (resCode != UBSE_OK) {
+                              UBSE_LOG_ERROR << action << " nodeId=" << nodeId << " failed, " << FormatRetCode(resCode);
+                              syncData->reportRet = resCode;
+                          }
+                          {
+                              std::lock_guard<std::mutex> lock(syncData->mtx);
+                              syncData->callbackCalled = true;
+                          }
+                          syncData->cv.notify_one();
+                      });
 
-if (ret != UBSE_OK) {
+    if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "send " << action << " nodeId=" << nodeId << " failed, " << FormatRetCode(ret);
         return ret;
     }
@@ -798,8 +853,8 @@ if (ret != UBSE_OK) {
     return syncData->reportRet;
 }
 
-static UbseResult SendNodeListReportByOpCode(const std::string &nodeId, const std::vector<UbseNodeInfo> &infos,
-                                             UbseNodeControllerOpCode opCode, const std::string &action)
+static UbseResult SendNodeListReportByOpCode(const std::string& nodeId, const std::vector<UbseNodeInfo>& infos,
+                                             UbseNodeControllerOpCode opCode, const std::string& action)
 {
     const ubse::com::UbseComEndpoint endpoint{
         .moduleId = static_cast<uint16_t>(ubse::com::UbseModuleCode::NODE_CONTROLLER),
@@ -823,18 +878,18 @@ static UbseResult SendNodeListReportByOpCode(const std::string &nodeId, const st
     }
 
     ret = UbseRpcSend(endpoint, reqBuffer, nullptr,
-                      [syncData, nodeId, action](void *, const UbseByteBuffer &, uint32_t resCode) -> void {
-        if (resCode != UBSE_OK) {
-            UBSE_LOG_ERROR << action << " nodeId=" << nodeId << " failed, " << FormatRetCode(resCode);
-            syncData->reportRet = resCode;
-        }
+                      [syncData, nodeId, action](void*, const UbseByteBuffer&, uint32_t resCode) -> void {
+                          if (resCode != UBSE_OK) {
+                              UBSE_LOG_ERROR << action << " nodeId=" << nodeId << " failed, " << FormatRetCode(resCode);
+                              syncData->reportRet = resCode;
+                          }
 
-        {
-            std::lock_guard<std::mutex> lock(syncData->mtx);
-            syncData->callbackCalled = true;
-        }
-        syncData->cv.notify_one();
-    });
+                          {
+                              std::lock_guard<std::mutex> lock(syncData->mtx);
+                              syncData->callbackCalled = true;
+                          }
+                          syncData->cv.notify_one();
+                      });
 
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "send " << action << " nodeId=" << nodeId << " failed, " << FormatRetCode(ret);
@@ -969,7 +1024,7 @@ UbseResult LcneChangeReportNodeInfo(const std::string& nodeId, const UbseNodeInf
     return syncData->reportRet;
 }
 
-UbseResult UbseCabinetReportSingleNode(const std::string &nodeId, const UbseNodeInfo &info)
+UbseResult UbseCabinetReportSingleNode(const std::string& nodeId, const UbseNodeInfo& info)
 {
     return SendSingleNodeReportByOpCode(nodeId, info, UbseNodeControllerOpCode::NODE_CONTROLLER_SINGLE_NODE_REPORT,
                                         "cabinet single report");
@@ -981,28 +1036,28 @@ UbseResult UbseReportCasCadeNodeDown(const std::string& nodeId, const UbseNodeIn
                                         "cascade node down report");
 }
 
-UbseResult UbseCabinetReportFullInfo(const std::string &nodeId, const std::vector<UbseNodeInfo> &infos)
+UbseResult UbseCabinetReportFullInfo(const std::string& nodeId, const std::vector<UbseNodeInfo>& infos)
 {
     return SendNodeListReportByOpCode(nodeId, infos, UbseNodeControllerOpCode::NODE_CONTROLLER_CABINET_FULL_REPORT,
                                       "cabinet full report");
 }
 
-UbseResult UbseGlobalReportSingleNode(const std::string &nodeId, const UbseNodeInfo &info)
+UbseResult UbseGlobalReportSingleNode(const std::string& nodeId, const UbseNodeInfo& info)
 {
     return SendSingleNodeReportByOpCode(nodeId, info, UbseNodeControllerOpCode::NODE_CONTROLLER_SINGLE_NODE_REPORT,
                                         "global single report");
 }
 
-UbseResult UbseGlobalReportFullInfo(const std::string &nodeId, const std::vector<UbseNodeInfo> &infos)
+UbseResult UbseGlobalReportFullInfo(const std::string& nodeId, const std::vector<UbseNodeInfo>& infos)
 {
     return SendNodeListReportByOpCode(nodeId, infos, UbseNodeControllerOpCode::NODE_CONTROLLER_GLOBAL_FULL_REPORT,
                                       "global full report");
 }
 
 // 创建错误响应
-static UbseResult CreateErrorResponse(UbseResult errorCode, UbseByteBuffer &resp)
+static UbseResult CreateErrorResponse(UbseResult errorCode, UbseByteBuffer& resp)
 {
-    uint8_t *errorBuffer = new (std::nothrow) uint8_t[4];
+    uint8_t* errorBuffer = new (std::nothrow) uint8_t[4];
     if (errorBuffer != nullptr) {
         *reinterpret_cast<uint32_t*>(errorBuffer) =
             static_cast<uint32_t>(errorCode); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -1017,11 +1072,11 @@ static UbseResult CreateErrorResponse(UbseResult errorCode, UbseByteBuffer &resp
 }
 
 // Agent处理Master的采集请求
-UbseResult CollectNodeInfoHandler(const UbseByteBuffer &req, UbseByteBuffer &resp)
+UbseResult CollectNodeInfoHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
 {
     UbseNodeInfo info = UbseNodeController::GetInstance().GetCurNode();
 
-    uint8_t *buffer = nullptr;
+    uint8_t* buffer = nullptr;
     size_t size = 0;
     auto ret = SerializeUbseNode(info, buffer, size);
     if (ret != UBSE_OK) {
@@ -1217,7 +1272,7 @@ UbseResult UbseGetDirConnectInfoFromRemote(const std::string& nodeId,
     return getRet;
 }
 
-UbseResult UbseNodeControllerAgent::ReportSingleNodeToPrev(const UbseNodeInfo &info)
+UbseResult UbseNodeControllerAgent::ReportSingleNodeToPrev(const UbseNodeInfo& info)
 {
     std::string prevNodeId;
     auto ret = GetPrevReportNodeId(prevNodeId);
@@ -1263,7 +1318,7 @@ UbseResult UbseNodeControllerAgent::ReportCabinetFullInfo()
     }
 
     std::stringstream nodeList;
-    for (const auto &info : infos) {
+    for (const auto& info : infos) {
         nodeList << info.nodeId << "(group=" << info.groupId << ",state=" << static_cast<uint32_t>(info.clusterState)
                  << "), ";
     }
@@ -1275,7 +1330,7 @@ UbseResult UbseNodeControllerAgent::ReportCabinetFullInfo()
     return UbseCabinetReportFullInfo(globalMasterInfo.nodeId, infos);
 }
 
-UbseResult UbseNodeControllerAgent::ForwardSingleNodeToPrev(const UbseNodeInfo &info)
+UbseResult UbseNodeControllerAgent::ForwardSingleNodeToPrev(const UbseNodeInfo& info)
 {
     std::string prevNodeId;
     auto ret = GetPrevReportNodeId(prevNodeId);
@@ -1309,7 +1364,7 @@ UbseResult UbseNodeControllerAgent::ForwardCabinetFullToPrev()
     }
 
     std::stringstream nodeList;
-    for (const auto &info : infos) {
+    for (const auto& info : infos) {
         nodeList << info.nodeId << "(group=" << info.groupId << ",state=" << static_cast<uint32_t>(info.clusterState)
                  << "), ";
     }
@@ -1323,26 +1378,34 @@ UbseResult UbseNodeControllerAgent::ForwardCabinetFullToPrev()
 
 UbseResult SetUrmaUvs()
 {
-    std::vector<PhysicalLink> links;
+    auto& collector = UbseNodeComUrmaCollector::GetInstance();
+    const bool isClos = UbseSmbios::GetInstance().IsClosType();
+    if (isClos || !collector.HasComUrmaInfo()) {
+        auto ret = collector.RefreshMtiComEid();
+        if (ret != UBSE_OK) {
+            return ret;
+        }
+        ret = isClos ? collector.FillComUrmaInfoClos() : collector.FillComUrmaInfo();
+        if (ret != UBSE_OK) {
+            return ret;
+        }
+    }
 
-    if (!UbseSmbios::GetInstance().IsClosType()) {
+    std::vector<PhysicalLink> links;
+    if (!isClos) {
         std::map<std::string, PhysicalLink> connectInfo = UbseNodeController::GetInstance().UbseGetDirConnectInfo();
         if (connectInfo.empty()) {
             UBSE_LOG_WARN << "get cur node link size = 0";
         }
 
-        for (const auto &entry : connectInfo) {
+        for (const auto& entry : connectInfo) {
             links.push_back(entry.second);
         }
 
         UBSE_LOG_INFO << "get cur node topo success, update urma uvs";
     }
 
-    auto ret = UbseNodeComUrmaCollector::GetInstance().SetComUrma(links, false);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "set to urma uvs failed, " << FormatRetCode(ret);
-    }
-    return ret;
+    return collector.SetComUrma(links, false);
 }
 
 UbseResult PubNodeUrmaChange(std::string& nodeId, std::string action)

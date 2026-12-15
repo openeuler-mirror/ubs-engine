@@ -4,16 +4,39 @@
 
 #include "test_ubse_node_controller_agent.h"
 
+#include <future>
+#include <thread>
+
+#include "adapter_plugins/mti/ubse_mti_interface.h"
 #include "ubse_node_controller_agent.cpp"
 
 namespace ubse::node_controller::ut {
+namespace {
+std::promise<void>* g_agentFillEnteredPromise = nullptr;
+std::atomic<bool> g_agentFillSignaled{false};
+
+UbseResult MockFillComUrmaSignalAndFail(UbseNodeComUrmaCollector*)
+{
+    if (g_agentFillEnteredPromise != nullptr && !g_agentFillSignaled.exchange(true)) {
+        g_agentFillEnteredPromise->set_value();
+    }
+    return UBSE_ERROR;
+}
+} // namespace
+
 void TestUbseNodeControllerAgent::SetUp()
 {
+    g_globalStop.store(false);
+    g_agentFillEnteredPromise = nullptr;
+    g_agentFillSignaled.store(false);
     Test::SetUp();
 }
 
 void TestUbseNodeControllerAgent::TearDown()
 {
+    g_globalStop.store(false);
+    g_agentFillEnteredPromise = nullptr;
+    g_agentFillSignaled.store(false);
     Test::TearDown();
     GlobalMockObject::verify();
 }
@@ -178,6 +201,8 @@ TEST_F(TestUbseNodeControllerAgent, Start)
 TEST_F(TestUbseNodeControllerAgent, StartExec)
 {
     UbseNodeControllerAgent agent{};
+    MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfo).stubs().will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfoClos).stubs().will(returnValue(UBSE_OK));
     MOCKER(CollectBaseInfo).stubs().will(ignoreReturnValue());
     MOCKER(CollectTopology).stubs().will(ignoreReturnValue());
     MOCKER(&UbseNodeController::UpdateNodeInfo).stubs().will(returnValue(UBSE_OK));
@@ -403,5 +428,266 @@ TEST_F(TestUbseNodeControllerAgent, UbseGetDirConnectInfoFromRemote_RpcSendFail)
     auto ret = UbseGetDirConnectInfoFromRemote(nodeId, devDirConnectInfoRemote);
 
     EXPECT_EQ(ret, UBSE_ERROR);
+}
+
+namespace {
+void ExpectStartReady(bool urma)
+{
+    GlobalMockObject::verify();
+    MOCKER_CPP(ubse::nodeMgr::IsUrma).stubs().will(returnValue(urma));
+    MOCKER_CPP(ubse::config::UbseIsUrmaSupported).stubs().will(returnValue(false));
+    MOCKER(CollectBaseInfo).expects(once()).will(ignoreReturnValue());
+    MOCKER(CollectTopology).expects(once()).will(ignoreReturnValue());
+    MOCKER(&UbseNodeController::SetCurrentNodeId).stubs().will(ignoreReturnValue());
+    MOCKER(&UbseNodeController::UpdateNodeInfo).stubs().will(returnValue(UBSE_OK));
+    MOCKER(&UbseNodeController::UpdateDevDirConnectInfo).stubs().will(ignoreReturnValue());
+    MOCKER(&UbseNodeController::UpdateNodeInfoLocalState)
+        .expects(once())
+        .with(eq(UbseNodeLocalState::UBSE_NODE_READY))
+        .will(ignoreReturnValue());
+    MOCKER(UbseTimerHandlerRegister).stubs().will(returnValue(UBSE_OK));
+    MOCKER(UbseSubEvent).stubs().will(returnValue(UBSE_OK));
+}
+} // namespace
+
+TEST_F(TestUbseNodeControllerAgent, StartExec_SkipsComUrmaWhenDisabled)
+{
+    UbseNodeControllerAgent agent{};
+    ExpectStartReady(false);
+    MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfo).expects(never()).will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfoClos).expects(never()).will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseNodeComUrmaCollector::RefreshMtiComEid).expects(never()).will(returnValue(UBSE_OK));
+
+    EXPECT_NO_THROW(agent.StartExec());
+}
+
+TEST_F(TestUbseNodeControllerAgent, StartExec_BreaksImmediatelyOnModuleLoadFailed)
+{
+    UbseNodeControllerAgent agent{};
+    ExpectStartReady(true);
+    MOCKER_CPP(&UbseSmbios::IsClosType).stubs().will(returnValue(false));
+    MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfo)
+        .expects(once())
+        .will(returnValue(UBSE_ERROR_MODULE_LOAD_FAILED));
+    MOCKER_CPP(&UbseNodeComUrmaCollector::RefreshMtiComEid).expects(never()).will(returnValue(UBSE_OK));
+    MOCKER_CPP(ubse::context::WaitRetryOrStop).expects(never()).will(returnValue(false));
+
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_NO_THROW(agent.StartExec());
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+    EXPECT_LT(elapsed.count(), 500);
+}
+
+static void RunStartExecAndStop(bool clos, std::function<void(UbseNodeControllerAgent&)> stop)
+{
+    UbseNodeControllerAgent agent{};
+    std::promise<void> enteredPromise;
+    auto enteredFuture = enteredPromise.get_future();
+    g_agentFillEnteredPromise = &enteredPromise;
+    g_agentFillSignaled.store(false);
+
+    MOCKER_CPP(ubse::nodeMgr::IsUrma).stubs().will(returnValue(true));
+    MOCKER_CPP(ubse::config::UbseIsUrmaSupported).stubs().will(returnValue(false));
+    MOCKER_CPP(&UbseSmbios::IsClosType).stubs().will(returnValue(clos));
+    if (clos) {
+        MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfoClos).stubs().will(invoke(MockFillComUrmaSignalAndFail));
+    } else {
+        MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfo).stubs().will(invoke(MockFillComUrmaSignalAndFail));
+    }
+    MOCKER_CPP(&UbseNodeComUrmaCollector::RefreshMtiComEid).stubs().will(returnValue(UBSE_OK));
+    MOCKER(CollectBaseInfo).expects(never()).will(ignoreReturnValue());
+    MOCKER(CollectTopology).expects(never()).will(ignoreReturnValue());
+    MOCKER(&UbseNodeController::UpdateNodeInfoLocalState).expects(never()).will(ignoreReturnValue());
+    if (!clos) {
+        MOCKER(UbseTimerHandlerUnregister).stubs().will(ignoreReturnValue());
+        MOCKER(UbseUnSubEvent).stubs().will(returnValue(UBSE_OK));
+    }
+
+    std::thread worker([&agent]() { agent.StartExec(); });
+    struct AgentStopGuard {
+        UbseNodeControllerAgent& target;
+        std::thread& t;
+        std::function<void(UbseNodeControllerAgent&)>& notify;
+        ~AgentStopGuard()
+        {
+            if (t.joinable()) {
+                notify(target);
+                t.join();
+            }
+        }
+    } guard{agent, worker, stop};
+
+    ASSERT_EQ(enteredFuture.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+
+    const auto stopBegin = std::chrono::steady_clock::now();
+    stop(agent);
+    worker.join();
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - stopBegin);
+    EXPECT_LT(elapsed.count(), 500);
+}
+
+TEST_F(TestUbseNodeControllerAgent, StartExec_AgentStopWakesRetryPromptlyAndSkipsReady)
+{
+    RunStartExecAndStop(false, [](UbseNodeControllerAgent& agent) { agent.Stop(); });
+}
+
+TEST_F(TestUbseNodeControllerAgent, StartExec_GlobalStopWakesRetryPromptlyAndSkipsReady)
+{
+    RunStartExecAndStop(true, [](UbseNodeControllerAgent&) { RequestStopAndNotify(g_globalStop); });
+}
+
+TEST_F(TestUbseNodeControllerAgent, StartExec_PersistentComUrmaFailureRetriesBoundedAndReachesReady)
+{
+    UbseNodeControllerAgent agent{};
+    ExpectStartReady(true);
+    MOCKER_CPP(&UbseSmbios::IsClosType).stubs().will(returnValue(true));
+    MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfoClos).expects(exactly(3)).will(returnValue(UBSE_ERROR));
+    MOCKER_CPP(&UbseNodeComUrmaCollector::RefreshMtiComEid).expects(exactly(2)).will(returnValue(UBSE_OK));
+    MOCKER_CPP(ubse::context::WaitRetryOrStop).expects(exactly(2)).will(returnValue(false));
+
+    EXPECT_NO_THROW(agent.StartExec());
+}
+
+TEST_F(TestUbseNodeControllerAgent, StartExec_RefreshFailureRetriesBoundedAndReachesReady)
+{
+    {
+        SCOPED_TRACE("bounded refresh failure retries");
+        UbseNodeControllerAgent agent{};
+        ExpectStartReady(true);
+        MOCKER_CPP(&UbseSmbios::IsClosType).stubs().will(returnValue(true));
+        MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfoClos).expects(once()).will(returnValue(UBSE_ERROR));
+        MOCKER_CPP(&UbseNodeComUrmaCollector::RefreshMtiComEid).expects(exactly(2)).will(returnValue(UBSE_ERROR));
+        MOCKER_CPP(ubse::context::WaitRetryOrStop).expects(exactly(2)).will(returnValue(false));
+
+        EXPECT_NO_THROW(agent.StartExec());
+    }
+    {
+        SCOPED_TRACE("refresh module load failed exits retry loop immediately");
+        UbseNodeControllerAgent agent{};
+        ExpectStartReady(true);
+        MOCKER_CPP(&UbseSmbios::IsClosType).stubs().will(returnValue(true));
+        MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfoClos).expects(once()).will(returnValue(UBSE_ERROR));
+        MOCKER_CPP(&UbseNodeComUrmaCollector::RefreshMtiComEid)
+            .expects(once())
+            .will(returnValue(UBSE_ERROR_MODULE_LOAD_FAILED));
+        MOCKER_CPP(ubse::context::WaitRetryOrStop).expects(once()).will(returnValue(false));
+
+        EXPECT_NO_THROW(agent.StartExec());
+    }
+}
+
+static void ExpectUrmaRefresh(bool clos)
+{
+    MOCKER_CPP(&UbseNodeComUrmaCollector::RefreshMtiComEid).expects(once()).will(returnValue(UBSE_OK));
+    if (clos) {
+        MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfoClos).expects(once()).will(returnValue(UBSE_OK));
+    } else {
+        MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfo).expects(once()).will(returnValue(UBSE_OK));
+    }
+}
+
+TEST_F(TestUbseNodeControllerAgent, SetUrmaUvs_ClosRefreshesAndPreservesCacheOnFailure)
+{
+    // CLOS success path: RefreshMtiComEid -> FillComUrmaInfoClos -> SetComUrma
+    {
+        MOCKER_CPP(&UbseSmbios::IsClosType).stubs().will(returnValue(true));
+        ExpectUrmaRefresh(true);
+        MOCKER_CPP(&UbseNodeComUrmaCollector::SetComUrma).expects(once()).will(returnValue(UBSE_OK));
+        EXPECT_EQ(SetUrmaUvs(), UBSE_OK);
+        GlobalMockObject::verify();
+    }
+
+    // CLOS failure paths: preserve previous comUrmaInfos cache and skip SetComUrma
+    auto& collector = UbseNodeComUrmaCollector::GetInstance();
+    const auto savedInfos = collector.comUrmaInfos;
+    struct CacheRestoreGuard {
+        UbseNodeComUrmaCollector& target;
+        UbseNodeComUrmaCollector::ComUrmaInfoMap saved;
+        ~CacheRestoreGuard()
+        {
+            target.comUrmaInfos = saved;
+        }
+    } restoreGuard{collector, savedInfos};
+
+    collector.comUrmaInfos.clear();
+    collector.comUrmaInfos["1"].urmaDevEid = "cached_clos_eid";
+    collector.comUrmaInfos["1"].feList = {UbseUrmaUvsFe{"0", "e0", "p0", {{"port0", "peid0"}}}};
+
+    auto& mtiInterface = adapter_plugins::mti::UbseMtiInterface::GetInstance();
+    {
+        SCOPED_TRACE("clos fill failure");
+        MOCKER_CPP(&UbseSmbios::IsClosType).stubs().will(returnValue(true));
+        MOCKER_CPP_VIRTUAL(mtiInterface, &adapter_plugins::mti::UbseMtiInterface::RefreshMtiComEid)
+            .expects(once())
+            .will(returnValue(UBSE_OK));
+        MOCKER_CPP_VIRTUAL(mtiInterface, &adapter_plugins::mti::UbseMtiInterface::GetLocalNodeInfo)
+            .expects(once())
+            .will(returnValue(UBSE_ERROR));
+        MOCKER_CPP(&UbseNodeComUrmaCollector::SetComUrma).expects(never()).will(returnValue(UBSE_OK));
+
+        EXPECT_EQ(SetUrmaUvs(), UBSE_ERROR);
+        ASSERT_EQ(collector.comUrmaInfos.size(), 1U);
+        EXPECT_EQ(collector.comUrmaInfos["1"].urmaDevEid, "cached_clos_eid");
+        GlobalMockObject::verify();
+    }
+    {
+        SCOPED_TRACE("clos refresh failure");
+        MOCKER_CPP(&UbseSmbios::IsClosType).stubs().will(returnValue(true));
+        MOCKER_CPP_VIRTUAL(mtiInterface, &adapter_plugins::mti::UbseMtiInterface::RefreshMtiComEid)
+            .expects(once())
+            .will(returnValue(UBSE_ERROR_INVAL));
+        MOCKER_CPP_VIRTUAL(mtiInterface, &adapter_plugins::mti::UbseMtiInterface::GetLocalNodeInfo)
+            .expects(never())
+            .will(returnValue(UBSE_OK));
+        MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfoClos).expects(never()).will(returnValue(UBSE_OK));
+        MOCKER_CPP(&UbseNodeComUrmaCollector::SetComUrma).expects(never()).will(returnValue(UBSE_OK));
+
+        EXPECT_EQ(SetUrmaUvs(), UBSE_ERROR_INVAL);
+        ASSERT_EQ(collector.comUrmaInfos.size(), 1U);
+        EXPECT_EQ(collector.comUrmaInfos["1"].urmaDevEid, "cached_clos_eid");
+    }
+}
+
+TEST_F(TestUbseNodeControllerAgent, SetUrmaUvs_NonClosRefreshesOnlyWhenCacheEmpty)
+{
+    std::map<std::string, PhysicalLink> emptyLinks;
+
+    // Non-CLOS with empty cache: refreshes MTI EID and fills cache before SetComUrma
+    {
+        MOCKER_CPP(&UbseSmbios::IsClosType).stubs().will(returnValue(false));
+        MOCKER_CPP(&UbseNodeComUrmaCollector::HasComUrmaInfo).expects(once()).will(returnValue(false));
+        ExpectUrmaRefresh(false);
+        MOCKER_CPP(&UbseNodeController::UbseGetDirConnectInfo).expects(once()).will(returnValue(emptyLinks));
+        MOCKER_CPP(&UbseNodeComUrmaCollector::SetComUrma).expects(once()).will(returnValue(UBSE_OK));
+        EXPECT_EQ(SetUrmaUvs(), UBSE_OK);
+        GlobalMockObject::verify();
+    }
+
+    // Non-CLOS with populated cache: skips refresh and fill, proceeds directly to SetComUrma
+    {
+        MOCKER_CPP(&UbseSmbios::IsClosType).stubs().will(returnValue(false));
+        MOCKER_CPP(&UbseNodeComUrmaCollector::HasComUrmaInfo).expects(once()).will(returnValue(true));
+        MOCKER_CPP(&UbseNodeComUrmaCollector::RefreshMtiComEid).expects(never()).will(returnValue(UBSE_OK));
+        MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfo).expects(never()).will(returnValue(UBSE_OK));
+        MOCKER_CPP(&UbseNodeController::UbseGetDirConnectInfo).expects(once()).will(returnValue(emptyLinks));
+        MOCKER_CPP(&UbseNodeComUrmaCollector::SetComUrma).expects(once()).will(returnValue(UBSE_OK));
+        EXPECT_EQ(SetUrmaUvs(), UBSE_OK);
+    }
+}
+
+TEST_F(TestUbseNodeControllerAgent, SetUrmaUvs_NonClosRefreshFailureSkipsPush)
+{
+    std::map<std::string, PhysicalLink> emptyLinks;
+    MOCKER_CPP(&UbseSmbios::IsClosType).stubs().will(returnValue(false));
+    MOCKER_CPP(&UbseNodeComUrmaCollector::HasComUrmaInfo).expects(once()).will(returnValue(false));
+    MOCKER_CPP(&UbseNodeComUrmaCollector::RefreshMtiComEid).expects(once()).will(returnValue(UBSE_ERROR_IO));
+    MOCKER_CPP(&UbseNodeComUrmaCollector::FillComUrmaInfo).expects(never()).will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseNodeController::UbseGetDirConnectInfo).expects(never()).will(returnValue(emptyLinks));
+    MOCKER_CPP(&UbseNodeComUrmaCollector::SetComUrma).expects(never()).will(returnValue(UBSE_OK));
+
+    EXPECT_EQ(SetUrmaUvs(), UBSE_ERROR_IO);
 }
 } // namespace ubse::node_controller::ut

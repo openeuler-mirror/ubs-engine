@@ -327,6 +327,38 @@ std::string RedirectUbseCertPath(const char* path)
     return original;
 }
 
+// 存储数据目录重定向：daemon 的 storage 模块把 DB_STORE_DIR 硬编码为
+// /var/lib/ubse/data，并在 Initialize 中通过 mkdir 创建。CI 以 root 运行可直接
+// 创建真实路径；非特权本地运行无法创建（/var/lib 属 root）。这里用
+// UBSE_IT_STORAGE_DIR（由 node_process_manager 注入，= <workDir>/storage）
+// 重定向，避免 Initialize 失败导致整个 daemon 启动中断。
+// 内部先执行 cert 重定向，使 /var/lib/ubse/cert、/var/lib/ubse/lcne_cert
+// 保持各自的映射。
+constexpr const char* UBSE_DEFAULT_STORAGE_ROOT = "/var/lib/ubse";
+constexpr const char* UBSE_IT_STORAGE_DIR_ENV = "UBSE_IT_STORAGE_DIR";
+
+std::string RedirectUbseStoragePath(const char* path)
+{
+    if (path == nullptr) {
+        return "";
+    }
+    std::string original = RedirectUbseCertPath(path);
+    if (original != path) {
+        return original;
+    }
+    const char* storageDir = getenv(UBSE_IT_STORAGE_DIR_ENV);
+    if (storageDir == nullptr || storageDir[0] == '\0') {
+        return original;
+    }
+    if (original == UBSE_DEFAULT_STORAGE_ROOT) {
+        return storageDir;
+    }
+    if (original.rfind(std::string(UBSE_DEFAULT_STORAGE_ROOT) + "/", 0) == 0) {
+        return storageDir + original.substr(strlen(UBSE_DEFAULT_STORAGE_ROOT));
+    }
+    return original;
+}
+
 // 插件目录重定向：daemon 按生产路径 /usr/lib64/ubse_plugin 扫描并 dlopen
 // 控制器插件（UbsePluginLoader::DiscoverAndLoad）。特权环境下 node_launcher
 // 通过 bind mount 把 workdir/plugin 映射到该路径；受限容器（无 CAP_SYS_ADMIN，
@@ -418,6 +450,15 @@ std::string RedirectSysfsPath(const char* path)
     }
     return original;
 }
+
+bool NeedsOpenMode(int flags)
+{
+#ifdef O_TMPFILE
+    return (flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE;
+#else
+    return (flags & O_CREAT) != 0;
+#endif
+}
 } // namespace
 
 // ============================================================
@@ -468,6 +509,7 @@ extern "C" DIR* opendir(const char* name)
     }
     std::string redirected = RedirectSysfsPath(name);
     redirected = RedirectUbseConfPath(redirected.c_str());
+    redirected = RedirectUbseStoragePath(redirected.c_str());
     redirected = RedirectUbseLogPath(redirected.c_str());
     redirected = RedirectUbsePluginPath(redirected.c_str());
     return real_opendir(redirected.c_str());
@@ -493,7 +535,7 @@ extern "C" int lstat(const char* path, struct stat* buf)
     }
     std::string redirected = RedirectSysfsPath(path);
     redirected = RedirectUbseConfPath(redirected.c_str());
-    redirected = RedirectUbseCertPath(redirected.c_str());
+    redirected = RedirectUbseStoragePath(redirected.c_str());
     redirected = RedirectUbseLogPath(redirected.c_str());
     redirected = RedirectUbsePluginPath(redirected.c_str());
     redirected = RedirectUbseRuntimePath(redirected.c_str());
@@ -509,7 +551,7 @@ extern "C" FILE* fopen64(const char* path, const char* mode)
     }
     std::string redirected = RedirectSysfsPath(path);
     redirected = RedirectUbseConfPath(redirected.c_str());
-    redirected = RedirectUbseCertPath(redirected.c_str());
+    redirected = RedirectUbseStoragePath(redirected.c_str());
     redirected = RedirectUbseLogPath(redirected.c_str());
     redirected = RedirectUbsePluginPath(redirected.c_str());
     return real_fopen64(redirected.c_str(), mode);
@@ -526,10 +568,17 @@ extern "C" FILE* fopen(const char* path, const char* mode) __attribute__((alias(
 // needed because libstdc++'s fs::directory_iterator enumerates via
 // open/openat + fdopendir (not opendir): without it the daemon's
 // UbsePluginLoader cannot see the redirected plugin directory.
+static std::string RedirectOpenPath(const char* pathname)
+{
+    std::string redirected = RedirectUbseStoragePath(pathname);
+    redirected = RedirectUbsePluginPath(redirected.c_str());
+    return redirected;
+}
+
 extern "C" int open(const char* pathname, int flags, ...)
 {
     mode_t mode = 0;
-    if ((flags & O_CREAT) != 0) {
+    if (NeedsOpenMode(flags)) {
         va_list ap;
         va_start(ap, flags);
         mode = static_cast<mode_t>(va_arg(ap, int));
@@ -540,8 +589,7 @@ extern "C" int open(const char* pathname, int flags, ...)
         errno = ENOSYS;
         return -1;
     }
-    std::string redirected = RedirectUbseCertPath(pathname);
-    redirected = RedirectUbsePluginPath(redirected.c_str());
+    std::string redirected = RedirectOpenPath(pathname);
     return real_open(redirected.c_str(), flags, mode);
 }
 
@@ -550,7 +598,7 @@ extern "C" int open64(const char* pathname, int flags, ...) __attribute__((alias
 extern "C" int openat(int dirfd, const char* pathname, int flags, ...)
 {
     mode_t mode = 0;
-    if ((flags & O_CREAT) != 0) {
+    if (NeedsOpenMode(flags)) {
         va_list ap;
         va_start(ap, flags);
         mode = static_cast<mode_t>(va_arg(ap, int));
@@ -561,12 +609,49 @@ extern "C" int openat(int dirfd, const char* pathname, int flags, ...)
         errno = ENOSYS;
         return -1;
     }
-    std::string redirected = RedirectUbseCertPath(pathname);
-    redirected = RedirectUbsePluginPath(redirected.c_str());
+    std::string redirected = RedirectOpenPath(pathname);
     return real_openat(dirfd, redirected.c_str(), flags, mode);
 }
 
 extern "C" int openat64(int dirfd, const char* pathname, int flags, ...) __attribute__((alias("openat")));
+
+// libstdc++ (GCC 12+, _FORTIFY_SOURCE) 的 std::filesystem::directory_iterator
+// 通过 __openat_2/__open_2 (glibc fortify 变体) 打开目录，绕过 open/openat
+// 包装。不拦截会导致非特权本地运行（无 bind mount）扫描插件目录时抛
+// "directory iterator cannot open directory"，daemon 直接 terminate。
+extern "C" int __openat_2(int dirfd, const char* pathname, int flags)
+{
+    if (NeedsOpenMode(flags)) {
+        errno = EINVAL;
+        return -1;
+    }
+    init_real_conf_funcs();
+    if (real_openat == nullptr) {
+        errno = ENOSYS;
+        return -1;
+    }
+    std::string redirected = RedirectOpenPath(pathname);
+    return real_openat(dirfd, redirected.c_str(), flags);
+}
+
+extern "C" int __openat64_2(int dirfd, const char* pathname, int flags) __attribute__((alias("__openat_2")));
+
+extern "C" int __open_2(const char* pathname, int flags)
+{
+    if (NeedsOpenMode(flags)) {
+        errno = EINVAL;
+        return -1;
+    }
+    init_real_conf_funcs();
+    if (real_open == nullptr) {
+        errno = ENOSYS;
+        return -1;
+    }
+    std::string redirected = RedirectOpenPath(pathname);
+    return real_open(redirected.c_str(), flags);
+}
+
+extern "C" int __open64_2(const char* pathname, int flags) __attribute__((alias("__open_2")));
 
 extern "C" int stat(const char* path, struct stat* buf)
 {
@@ -588,7 +673,7 @@ extern "C" int stat(const char* path, struct stat* buf)
     }
     std::string redirected = RedirectSysfsPath(path);
     redirected = RedirectUbseConfPath(redirected.c_str());
-    redirected = RedirectUbseCertPath(redirected.c_str());
+    redirected = RedirectUbseStoragePath(redirected.c_str());
     redirected = RedirectUbseLogPath(redirected.c_str());
     redirected = RedirectUbsePluginPath(redirected.c_str());
     redirected = RedirectUbseRuntimePath(redirected.c_str());
@@ -614,7 +699,7 @@ extern "C" int statx(int dirfd, const char* pathname, int flags, unsigned int ma
     }
     std::string redirected = RedirectSysfsPath(pathname);
     redirected = RedirectUbseConfPath(redirected.c_str());
-    redirected = RedirectUbseCertPath(redirected.c_str());
+    redirected = RedirectUbseStoragePath(redirected.c_str());
     redirected = RedirectUbseRuntimePath(redirected.c_str());
     redirected = RedirectUbsePluginPath(redirected.c_str());
     return real_statx(dirfd, redirected.c_str(), flags, mask, statxbuf);
@@ -722,8 +807,8 @@ extern "C" char* realpath(const char* path, char* resolvedPath)
     // 证书路径做 realpath 校验；无挂载环境下 /var/lib/ubse/cert 不存在，必须
     // 与 open/stat/access 一致地重定向到 UBSE_IT_CERT_DIR，否则 hcom 判定
     // “Failed to get valid CA cert path via callback” 导致 TLS 连接失败。
-    std::string certRedirected = RedirectUbseCertPath(logRedirected.c_str());
-    std::string pluginRedirected = RedirectUbsePluginPath(certRedirected.c_str());
+    std::string storageRedirected = RedirectUbseStoragePath(logRedirected.c_str());
+    std::string pluginRedirected = RedirectUbsePluginPath(storageRedirected.c_str());
     std::string finalRedirected = RedirectUbseRuntimePath(pluginRedirected.c_str());
     return real_realpath(finalRedirected.c_str(), resolvedPath);
 }
@@ -736,7 +821,8 @@ extern "C" int mkdir(const char* pathname, mode_t mode)
         return -1;
     }
 
-    std::string redirected = RedirectUbseRuntimePath(pathname);
+    std::string redirected = RedirectUbseStoragePath(pathname);
+    redirected = RedirectUbseRuntimePath(redirected.c_str());
     return real_mkdir(redirected.c_str(), mode);
 }
 
@@ -753,7 +839,8 @@ extern "C" int chmod(const char* pathname, mode_t mode)
         return -1;
     }
 
-    std::string redirected = RedirectUbseRuntimePath(pathname);
+    std::string redirected = RedirectUbseStoragePath(pathname);
+    redirected = RedirectUbseRuntimePath(redirected.c_str());
     return real_chmod(redirected.c_str(), mode);
 }
 
@@ -770,7 +857,8 @@ extern "C" int chown(const char* pathname, uid_t owner, gid_t group)
         return -1;
     }
 
-    std::string redirected = RedirectUbseRuntimePath(pathname);
+    std::string redirected = RedirectUbseStoragePath(pathname);
+    redirected = RedirectUbseRuntimePath(redirected.c_str());
     return real_chown(redirected.c_str(), owner, group);
 }
 
@@ -782,7 +870,8 @@ extern "C" int unlink(const char* pathname)
         return -1;
     }
 
-    std::string redirected = RedirectUbseRuntimePath(pathname);
+    std::string redirected = RedirectUbseStoragePath(pathname);
+    redirected = RedirectUbseRuntimePath(redirected.c_str());
     return real_unlink(redirected.c_str());
 }
 
@@ -803,8 +892,8 @@ extern "C" int access(const char* pathname, int mode)
     std::string sysfsRedirected = RedirectSysfsPath(pathname);
     std::string confRedirected = RedirectUbseConfPath(sysfsRedirected.c_str());
     std::string logRedirected = RedirectUbseLogPath(confRedirected.c_str());
-    std::string certRedirected = RedirectUbseCertPath(logRedirected.c_str());
-    std::string pluginRedirected = RedirectUbsePluginPath(certRedirected.c_str());
+    std::string storageRedirected = RedirectUbseStoragePath(logRedirected.c_str());
+    std::string pluginRedirected = RedirectUbsePluginPath(storageRedirected.c_str());
     std::string finalRedirected = RedirectUbseRuntimePath(pluginRedirected.c_str());
     return real_access(finalRedirected.c_str(), mode);
 }
