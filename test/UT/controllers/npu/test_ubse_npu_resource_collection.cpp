@@ -2964,4 +2964,157 @@ TEST_F(TestUbseNpuResourceCollection, SplitLinesOnlyWhitespaceTest)
     EXPECT_TRUE(lines.empty());
 }
 
+// === RefreshPfeEid：按guid反查eid实时刷新 ===
+
+TEST_F(TestUbseNpuResourceCollection, RefreshPfeEidUpdatesMatchingDevicesTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    const std::string nicPfeGuid = "0123456789abcdef0123456789abcdef";
+    const std::string idevPfeGuid = "fedcba9876543210fedcba9876543210";
+
+    CollectDeviceLoc nicPfeLoc;
+    nicPfeLoc.slotId = 1;
+    nicPfeLoc.chipId = 2;
+    nicPfeLoc.pfeId = 3;
+    nicPfeLoc.guid = nicPfeGuid;
+    auto nicPfe = std::make_shared<CollectionDeviceNicPfe>(nicPfeLoc);
+    std::shared_ptr<CollectionDevice> nicPfeBase = CollectionDevice::CollectionToBase(nicPfe);
+    EXPECT_EQ(rc.SetDevice(nicPfeBase), UBSE_OK);
+
+    CollectDeviceLoc idevPfeLoc;
+    idevPfeLoc.chipId = 10;
+    idevPfeLoc.dieId = 11;
+    idevPfeLoc.pfeId = 12;
+    idevPfeLoc.guid = idevPfeGuid;
+    auto idevPfe = std::make_shared<CollectionDeviceIdevPfe>(idevPfeLoc);
+    std::shared_ptr<CollectionDevice> idevPfeBase = CollectionDevice::CollectionToBase(idevPfe);
+    EXPECT_EQ(rc.SetDevice(idevPfeBase), UBSE_OK);
+
+    mti::UbseMtiGuidEidArray nicPfeGuidArr{};
+    mti::UbseMtiGuidEidArray idevPfeGuidArr{};
+    mti::UbseMtiGuidEidArray nicPfeEid{};
+    mti::UbseMtiGuidEidArray idevPfeEid{};
+    nicPfeEid.fill(0xAB);
+    idevPfeEid.fill(0xCD);
+    ASSERT_TRUE(mti::GuidStrToArray(nicPfeGuid, nicPfeGuidArr));
+    ASSERT_TRUE(mti::GuidStrToArray(idevPfeGuid, idevPfeGuidArr));
+    std::map<mti::UbseMtiGuidEidArray, mti::UbseMtiGuidEidArray> guidToEid;
+    guidToEid[nicPfeGuidArr] = nicPfeEid;
+    guidToEid[idevPfeGuidArr] = idevPfeEid;
+
+    const auto buildGuidToEidMap = &mti::BuildGuidToEidMap;
+    MOCKER_CPP(buildGuidToEidMap).stubs().will(returnValue(guidToEid));
+
+    rc.RefreshPfeEid();
+    auto updatedNicPfe = rc.GetDeviceByDevId(nicPfe->GetIdStr(), CollectionDeviceType::NIC_PFE);
+    ASSERT_NE(updatedNicPfe, nullptr);
+    EXPECT_EQ(updatedNicPfe->GetEid(), nicPfeEid);
+    auto updatedIdevPfe = rc.GetDeviceByDevId(idevPfe->GetIdStr(), CollectionDeviceType::P_IDEV);
+    ASSERT_NE(updatedIdevPfe, nullptr);
+    EXPECT_EQ(updatedIdevPfe->GetEid(), idevPfeEid);
+    rc.ClearAllDevices();
+}
+
+TEST_F(TestUbseNpuResourceCollection, RefreshPfeEidSkipsZeroEidInMapTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    const std::string nicPfeGuid = "0123456789abcdef0123456789abcdef";
+    mti::UbseMtiGuidEidArray initialEid{};
+    initialEid.fill(0x11);
+
+    CollectDeviceLoc nicPfeLoc;
+    nicPfeLoc.slotId = 1;
+    nicPfeLoc.chipId = 2;
+    nicPfeLoc.pfeId = 3;
+    nicPfeLoc.guid = nicPfeGuid;
+    nicPfeLoc.eid = initialEid;
+    auto nicPfe = std::make_shared<CollectionDeviceNicPfe>(nicPfeLoc);
+    std::shared_ptr<CollectionDevice> nicPfeBase = CollectionDevice::CollectionToBase(nicPfe);
+    EXPECT_EQ(rc.SetDevice(nicPfeBase), UBSE_OK);
+
+    // 映射中eid为全0，RefreshPfeEid应跳过该条目，设备eid保持原值
+    mti::UbseMtiGuidEidArray guidArr{};
+    ASSERT_TRUE(mti::GuidStrToArray(nicPfeGuid, guidArr));
+    std::map<mti::UbseMtiGuidEidArray, mti::UbseMtiGuidEidArray> guidToEid;
+    guidToEid[guidArr] = mti::UbseMtiGuidEidArray{};
+
+    const auto buildGuidToEidMap = &mti::BuildGuidToEidMap;
+    MOCKER_CPP(buildGuidToEidMap).stubs().will(returnValue(guidToEid));
+
+    rc.RefreshPfeEid();
+    EXPECT_EQ(nicPfe->GetEid(), initialEid);
+    rc.ClearAllDevices();
+}
+
+TEST_F(TestUbseNpuResourceCollection, RefreshPfeEidKeepsEidWhenGuidNotFoundTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    const std::string nicPfeGuid = "0123456789abcdef0123456789abcdef";
+    mti::UbseMtiGuidEidArray initialEid{};
+    initialEid.fill(0x11);
+
+    CollectDeviceLoc nicPfeLoc;
+    nicPfeLoc.slotId = 1;
+    nicPfeLoc.chipId = 2;
+    nicPfeLoc.pfeId = 3;
+    nicPfeLoc.guid = nicPfeGuid;
+    nicPfeLoc.eid = initialEid;
+    auto nicPfe = std::make_shared<CollectionDeviceNicPfe>(nicPfeLoc);
+    std::shared_ptr<CollectionDevice> nicPfeBase = CollectionDevice::CollectionToBase(nicPfe);
+    EXPECT_EQ(rc.SetDevice(nicPfeBase), UBSE_OK);
+
+    // 映射中不含该设备guid，eid应保持不变
+    mti::UbseMtiGuidEidArray otherGuidArr{};
+    ASSERT_TRUE(mti::GuidStrToArray("fedcba9876543210fedcba9876543210", otherGuidArr));
+    mti::UbseMtiGuidEidArray otherEid{};
+    otherEid.fill(0xCD);
+    std::map<mti::UbseMtiGuidEidArray, mti::UbseMtiGuidEidArray> guidToEid;
+    guidToEid[otherGuidArr] = otherEid;
+
+    const auto buildGuidToEidMap = &mti::BuildGuidToEidMap;
+    MOCKER_CPP(buildGuidToEidMap).stubs().will(returnValue(guidToEid));
+
+    rc.RefreshPfeEid();
+    EXPECT_EQ(nicPfe->GetEid(), initialEid);
+    rc.ClearAllDevices();
+}
+
+TEST_F(TestUbseNpuResourceCollection, RefreshPfeEidSkipsOtherDeviceTypesTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    const std::string nicVfeGuid = "0123456789abcdef0123456789abcdef";
+    mti::UbseMtiGuidEidArray initialEid{};
+    initialEid.fill(0x11);
+
+    CollectDeviceLoc nicVfeLoc;
+    nicVfeLoc.slotId = 1;
+    nicVfeLoc.chipId = 2;
+    nicVfeLoc.pfeId = 3;
+    nicVfeLoc.vfeId = 4;
+    nicVfeLoc.guid = nicVfeGuid;
+    nicVfeLoc.eid = initialEid;
+    auto nicVfe = std::make_shared<CollectionDeviceNicVfe>(nicVfeLoc);
+    std::shared_ptr<CollectionDevice> nicVfeBase = CollectionDevice::CollectionToBase(nicVfe);
+    EXPECT_EQ(rc.SetDevice(nicVfeBase), UBSE_OK);
+
+    // NIC_VFE不在刷新范围内（仅P_IDEV与NIC_PFE），即使guid命中也不更新
+    mti::UbseMtiGuidEidArray guidArr{};
+    ASSERT_TRUE(mti::GuidStrToArray(nicVfeGuid, guidArr));
+    mti::UbseMtiGuidEidArray newEid{};
+    newEid.fill(0xAB);
+    std::map<mti::UbseMtiGuidEidArray, mti::UbseMtiGuidEidArray> guidToEid;
+    guidToEid[guidArr] = newEid;
+
+    const auto buildGuidToEidMap = &mti::BuildGuidToEidMap;
+    MOCKER_CPP(buildGuidToEidMap).stubs().will(returnValue(guidToEid));
+
+    rc.RefreshPfeEid();
+    EXPECT_EQ(nicVfe->GetEid(), initialEid);
+    rc.ClearAllDevices();
+}
+
 } // namespace ubse::npu::controller::ut

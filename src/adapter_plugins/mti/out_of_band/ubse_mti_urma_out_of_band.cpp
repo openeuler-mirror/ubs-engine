@@ -31,38 +31,6 @@ using namespace ubse::log;
 UBSE_DEFINE_THIS_MODULE("ubse");
 
 namespace {
-// 遍历/sys/bus/ub/devices/下的eid目录，读取guid文件内容，建立guid到eid的映射
-std::map<UbseMtiGuid, UbseMtiEid> BuildGuidToEidMap()
-{
-    std::map<UbseMtiGuid, UbseMtiEid> guidToEidMap;
-    const std::regex eidDirPattern("^[0-9a-fA-F]{5}$");
-    const auto devDirs = utils::UbseFileUtil::ListFiles(UB_DEVICES_PATH, eidDirPattern);
-    for (const auto& dev : devDirs) {
-        const auto filePath = UB_DEVICES_PATH + dev + "/guid";
-        std::string fileContent{};
-        if (utils::UbseOsUtil::ReadFileContent(filePath, fileContent) != UBSE_OK) {
-            UBSE_LOG_WARN << "Failed to read guid file, dev :" << dev;
-            continue;
-        }
-        const auto nativeGuid = utils::Trim(fileContent);
-        std::string guidStr;
-        std::copy_if(nativeGuid.begin(), nativeGuid.end(), std::back_inserter(guidStr),
-                     [](char c) { return c != '-'; });
-        UbseMtiGuid guid;
-        if (!GuidStrToArray(guidStr, guid)) {
-            UBSE_LOG_WARN << "Invalid guid format, dev :" << dev << ", guid :" << nativeGuid;
-            continue;
-        }
-        UbseMtiEid eid;
-        if (!EidStrToArray(dev, eid)) {
-            UBSE_LOG_WARN << "Invalid eid format, dev :" << dev;
-            continue;
-        }
-        guidToEidMap[guid] = eid;
-    }
-    return guidToEidMap;
-}
-
 // 根据feList中pfe的guid反查eid并填充。部分pfe idevice挂在Static_Server类型bus instance下，
 // GetBusInstanceSubDevices无法覆盖此类设备，需从/sys/bus/ub/devices/<eid>/guid文件反查
 void FillPfeEidByGuid(std::vector<UbseMtiIdevPfe>& feList)
