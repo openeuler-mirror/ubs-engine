@@ -90,6 +90,7 @@ enum class RecordType : uint8_t
 
 void InitializeAuditFunctions();
 void AuditDestroy();
+
 class AuditLoggerEntry {
 public:
     AuditLoggerEntry() = default;

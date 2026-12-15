@@ -1,4 +1,4 @@
-add_library(ubse_ipc_client STATIC ubse_ipc_socket.cpp client/ubse_uds_client.cpp client/ubse_vsock_client.cpp client/ubse_ipc_client.cpp client/ubse_sdk_audit_queue.cpp ubse_sync_req.cpp ubse_ipc_utils.cpp ubse_ipc_log.cpp ubse_ipc_common.cpp)
+add_library(ubse_ipc_client STATIC ubse_ipc_socket.cpp client/ubse_uds_client.cpp client/ubse_vsock_client.cpp client/ubse_ipc_client.cpp ubse_sync_req.cpp ubse_ipc_utils.cpp ubse_ipc_log.cpp ubse_ipc_common.cpp)
 target_include_directories(ubse_ipc_client
         PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/client
         PUBLIC ${CMAKE_CURRENT_LIST_DIR}/include)

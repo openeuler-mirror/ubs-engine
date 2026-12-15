@@ -180,6 +180,8 @@ func sendRequest(conn net.Conn, moduleCode, opCode uint16, request []byte) error
 	binary.LittleEndian.PutUint16(message[1:], moduleCode)
 	binary.LittleEndian.PutUint16(message[3:], opCode)
 	binary.LittleEndian.PutUint32(message[5:], uint32(len(request)))
+	// clientRequestId固定为0: 缓冲区来自对象池, 不显式清零会携带上一次调用的残留数据
+	binary.LittleEndian.PutUint64(message[9:], 0)
 
 	// Copy request body
 	if len(request) > 0 {
