@@ -299,7 +299,10 @@ macro(add_it module)
 endmacro()
 
 macro(add_it_scene scene)
-    cmake_parse_arguments(SCENE "" "" "LINK_LIBS" ${ARGN})
+    cmake_parse_arguments(SCENE "" "NODES" "LINK_LIBS" ${ARGN})
+    if(NOT SCENE_NODES MATCHES "^[0-9]+$")
+        message(FATAL_ERROR "add_it_scene(${scene}) requires NODES <count> (got '${SCENE_NODES}')")
+    endif()
 
     set(IT_BINARY ${CMAKE_PROJECT_NAME}_${scene}_it)
     set(IT_LABEL it_scene_${scene})
@@ -369,6 +372,7 @@ macro(add_it_scene scene)
 
     set_property(GLOBAL APPEND PROPERTY UBSE_IT_SCENE_TARGETS ${scene}_it)
     set_property(GLOBAL APPEND PROPERTY UBSE_IT_SCENE_BINARIES ${IT_BINARY})
+    set_property(GLOBAL APPEND PROPERTY UBSE_IT_SCENE_METADATA "${IT_BINARY} ${SCENE_NODES}")
 
     # Register the entire scene binary as one ctest entry (not per TEST_F).
     # gtest_discover_tests would spawn a separate process per TEST_F, causing

@@ -15,14 +15,16 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
-#include <cstdlib>
-#include <mutex>
+
+#include "it_shm_scope.h"
 
 namespace ubse::it::infra {
 
@@ -149,7 +151,7 @@ inline ComStubControl* GetComStubControl()
         if (nodeId == nullptr || nodeId[0] == '\0') {
             return;
         }
-        std::string name = "/com_stub_" + std::string(nodeId);
+        std::string name = "/com_stub_" + ShmScopePrefix() + nodeId;
         int fd = shm_open(name.c_str(), O_RDWR, 0600);
         if (fd < 0) {
             return;
