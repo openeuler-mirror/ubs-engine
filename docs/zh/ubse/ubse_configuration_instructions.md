@@ -240,7 +240,7 @@ roleA = objectA,objectB
 |6|[auth.role.default]|default_k8s|k8s场景角色|默认值：mem.numa，topo|所有节点| 通算虚拟化场景           |
 |7|[auth.shm.migrate]|allowedUsers|允许操作其他用户共享内存迁移任务的用户名单；受理、查询、取消共用|默认不配置；逗号分隔，忽略两端空白，大小写敏感，不支持通配符，禁止空值|所有master候选节点|共享内存故障迁移场景|
 
-详细权限约束及重启生效要求参见[共享内存迁移用户配置](../design/UBSE角色访问控制设计.md#34-共享内存迁移用户配置)。
+详细权限约束及重启生效要求参见[共享内存迁移用户配置](../../ubse/design/UBSE角色访问控制设计.md#34-共享内存迁移用户配置)。
 
 **VSOCK CID用户映射配置说明**
 

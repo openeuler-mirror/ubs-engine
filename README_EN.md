@@ -71,7 +71,7 @@ For more information, see the README.md file in each directory.
 
 ## 3. Architecture
 
-For details about the UBSE architecture, see [Architecture](./docs/design/architecture.md).
+For details about the UBSE architecture, see [Architecture](./docs/ubse/design/architecture.md).
 
 ## 4. Function
 
@@ -121,7 +121,7 @@ bash build.sh -T RelWithDebInfo
 bash build.sh -T MinSizeRel
 ```
 
-For details, see [Build Guide](./docs/build_install/en/build_guide.md).
+For details, see [Build Guide](./docs/ubse/build_install/en/build_guide.md).
 
 ### 6.3. Project Packaging
 
@@ -154,7 +154,7 @@ bash build.sh package
 
     <p style="text-align: left; margin-top: 0px; font-family: SimSun; font-size: 16px;">By default, the project build does not include test code, facilitating package building. It is recommended that developers manually enable the BUILD_TESTS option during development.</p>
 
-    ![image-20251013163754583](docs/images/image-20251013163754583.png)
+    ![image-20251013163754583](docs/ubse/images/image-20251013163754583.png)
 
 #### 6.4.2. Developer Testing
 
@@ -171,7 +171,7 @@ bash build.sh ut -- --gtest_filter="TestRackHttpClient.*"
 bash build.sh ut -- --gtest_filter="ClientSendSuccessfully"
 ```
 
-For details, see [Developer UT Guide](./docs/test/单元测试开发指南.md).
+For details, see [Developer UT Guide](./docs/ubse/test/单元测试开发指南.md).
 
 <p style="text-align: left; margin-top: 0px; font-family: SimSun; font-size: 16px;"><span style="font-size: 14pt;font-weight: bold"><b>Coverage Report</b></span></p>
 

@@ -10,7 +10,7 @@ date: 2026-05-10
 当前 UBSE 提供两种环境部署方式：RPM 包安装、容器镜像部署。环境部署流程包含以下主要步骤：
 
 1. 环境准备与安装。
-2. 构建项目与单元测试，参见[《构建指导》](../build_install/构建指导.md)。
+2. 构建项目与单元测试，参见[《构建指导》](../../ubse/build_install/构建指导.md)。
 3. 运行示例与验证。
 
 ## 环境要求
@@ -201,7 +201,7 @@ cd ubs-engine
 bash docker/build_env.sh
 ```
 
-脚本会安装全部构建/UT 依赖（openEuler 仓库无 `ubs-comm-devel` 时按[《构建指导》3.1.2](../build_install/构建指导.md#312-其他-openeuler-版本依赖安装说明)源码编译），并执行 Release 构建与 SDK 安装；仅安装依赖可执行 `bash docker/build_env.sh --skip-build`。该方式耗时较长，推荐使用方式一。
+脚本会安装全部构建/UT 依赖（openEuler 仓库无 `ubs-comm-devel` 时按[《构建指导》3.1.2](../../ubse/build_install/构建指导.md#312-其他-openeuler-版本依赖安装说明)源码编译），并执行 Release 构建与 SDK 安装；仅安装依赖可执行 `bash docker/build_env.sh --skip-build`。该方式耗时较长，推荐使用方式一。
 
 ### 容器卸载与清理
 
