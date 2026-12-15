@@ -227,7 +227,7 @@ INFO: The borrow detail information is empty.
 * **NIC**: optional dependency (TCP can be used to assist UB in link establishment. By default, UB bootstrap is used for link establishment.)
 * **User permission**: The root permission is required for installation and management.
 
-> For more requirements, see [Deployment Description](../../docs/build_install/Deployment_Description.md).
+> For more requirements, see [Deployment Description](../../docs/ubse/build_install/Deployment_Description.md).
 
 Install the RPM package. (The `ubs-engine` main package must be installed on all cluster nodes.)
 
@@ -304,7 +304,7 @@ After the compilation is complete, the executable files `numa_demo` and `fd_demo
 
 #### 5.3.1 Configuring the Client Program
 
-For details about the UBSE authentication mechanism, see [UBSE Role-based Access Control Design](../../docs/design/UBSE_Role-based_Access_Control_Design.md).
+For details about the UBSE authentication mechanism, see [UBSE Role-based Access Control Design](../../docs/ubse/design/UBSE_Role-based_Access_Control_Design.md).
 The user who delivers the configuration must have the root permission. Assume that the user who uses the UBSE API is test_user.
 
 1. Add test_user to the UBSE user group.
