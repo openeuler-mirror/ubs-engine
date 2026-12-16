@@ -27,7 +27,6 @@ UBSVirtAgent/
 │   │   │   │   ├── util                 // 工具相关
 │   │   │   ├── conf                     // 配置
 │   │   │   ├── dao                      // 数据库相关
-│   │   │   ├── docs                     // 文档资料
 │   │   │   ├── default_strategy         // 默认的超分决策策略
 │   │   │   ├── export                   // 信息采集
 │   │   │   │   ├── libvirt_helper       // libvirt采集
