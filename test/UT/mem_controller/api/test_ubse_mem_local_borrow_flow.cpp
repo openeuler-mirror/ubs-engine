@@ -230,7 +230,7 @@ protected:
             EXPECT_EQ(stored->status.state, UBSE_MEM_EXPORT_DESTROYING);
             EXPECT_EQ(stored->status.expectState, UBSE_MEM_EXPORT_DESTROYED);
         }
-        return UBSE_ERR_COM_FAILED;
+        return active->rollbackSendResult;
     }
 
     uint32_t Run()
@@ -242,6 +242,7 @@ protected:
     Export exportObj{};
     uint32_t prepareResult{UBSE_OK};
     uint32_t sendResult{UBSE_OK};
+    uint32_t rollbackSendResult{UBSE_ERR_COM_FAILED};
     std::vector<std::string> events;
     int closPrepareCalls{0};
     std::string capturedExportNodeId;
@@ -330,6 +331,47 @@ TYPED_TEST(TestLocalBorrowExportCallback, ClosPrepareImportFailureTriggersRollba
     ASSERT_NE(storedExport, nullptr);
     EXPECT_EQ(storedExport->status.state, UBSE_MEM_EXPORT_DESTROYING);
     EXPECT_EQ(storedExport->status.expectState, UBSE_MEM_EXPORT_DESTROYED);
+}
+
+TYPED_TEST(TestLocalBorrowExportCallback, OrphanExportRollsBackHandlesFailureDuplicateAndMissing)
+{
+    using Traits = typename TestFixture::Traits;
+    const auto exportKey = Traits::GetKey(this->exportObj);
+    this->ImportMap().RemoveResource("import", this->exportObj.req.name);
+
+    // 1. SUCCESS_STATE with RUNNING export transitions to DESTROYING and sends rollback.
+    this->rollbackSendResult = UBSE_OK;
+    EXPECT_EQ(this->Run(), UBSE_OK);
+    EXPECT_EQ(this->events, (std::vector<std::string>{"rollback"}));
+    auto stored = this->ExportMap().GetResource("export", exportKey);
+    ASSERT_NE(stored, nullptr);
+    EXPECT_EQ(stored->status.state, Traits::DESTROYING_STATE);
+    EXPECT_EQ(stored->status.expectState, Traits::DESTROYED_STATE);
+    EXPECT_FALSE(stored->isDestroyedReportReceived);
+
+    // 2. Duplicate callback when existing export is no longer RUNNING returns UBSE_OK without resending.
+    EXPECT_EQ(this->Run(), UBSE_OK);
+    EXPECT_EQ(this->events.size(), 1U);
+
+    // 3. SendObj failure restores SUCCESS_STATE/SUCCESS_STATE and returns UBSE_ERROR.
+    auto runningExport = this->exportObj;
+    runningExport.status.state = Traits::RUNNING_STATE;
+    runningExport.status.expectState = Traits::SUCCESS_STATE;
+    this->ExportMap().PutResource("export", exportKey, runningExport);
+    this->events.clear();
+    this->rollbackSendResult = UBSE_ERR_COM_FAILED;
+    EXPECT_EQ(this->Run(), UBSE_ERROR);
+    EXPECT_EQ(this->events, (std::vector<std::string>{"rollback"}));
+    stored = this->ExportMap().GetResource("export", exportKey);
+    ASSERT_NE(stored, nullptr);
+    EXPECT_EQ(stored->status.state, Traits::SUCCESS_STATE);
+    EXPECT_EQ(stored->status.expectState, Traits::SUCCESS_STATE);
+
+    // 4. Missing export returns UBSE_ERROR without sending.
+    this->ExportMap().RemoveResource("export", exportKey);
+    this->events.clear();
+    EXPECT_EQ(this->Run(), UBSE_ERROR);
+    EXPECT_TRUE(this->events.empty());
 }
 
 } // namespace ubse::mem_controller::ut

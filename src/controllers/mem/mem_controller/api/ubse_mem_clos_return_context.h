@@ -61,7 +61,8 @@ inline uint32_t LoadClosReturnContext(const UbseMemReturnReq& req, ClosReturnCon
     ctx.importNodeId = req.importNodeId;
     ctx.hasExport = (store.*getExport)(req.name, ctx.importNodeId, ctx.exportItem) == UBSE_OK &&
                     ctx.exportItem.state != UBSE_MEM_EXPORT_DESTROYED;
-    ctx.hasImport = (store.*getImport)(req.name, ctx.importNodeId, ctx.importItem) == UBSE_OK;
+    ctx.hasImport = (store.*getImport)(req.name, ctx.importNodeId, ctx.importItem) == UBSE_OK &&
+                    ctx.importItem.state != UBSE_MEM_IMPORT_DESTROYED;
     if (!ctx.hasExport && !ctx.hasImport) {
         BorrowFailedAdvice(
             {MemFault::RETURN_NAME_NOT_EXIST, req.name, type, 0, "", req.importNodeId, req.requestNodeId});

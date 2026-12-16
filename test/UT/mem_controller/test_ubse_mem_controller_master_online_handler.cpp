@@ -27,6 +27,7 @@ void TestUbseMemControllerMasterOnlineHandler::SetUp()
 }
 void TestUbseMemControllerMasterOnlineHandler::TearDown()
 {
+    UbseGlobalLedgerSummaryStore::GetInstance().Clear();
     Test::TearDown();
     GlobalMockObject::verify();
 }

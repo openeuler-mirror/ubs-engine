@@ -178,6 +178,7 @@ static std::unordered_map<std::string, MemFaultEvent> g_pendingGroupForwardEvent
 static std::mutex g_groupForwardMutex;
 
 UbseTaskExecutorPtr UbseMemFaultManager::executorPtr = nullptr;
+bool UbseMemFaultManager::closSweepResetPending_ = false;
 
 static UbseResult GetCurrentNodeId(std::string& nodeId)
 {
@@ -883,7 +884,7 @@ std::atomic<bool> closCleanupScheduled_{false};
 UbseTaskExecutorPtr closCleanupExecutorPtr;
 UbseMemFaultManager::CleanupExecutor testCleanupExecutor_;
 UbseMemFaultManager::CleanupClock cleanupClock_{std::chrono::steady_clock::now};
-// The single ClosFaultCleanup worker owns both fields while scheduled. Reset only when idle or after Stop().
+// Only the ClosFaultCleanup worker may reset these fields while scheduled.
 std::optional<CleanupTime> lastPeerExportSweepAt_;
 std::map<OrphanExportKey, CleanupRetry, OrphanLess> orphanRetries_;
 
@@ -910,17 +911,23 @@ void EnqueueClosCleanup(const std::string& nodeId, bool onlyIfMissing)
     }
 }
 
-void ResetCleanupState()
+void ResetClosSweepState()
+{
+    orphanRetries_.clear();
+    lastPeerExportSweepAt_.reset();
+}
+} // namespace
+
+void UbseMemFaultManager::ResetCleanupState()
 {
     std::lock_guard lock(closCleanupMutex_);
     pendingClosFaultCleanups_.clear();
+    closSweepResetPending_ = false;
     closCleanupScheduled_.store(false);
-    orphanRetries_.clear();
-    lastPeerExportSweepAt_.reset();
+    ResetClosSweepState();
     testCleanupExecutor_ = {};
     cleanupClock_ = std::chrono::steady_clock::now;
 }
-} // namespace
 
 void UbseMemFaultManager::SetClosCleanupExecutorForTest(CleanupExecutor execute)
 {
@@ -1327,6 +1334,11 @@ void UbseMemFaultManager::SeedClosFaultCleanupOnTakeover()
     if (!IsDoubleLayerGlobalMaster()) {
         return;
     }
+    {
+        std::lock_guard lock(closCleanupMutex_);
+        closSweepResetPending_ = true;
+        ++cleanupGeneration_; // A takeover needs a sweep even when no fault nodes are queued.
+    }
     for (const auto& [id, node] : nodeController::UbseNodeController::GetInstance().GetAllNodes()) {
         if (node.clusterState == ClusterState::UBSE_NODE_FAULT) {
             EnqueueClosCleanup(id, false);
@@ -1385,7 +1397,16 @@ void UbseMemFaultManager::RunClosFaultCleanupAndSweepLoop()
     }
     const bool forceSweep = ProcessPendingClosFaultCleanups();
     if (!IsDoubleLayerGlobalMaster()) {
+        ResetClosSweepState();
         return;
+    }
+    bool resetSweep;
+    {
+        std::lock_guard lock(closCleanupMutex_);
+        resetSweep = std::exchange(closSweepResetPending_, false);
+    }
+    if (resetSweep) {
+        ResetClosSweepState();
     }
     const auto now = CleanupNow();
     if (forceSweep || !lastPeerExportSweepAt_ || now - *lastPeerExportSweepAt_ >= SWEEP_PERIOD) {
@@ -1531,10 +1552,30 @@ void CompleteCleanupAttempt(const std::string& id, uint64_t generation, CleanupO
 
 bool UbseMemFaultManager::ProcessPendingClosFaultCleanups()
 {
+    uint64_t gen;
+    {
+        std::lock_guard lock(closCleanupMutex_);
+        gen = cleanupGeneration_;
+    }
     const auto mode = DetectFaultMode();
     const bool global = mode == FaultMode::CLOS_DOUBLE_LAYER && IsGlobalMasterNode();
     const bool singleLayerMaster = mode == FaultMode::CLOS_SINGLE_LAYER && IsLocalMasterNode();
     if (!global && !singleLayerMaster) {
+        {
+            std::lock_guard lock(closCleanupMutex_);
+            // A takeover or new fault may have arrived while we checked the role.
+            for (auto it = pendingClosFaultCleanups_.begin(); it != pendingClosFaultCleanups_.end();) {
+                if (it->second.generation <= gen) {
+                    it = pendingClosFaultCleanups_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            if (gen == cleanupGeneration_) {
+                closSweepResetPending_ = false;
+            }
+        }
+        ResetClosSweepState();
         return false;
     }
     std::unordered_map<std::string, PendingFaultCleanup> pending;

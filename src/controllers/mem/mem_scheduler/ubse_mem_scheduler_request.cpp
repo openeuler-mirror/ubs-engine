@@ -37,17 +37,14 @@ bool IsLenderBalanceEnabled()
     return lenderBalance;
 }
 
-// FD/NUMA 借用在 CLOS 组网下允许跨柜，不限制分组。
+// FD/NUMA 借用均需检查分组，按组网类型选择链路过滤器。
 void SetBorrowFilters(SchedulerRequest& req, bool isClosType)
 {
     req.params_["isClosType"] = isClosType;
     auto& filters = req.filterNames_;
-    filters = {"ConfigConsistencyFilter", "RoleConflictFilter", "LenderRoleFilter"};
-    if (!isClosType) {
-        filters.emplace_back("GroupFilter");
-    }
-    filters.insert(filters.end(), {"ProviderFilter", "NodeStateFilter", "RadiusBorrowFilter", "RadiusLenderFilter",
-                                   "LendCountFilter"});
+    filters = {"ConfigConsistencyFilter", "RoleConflictFilter", "LenderRoleFilter",   "GroupFilter",
+               "ProviderFilter",          "NodeStateFilter",    "RadiusBorrowFilter", "RadiusLenderFilter",
+               "LendCountFilter"};
     filters.emplace_back(isClosType ? "LocalPortDownFilter" : "TopoReachabilityFilter");
     filters.insert(filters.end(), {"MaxLentSizeFilter", "FreeMemoryFilter"});
 }
@@ -203,6 +200,15 @@ SchedulerRequest SchedulerRequest::FromAddrBorrowReq(const adapter_plugins::mmi:
     }
 
     schedulerReq.filterNames_ = {"LenderRoleFilter", "NodeStateFilter", "RoleConflictFilter"};
+    const bool isClosType = ubse::adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType();
+    schedulerReq.params_["isClosType"] = isClosType;
+    if (isClosType) {
+        schedulerReq.filterNames_.emplace_back("LocalPortDownFilter");
+        if (req.srcSocket >= 0) {
+            schedulerReq.params_["affinitySocketId"] = req.srcSocket;
+            schedulerReq.filterNames_.emplace_back("SocketAffinityFilter");
+        }
+    }
 
     if (req.dstSocket != -1 && req.dstNuma != -1 && !req.exportAddrList.empty()) {
         std::vector<adapter_plugins::mmi::UbseMemLenderInfo> lenderInfos;

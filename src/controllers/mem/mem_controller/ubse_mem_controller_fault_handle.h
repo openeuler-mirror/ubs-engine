@@ -74,7 +74,9 @@ private:
     static bool ProcessPendingClosFaultCleanups();
     static void RunClosFaultCleanupAndSweepLoop();
     static void SweepOrphanedClosPeerExports();
+    static void ResetCleanupState();
     static void StopClosCleanupExecutor();
+    static bool closSweepResetPending_; // Guarded by closCleanupMutex_.
     static uint32_t ClosImportMemFaultHandler(ras::ALARM_FAULT_TYPE alarmFaultEvent, const std::string& faultNodeId);
 
     static UbseResult SendMemFaultMessageByType(const std::string& memType, uint64_t memId, const std::string& memName,

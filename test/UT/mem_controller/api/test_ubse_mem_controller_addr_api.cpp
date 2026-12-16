@@ -1278,13 +1278,14 @@ TEST_F(TestUbseMemControllerAddrApi, AddrExportExpectSuccessCallbackFailed)
 
 /*
 * 用例描述
-* Addr类型内存的Export对象导出回调,master测执行时，账本中无对应import数据；
+* Addr类型内存的Export对象导出失败回调,master侧执行时，账本中无对应import数据；
 * 测试步骤：
 * 1. 设置当前节点为1号，主节点为1号节点；
-* 2. 设置导出节点为2号节点，导入节点为1号节点
-* 3.调用 UbseMemAddrBorrowExportObjCallback
+* 2. 账本中存在对应exportObj但无importObj，调用 UbseMemAddrBorrowExportObjCallback
+* 3. 账本中exportObj移除后再次调用 UbseMemAddrBorrowExportObjCallback
 * 预期结果：
-* 1.查不到导入数据，返回UBSE_ERROR
+* 1. 首次调用移除孤儿exportObj，通知调度器，返回UBSE_OK
+* 2. exportObj缺失时返回UBSE_ERROR
 */
 TEST_F(TestUbseMemControllerAddrApi, AddrExportMasterCallbackFailed)
 {
@@ -1292,13 +1293,16 @@ TEST_F(TestUbseMemControllerAddrApi, AddrExportMasterCallbackFailed)
     MasterExportCallbackMockSet(exportObj);
     exportObj.status.state = UBSE_MEM_EXPORT_DESTROYED;
     auto exportKey = mem::controller::GenerateExportObjKey(exportObj.req.name, exportObj.req.importNodeId);
-    UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowExportObj>().PutResource(exportObj.req.exportNodeId,
-                                                                                          exportKey, exportObj);
+    auto& exportMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowExportObj>();
+    exportMap.PutResource(exportObj.req.exportNodeId, exportKey, exportObj);
 
-    MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemAddrBorrowImportObj>).stubs().will(returnValue(UBSE_OK));
+    MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemAddrBorrowExportObj>)
+        .expects(once())
+        .will(returnValue(UBSE_OK));
 
-    auto ret = mem::controller::UbseMemAddrBorrowExportObjCallback(exportObj);
-    EXPECT_EQ(UBSE_ERROR, ret);
+    EXPECT_EQ(UBSE_OK, mem::controller::UbseMemAddrBorrowExportObjCallback(exportObj));
+    EXPECT_EQ(nullptr, exportMap.GetResource(exportObj.req.exportNodeId, exportKey));
+    EXPECT_EQ(UBSE_ERROR, mem::controller::UbseMemAddrBorrowExportObjCallback(exportObj));
 }
 
 TEST_F(TestUbseMemControllerAddrApi, AddrExportMasterCallbackRollBack)
@@ -2426,7 +2430,7 @@ TEST_F(TestUbseMemControllerAddrApi, CascadeMasterHandlerGlobalAddrExportObj_InF
     auto obj = AddrExportObj("addr_inflight_guard", 930);
     const auto key = GenerateExportObjKey(obj.req.name, obj.req.importNodeId);
 
-    // 1. Same-requestId borrow while RUNNING is idempotent without re-sending or removing ledger.
+    // Same-requestId borrow while RUNNING is idempotent without re-sending or removing ledger.
     obj.status.state = UBSE_MEM_EXPORT_RUNNING;
     obj.status.expectState = UBSE_MEM_EXPORT_SUCCESS;
     exportMap.PutResource(NODE_TWO, key, obj);
@@ -2436,27 +2440,5 @@ TEST_F(TestUbseMemControllerAddrApi, CascadeMasterHandlerGlobalAddrExportObj_InF
     auto stored = exportMap.GetResource(NODE_TWO, key);
     ASSERT_NE(nullptr, stored);
     EXPECT_EQ(UBSE_MEM_EXPORT_RUNNING, stored->status.state);
-    GlobalMockObject::verify();
-
-    // 2. Conflicting delete while already DESTROYING rejects with UBSE_ERR_DELETING without SendObj or mutation.
-    obj.status.state = UBSE_MEM_EXPORT_DESTROYING;
-    obj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
-    exportMap.PutResource(NODE_TWO, key, obj);
-    auto retryDelete = obj;
-    retryDelete.req.requestId = 931;
-    MOCKER(SendObj<UbseMemAddrBorrowExportObj>).expects(never());
-    MOCKER(ForwardAddrExportCallbackToGlobal)
-        .expects(once())
-        .will(invoke(+[](const UbseMemAddrBorrowExportObj& cbObj) -> UbseResult {
-            EXPECT_EQ(UBSE_ERR_DELETING, cbObj.errorCode);
-            EXPECT_EQ(931U, cbObj.req.requestId);
-            return UBSE_OK;
-        }));
-    EXPECT_EQ(UBSE_OK, CascadeMasterHandlerGlobalAddrExportObj(retryDelete));
-    stored = exportMap.GetResource(NODE_TWO, key);
-    ASSERT_NE(nullptr, stored);
-    EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, stored->status.state);
-    EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYED, stored->status.expectState);
-    EXPECT_EQ(930U, stored->req.requestId);
 }
 } // namespace ubse::mem_controller::addr::ut

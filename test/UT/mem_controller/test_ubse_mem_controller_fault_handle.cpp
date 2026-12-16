@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <future>
 #include <mockcpp/mockcpp.hpp>
 #include <thread>
 #include <type_traits>
@@ -1961,7 +1962,16 @@ TEST_F(TestUbseMemControllerFaultHandle, ClosImportMemFaultHandler_RejectsEmptyR
     EXPECT_TRUE(cleanup.tasks.empty());
     EXPECT_EQ(0U, UbseMemFaultManager::PendingClosFaultCleanupCountForTest());
 
-    // Returns UBSE_OK immediately without acquiring LoggingLockGuard while another thread holds it.
+    // Returns UBSE_OK immediately without acquiring LoggingLockGuard while another thread holds it
+    // for a real resource on dead-node.
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    store.PutNodeFdImportItem("dead-node", Item("held_key", "dead-node", UBSE_MEM_IMPORT_SUCCESS));
+    UbseMemFdBorrowImportObj localImp{};
+    localImp.req.name = "held_key";
+    localImp.req.importNodeId = "dead-node";
+    UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemFdBorrowImportObj>().PutResource("dead-node", "held_key",
+                                                                                        localImp);
+
     std::mutex syncMu;
     std::condition_variable cv;
     bool locked = false;
@@ -1977,17 +1987,38 @@ TEST_F(TestUbseMemControllerFaultHandle, ClosImportMemFaultHandler_RejectsEmptyR
         std::unique_lock lk(syncMu);
         cv.wait(lk, [&] { return release; });
     });
+    struct ReleaseGuard {
+        std::mutex& mu;
+        std::condition_variable& cond;
+        bool& done;
+        std::thread& worker;
+        void Unlock()
+        {
+            if (worker.joinable()) {
+                {
+                    std::lock_guard lk(mu);
+                    done = true;
+                }
+                cond.notify_one();
+                worker.join();
+            }
+        }
+        ~ReleaseGuard()
+        {
+            Unlock();
+        }
+    } releaseGuard{syncMu, cv, release, holder};
     {
         std::unique_lock lk(syncMu);
         cv.wait(lk, [&] { return locked; });
     }
-    EXPECT_EQ(UBSE_OK, UbseMemFaultManager::ClosImportMemFaultHandler(ALARM_PANIC_EVENT, "dead-node"));
-    {
-        std::lock_guard lk(syncMu);
-        release = true;
-    }
-    cv.notify_one();
-    holder.join();
+    auto callFuture = std::async(std::launch::async, []() {
+        return UbseMemFaultManager::ClosImportMemFaultHandler(ALARM_PANIC_EVENT, "dead-node");
+    });
+    const auto waitStatus = callFuture.wait_for(std::chrono::seconds(2));
+    releaseGuard.Unlock();
+    ASSERT_EQ(std::future_status::ready, waitStatus);
+    EXPECT_EQ(UBSE_OK, callFuture.get());
 
     // Coalesces second enqueue while task is already scheduled.
     EXPECT_EQ(UBSE_OK, UbseMemFaultManager::ClosImportMemFaultHandler(ALARM_REBOOT_EVENT, "dead-node-2"));
@@ -2231,7 +2262,7 @@ TEST_F(TestUbseMemControllerFaultHandle, ClosFaultCleanup_NonGlobalMasterDoubleL
 
     EnqueueClosCleanup("dead", false);
     UbseMemFaultManager::RunClosFaultCleanupAndSweepLoop();
-    EXPECT_EQ(1U, UbseMemFaultManager::PendingClosFaultCleanupCountForTest());
+    EXPECT_EQ(0U, UbseMemFaultManager::PendingClosFaultCleanupCountForTest());
     UbseGlobalLedgerSummaryItem out{};
     EXPECT_EQ(UBSE_OK, store.GetFdExportItem("non_gm_fd", "dead", out));
 }
@@ -2537,6 +2568,51 @@ TEST_F(TestUbseMemControllerFaultHandle, SeedClosFaultCleanupOnTakeover_SeedsOnl
     UbseMemFaultManager::SeedClosFaultCleanupOnTakeover();
     EXPECT_EQ(0U, UbseMemFaultManager::PendingClosFaultCleanupCountForTest());
     EXPECT_TRUE(cleanup.tasks.empty());
+}
+
+TEST_F(TestUbseMemControllerFaultHandle, SeedClosFaultCleanupOnTakeover_ResetsSweepThrottleAndBackoff)
+{
+    ClosCleanupHarness cleanup;
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    SetupDoubleLayerGlobalMasterMocks();
+    SetNode("peerE", NodeState::UBSE_NODE_WORKING);
+    SetNode("deadImp", NodeState::UBSE_NODE_FAULT);
+
+    store.PutNodeFdExportItem("peerE", Item("takeover_orphan", "deadImp", UBSE_MEM_EXPORT_SUCCESS, 601, "peerE", 4096));
+    g_closFaultState.queryFdResponses = {
+        {UBSE_ERROR, UbseMemFdBorrowExportObj{}},
+        {UBSE_ERR_NOT_EXIST, UbseMemFdBorrowExportObj{}},
+    };
+    MOCKER(QueryFdExport).stubs().will(invoke(InvokeQueryFdExportFromState));
+    MOCKER_CPP(&ubse::mem::scheduler::SchedulerImpl::MemoryObjChangeHandler<UbseMemFdBorrowExportObj>)
+        .stubs()
+        .will(invoke(CaptureSchedChange<MemType::FD, true, UbseMemFdBorrowExportObj>));
+
+    // Pass 1 at t0 fails QueryFdExport -> sets lastPeerExportSweepAt_ and 30s orphan retry backoff.
+    EXPECT_EQ(UBSE_OK, UbseMemFaultManager::FaultDeliverTimerHandler());
+    ASSERT_EQ(1U, cleanup.tasks.size());
+    cleanup.RunLast();
+    EXPECT_EQ(1, g_closFaultState.queryFdCalls);
+
+    // At t0+5s (< SWEEP_PERIOD and < retry backoff), regular timer tick is throttled.
+    cleanup.now += std::chrono::seconds(5);
+    EXPECT_EQ(UBSE_OK, UbseMemFaultManager::FaultDeliverTimerHandler());
+    ASSERT_EQ(2U, cleanup.tasks.size());
+    cleanup.RunLast();
+    EXPECT_EQ(1, g_closFaultState.queryFdCalls);
+
+    // Takeover with no queued fault nodes sets closSweepResetPending_ and schedules an immediate sweep
+    // that clears both SWEEP_PERIOD throttle and stale orphan retry backoff.
+    g_closFaultState.nodes.erase("deadImp");
+    UbseMemFaultManager::SeedClosFaultCleanupOnTakeover();
+    EXPECT_EQ(0U, UbseMemFaultManager::PendingClosFaultCleanupCountForTest());
+    ASSERT_EQ(3U, cleanup.tasks.size());
+
+    SetNode("deadImp", NodeState::UBSE_NODE_FAULT);
+    cleanup.RunLast();
+    EXPECT_EQ(2, g_closFaultState.queryFdCalls);
+    UbseGlobalLedgerSummaryItem out{};
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, store.GetFdExportItem("takeover_orphan", "deadImp", out));
 }
 
 TEST_F(TestUbseMemControllerFaultHandle, ClosFaultCleanup_CrossCabinetViewLagReseedsOnThrottledSweep)

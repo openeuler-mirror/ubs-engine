@@ -143,7 +143,8 @@ TEST_F(TestUbseNodeController, GetAllNodes)
 TEST_F(TestUbseNodeController, UbseGetAllDeployedNode_ClosConvertsNumericAndSkipsInvalid)
 {
     auto& controller = UbseNodeController::GetInstance();
-    std::unordered_map<std::string, UbseNodeInfo> nodes{{"1", {}}, {"2", {}}, {"3", {}}, {"invalid", {}}};
+    std::unordered_map<std::string, UbseNodeInfo> nodes{
+        {"1", {}}, {"2", {}}, {"3", {}}, {"invalid", {}}, {"12abc", {}}, {" 7", {}}, {"+1", {}}, {"-0", {}}, {"", {}}};
     MOCKER_CPP(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
     MOCKER_CPP(&UbseNodeController::GetAllNodes).expects(once()).will(returnValue(nodes));
     MOCKER(&UbseNodeController::UbseGetDirConnectInfo)

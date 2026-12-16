@@ -437,6 +437,9 @@ static uint32_t DispatchNumaExportMasterCallback(const std::string& exportNodeId
     auto importObjPtr =
         UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowImportObj>().GetResource(importNodeId, name);
     if (importObjPtr == nullptr) {
+        if (exportObj.status.expectState == UBSE_MEM_EXPORT_SUCCESS) {
+            return RollbackOrphanLocalExport(exportObj, exportNodeId);
+        }
         UBSE_LOG_ERROR << "Failed to find import obj, name=" << name << ", requestId=" << exportObj.req.requestId;
         return UBSE_ERROR;
     }

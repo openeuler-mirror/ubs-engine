@@ -339,6 +339,9 @@ static uint32_t DispatchAddrExportMasterCallback(const std::string&, UbseMemAddr
     auto importObjPtr =
         UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowImportObj>().GetResource(importNodeId, name);
     if (!importObjPtr) {
+        if (exportObj.status.expectState == UBSE_MEM_EXPORT_SUCCESS) {
+            return RollbackOrphanLocalExport(exportObj, exportObj.req.exportNodeId);
+        }
         UBSE_LOG_ERROR << "Failed to find import obj, name=" << name;
         return UBSE_ERROR;
     }

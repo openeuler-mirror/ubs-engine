@@ -933,6 +933,18 @@ TEST_F(TestUbseMemControllerCommonHelper, LoadClosReturnContextSingleSidedTest)
         EXPECT_FALSE(ctx.hasExport);
         EXPECT_TRUE(ctx.hasImport);
         EXPECT_EQ("export-from-import-item", ctx.exportNodeId);
+
+        // UBSE_MEM_IMPORT_DESTROYED is treated as absent so a live export routes to single-export return.
+        store.Clear();
+        (store.*ops.putExport)("export-node", exportItem);
+        importItem.state = UBSE_MEM_IMPORT_DESTROYED;
+        (store.*ops.putImport)(req.importNodeId, importItem);
+        ctx = {};
+        ASSERT_EQ(UBSE_OK,
+                  LoadClosReturnContext(req, ctx, resp, ops.getExport, ops.getImport, ops.type, ops.operation));
+        EXPECT_TRUE(ctx.hasExport);
+        EXPECT_FALSE(ctx.hasImport);
+        EXPECT_EQ("export-node", ctx.exportNodeId);
     }
 }
 

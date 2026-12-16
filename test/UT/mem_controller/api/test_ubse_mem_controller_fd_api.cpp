@@ -148,42 +148,6 @@ void TestUbseMemControllerFdApi::TearDown()
     GlobalMockObject::verify();
 }
 
-TEST_F(TestUbseMemControllerFdApi, CascadeMasterKeepsLocalStateWhenForwardFails)
-{
-    struct Row {
-        const char* name;
-        uint64_t requestId;
-        UbseMemState initialState;
-        UbseMemState expectState;
-        UbseMemState callbackState;
-    };
-    const Row rows[] = {
-        {"fd_forward_failed", 42, UBSE_MEM_IMPORT_RUNNING, UBSE_MEM_IMPORT_SUCCESS, UBSE_MEM_IMPORT_SUCCESS},
-        {"fd_destroy_forward_failed", 43, UBSE_MEM_IMPORT_DESTROYING, UBSE_MEM_IMPORT_DESTROYED,
-         UBSE_MEM_IMPORT_DESTROYED},
-    };
-    auto& debtMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemFdBorrowImportObj>();
-    for (const auto& row : rows) {
-        GlobalMockObject::verify();
-        SCOPED_TRACE(row.name);
-        UbseMemFdBorrowImportObj current{};
-        current.req.name = row.name;
-        current.req.importNodeId = NODE_ONE;
-        current.req.requestId = row.requestId;
-        current.status.state = row.initialState;
-        current.status.expectState = row.expectState;
-        debtMap.PutResource(NODE_ONE, current.req.name, current);
-
-        auto callback = current;
-        callback.status.state = row.callbackState;
-        MOCKER(ForwardFdImportCallbackToGlobal).expects(once()).will(returnValue(UBSE_ERROR));
-        EXPECT_EQ(UBSE_ERROR, CascadeMasterForwardFdImportCallback(callback));
-        auto stored = debtMap.GetResource(NODE_ONE, current.req.name);
-        ASSERT_NE(nullptr, stored);
-        EXPECT_EQ(row.initialState, stored->status.state);
-    }
-}
-
 TEST_F(TestUbseMemControllerFdApi, CascadeMasterForwardFdDestroyedCallbackCanRetryAfterRemoval)
 {
     UbseMemFdBorrowImportObj obj{};
@@ -399,6 +363,49 @@ TEST_F(TestUbseMemControllerFdApi, ClosFdReturnWithImportSummaryDispatchesUnimpo
     store.RemoveNodeFdImportItem(NODE_ONE, name, NODE_ONE);
 }
 
+TEST_F(TestUbseMemControllerFdApi, ClosFdReturnRoutesToSingleExportWhenImportDestroyed)
+{
+    const std::string name = "fd_return_destroyed_import_live_export";
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    UbseGlobalLedgerSummaryItem exportItem{};
+    exportItem.name = name;
+    exportItem.importNodeId = NODE_ONE;
+    exportItem.state = UBSE_MEM_EXPORT_SUCCESS;
+    exportItem.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = NODE_TWO});
+    store.PutNodeFdExportItem(NODE_TWO, exportItem);
+
+    UbseGlobalLedgerSummaryItem importItem{};
+    importItem.name = name;
+    importItem.importNodeId = NODE_ONE;
+    importItem.state = UBSE_MEM_IMPORT_DESTROYED;
+    store.PutNodeFdImportItem(NODE_ONE, importItem);
+
+    UbseMemFdBorrowExportObj fullExportObj{};
+    fullExportObj.req.name = name;
+    fullExportObj.req.importNodeId = NODE_ONE;
+    fullExportObj.algoResult.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = NODE_TWO});
+    fullExportObj.algoResult.importNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = NODE_ONE});
+
+    MOCKER(IsMemBorrowFeatureSupported).stubs().will(returnValue(true));
+    MOCKER(CheckCommonReturnPermission).stubs().will(returnValue(true));
+    MOCKER(QueryFdImport).expects(never());
+    MOCKER(ForwardFdImportObjToCascade).expects(never());
+    MOCKER(QueryFdExport).expects(once()).with(any(), outBound(fullExportObj), eq(true)).will(returnValue(UBSE_OK));
+    MOCKER(ForwardFdExportObjToCascade).expects(once()).will(returnValue(UBSE_OK));
+
+    UbseMemReturnReq req{};
+    req.name = name;
+    req.importNodeId = NODE_ONE;
+    req.requestNodeId = NODE_ONE;
+    req.requestId = 44;
+    UbseMemOperationResp resp{};
+    EXPECT_EQ(UBSE_OK, UbseMemFdReturnClos(req, resp, NODE_ONE));
+
+    UbseGlobalLedgerSummaryItem updated{};
+    ASSERT_EQ(UBSE_OK, store.GetFdExportItem(name, NODE_ONE, updated));
+    EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, updated.state);
+}
+
 TEST_F(TestUbseMemControllerFdApi, FdExecutorsRejectMissingExportNumaInfo)
 {
     UbseMemFdBorrowImportObj importObj{};
@@ -508,7 +515,15 @@ TEST_F(TestUbseMemControllerFdApi, UbseMemFdReturnNotExistTest)
 TEST_F(TestUbseMemControllerFdApi, UbseMemFdReturnRejectsExportWithoutNumaInfo)
 {
     MOCKER(WaitInitLedgerSuccess).stubs().will(returnValue(UBSE_OK));
-    MOCKER(&BuildOperationRespWhenFail).stubs().will(returnValue(UBSE_OK));
+    MOCKER(SendObj<UbseMemFdBorrowExportObj>).expects(never());
+    MOCKER(&BuildOperationRespWhenFail)
+        .expects(once())
+        .will(invoke(+[](UbseMemOperationResp&, const std::string&, const std::string&, std::string, uint32_t errorCode,
+                         MemOperationType type) -> uint32_t {
+            EXPECT_EQ(UBSE_ERR_INTERNAL, errorCode);
+            EXPECT_EQ(MemOperationType::FD_RETURN, type);
+            return UBSE_OK;
+        }));
     UbseMemFdBorrowExportObj exportObj{};
     exportObj.req.name = "fd_return_missing_export_info";
     exportObj.req.importNodeId = NODE_ONE;

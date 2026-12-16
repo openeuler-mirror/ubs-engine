@@ -115,6 +115,47 @@ uint32_t CompleteLocalImportSuccess(ImportObj& importObj, FillResponse fillRespo
     return ret;
 }
 
+// Fault cleanup can remove the import placeholder before the local export reports back.
+template <class ExportObj>
+uint32_t RollbackOrphanLocalExport(ExportObj& exportObj, const std::string& exportNodeId)
+{
+    using Traits = traits::ObjTraits<ExportObj>;
+    auto& exportMap = debt::UbseMemDebtLedger::GetInstance().GetDebtMap<ExportObj>();
+    const auto exportKey = Traits::GetKey(exportObj);
+    auto existingExport = exportMap.GetResource(exportNodeId, exportKey);
+    if (exportNodeId.empty() || !existingExport) {
+        UBSE_LOGGER_ERROR("ubse", 0) << "Failed to find local export after import removal, name=" << exportObj.req.name
+                                     << ", requestId=" << exportObj.req.requestId;
+        return UBSE_ERROR;
+    }
+    if (exportObj.status.state != Traits::SUCCESS_STATE) {
+        exportMap.RemoveResource(exportNodeId, exportKey);
+        exportObj.status.state = Traits::DESTROYED_STATE;
+        scheduler::SchedulerImpl::GetInstance().MemoryObjChangeHandler(exportObj);
+        return UBSE_OK;
+    }
+    if (existingExport->status.state != Traits::RUNNING_STATE) {
+        return UBSE_OK;
+    }
+    auto destroyObj = exportObj;
+    destroyObj.status.state = Traits::DESTROYING_STATE;
+    destroyObj.status.expectState = Traits::DESTROYED_STATE;
+    destroyObj.returnReq = {};
+    destroyObj.isDestroyedReportReceived = false;
+    exportMap.PutResource(exportNodeId, exportKey, destroyObj);
+    if (auto ret = SendObj<ExportObj>(exportNodeId, destroyObj, true); ret != UBSE_OK) {
+        destroyObj.status.state = Traits::SUCCESS_STATE;
+        destroyObj.status.expectState = Traits::SUCCESS_STATE;
+        exportMap.PutResource(exportNodeId, exportKey, destroyObj);
+        UBSE_LOGGER_ERROR("ubse", 0) << "Failed to roll back orphan local export, name=" << exportObj.req.name
+                                     << ", exportNodeId=" << exportNodeId << ", " << ubse::log::FormatRetCode(ret);
+        return UBSE_ERROR;
+    }
+    UBSE_LOGGER_WARN("ubse", 0) << "Import removed, rolling back orphan local export, name=" << exportObj.req.name
+                                << ", exportNodeId=" << exportNodeId << ", requestId=" << exportObj.req.requestId;
+    return UBSE_OK;
+}
+
 // The caller decides when to notify the scheduler and how to respond after a
 // failed import. Only the export ledger transition and rollback send are shared.
 template <class ExportObj, class PrepareExport, class SendExport, class OnSendFailure, class OnStored = std::nullptr_t>

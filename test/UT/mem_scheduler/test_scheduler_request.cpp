@@ -72,14 +72,12 @@ bool Contains(const std::vector<std::string>& names, const std::string& target)
 
 std::vector<std::string> ExpectedBorrowFilters(bool clos)
 {
-    if (clos) {
-        return {"ConfigConsistencyFilter", "RoleConflictFilter", "LenderRoleFilter",   "ProviderFilter",
-                "NodeStateFilter",         "RadiusBorrowFilter", "RadiusLenderFilter", "LendCountFilter",
-                "LocalPortDownFilter",     "MaxLentSizeFilter",  "FreeMemoryFilter"};
-    }
-    return {"ConfigConsistencyFilter", "RoleConflictFilter",     "LenderRoleFilter",   "GroupFilter",
-            "ProviderFilter",          "NodeStateFilter",        "RadiusBorrowFilter", "RadiusLenderFilter",
-            "LendCountFilter",         "TopoReachabilityFilter", "MaxLentSizeFilter",  "FreeMemoryFilter"};
+    return {"ConfigConsistencyFilter", "RoleConflictFilter",
+            "LenderRoleFilter",        "GroupFilter",
+            "ProviderFilter",          "NodeStateFilter",
+            "RadiusBorrowFilter",      "RadiusLenderFilter",
+            "LendCountFilter",         clos ? "LocalPortDownFilter" : "TopoReachabilityFilter",
+            "MaxLentSizeFilter",       "FreeMemoryFilter"};
 }
 
 } // namespace
@@ -264,6 +262,41 @@ TEST_F(TestSchedulerRequest, FromBorrowReqsFilterByTopologyAndClosNumaSocketAffi
             EXPECT_EQ(numaResult.GetParamOpt<bool>("isClosType"), clos);
             EXPECT_EQ(numaResult.GetParamOpt<int>("affinitySocketId"),
                       srcSocket != -1 ? std::optional<int>(srcSocket) : std::nullopt);
+        }
+    }
+}
+
+TEST_F(TestSchedulerRequest, FromAddrBorrowReqFiltersByTopologyAndClosSocketAffinity)
+{
+    for (bool clos : {true, false}) {
+        GlobalMockObject::verify();
+        SCOPED_TRACE(clos ? "clos" : "non_clos");
+        MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(clos));
+
+        for (int srcSocket : {0, -1}) {
+            UbseMemAddrBorrowReq req{};
+            req.requestNodeId = "1";
+            req.importNodeId = "2";
+            req.srcSocket = srcSocket;
+            req.dstSocket = -1;
+            req.dstNuma = -1;
+            UbseMemAddrInfo addr{};
+            addr.size = 128 * MB;
+            req.exportAddrList = {addr};
+
+            std::vector<std::string> expected{"LenderRoleFilter", "NodeStateFilter", "RoleConflictFilter"};
+            if (clos) {
+                expected.emplace_back("LocalPortDownFilter");
+                if (srcSocket >= 0) {
+                    expected.emplace_back("SocketAffinityFilter");
+                }
+            }
+
+            auto result = SchedulerRequest::FromAddrBorrowReq(req);
+            EXPECT_EQ(result.filterNames_, expected);
+            EXPECT_EQ(result.GetParamOpt<bool>("isClosType"), clos);
+            EXPECT_EQ(result.GetParamOpt<int>("affinitySocketId"),
+                      (clos && srcSocket >= 0) ? std::optional<int>(srcSocket) : std::nullopt);
         }
     }
 }

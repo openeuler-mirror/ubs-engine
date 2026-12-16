@@ -528,7 +528,7 @@ namespace ubse::mem::traits {
 using namespace ubse::mem::controller;
 
 common::def::UbseResult CallbackPolicy<UbseMemFdBorrowExportObj>::ExportExpectSuccess(
-    UbseMemFdBorrowExportObj& exportObj, const std::string&)
+    UbseMemFdBorrowExportObj& exportObj, const std::string& execNodeId)
 {
     const auto& name = exportObj.req.name;
     const auto& importNodeId = exportObj.req.importNodeId;
@@ -540,8 +540,7 @@ common::def::UbseResult CallbackPolicy<UbseMemFdBorrowExportObj>::ExportExpectSu
     auto importObjPtr =
         UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemFdBorrowImportObj>().GetResource(importNodeId, name);
     if (!importObjPtr) {
-        UBSE_LOG_ERROR << "Failed to find import obj, name=" << name << ", requestId=" << exportObj.req.requestId;
-        return UBSE_ERROR;
+        return RollbackOrphanLocalExport(exportObj, execNodeId);
     }
     importObj = *importObjPtr;
     return fd_policy::FdExportExpectSuccessHandle(resp, exportObj, importObj);
