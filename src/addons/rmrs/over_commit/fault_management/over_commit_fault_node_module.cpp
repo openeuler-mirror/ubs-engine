@@ -936,7 +936,12 @@ BorrowRecord ConvertDebtInfoToBorrowRecord(const UbseNumaMemoryDebtInfo& debtInf
     record.borrowMemId = debtInfo.borrowMemId;
     record.lentNode = debtInfo.lentNodeId;
     record.lentMemId = debtInfo.lentMemId;
-    record.borrowRemoteNuma = static_cast<int16_t>(debtInfo.remoteNumaId);
+    if (debtInfo.remoteNumaId < -1 || debtInfo.remoteNumaId > INT16_MAX) {
+        LOG_ERROR << "Invalid remote NUMA id: " << debtInfo.remoteNumaId;
+        record.borrowRemoteNuma = -1;
+    } else {
+        record.borrowRemoteNuma = static_cast<int16_t>(debtInfo.remoteNumaId);
+    }
     record.uid = debtInfo.uid;
     record.username = debtInfo.username;
 

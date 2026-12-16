@@ -16,6 +16,7 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <shared_mutex>
 #include <type_traits>
 #include <vector>
@@ -134,6 +135,7 @@ public:
     }
 
 protected:
+    mutable std::mutex eidMutex_;
     CollectDeviceLoc dev;
     CollectionDeviceType type;
 };

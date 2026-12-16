@@ -864,6 +864,7 @@ TEST_F(TestUbseMemApi, UbseCliShmCreateDispatch_WhenExecutorFailed)
         .stubs()
         .will(returnValue(false));
     EXPECT_EQ(UbseMemApi::UbseCliShmCreateDispatch(req, context), UBSE_ERROR);
+    executor->Stop();
 }
 
 TEST_F(TestUbseMemApi, UbseCliShmCreateDispatch_WhenAsyncFailed)
@@ -986,6 +987,7 @@ TEST_F(TestUbseMemApi, UbseCliShmDetachDispatch_WhenExecutorFailed)
         .stubs()
         .will(returnValue(false));
     EXPECT_EQ(UbseMemApi::UbseCliShmDetachDispatch(req, context), UBSE_ERROR);
+    executor->Stop();
 }
 
 TEST_F(TestUbseMemApi, UbseCliShmDetachDispatch_WhenAsyncFailed)

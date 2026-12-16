@@ -98,7 +98,7 @@ UbseResult NodeInfoSyncFullPayloadDe(const uint8_t* data, size_t size, uint64_t&
         }
         nodeList.push_back(info);
     }
-    in >> faultProtectMap;
+    in.ReadMap(faultProtectMap, maxNodeNum);
     if (!in.Check()) {
         UBSE_LOG_ERROR << "[node_serial] node info sync full fault map deserialize failed";
         return UBSE_ERROR;

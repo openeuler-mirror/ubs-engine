@@ -44,6 +44,7 @@ enum class MockIoctlRespType
     RESP_RET_FAILED,
     RESP_BLOCK_NUM_ZERO,
     RESP_BLOCK_NUM_TOO_LARGE,
+    RESP_LENGTH_OVER_CAPACITY,
     RESP_SEQ_INVALID,
     RESP_SUCCESS,
 };
@@ -86,6 +87,9 @@ int MockIoctl(int fd, unsigned long request, void* arg)
             break;
         case MockIoctlRespType::RESP_BLOCK_NUM_TOO_LARGE:
             recvHead->bbNum = MAX_BASIC_BLOCK_NUM + 1;
+            break;
+        case MockIoctlRespType::RESP_LENGTH_OVER_CAPACITY:
+            ++msgBuf->recvBufSize;
             break;
         case MockIoctlRespType::RESP_SEQ_INVALID:
             recvHead->seq = sendHead->seq;
@@ -282,6 +286,15 @@ TEST_F(TestUbseCtrlQMsgProxy, SendRequest_ResponseBlockNumTooLarge_ReturnsError)
 
     auto result = CtrlQMsgProxy::GetInstance().SendRequest(reqMsg, respMsg);
     EXPECT_EQ(result, UBSE_ERROR);
+}
+
+TEST_F(TestUbseCtrlQMsgProxy, RejectDriverLengthBeyondCapacity)
+{
+    MockCtrlQReqMsg reqMsg(1);
+    MockCtrlQRespMsg respMsg;
+    MockBandBridgeIoctl(MockIoctlRespType::RESP_LENGTH_OVER_CAPACITY);
+    EXPECT_EQ(CtrlQMsgProxy::GetInstance().SendRequest(reqMsg, respMsg), UBSE_ERROR);
+    EXPECT_FALSE(respMsg.isDecoded_);
 }
 
 TEST_F(TestUbseCtrlQMsgProxy, SendRequest_ResponseSeqInvalid_ReturnsError)
