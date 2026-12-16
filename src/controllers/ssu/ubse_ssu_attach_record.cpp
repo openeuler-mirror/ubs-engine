@@ -142,6 +142,7 @@ rapidjson::Value SerializeNsVerify(const UbseSsuNsVerifyInfo& verify, rapidjson:
     value.AddMember("defaultNqn", rapidjson::Value(verify.defaultNqn.c_str(), allocator), allocator);
     value.AddMember("jettyId", verify.jettyId, allocator);
     value.AddMember("guid", rapidjson::Value(verify.guid.c_str(), allocator), allocator);
+    value.AddMember("devIp", rapidjson::Value(verify.devIp.c_str(), allocator), allocator);
     return value;
 }
 
@@ -233,6 +234,8 @@ bool DeserializeNsVerify(const rapidjson::Value& value, UbseSsuNsVerifyInfo& ver
         !GetJsonUint(value, "jettyId", verify.jettyId) || !GetJsonString(value, "guid", verify.guid)) {
         return false;
     }
+    // devIp为旧记录兼容字段：缺失时保持空串，回放时由适配器缓存（必要时按/etc/ssu/dev_iplist.conf惰性刷新）兜底寻址
+    (void)GetJsonString(value, "devIp", verify.devIp);
     return true;
 }
 

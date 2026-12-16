@@ -16,6 +16,7 @@
 #include <dlfcn.h>
 #include <securec.h>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <ctime>
 #include <iomanip>
@@ -300,6 +301,28 @@ bool IsValidDevName(const std::string& devName)
 bool IsOptionalNqnValid(const std::string& nqn)
 {
     return nqn.empty() || IsValidHostNqn(nqn);
+}
+
+bool IsOptionalEidValid(const std::string& eid)
+{
+    constexpr size_t EID_TEXT_LEN = 39;
+    constexpr size_t EID_GROUP_SIZE = 5; // 4位hex + 1个冒号
+    if (eid.empty()) {
+        return true;
+    }
+    if (eid.size() != EID_TEXT_LEN) {
+        return false;
+    }
+    for (size_t i = 0; i < eid.size(); ++i) {
+        if (i % EID_GROUP_SIZE == EID_GROUP_SIZE - 1) {
+            if (eid[i] != ':') {
+                return false;
+            }
+        } else if (!std::isxdigit(static_cast<unsigned char>(eid[i]))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 std::string MaskNqn(const std::string& nqn)

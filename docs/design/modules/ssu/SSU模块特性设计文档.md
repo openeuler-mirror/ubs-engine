@@ -180,7 +180,7 @@ src/controllers/ssu/
 | `AttachSpace(req, nsDevPaths)` | 挂载 namespace 到主机 | - |
 | `DetachSpace(req)` | 卸载 namespace | - |
 | `AttachLinearSpace` / `DetachLinearSpace` | 线性聚合挂载/卸载 | - |
-| `AttachStripedSpace` / `DetachStripedSpace` | 条带化聚合挂载/卸载（RAID0/RAID5） | RAID5 至少需要 3 个成员设备 |
+| `AttachStripedSpace` / `DetachStripedSpace` | 条带化聚合挂载/卸载（RAID0/RAID5） | RAID5 至少需要 3 个成员设备；`chunkSize` 须为系统页大小的整数倍且为 2 的幂（64K 页环境仅 64K/128K/256K/512K） |
 | `GetFeDeviceList(feList)` | 查询 FE 设备列表（PFE + VFE）（设计见虚机化特性文档） | - |
 | `FeDeviceAlloc(upi, vfe, busInstanceGuid)` | VFE 直通到 VM bus instance（设计见虚机化特性文档） | 抢占式：VFE 已被占用时先反注册原 bus instance |
 | `FeDeviceFree(upi, vfe)` | 释放 VFE（设计见虚机化特性文档） | 空 bus instance 自动销毁 |
@@ -1280,10 +1280,10 @@ ipc/ubse_ssu_ipc_handler + 17 个子类 ──▶ ubse_ssu_service_imp (via GetS
 
 | 约束 | 说明 |
 |------|------|
-| STRIPED 分配 | `allocSize` 必须整除 `nsNum`，且整除后为 `chunkSize` 的整数倍（chunkSize 校验在 AttachStripedSpace 时进行） |
+| STRIPED 分配 | `allocSize` 必须整除 `nsNum`，且整除后为 `chunkSize` 的整数倍（chunkSize 校验在 AttachStripedSpace 时进行）；RAID5 时 `chunkSize` 还须为系统页大小的整数倍且为 2 的幂，由适配器创建块设备时校验 |
 | LINEAR 分配 | `allocSize` 必须为 `lbaSize` 的整数倍（`PreCheckHandler` 校验拒绝，非向上对齐）；不满足直接返回分配失败 |
 | 容量粒度 | `allocSize` 必须为 1GiB 的整数倍（`ExecuteScheduler` 入口统一校验） |
-| RAID5 聚合 | 至少需要 3 个成员设备 |
+| RAID5 聚合 | 至少需要 3 个成员设备；`chunkSize` 必须为系统页大小的整数倍且为 2 的幂（64K 页环境仅 64K/128K/256K/512K），不满足返回 `UBSE_ERR_INVALID_ARG`（1） |
 | name 长度 | 最大 47 字符（`SSU_NAME_MAX_LEN` 为 48，含 `'\0'`） |
 | tenant 长度 | 最大 16 字符 |
 | identity 验证 | attach/detach 前必须调用 `VerifyAttachDetachPrecondition`（含 requestNodeId/resourceUuid 比对，见 §4.1） |

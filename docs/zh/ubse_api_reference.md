@@ -1388,7 +1388,7 @@ ubse自动识别该接口调用方是否为资源管理者，只有管理者能�
 
 除了 `UBS_SUCCESS` 外，以下返回值可以视为删除成功：
 
-- `UBS_ENGINE_ERR_UNIMPORT_SUCCESS` 表示 unimport 成功，unexport 失败，后续对账回收。
+- `UBS_ENGINE_ERR_UNIMPORT_SUCCESS` 表示归还导入成功、归还导出失败，后续对账回收。
 - `UBS_ENGINE_ERR_NOT_EXIST` 表示借用关系不存在，无需重复删除。
 
 **样例 EXAMPLES**
@@ -1952,7 +1952,7 @@ ubse自动识别该接口调用方是否为资源管理者，只有管理者能�
 
 除了 `UBS_SUCCESS` 外，以下返回值可以视为删除成功：
 
-- `UBS_ENGINE_ERR_UNIMPORT_SUCCESS` 表示 unimport 成功，unexport 失败，后续对账回收。
+- `UBS_ENGINE_ERR_UNIMPORT_SUCCESS` 表示归还导入成功、归还导出失败，后续对账回收。
 - `UBS_ENGINE_ERR_NOT_EXIST` 表示借用关系不存在，无需重复删除。
 
 **样例 EXAMPLES**
@@ -4925,7 +4925,7 @@ ubse-ssu-client库 (/usr/lib64/libubse-ssu-client.so),运行时依赖 libubse-cl
 | `UBS_SSU_MAX_NAME_LENGTH` | 48 | 请求标识最大长度，含结尾字符 `'\0'` |
 | `UBS_SSU_MAX_TENANT_LENGTH` | 17 | 请求方 UPI (租户隔离标识) 最大长度，含结尾字符 `'\0'` |
 | `UBS_SSU_MAX_NQN_LENGTH` | 69 | NVMe NQN 最大长度，含结尾字符 `'\0'` |
-| `UBS_SSU_MAX_EID_LENGTH` | 17 | EID 最大长度，含结尾字符 `'\0'` |
+| `UBS_SSU_MAX_EID_LENGTH` | 40 | EID 最大长度（URMA EID 同款冒号格式：8 段 4 位 hex 冒号分隔，39 字符），含结尾字符 `'\0'` |
 | `UBS_SSU_MAX_UUID_LENGTH` | 37 | UUID 标准长度，含结尾字符 `'\0'` |
 | `UBS_SSU_MAX_DEV_PATH_LENGTH` | 63 | 设备路径最大长度，含结尾字符 `'\0'` |
 | `UBS_SSU_MAX_DEV_NAME_LENGTH` | 33 | 聚合块设备名称最大长度，含结尾字符 `'\0'` |
@@ -4947,7 +4947,7 @@ typedef enum {
     UBS_SSU_RAID5 = 5, // RAID5 条带化带校验
 } ubs_ssu_raid_level_t;
 
-// 条带化 chunk 大小，值为对应 KB 数，需满足 ubs_ssu_lba_format_t 的整数倍
+// 条带化 chunk 大小，值为对应 KB 数，需满足 ubs_ssu_lba_format_t 的整数倍；RAID5 还须为系统页大小的整数倍且为 2 的幂
 typedef enum {
     UBS_SSU_CHUNK_SIZE_4K = 4,
     UBS_SSU_CHUNK_SIZE_16K = 16,
@@ -5005,14 +5005,14 @@ typedef struct {
 typedef struct {
     char name[UBS_SSU_MAX_NAME_LENGTH];   // 需挂载|卸载的存储空间标识，最大48个字符
     char nqn[UBS_SSU_MAX_NQN_LENGTH];     // Host 的 NVMe Qualified Name
-    char src_eid[UBS_SSU_MAX_EID_LENGTH]; // 源 EID
+    char src_eid[UBS_SSU_MAX_EID_LENGTH]; // 源 EID，可选：留空由服务端自动获取；非空时为39字符冒号格式EID（虚机场景填虚机EID）
 } ubs_ssu_space_req_t;
 
 // 挂载|卸载线性编址存储空间请求参数
 typedef struct {
     char name[UBS_SSU_MAX_NAME_LENGTH];         // 需挂载|卸载的存储空间标识
     char nqn[UBS_SSU_MAX_NQN_LENGTH];           // Host 的 NVMe Qualified Name
-    char src_eid[UBS_SSU_MAX_EID_LENGTH];       // 源 EID
+    char src_eid[UBS_SSU_MAX_EID_LENGTH];       // 源 EID，可选：留空由服务端自动获取；非空时为39字符冒号格式EID（虚机场景填虚机EID）
     char dev_name[UBS_SSU_MAX_DEV_NAME_LENGTH]; // 聚合后的块设备名称，由外部指定
 } ubs_ssu_linear_space_req_t;
 
@@ -5020,7 +5020,7 @@ typedef struct {
 typedef struct {
     char name[UBS_SSU_MAX_NAME_LENGTH];         // 需挂载|卸载的存储空间标识
     char nqn[UBS_SSU_MAX_NQN_LENGTH];           // Host 的 NVMe Qualified Name
-    char src_eid[UBS_SSU_MAX_EID_LENGTH];       // 源 EID
+    char src_eid[UBS_SSU_MAX_EID_LENGTH];       // 源 EID，可选：留空由服务端自动获取；非空时为39字符冒号格式EID（虚机场景填虚机EID）
     char dev_name[UBS_SSU_MAX_DEV_NAME_LENGTH]; // 聚合后的块设备名称，由外部指定
     ubs_ssu_raid_level_t level;                 // RAID 级别 (UBS_SSU_RAID0 或 UBS_SSU_RAID5)
     ubs_ssu_chunk_size_t chunk_size;            // 条带化的 chunk 大小
@@ -5825,7 +5825,7 @@ int32_t ubs_ssu_space_attach(const ubs_ssu_space_req_t *req, char ***ns_dev_path
 - `req`：不能为 NULL
 - `req->name`：长度 1~47；仅允许字符 [a-zA-Z0-9_-.:]
 - `req->nqn`：可选；非空时长度 < UBS_SSU_MAX_NQN_LENGTH(69)
-- `req->src_eid`：可选；非空时长度 < UBS_SSU_MAX_EID_LENGTH(17)
+- `req->src_eid`：可选；留空表示由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 src_eid）
 - `ns_dev_paths`：不能为 NULL
 - `ns_dev_path_cnt`：不能为 NULL
 
@@ -5877,7 +5877,7 @@ int main(void)
 
     snprintf(req.name, sizeof(req.name), "space-001");
     snprintf(req.nqn, sizeof(req.nqn), "nqn.2024-01.com.huawei:host1");
-    snprintf(req.src_eid, sizeof(req.src_eid), "eid-source-01");
+    snprintf(req.src_eid, sizeof(req.src_eid), "be10:0123:4567:003f:89ab:cdef:0123:4567");
 
     ret = ubs_ssu_space_attach(&req, &dev_paths, &dev_path_cnt);
     if (UBS_SUCCESS != ret) {
@@ -5925,7 +5925,7 @@ int32_t ubs_ssu_space_detach(const ubs_ssu_space_req_t *req);
 - `req`：不能为 NULL
 - `req->name`：长度 1~47；仅允许字符 [a-zA-Z0-9_-.:]
 - `req->nqn`：可选；非空时长度 < UBS_SSU_MAX_NQN_LENGTH(69)
-- `req->src_eid`：可选；非空时长度 < UBS_SSU_MAX_EID_LENGTH(17)
+- `req->src_eid`：可选；留空表示由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 src_eid）
 
 **返回值 RETURN VALUE**
 
@@ -5983,7 +5983,7 @@ int32_t ubs_ssu_space_detach_by_resource_uuid(const ubs_ssu_space_req_t *req, co
 - `req`：不能为 NULL
 - `req->name`：长度 1~47；仅允许字符 [a-zA-Z0-9_-.:]
 - `req->nqn`：可选；非空时长度 < UBS_SSU_MAX_NQN_LENGTH(69)
-- `req->src_eid`：可选；非空时长度 < UBS_SSU_MAX_EID_LENGTH(17)
+- `req->src_eid`：可选；留空表示由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 src_eid）
 - `resource_uuid`：不能为 NULL；长度 1~36（< UBS_SSU_MAX_UUID_LENGTH=37）；仅允许字符 [0-9a-f-]（与服务端 GenerateUuid 输出格式对齐）
 
 **返回值 RETURN VALUE**
@@ -6052,7 +6052,7 @@ int32_t ubs_ssu_linear_space_attach(const ubs_ssu_linear_space_req_t *req,
 - `req->name`：长度 1~47；仅允许字符 [a-zA-Z0-9_-.:]
 - `req->dev_name`：长度 1~32（< UBS_SSU_MAX_DEV_NAME_LENGTH=33）；仅允许字符 [a-zA-Z0-9/.-]
 - `req->nqn`：可选；非空时长度 < UBS_SSU_MAX_NQN_LENGTH(69)
-- `req->src_eid`：可选；非空时长度 < UBS_SSU_MAX_EID_LENGTH(17)
+- `req->src_eid`：可选；留空表示由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 src_eid）
 - `ns_dev_paths`：不能为 NULL
 - `ns_dev_path_cnt`：不能为 NULL
 - `dev_path`：调用方需分配不小于 UBS_SSU_MAX_DEV_PATH_LENGTH(63) 字节的缓冲区
@@ -6115,7 +6115,7 @@ int32_t ubs_ssu_linear_space_detach(const ubs_ssu_linear_space_req_t *req);
 - `req->name`：长度 1~47；仅允许字符 [a-zA-Z0-9_-.:]
 - `req->dev_name`：长度 1~32；仅允许字符 [a-zA-Z0-9/.-]
 - `req->nqn`：可选；非空时长度 < UBS_SSU_MAX_NQN_LENGTH(69)
-- `req->src_eid`：可选；非空时长度 < UBS_SSU_MAX_EID_LENGTH(17)
+- `req->src_eid`：可选；留空表示由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 src_eid）
 
 **返回值 RETURN VALUE**
 
@@ -6176,7 +6176,7 @@ int32_t ubs_ssu_linear_space_detach_by_resource_uuid(const ubs_ssu_linear_space_
 - `req->name`：长度 1~47；仅允许字符 [a-zA-Z0-9_-.:]
 - `req->dev_name`：长度 1~32；仅允许字符 [a-zA-Z0-9/.-]
 - `req->nqn`：可选；非空时长度 < UBS_SSU_MAX_NQN_LENGTH(69)
-- `req->src_eid`：可选；非空时长度 < UBS_SSU_MAX_EID_LENGTH(17)
+- `req->src_eid`：可选；留空表示由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 src_eid）
 - `resource_uuid`：不能为 NULL；长度 1~36（< UBS_SSU_MAX_UUID_LENGTH=37）；仅允许字符 [0-9a-f-]（与服务端 GenerateUuid 输出格式对齐）
 
 **返回值 RETURN VALUE**
@@ -6245,7 +6245,7 @@ int32_t ubs_ssu_striped_space_attach(const ubs_ssu_striped_space_req_t *req,
 - `req->name`：长度 1~47；仅允许字符 [a-zA-Z0-9_-.:]
 - `req->dev_name`：长度 1~32；仅允许字符 [a-zA-Z0-9/.-]
 - `req->nqn`：可选；非空时长度 < UBS_SSU_MAX_NQN_LENGTH(69)
-- `req->src_eid`：可选；非空时长度 < UBS_SSU_MAX_EID_LENGTH(17)
+- `req->src_eid`：可选；留空表示由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 src_eid）
 - `req->level`：仅允许 UBS_SSU_RAID0 或 UBS_SSU_RAID5
 - `req->chunk_size`：仅允许 4K/16K/32K/64K/128K/256K/512K 枚举值
 - `ns_dev_paths`：不能为 NULL
@@ -6274,6 +6274,7 @@ int32_t ubs_ssu_striped_space_attach(const ubs_ssu_striped_space_req_t *req,
 **约束 CONSTRAINTS**
 
 - RAID5 至少需要 `UBS_SSU_RAID5_MIN_MEMBER_NUM` (3) 个成员设备。
+- RAID5 要求 `ChunkSize` 为系统页大小（PAGE_SIZE）的整数倍且为 2 的幂，64K 页环境下仅 `UBS_SSU_CHUNK_SIZE_64K`/`128K`/`256K`/`512K` 可用，否则返回 `UBS_ERR_INVALID_ARG`（1）。
 - 返回成功后需调用 `ubs_ssu_ns_dev_paths_free` 释放 `ns_dev_paths`。
 
 **附注 NOTES**
@@ -6311,7 +6312,7 @@ int32_t ubs_ssu_striped_space_detach(const ubs_ssu_striped_space_req_t *req);
 - `req->name`：长度 1~47；仅允许字符 [a-zA-Z0-9_-.:]
 - `req->dev_name`：长度 1~32；仅允许字符 [a-zA-Z0-9/.-]
 - `req->nqn`：可选；非空时长度 < UBS_SSU_MAX_NQN_LENGTH(69)
-- `req->src_eid`：可选；非空时长度 < UBS_SSU_MAX_EID_LENGTH(17)
+- `req->src_eid`：可选；留空表示由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 src_eid）
 
 **返回值 RETURN VALUE**
 
@@ -6372,7 +6373,7 @@ int32_t ubs_ssu_striped_space_detach_by_resource_uuid(const ubs_ssu_striped_spac
 - `req->name`：长度 1~47；仅允许字符 [a-zA-Z0-9_-.:]
 - `req->dev_name`：长度 1~32；仅允许字符 [a-zA-Z0-9/.-]
 - `req->nqn`：可选；非空时长度 < UBS_SSU_MAX_NQN_LENGTH(69)
-- `req->src_eid`：可选；非空时长度 < UBS_SSU_MAX_EID_LENGTH(17)
+- `req->src_eid`：可选；留空表示由服务端自动获取本节点 EID（普通场景建议留空）；非空时须为 39 字符 EID 冒号格式（8 段 4 位十六进制，如 `be10:0123:4567:003f:89ab:cdef:0123:4567`），格式非法将拒绝；虚机场景填写虚机 EID（来源为 VM 分配/直通信息，不是 connect info 的 src_eid）
 - `resource_uuid`：不能为 NULL；长度 1~36（< UBS_SSU_MAX_UUID_LENGTH=37）；仅允许字符 [0-9a-f-]（与服务端 GenerateUuid 输出格式对齐）
 
 **返回值 RETURN VALUE**
@@ -7109,7 +7110,8 @@ UbseResult UbseMemNumaDelete(const std::string &name, const UbseMemBorrower &bor
 - 其他：失败，详见 `ubse_error.h`
 
 > 备注：除了 `UBSE_OK` 外，以下返回值可以视为归还成功
-> - `UBSE_ERR_UNIMPORT_SUCCESS` 表示 unimport 成功，unexport 失败，后续对账回收。
+>
+> - `UBSE_ERR_UNIMPORT_SUCCESS` 表示归还导入成功、归还导出失败，后续对账回收。
 > - `UBSE_ERR_NOT_EXIST` 表示借用关系不存在。
 
 ---
@@ -7156,8 +7158,10 @@ UbseResult UbseMemAddrDelete(const std::string &name, const UbseMemBorrower &bor
 - 其他: 失败，详见 `ubse_error.h`
 
 > 备注：除了 `UBSE_OK` 外，以下返回值可以视为归还成功
-> - `UBSE_ERR_UNIMPORT_SUCCESS` 表示 unimport 成功，unexport 失败，后续对账回收。
+>
+> - `UBSE_ERR_UNIMPORT_SUCCESS` 表示归还导入成功、归还导出失败，后续对账回收。
 > - `UBSE_ERR_NOT_EXIST` 表示借用关系不存在。
+
 ---
 
 #### `UbseMemDebtCircleCheck`

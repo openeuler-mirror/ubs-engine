@@ -26,7 +26,7 @@ const (
 	UbsSsuMaxNameLength     = 48 // 请求标识最大48个字符, 含结尾字符'\0'
 	UbsSsuMaxTenantLength   = 17 // 请求方UPI(租户隔离标识)最大长度, 含结尾字符'\0'
 	UbsSsuMaxNqnLength      = 69 // NVMe NQN最大长度69个字符, 含结尾字符'\0'
-	UbsSsuMaxEidLength      = 17 // EID最大长度, 含结尾字符'\0'
+	UbsSsuMaxEidLength      = 40 // EID最大长度(URMA EID同款冒号格式: 8段4位hex冒号分隔, 39字符), 含结尾字符'\0'
 	UbsSsuMaxUuidLength     = 37 // UUID标准长度37个字符, 含结尾字符'\0'
 	UbsSsuMaxDevPathLength  = 63 // 设备路径最大长度, 含结尾字符'\0'
 	UbsSsuMaxDevNameLength  = 33 // 聚合块设备名称最大长度, 含结尾字符'\0'

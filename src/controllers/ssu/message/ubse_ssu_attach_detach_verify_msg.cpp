@@ -47,12 +47,15 @@ const UbseSsuAttachDetachVerifyResp& UbseSsuAttachDetachVerifyRespMsg::GetAttach
 UbseSerialization& operator<<(UbseSerialization& serializer, const UbseSsuNsVerifyInfo& info)
 {
     serializer << info.defaultNqn << info.jettyId << info.guid;
+    // 尾部追加字段（现有惯例）：devIp，agent免缓存/env寻址
+    serializer << info.devIp;
     return serializer;
 }
 
 UbseDeSerialization& operator>>(UbseDeSerialization& deserializer, UbseSsuNsVerifyInfo& info)
 {
     deserializer >> info.defaultNqn >> info.jettyId >> info.guid;
+    deserializer >> info.devIp;
     return deserializer;
 }
 

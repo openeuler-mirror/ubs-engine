@@ -233,6 +233,7 @@ handler 函数签名:`uint32_t(const UbseHttpRequest&, UbseHttpResponse&)`。
 | 释放返回 `NO_NEED_FREE(2002)` / 卸载返回 `NO_NEED_DETACH(2003)` | 账本无可释放/卸载条目(非幂等成功语义) | 1. 确认 name/resourceUuid 正确;2. 查账本当前状态 |
 | 挂载返回 `ALREADY_ATTACHED(2001)` | 该节点已在 attachNodes 中(半成功语义,返回 2001 但设备已可用) | 1. 视为成功处理;2. `GetConnectInfo` 获取连接信息 |
 | `AllocSpace` 返回 `INVALID_PARAM` | nsSize 不满足对齐(nsNum 整除且为 chunkSize 整数倍);name 超 47 字符 | 检查 `UbseSsuAllocSpaceReq` 字段;条带化策略需 nsSize 整除 nsNum 且整除后为 chunkSize 整数倍 |
+| `AttachStripedSpace`(RAID5) 返回 `INVALID_ARG(1)` | chunkSize 不是系统页大小的整数倍或不是 2 的幂;64K 页环境下 4K/16K/32K 不可用 | 1. `getconf PAGESIZE` 确认节点页大小;2. 改用 64K/128K/256K/512K;3. 查 `Invalid RAID5 chunk size` 日志 |
 | `AttachSpace` 失败 | identity 验证失败;namespace 不存在;底层 `attach_namespace` 返回错误 | 1. 检查 `VerifyAttachDetachIdentity` 返回;2. 确认 namespaceId 存在;3. 查底层 libssu 错误码 |
 | 账本不一致 | master 重启未调用 `RebuildLedgerFromDevList`;并发操作预留未成对 | 1. 重启后确认调用了 `RebuildLedgerFromDevList()`;2. 检查 `OnReserveBegin/End` 配对;3. 对比 `GetCachedDevList` 与账本 |
 | `libssu.so` 加载失败 | 适配器 dlopen 失败;函数符号缺失 | 1. 确认 `libssu.so` 在库搜索路径;2. 用 `ldd` / `nm -D` 检查符号;3. 查 `UbseDlManager` 日志 |
@@ -348,7 +349,7 @@ bash build.sh ut -C -- --gtest_filter="*Ssu*"
 - **namespace 上限**:每控制器最多 64 个 namespace(`MAX_NAMESPACES_PER_CTRL`)
 - **EID 长度**:16 字节(`EID_SIZE`)
 - **nsSize 对齐**:条带化策略时,nsSize 需整除 nsNum,且整除后为 chunkSize 的整数倍
-- **RAID5 约束**:至少需要 3 个成员设备
+- **RAID5 约束**:至少需要 3 个成员设备;chunkSize 需为系统页大小(PAGE_SIZE)的整数倍且为 2 的幂(64K 页环境仅 64K/128K/256K/512K),由适配器创建块设备时校验,不满足返回 `UBSE_ERR_INVALID_ARG(1)`
 - **nsNum=1**:strategy 参数不生效
 - **非幂等语义**:`AllocSpace` 重复分配返回 `ALREADY_ALLOCATED(2000)`;`FreeSpace` 无可释放返回 `NO_NEED_FREE(2002)`(均非成功);`AddAccessPermission` / `RemoveAccessPermission` 幂等(重复操作返回成功)
 - **预留成对**:`OnReserveBegin` / `OnReserveEnd` 必须成对调用,否则预留泄漏导致超分/不足分

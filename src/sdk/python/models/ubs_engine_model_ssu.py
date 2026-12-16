@@ -18,7 +18,7 @@ from typing import List, Optional
 UBS_SSU_MAX_NAME_LENGTH = 48  # 请求标识最大48个字符, 含结尾字符'\0'
 UBS_SSU_MAX_TENANT_LENGTH = 17  # 请求方UPI(租户隔离标识)最大长度, 含结尾字符'\0'
 UBS_SSU_MAX_NQN_LENGTH = 69  # NVMe NQN最大长度69个字符, 含结尾字符'\0'
-UBS_SSU_MAX_EID_LENGTH = 17  # EID最大长度, 含结尾字符'\0'
+UBS_SSU_MAX_EID_LENGTH = 40  # EID最大长度(URMA EID同款冒号格式: 8段4位hex冒号分隔, 39字符), 含结尾字符'\0'
 UBS_SSU_MAX_UUID_LENGTH = 37  # UUID标准长度37个字符, 含结尾字符'\0'
 UBS_SSU_MAX_DEV_PATH_LENGTH = 63  # 设备路径最大长度, 含结尾字符'\0'
 UBS_SSU_MAX_DEV_NAME_LENGTH = 33  # 聚合块设备名称最大长度, 含结尾字符'\0'

@@ -45,10 +45,11 @@ std::string ResolveNqn(const std::string& nqn, const char* defaultNqn);
 // 单NS底层原语（verify协议执行方=agent角色）：使用master验证后返回的字段构造
 // UbseSsuDevNameSpace并调用adapter接口；
 // agent首次挂载、RemountLocal/CleanupLocalMount、master本机直平均复用
+// srcEid：请求显式携带的建链方EID透传（空=本节点自动获取）；恢复重挂等无请求上下文场景传空
 uint32_t AgentAttachNs(const UbseSsuNameSpaceInfo& nsInfo, const message::UbseSsuNsVerifyInfo& verifyInfo,
-                       const std::string& nqn);
+                       const std::string& nqn, const std::string& srcEid = "");
 uint32_t AgentDetachNs(const UbseSsuNameSpaceInfo& nsInfo, const message::UbseSsuNsVerifyInfo& verifyInfo,
-                       const std::string& nqn);
+                       const std::string& nqn, const std::string& srcEid = "");
 
 // 聚合块设备创建/组装（带Probe）：账本无记录直接Create；有记录先Probe——
 // 探测失败fail-closed禁止降级Create，元数据无残留降级Create，有残留走Assemble复用

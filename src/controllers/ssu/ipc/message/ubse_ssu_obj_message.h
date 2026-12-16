@@ -26,7 +26,8 @@ constexpr uint32_t MAX_NQN_LEN = 69;
 constexpr uint32_t MAX_DEV_NAME_LEN = 33;
 constexpr uint32_t MAX_DEV_PATH_LEN = 63;
 constexpr uint32_t MAX_TENANT_LEN = 17;
-constexpr uint32_t MAX_EID_LEN = 17;
+// EID 展示形态为 URMA EID 同款冒号格式：8段4位hex冒号分隔，总长39字符，含'\0'为40
+constexpr uint32_t MAX_EID_LEN = 40;
 constexpr uint32_t MAX_UUID_LEN = 37;
 constexpr uint32_t UBS_SSU_GUID_LENGTH = 32;
 

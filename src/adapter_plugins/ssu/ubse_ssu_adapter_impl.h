@@ -17,6 +17,8 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "ubse_common_def.h"
@@ -151,6 +153,8 @@ public:
 
 private:
     using AcquireDevInfoFunc = int (*)(const char*, const DevAddrT*, const int, DevInfoT*);
+    using AcquireAllDevInfoFunc = int (*)(const char*, int*, DevInfoT**);
+    using FreeAllDevInfoListMemFunc = void (*)(DevInfoT*);
     using CreateNamespaceFunc = int (*)(const char*, DevNamespaceInfoT*);
     using DeleteNamespaceFunc = int (*)(const char*, DevNamespaceInfoT*);
     using AttachNamespaceFunc = int (*)(const char*, DevNamespaceInfoT*);
@@ -170,12 +174,20 @@ private:
 
     void ConvertDevInfo(const DevInfoT& devInfo, UbseSsuDevInfo& info);
 
+    // 获取本节点srcEid（mti自证）：失败时srcEid保持全零并返回具体错误码，
+    // 由调用方决定降级（尽力而为，不阻断主流程）或中止
     uint32_t GetSrcEid(DevEidT& srcEid);
 
-    // 按EID从环境变量SSU_NVME_SERVER_IP_LIST（格式: IP:PORT/EID）一次性查找对应的IP和PORT，
-    // IP 通过 strncpy_s 写入 devIp[DEV_IP_SIZE]，PORT作为jettyId返回。
-    // 查到返回UBSE_OK并输出devIp/jettyId；未查到返回UBSE_SSU_ERROR_DEV_ADDR_NOT_FOUND（调用方可视场景决定是否容错）。
-    uint32_t GetDevAddrByEid(const std::string& eid, char devIp[DEV_IP_SIZE], uint32_t& jettyId);
+    // GetDevList 成功时缓存 server 响应回填的 eid → (devIp, jettyId)；
+    // devIp 或 jettyId 为空的条目不缓存
+    void UpdateDevAddrCache(const DevInfoT& devInfo);
+
+    // 从缓存查找 eid 对应的 server 地址（寻址兜底：显式携带 > 缓存）
+    bool GetDevAddrFromCache(const std::string& eid, char devIp[DEV_IP_SIZE], uint32_t& jettyId);
+
+    // 缓存未命中时触发一次全量查询（acquire_all）刷新缓存后重查，用于从未做过全量查询的
+    // 进程（如 HA 非主节点）冷启动自愈；刷新失败或仍查不到返回 false
+    bool EnsureDevAddrFromCache(const std::string& eid, char devIp[DEV_IP_SIZE], uint32_t& jettyId);
 
     uint32_t BuildNamespaceInfoForCreate(const UbseSsuDevNameSpace& nameSpace, DevNamespaceInfoT& nsInfo);
     uint32_t BuildNamespaceInfoForBasic(const UbseSsuDevNameSpace& nameSpace, DevNamespaceInfoT& nsInfo);
@@ -224,7 +236,17 @@ private:
     UbseDlManager dlManager_;
     std::mutex mutex_;
 
+    // eid → (devIp, jettyId) 地址缓存，GetDevList 时由 server 响应回填；
+    // 用于显式携带寻址缺失时（如旧记录回放）的回退寻址
+    std::unordered_map<std::string, std::pair<std::string, uint32_t>> devAddrCache_;
+    std::mutex devAddrCacheMutex_;
+
+    // 缓存未命中时的全量刷新串行化锁：并发未命中请求排队，锁内二次查缓存命中即返回， 避免并行发起多份全量扫描。
+    std::mutex refreshMutex_;
+
     AcquireDevInfoFunc acquireDevInfo_{};
+    AcquireAllDevInfoFunc acquireAllDevInfo_{};
+    FreeAllDevInfoListMemFunc freeAllDevInfoListMem_{};
     CreateNamespaceFunc createNamespace_{};
     DeleteNamespaceFunc deleteNamespace_{};
     AttachNamespaceFunc attachNamespace_{};

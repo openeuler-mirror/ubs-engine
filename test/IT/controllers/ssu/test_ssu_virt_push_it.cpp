@@ -73,8 +73,11 @@ constexpr int IT_CLIENT_TIMEOUT_SEC = 10;
 constexpr uid_t IT_UID = 2000;
 constexpr const char* IT_USER_NAME = "it_user";
 constexpr const char* IT_HOST_NQN = "nqn.2024-01.org.nvmexpress:uuid:11111111-1111-1111-1111-111111111111";
-// 适配器 eid 为固定 16 字符(与适配器侧构造 namespace 信息的长度约束保持一致)
-constexpr size_t IT_EID_LEN = 16;
+// 适配器 eid 为 URMA 冒号格式(8段4位小写hex,39字符;与适配器侧构造 namespace 信息的长度约束一致)
+// 三段 eid 分别对应原始二进制字节 0x41/0x42/0x43,保证用例间互不相同
+constexpr const char* IT_EID_FULL_CYCLE = "4141:4141:4141:4141:4141:4141:4141:4141";
+constexpr const char* IT_EID_CONNECT = "4242:4242:4242:4242:4242:4242:4242:4242";
+constexpr const char* IT_EID_CONFLICT = "4343:4343:4343:4343:4343:4343:4343:4343";
 
 // ---------------------------------------------------------------------------
 // 消息体序列化(与 controller 推送 handler 反序列化格式一致)
@@ -346,7 +349,7 @@ TEST_F(TestSsuVirtPush, PushAllocInfo_FullCycle)
     EXPECT_TRUE(WaitForConnState(*module_->vsockServer_, ubse::vsock::UbseVsockConnState::CONNECTED, 2000));
 
     const std::string name = "it_alloc_cycle";
-    const std::string eid(IT_EID_LEN, 'A');
+    const std::string eid = IT_EID_FULL_CYCLE;
     auto nsInfo = RegisterAdapterNs(eid, "nqn.target." + name, 1, std::string(16, 'P'));
     PushAndExpectAck(client, UbseVsockMsgType::MSG_TYPE_PUSH_ALLOC_INFO,
                      SerializeAllocBody(MakeAllocResult(name, nsInfo)), 1001);
@@ -396,7 +399,7 @@ TEST_F(TestSsuVirtPush, PushConnectInfo_FullCycle)
     ASSERT_TRUE(client.Connect(IT_VSOCK_CID_LOCAL, vsockPort_));
 
     const std::string name = "it_connect";
-    const std::string eid(IT_EID_LEN, 'B');
+    const std::string eid = IT_EID_CONNECT;
     auto nsInfo = RegisterAdapterNs(eid, "nqn.target." + name, 1, std::string(16, 'Q'));
     PushAndExpectAck(client, UbseVsockMsgType::MSG_TYPE_PUSH_ALLOC_INFO,
                      SerializeAllocBody(MakeAllocResult(name, nsInfo)), 2001);
@@ -522,7 +525,7 @@ TEST_F(TestSsuVirtPush, PushDuringAttach_NoConflict)
     ASSERT_TRUE(client.Connect(IT_VSOCK_CID_LOCAL, vsockPort_));
 
     const std::string name = "it_conflict";
-    const std::string eid(IT_EID_LEN, 'C');
+    const std::string eid = IT_EID_CONFLICT;
     auto nsInfo = RegisterAdapterNs(eid, "nqn.target." + name, 1, std::string(16, 'R'));
     PushAndExpectAck(client, UbseVsockMsgType::MSG_TYPE_PUSH_ALLOC_INFO,
                      SerializeAllocBody(MakeAllocResult(name, nsInfo)), 5001);

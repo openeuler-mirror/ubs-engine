@@ -45,6 +45,11 @@ bool IsValidHostNqn(const std::string& hostNqn);
 // 封装了 attach/detach/权限入口共用的"空值跳过，非空则校验"模式
 bool IsOptionalNqnValid(const std::string& nqn);
 
+// 校验可选srcEid：空串表示由本节点自动获取（合法），非空串须为39字符冒号格式
+// （8段4位十六进制，大小写均可，如 be10:0123:4567:003f:89ab:890a:0123:4567）。
+// 用于attach/detach入口前置校验，避免非法值在设备操作后才被适配器拒绝
+bool IsOptionalEidValid(const std::string& eid);
+
 // NQN日志脱敏：仅保留末尾4字符用于问题定位，其余以****掩码替代，
 // 长度不足等于4时整体返回****；与adapter插件侧MaskNqn行为一致
 std::string MaskNqn(const std::string& nqn);
