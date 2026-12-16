@@ -20,6 +20,11 @@ using ubse::mem::scheduler::SchedulerImpl;
 #include "ubse_election_module.h"
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_controller_helper.h"
+#include "ubse_mem_global_ledger_summary.h"
+#include "ubse_mem_global_ledger_summary_store.h"
+#include "ubse_mem_rpc_processor.h"
+#include "ubse_mem_share_capabilities.h"
+#include "ubse_mem_share_store.h"
 #include "ubse_mem_sign_verifier.h"
 #include "ubse_node.h"
 #include "ubse_topo_util.h"
@@ -27,17 +32,13 @@ using ubse::mem::scheduler::SchedulerImpl;
 #include "message/ubse_mem_operation_resp_simpo.h"
 #include "message/ubse_mem_share_borrow_exportobj_simpo.h"
 #include "message/ubse_mem_share_borrow_importobj_simpo.h"
-#include "ubse_mem_share_store.h"
-#include "ubse_mem_global_ledger_summary_store.h"
-#include "ubse_mem_global_ledger_summary.h"
-#include "ubse_mem_share_capabilities.h"
 
 namespace ubse::mem::controller {
-void EraseShareExport(const UbseMemShareBorrowExportObj &exportObj);
-void EraseShareImport(const UbseMemShareBorrowImportObj &importObj);
-void ShareExportFillResp(UbseMemOperationResp &resp, const UbseMemShareBorrowExportObj &exportObj);
-void ShareExportUpdateState(UbseMemShareBorrowExportObj &exportObj, const UbseMemState &state);
-void ShareImportUpdateState(UbseMemShareBorrowImportObj &importObj, const UbseMemState &state);
+void EraseShareExport(const UbseMemShareBorrowExportObj& exportObj);
+void EraseShareImport(const UbseMemShareBorrowImportObj& importObj);
+void ShareExportFillResp(UbseMemOperationResp& resp, const UbseMemShareBorrowExportObj& exportObj);
+void ShareExportUpdateState(UbseMemShareBorrowExportObj& exportObj, const UbseMemState& state);
+void ShareImportUpdateState(UbseMemShareBorrowImportObj& importObj, const UbseMemState& state);
 } // namespace ubse::mem::controller
 
 namespace ubse::mem_controller::share::ut {
@@ -65,10 +66,20 @@ void TestUbseMemControllerShareApi::TearDown()
     GlobalMockObject::verify();
 }
 
+template <typename ReqPtr>
+UbseResult MockRpcSendSyncSuccess(UbseComModule*, const SendParam&, ReqPtr&, UbseBaseMessagePtr& rsp, const bool)
+{
+    auto callbackRsp = UbseBaseMessage::DeConvert<UbseMemCallbackMessage>(rsp);
+    if (callbackRsp != nullptr) {
+        callbackRsp->data = SYNC_SUCCESS;
+    }
+    return UBSE_OK;
+}
+
 void SendShareExportObjMockSet()
 {
     const auto func = &UbseComModule::RpcSend<UbseMemShareBorrowExportobjSimpoPtr, UbseBaseMessagePtr>;
-    MOCKER_CPP(func).stubs().will(returnValue(UBSE_OK));
+    MOCKER_CPP(func).stubs().will(invoke(MockRpcSendSyncSuccess<UbseMemShareBorrowExportobjSimpoPtr>));
 }
 void SendShareExpoprtObjMockSetError()
 {
@@ -78,7 +89,7 @@ void SendShareExpoprtObjMockSetError()
 void SendShareImportObjMockSet()
 {
     const auto func = &UbseComModule::RpcSend<UbseMemShareBorrowImportobjSimpoPtr, UbseBaseMessagePtr>;
-    MOCKER_CPP(func).stubs().will(returnValue(UBSE_OK));
+    MOCKER_CPP(func).stubs().will(invoke(MockRpcSendSyncSuccess<UbseMemShareBorrowImportobjSimpoPtr>));
 }
 void BuildOperationMockSet()
 {
@@ -238,7 +249,7 @@ TEST_F(TestUbseMemControllerShareApi, ShareBorrowResourceExists)
     EXPECT_EQ(NODE_ONE, resp.requestNodeId);
 }
 
-uint32_t UbseMemShmExportObjStateChangeHandlerMock(UbseMemShareBorrowExportObj &exportObj)
+uint32_t UbseMemShmExportObjStateChangeHandlerMock(UbseMemShareBorrowExportObj& exportObj)
 {
     ExportCallbackExportObjSet(exportObj, UBSE_MEM_EXPORT_SUCCESS, UBSE_MEM_EXPORT_SUCCESS);
     return UBSE_OK;
@@ -295,10 +306,15 @@ void AgentExportCallbackMockSet()
     MOCKER_CPP(&context::UbseContext::GetModule<com::UbseComModule>).stubs().will(returnValue(module));
     // 模拟ElectionModule获取本地主节点
     std::shared_ptr<election::UbseElectionModule> electionModule = std::make_shared<election::UbseElectionModule>();
-    MOCKER_CPP(&context::UbseContext::GetModule<election::UbseElectionModule>).stubs().will(returnValue(electionModule));
+    MOCKER_CPP(&context::UbseContext::GetModule<election::UbseElectionModule>)
+        .stubs()
+        .will(returnValue(electionModule));
     election::Node localMasterNode{};
     localMasterNode.id = NODE_ONE;
-    MOCKER(&election::UbseElectionModule::GetLocalMasterNode).stubs().with(outBound(localMasterNode)).will(returnValue(UBSE_OK));
+    MOCKER(&election::UbseElectionModule::GetLocalMasterNode)
+        .stubs()
+        .with(outBound(localMasterNode))
+        .will(returnValue(UBSE_OK));
     SendShareExportObjMockSet();
     BuildOperationMockSet();
 }
@@ -386,10 +402,15 @@ void MasterExportCallbackMockSet()
     MOCKER_CPP(&context::UbseContext::GetModule<com::UbseComModule>).stubs().will(returnValue(module));
     // 模拟ElectionModule获取本地主节点
     std::shared_ptr<election::UbseElectionModule> electionModule = std::make_shared<election::UbseElectionModule>();
-    MOCKER_CPP(&context::UbseContext::GetModule<election::UbseElectionModule>).stubs().will(returnValue(electionModule));
+    MOCKER_CPP(&context::UbseContext::GetModule<election::UbseElectionModule>)
+        .stubs()
+        .will(returnValue(electionModule));
     election::Node localMasterNode{};
     localMasterNode.id = NODE_ONE;
-    MOCKER(&election::UbseElectionModule::GetLocalMasterNode).stubs().with(outBound(localMasterNode)).will(returnValue(UBSE_OK));
+    MOCKER(&election::UbseElectionModule::GetLocalMasterNode)
+        .stubs()
+        .with(outBound(localMasterNode))
+        .will(returnValue(UBSE_OK));
     SendShareExportObjMockSet();
     SendShareImportObjMockSet();
     BuildOperationMockSet();
@@ -820,10 +841,15 @@ TEST_F(TestUbseMemControllerShareApi, ShareExportDestroyingAgentCallbackTest)
     BuildOperationMockSet();
 
     std::shared_ptr<election::UbseElectionModule> electionModule = std::make_shared<election::UbseElectionModule>();
-    MOCKER_CPP(&context::UbseContext::GetModule<election::UbseElectionModule>).stubs().will(returnValue(electionModule));
+    MOCKER_CPP(&context::UbseContext::GetModule<election::UbseElectionModule>)
+        .stubs()
+        .will(returnValue(electionModule));
     election::Node localMasterNode{};
     localMasterNode.id = NODE_TWO;
-    MOCKER(&election::UbseElectionModule::GetLocalMasterNode).stubs().with(outBound(localMasterNode)).will(returnValue(UBSE_OK));
+    MOCKER(&election::UbseElectionModule::GetLocalMasterNode)
+        .stubs()
+        .with(outBound(localMasterNode))
+        .will(returnValue(UBSE_OK));
 
     UbseMemShareBorrowExportObj exportObj{};
     ExportCallbackExportObjSet(exportObj, UBSE_MEM_EXPORT_DESTROYING, UBSE_MEM_EXPORT_SUCCESS);
@@ -943,13 +969,21 @@ TEST_F(TestUbseMemControllerShareApi, UbseMemShareBorrowImportObjAgentSendFailed
     MOCKER_CPP(&context::UbseContext::GetModule<com::UbseComModule>).stubs().will(returnValue(module));
 
     std::shared_ptr<election::UbseElectionModule> electionModule = std::make_shared<election::UbseElectionModule>();
-    MOCKER_CPP(&context::UbseContext::GetModule<election::UbseElectionModule>).stubs().will(returnValue(electionModule));
+    MOCKER_CPP(&context::UbseContext::GetModule<election::UbseElectionModule>)
+        .stubs()
+        .will(returnValue(electionModule));
     election::Node localMasterNode{};
     localMasterNode.id = NODE_ONE;
-    MOCKER(&election::UbseElectionModule::GetLocalMasterNode).stubs().with(outBound(localMasterNode)).will(returnValue(UBSE_OK));
+    MOCKER(&election::UbseElectionModule::GetLocalMasterNode)
+        .stubs()
+        .with(outBound(localMasterNode))
+        .will(returnValue(UBSE_OK));
 
     const auto func = &UbseComModule::RpcSend<UbseMemShareBorrowImportobjSimpoPtr, UbseBaseMessagePtr>;
-    MOCKER_CPP(func).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
+    MOCKER_CPP(func)
+        .stubs()
+        .will(returnValue(UBSE_ERROR))
+        .then(invoke(MockRpcSendSyncSuccess<UbseMemShareBorrowImportobjSimpoPtr>));
 
     UbseMemShareBorrowExportObj exportObj{};
     UbseMemShareBorrowImportObj importObj{};
@@ -1054,8 +1088,8 @@ TEST_F(TestUbseMemControllerShareApi, UbseMemShareDetach_NoImportObj_Error)
 
 // 模拟BuildOperationRespWhenFail：将错误码写入resp并返回非0，用于验证失败路径的错误码
 static uint32_t BuildOperationRespWhenFailMock(UbseMemOperationResp& resp, const std::string& name,
-                                               const std::string& requestNodeId, std::string errMsg,
-                                               uint32_t errorCode, MemOperationType type)
+                                               const std::string& requestNodeId, std::string errMsg, uint32_t errorCode,
+                                               MemOperationType type)
 {
     resp.errorCode = errorCode;
     resp.errMsg = errMsg;

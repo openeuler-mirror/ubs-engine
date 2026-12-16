@@ -34,6 +34,7 @@
 #include "ubse_mem_sign_verifier.h"
 #include "ubse_mem_util.h"
 #include "ubse_mmi_def.h"
+#include "ubse_node_controller.h"
 #include "ubse_node_controller_util.h"
 #include "../logging_lock_guard.h"
 #include "../ubse_mem_controller_def.h"
@@ -1975,17 +1976,16 @@ static size_t RemoveFaultResources(const std::string& nodeId, bool notifySchedul
     }
     size_t removedCount = 0;
     // Export ledger keys already include the importer; imports are stored by name alone.
-    for (const auto& [key, _] : node->GetAll()) {
+    for (const auto& [key, snapObj] : node->GetAll()) {
         LoggingLockGuard guard(IsExportObjTypeV<Obj> ? key : GenerateExportObjKey(key, nodeId));
-        if (!notifyScheduler) {
-            removedCount += ledger.RemoveResource(nodeId, key);
-            continue;
-        }
         auto obj = ledger.GetResource(nodeId, key);
-        if (!obj || !ledger.RemoveResource(nodeId, key)) {
+        if (!obj || obj != snapObj || !ledger.RemoveResource(nodeId, key)) {
             continue;
         }
         ++removedCount;
+        if (!notifyScheduler) {
+            continue;
+        }
         if (obj->algoResult.exportNumaInfos.empty()) {
             UBSE_LOG_WARN << "Missing export NUMA info for faulted resource, key=" << key;
             continue;
@@ -1999,6 +1999,12 @@ static size_t RemoveFaultResources(const std::string& nodeId, bool notifySchedul
 
 uint32_t CascadeHandlerDeleteFaultImportDebt(const std::string& faultNodeId)
 {
+    const auto node = UbseNodeController::GetInstance().GetNodeByIdSilent(faultNodeId);
+    if (node.nodeId.empty() || node.clusterState != UbseNodeClusterState::UBSE_NODE_FAULT) {
+        UBSE_LOG_WARN << "Skip fault debt cleanup, faultNodeId=" << faultNodeId
+                      << ", clusterState=" << static_cast<uint32_t>(node.clusterState);
+        return UBSE_ERROR;
+    }
     const bool notifyScheduler = UbseCheckWithoutGlobalMasterNodeId();
     size_t removedCount = RemoveFaultResources<UbseMemShareBorrowImportObj>(faultNodeId, notifyScheduler);
     removedCount += RemoveFaultResources<UbseMemShareBorrowExportObj>(faultNodeId, notifyScheduler);

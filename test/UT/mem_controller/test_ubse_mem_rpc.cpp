@@ -1533,7 +1533,7 @@ TEST_F(TestUbseMemRpc, ObjCbHandlerNonExecRouting)
     }
 }
 
-TEST_F(TestUbseMemRpc, NumaReturnReqInvoke_ClosForwardRejectsInvalidRealRequestNodeId)
+TEST_F(TestUbseMemRpc, NumaReturnReqInvoke_ClosForwardAllowsMultiHopAndLocalReceivesRealRequestNodeId)
 {
     UbseMemReturnReq returnReq{};
     returnReq.name = "numa_fwd_auth";
@@ -1544,28 +1544,25 @@ TEST_F(TestUbseMemRpc, NumaReturnReqInvoke_ClosForwardRejectsInvalidRealRequestN
     returnSimpo.SetUbseMemReturnReq(returnReq);
 
     MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::FORWARD));
-    MOCKER(CascadeMasterSendNumaReturnReqToGlobalMaster).expects(never());
+    MOCKER(CascadeMasterSendNumaReturnReqToGlobalMaster).expects(exactly(2));
     MOCKER(UbseMemNumaReturn).expects(never());
     MOCKER(&BuildOperationRespWhenFail).expects(never());
     ubse::mem::traits::adapter::NumaReturnReqInvoke(returnSimpo, "");
+    ubse::mem::traits::adapter::NumaReturnReqInvoke(returnSimpo, "cascade-master");
     GlobalMockObject::verify();
 
-    MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::FORWARD));
+    MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::LOCAL));
     MOCKER(CascadeMasterSendNumaReturnReqToGlobalMaster).expects(never());
-    MOCKER(UbseMemNumaReturn).expects(never());
-    MOCKER(&BuildOperationRespWhenFail)
+    MOCKER(UbseMemNumaReturn)
         .expects(once())
-        .will(invoke(+[](UbseMemOperationResp&, const std::string&, const std::string& requestNodeId, std::string,
-                         uint32_t errorCode, MemOperationType type) -> uint32_t {
-            EXPECT_EQ("attacker", requestNodeId);
-            EXPECT_EQ(UBSE_ERR_AUTH_FAILED, errorCode);
-            EXPECT_EQ(MemOperationType::NUMA_RETURN, type);
-            return errorCode;
+        .will(invoke(+[](const UbseMemReturnReq&, UbseMemOperationResp&, const std::string& realNode) -> uint32_t {
+            EXPECT_EQ("attacker", realNode);
+            return UBSE_ERR_AUTH_FAILED;
         }));
     ubse::mem::traits::adapter::NumaReturnReqInvoke(returnSimpo, "attacker");
 }
 
-TEST_F(TestUbseMemRpc, FdReturnReqInvoke_ClosForwardRejectsInvalidRealRequestNodeId)
+TEST_F(TestUbseMemRpc, FdReturnReqInvoke_ClosForwardAllowsMultiHopAndLocalReceivesRealRequestNodeId)
 {
     UbseMemReturnReq returnReq{};
     returnReq.name = "fd_fwd_auth";
@@ -1576,23 +1573,20 @@ TEST_F(TestUbseMemRpc, FdReturnReqInvoke_ClosForwardRejectsInvalidRealRequestNod
     returnSimpo.SetUbseMemReturnReq(returnReq);
 
     MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::FORWARD));
-    MOCKER(CascadeMasterSendFdReturnReqToGlobalMaster).expects(never());
+    MOCKER(CascadeMasterSendFdReturnReqToGlobalMaster).expects(exactly(2));
     MOCKER(UbseMemFdReturn).expects(never());
     MOCKER(&BuildOperationRespWhenFail).expects(never());
     ubse::mem::traits::adapter::FdReturnReqInvoke(returnSimpo, "");
+    ubse::mem::traits::adapter::FdReturnReqInvoke(returnSimpo, "cascade-master");
     GlobalMockObject::verify();
 
-    MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::FORWARD));
+    MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::LOCAL));
     MOCKER(CascadeMasterSendFdReturnReqToGlobalMaster).expects(never());
-    MOCKER(UbseMemFdReturn).expects(never());
-    MOCKER(&BuildOperationRespWhenFail)
+    MOCKER(UbseMemFdReturn)
         .expects(once())
-        .will(invoke(+[](UbseMemOperationResp&, const std::string&, const std::string& requestNodeId, std::string,
-                         uint32_t errorCode, MemOperationType type) -> uint32_t {
-            EXPECT_EQ("attacker", requestNodeId);
-            EXPECT_EQ(UBSE_ERR_AUTH_FAILED, errorCode);
-            EXPECT_EQ(MemOperationType::FD_RETURN, type);
-            return errorCode;
+        .will(invoke(+[](const UbseMemReturnReq&, UbseMemOperationResp&, const std::string& realNode) -> uint32_t {
+            EXPECT_EQ("attacker", realNode);
+            return UBSE_ERR_AUTH_FAILED;
         }));
     ubse::mem::traits::adapter::FdReturnReqInvoke(returnSimpo, "attacker");
 }

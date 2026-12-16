@@ -2365,14 +2365,8 @@ TEST_F(TestUbseMemControllerAddrApi, ClosCbHandler_ExecuteFailureReturnsErrorAnd
     EXPECT_EQ(SYNC_FAILED, rsp->data);
 }
 
-TEST_F(TestUbseMemControllerAddrApi, AddrReqInvoke_ClosForwardRejectsInvalidRealRequestNodeId)
+TEST_F(TestUbseMemControllerAddrApi, AddrReqInvoke_ClosForwardAllowsMultiHopAndLocalEnforcesRealRequestNodeId)
 {
-    MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::FORWARD));
-    MOCKER(CascadeMasterSendAddrBorrowReqToGlobalMaster).expects(never());
-    MOCKER(CascadeMasterSendAddrReturnReqToGlobalMaster).expects(never());
-    MOCKER(UbseMemAddrBorrow).expects(never());
-    MOCKER(UbseMemAddrReturn).expects(never());
-
     UbseMemAddrBorrowReq borrowReq{};
     borrowReq.name = "addr_fwd_auth";
     borrowReq.importNodeId = NODE_ONE;
@@ -2390,28 +2384,37 @@ TEST_F(TestUbseMemControllerAddrApi, AddrReqInvoke_ClosForwardRejectsInvalidReal
     mem::controller::message::UbseMemReturnReqSimpo returnSimpo{};
     returnSimpo.SetUbseMemReturnReq(returnReq);
 
-    // Empty realRequestNodeId is rejected without sending failure response or forwarding.
+    // FORWARD forwards multi-hop requests even when realRequestNodeId differs from requestNodeId/exportNodeId.
+    MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::FORWARD));
+    MOCKER(CascadeMasterSendAddrBorrowReqToGlobalMaster).expects(exactly(2));
+    MOCKER(CascadeMasterSendAddrReturnReqToGlobalMaster).expects(exactly(2));
+    MOCKER(UbseMemAddrBorrow).expects(never());
+    MOCKER(UbseMemAddrReturn).expects(never());
     MOCKER(&BuildOperationRespWhenFail).expects(never());
     ubse::mem::traits::adapter::AddrBorrowReqInvoke(borrowSimpo, "");
     ubse::mem::traits::adapter::AddrReturnReqInvoke(returnSimpo, "");
+    ubse::mem::traits::adapter::AddrBorrowReqInvoke(borrowSimpo, "cascade-master");
+    ubse::mem::traits::adapter::AddrReturnReqInvoke(returnSimpo, "cascade-master");
     GlobalMockObject::verify();
 
-    // Mismatched realRequestNodeId replies with UBSE_ERR_INVALID_ARG / UBSE_ERR_AUTH_FAILED without forwarding.
-    MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::FORWARD));
+    // LOCAL still enforces realRequestNodeId.
+    MOCKER(SelectMemRequestRoute).stubs().will(returnValue(MemRequestRoute::LOCAL));
     MOCKER(CascadeMasterSendAddrBorrowReqToGlobalMaster).expects(never());
     MOCKER(CascadeMasterSendAddrReturnReqToGlobalMaster).expects(never());
+    MOCKER(IsMemBorrowFeatureSupported).stubs().will(returnValue(true));
     MOCKER(&BuildOperationRespWhenFail)
-        .expects(exactly(2))
+        .expects(once())
         .will(invoke(+[](UbseMemOperationResp&, const std::string&, const std::string& requestNodeId, std::string,
-                         uint32_t errorCode, MemOperationType type) -> uint32_t {
-            EXPECT_EQ("attacker", requestNodeId);
-            if (type == MemOperationType::ADDR_BORROW) {
-                EXPECT_EQ(UBSE_ERR_INVALID_ARG, errorCode);
-            } else {
-                EXPECT_EQ(MemOperationType::ADDR_RETURN, type);
-                EXPECT_EQ(UBSE_ERR_AUTH_FAILED, errorCode);
-            }
+                         uint32_t errorCode, MemOperationType) -> uint32_t {
+            EXPECT_EQ(NODE_TWO, requestNodeId);
+            EXPECT_EQ(UBSE_ERR_INVALID_ARG, errorCode);
             return errorCode;
+        }));
+    MOCKER(UbseMemAddrReturn)
+        .expects(once())
+        .will(invoke(+[](const UbseMemReturnReq&, UbseMemOperationResp&, const std::string& realNode) -> uint32_t {
+            EXPECT_EQ("attacker", realNode);
+            return UBSE_ERR_AUTH_FAILED;
         }));
     ubse::mem::traits::adapter::AddrBorrowReqInvoke(borrowSimpo, "attacker");
     ubse::mem::traits::adapter::AddrReturnReqInvoke(returnSimpo, "attacker");
@@ -2435,14 +2438,20 @@ TEST_F(TestUbseMemControllerAddrApi, CascadeMasterHandlerGlobalAddrExportObj_InF
     EXPECT_EQ(UBSE_MEM_EXPORT_RUNNING, stored->status.state);
     GlobalMockObject::verify();
 
-    // 2. Delete SendObj failure while already DESTROYING preserves original DESTROYING object intact.
+    // 2. Conflicting delete while already DESTROYING rejects with UBSE_ERR_DELETING without SendObj or mutation.
     obj.status.state = UBSE_MEM_EXPORT_DESTROYING;
     obj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
     exportMap.PutResource(NODE_TWO, key, obj);
     auto retryDelete = obj;
     retryDelete.req.requestId = 931;
-    MOCKER(SendObj<UbseMemAddrBorrowExportObj>).expects(once()).will(returnValue(UBSE_ERROR));
-    MOCKER(ForwardAddrExportCallbackToGlobal).expects(once()).will(returnValue(UBSE_OK));
+    MOCKER(SendObj<UbseMemAddrBorrowExportObj>).expects(never());
+    MOCKER(ForwardAddrExportCallbackToGlobal)
+        .expects(once())
+        .will(invoke(+[](const UbseMemAddrBorrowExportObj& cbObj) -> UbseResult {
+            EXPECT_EQ(UBSE_ERR_DELETING, cbObj.errorCode);
+            EXPECT_EQ(931U, cbObj.req.requestId);
+            return UBSE_OK;
+        }));
     EXPECT_EQ(UBSE_OK, CascadeMasterHandlerGlobalAddrExportObj(retryDelete));
     stored = exportMap.GetResource(NODE_TWO, key);
     ASSERT_NE(nullptr, stored);

@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -96,6 +97,23 @@ protected:
         auto count = static_cast<size_t>(std::distance(it, nodes.end()));
         nodes.erase(it, nodes.end());
         return count;
+    }
+
+    static bool HasCommonUpPort(const std::set<PortId>& lhs, const std::set<PortId>& rhs)
+    {
+        auto left = lhs.begin();
+        auto right = rhs.begin();
+        while (left != lhs.end() && right != rhs.end()) {
+            if (*left == *right) {
+                return true;
+            }
+            if (*left < *right) {
+                ++left;
+            } else {
+                ++right;
+            }
+        }
+        return false;
     }
 
     void RecordReject(const std::string& nodeId, std::string reason)

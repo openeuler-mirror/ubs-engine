@@ -1649,6 +1649,12 @@ bool ReclaimOrphanExport(const OrphanExportKey& key, uint64_t requestId, Query q
         UBSE_LOG_WARN << "Cannot verify orphan export, name=" << key.name << ", node=" << key.exportNodeId;
         return false;
     }
+    if (obj.status.state != UBSE_MEM_EXPORT_SUCCESS || (requestId != 0 && obj.req.requestId != requestId)) {
+        UBSE_LOG_WARN << "Orphan export state or requestId mismatch, name=" << key.name << ", node=" << key.exportNodeId
+                      << ", state=" << static_cast<int>(obj.status.state) << ", requestId=" << requestId
+                      << ", storedRequestId=" << obj.req.requestId;
+        return false;
+    }
     if constexpr (std::is_same_v<Obj, UbseMemAddrBorrowExportObj>) {
         if (obj.req.exportNodeId != key.exportNodeId) {
             UBSE_LOG_WARN << "Orphan export node mismatch, name=" << key.name << ", node=" << key.exportNodeId

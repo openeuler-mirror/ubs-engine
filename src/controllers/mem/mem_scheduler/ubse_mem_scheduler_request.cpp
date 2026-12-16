@@ -166,8 +166,7 @@ SchedulerRequest SchedulerRequest::FromNumaBorrowReq(const adapter_plugins::mmi:
         schedulerReq.provideNodes_ = req.candidateNodeList;
         schedulerReq.filterNames_.emplace_back("RequestedProvidersFilter");
     }
-    // CLOS peers connect through switches, not the direct-link socket cache.
-    if (req.srcSocket != -1 && !isClosType) {
+    if (req.srcSocket != -1) {
         schedulerReq.filterNames_.emplace_back("SocketAffinityFilter");
         schedulerReq.params_["affinitySocketId"] = req.srcSocket;
     }

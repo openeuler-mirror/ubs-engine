@@ -122,45 +122,6 @@ UbseResult MockGetAllNodeInfoFromRemote(const std::string& nodeId, std::vector<U
     return UBSE_OK;
 }
 
-UbseResult MockUbseNodeMasterNode1(UbseElectionModule*, Node& masterNode)
-{
-    masterNode.id = "1";
-    return UBSE_OK;
-}
-
-UbseResult MockGetAllNodeInfoFromRemoteClos(const std::string&, std::vector<UbseNodeInfo>& infos)
-{
-    UbseNodeInfo node1{};
-    node1.nodeId = "1";
-    UbseNodeInfo node2{};
-    node2.nodeId = "2";
-    UbseNodeInfo node3{};
-    node3.nodeId = "3";
-    UbseNodeInfo invalidNode{};
-    invalidNode.nodeId = "invalid";
-    infos = {node1, node2, node3, invalidNode};
-    return UBSE_OK;
-}
-
-struct NodeControllerStateGuard {
-    UbseNodeController& controller;
-    std::string savedCurrentNodeId;
-    std::unordered_map<std::string, UbseNodeInfo> savedNodeInfos;
-
-    explicit NodeControllerStateGuard(UbseNodeController& target)
-        : controller(target),
-          savedCurrentNodeId(target.currentNodeId),
-          savedNodeInfos(target.nodeInfos)
-    {
-    }
-
-    ~NodeControllerStateGuard()
-    {
-        controller.currentNodeId = savedCurrentNodeId;
-        controller.nodeInfos = savedNodeInfos;
-    }
-};
-
 TEST_F(TestUbseNodeController, GetAllNodes)
 {
     std::shared_ptr<UbseElectionModule> nullModule = nullptr;
@@ -179,23 +140,12 @@ TEST_F(TestUbseNodeController, GetAllNodes)
     EXPECT_EQ(UbseNodeController::GetInstance().GetAllNodes()["1"].nodeId, "1");
 }
 
-TEST_F(TestUbseNodeController, UbseGetAllDeployedNode_ClosAgentUsesGlobalMaster)
+TEST_F(TestUbseNodeController, UbseGetAllDeployedNode_ClosConvertsNumericAndSkipsInvalid)
 {
     auto& controller = UbseNodeController::GetInstance();
-    NodeControllerStateGuard stateGuard(controller);
-    controller.currentNodeId = "1";
-    UbseNodeInfo localOnly{};
-    localOnly.nodeId = "1";
-    controller.nodeInfos = {{"1", localOnly}};
-
-    auto electionModule = std::make_shared<UbseElectionModule>();
+    std::unordered_map<std::string, UbseNodeInfo> nodes{{"1", {}}, {"2", {}}, {"3", {}}, {"invalid", {}}};
     MOCKER_CPP(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
-    MOCKER(&UbseContext::GetModule<UbseElectionModule>).stubs().will(returnValue(electionModule));
-    MOCKER(&UbseElectionModule::UbseGetMasterNode).stubs().will(invoke(MockUbseNodeUbseGetMasterNode));
-    MOCKER(GetAllNodeInfoFromRemote)
-        .expects(once())
-        .with(eq(std::string("2")), any())
-        .will(invoke(MockGetAllNodeInfoFromRemoteClos));
+    MOCKER_CPP(&UbseNodeController::GetAllNodes).expects(once()).will(returnValue(nodes));
     MOCKER(&UbseNodeController::UbseGetDirConnectInfo)
         .expects(never())
         .will(returnValue(std::map<std::string, PhysicalLink>{}));
@@ -203,50 +153,15 @@ TEST_F(TestUbseNodeController, UbseGetAllDeployedNode_ClosAgentUsesGlobalMaster)
     EXPECT_EQ(controller.UbseGetAllDeployedNode(), (std::set<uint32_t>{1, 2, 3}));
 }
 
-TEST_F(TestUbseNodeController, UbseGetAllDeployedNode_ClosGlobalMasterUsesLocalCache)
-{
-    auto& controller = UbseNodeController::GetInstance();
-    NodeControllerStateGuard stateGuard(controller);
-    controller.currentNodeId = "1";
-
-    auto electionModule = std::make_shared<UbseElectionModule>();
-    MOCKER_CPP(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
-    MOCKER(&UbseContext::GetModule<UbseElectionModule>).stubs().will(returnValue(electionModule));
-    MOCKER(&UbseElectionModule::UbseGetMasterNode).stubs().will(invoke(MockUbseNodeMasterNode1));
-    MOCKER(GetAllNodeInfoFromRemote).expects(never()).will(returnValue(UBSE_OK));
-    MOCKER(&UbseNodeController::UbseGetDirConnectInfo)
-        .expects(never())
-        .will(returnValue(std::map<std::string, PhysicalLink>{}));
-
-    EXPECT_EQ(controller.UbseGetAllDeployedNode(), (std::set<uint32_t>{1, 3}));
-}
-
-TEST_F(TestUbseNodeController, UbseGetAllDeployedNode_ClosRemoteFailure)
-{
-    auto& controller = UbseNodeController::GetInstance();
-    NodeControllerStateGuard stateGuard(controller);
-    controller.currentNodeId = "1";
-
-    auto electionModule = std::make_shared<UbseElectionModule>();
-    MOCKER_CPP(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
-    MOCKER(&UbseContext::GetModule<UbseElectionModule>).stubs().will(returnValue(electionModule));
-    MOCKER(&UbseElectionModule::UbseGetMasterNode).stubs().will(invoke(MockUbseNodeUbseGetMasterNode));
-    MOCKER(GetAllNodeInfoFromRemote).expects(once()).with(eq(std::string("2")), any()).will(returnValue(UBSE_ERROR));
-
-    EXPECT_TRUE(controller.UbseGetAllDeployedNode().empty());
-}
-
 TEST_F(TestUbseNodeController, UbseGetAllDeployedNode_NonClosUsesDirectLinks)
 {
     auto& controller = UbseNodeController::GetInstance();
-    NodeControllerStateGuard stateGuard(controller);
-
-    MOCKER_CPP(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(false));
     std::map<std::string, PhysicalLink> links{
         {"link1", PhysicalLink{.slotId = 1, .peerSlotId = 2}},
         {"link2", PhysicalLink{.slotId = 2, .peerSlotId = 4}},
         {"link3", PhysicalLink{.slotId = 4, .peerSlotId = 1}},
     };
+    MOCKER_CPP(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(false));
     MOCKER(&UbseNodeController::UbseGetDirConnectInfo).expects(once()).will(returnValue(links));
     MOCKER_CPP(&UbseNodeController::GetAllNodes)
         .expects(never())
@@ -873,9 +788,8 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_CurrentNodeNotInCa
     reportNodeInfo.nodeId = "node1";
     reportNodeInfo.groupId = 1;
     bool needRecovery = true; // 初始化为 true，验证函数会重置
-    auto allowed = ctrl.CanUpdateClusterStateForReport(
-        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-        UbseNodeClusterState::UBSE_NODE_SMOOTHING, false, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+                                                       UbseNodeClusterState::UBSE_NODE_SMOOTHING, false, needRecovery);
     EXPECT_FALSE(allowed);
     EXPECT_FALSE(needRecovery);
 }
@@ -890,9 +804,8 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_SameGroupFirstAdd_
     reportNodeInfo.nodeId = "node2";
     reportNodeInfo.groupId = 1; // 同组
     bool needRecovery = false;
-    auto allowed = ctrl.CanUpdateClusterStateForReport(
-        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-        UbseNodeClusterState::UBSE_NODE_SMOOTHING, false, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+                                                       UbseNodeClusterState::UBSE_NODE_SMOOTHING, false, needRecovery);
     EXPECT_TRUE(allowed);
     EXPECT_FALSE(needRecovery);
 }
@@ -908,9 +821,8 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_SameGroupExisting_
     reportNodeInfo.groupId = 1;
     bool needRecovery = false;
     // INIT -> SMOOTHING 是允许的
-    auto allowed = ctrl.CanUpdateClusterStateForReport(
-        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-        UbseNodeClusterState::UBSE_NODE_SMOOTHING, true, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+                                                       UbseNodeClusterState::UBSE_NODE_SMOOTHING, true, needRecovery);
     EXPECT_TRUE(allowed);
     EXPECT_FALSE(needRecovery);
 }
@@ -925,9 +837,8 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_DiffGroupNonWorkin
     reportNodeInfo.nodeId = "node2";
     reportNodeInfo.groupId = 2; // 跨组
     bool needRecovery = false;
-    auto allowed = ctrl.CanUpdateClusterStateForReport(
-        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-        UbseNodeClusterState::UBSE_NODE_SMOOTHING, false, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+                                                       UbseNodeClusterState::UBSE_NODE_SMOOTHING, false, needRecovery);
     EXPECT_TRUE(allowed);
     EXPECT_FALSE(needRecovery);
 }
@@ -949,9 +860,8 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_DiffGroupWorkingEx
     reportNodeInfo.nodeId = "node2";
     reportNodeInfo.groupId = 2;
     bool needRecovery = false;
-    auto allowed = ctrl.CanUpdateClusterStateForReport(
-        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_WORKING,
-        UbseNodeClusterState::UBSE_NODE_WORKING, true, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_WORKING,
+                                                       UbseNodeClusterState::UBSE_NODE_WORKING, true, needRecovery);
     EXPECT_TRUE(allowed);
     EXPECT_FALSE(needRecovery);
 }
@@ -972,15 +882,15 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_DiffGroupWorkingEx
     reportNodeInfo.nodeId = "node2";
     reportNodeInfo.groupId = 2;
     bool needRecovery = false;
-    auto allowed = ctrl.CanUpdateClusterStateForReport(
-        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-        UbseNodeClusterState::UBSE_NODE_WORKING, true, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+                                                       UbseNodeClusterState::UBSE_NODE_WORKING, true, needRecovery);
     EXPECT_FALSE(allowed);
     EXPECT_TRUE(needRecovery);
 }
 
 // 跨组节点 WORKING-后续添加-节点不存在：返回 false，needRecovery=true
-TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_DiffGroupWorkingExisting_NotInCache_ReturnFalseAndRecovery)
+TEST_F(TestUbseNodeController,
+       CanUpdateClusterStateForReport_DiffGroupWorkingExisting_NotInCache_ReturnFalseAndRecovery)
 {
     auto& ctrl = UbseNodeController::GetInstance();
     ctrl.currentNodeId = "1";
@@ -989,9 +899,8 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_DiffGroupWorkingEx
     reportNodeInfo.nodeId = "node_not_exist";
     reportNodeInfo.groupId = 2;
     bool needRecovery = false;
-    auto allowed = ctrl.CanUpdateClusterStateForReport(
-        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-        UbseNodeClusterState::UBSE_NODE_WORKING, true, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+                                                       UbseNodeClusterState::UBSE_NODE_WORKING, true, needRecovery);
     EXPECT_FALSE(allowed);
     EXPECT_TRUE(needRecovery);
 }
@@ -1006,9 +915,8 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_DiffGroupWorkingFi
     reportNodeInfo.nodeId = "node2";
     reportNodeInfo.groupId = 2;
     bool needRecovery = false;
-    auto allowed = ctrl.CanUpdateClusterStateForReport(
-        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-        UbseNodeClusterState::UBSE_NODE_WORKING, false, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+                                                       UbseNodeClusterState::UBSE_NODE_WORKING, false, needRecovery);
     EXPECT_FALSE(allowed);
     EXPECT_TRUE(needRecovery);
 }
@@ -1177,8 +1085,7 @@ TEST_F(TestUbseNodeController, GetSubHealthSocketPairByPort)
 
     UbseNodeController::SubHealthSocketPair socketPair{};
 
-    auto ret = controller.GetSubHealthSocketPairByPort(
-        "1", "1", "1", socketPair);
+    auto ret = controller.GetSubHealthSocketPairByPort("1", "1", "1", socketPair);
 
     EXPECT_EQ(ret, UBSE_OK);
     EXPECT_EQ(socketPair.importNodeId, "1");

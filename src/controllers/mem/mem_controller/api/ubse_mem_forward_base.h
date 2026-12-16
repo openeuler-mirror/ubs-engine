@@ -53,19 +53,27 @@ UbseResult SendWithRetry(const std::string& remoteNodeId, uint16_t opCode, const
         return UBSE_ERROR_NULLPTR;
     }
     std::forward<TSetter>(setter)(ptr.Get(), payload);
-    UbseBaseMessagePtr rspPtr = new (std::nothrow) UbseMemCallbackMessage();
-    if (rspPtr == nullptr) {
+    UbseMemCallbackMessagePtr callbackRsp = new (std::nothrow) UbseMemCallbackMessage();
+    if (callbackRsp == nullptr) {
         UBSE_LOGGER_ERROR("ubse", 0) << "Failed to new response, tag=" << logTag;
         return UBSE_ERROR_NULLPTR;
     }
-    UbseResult ret = UBSE_OK;
+    auto rspPtr = UbseBaseMessage::Convert<UbseMemCallbackMessage>(callbackRsp);
+    UbseResult ret = UBSE_ERROR;
     for (uint32_t i = 0; i < SEND_RETRY_TIMES; i++) {
+        callbackRsp->data.clear();
         ret = comModule->RpcSend(sendParam, ptr, rspPtr);
-        if (ret == UBSE_OK) {
+        if (ret == UBSE_OK && callbackRsp->data == SYNC_SUCCESS) {
             UBSE_LOGGER_INFO("ubse", 0) << "Success to send " << logTag << ", remoteNodeId=" << sendParam.GetRemoteId();
             return UBSE_OK;
         }
-        UBSE_LOGGER_ERROR("ubse", 0) << "Failed to send " << logTag << ", " << FormatRetCode(ret);
+        if (ret == UBSE_OK) {
+            UBSE_LOGGER_ERROR("ubse", 0) << "Rejected " << logTag << ", remoteNodeId=" << sendParam.GetRemoteId()
+                                         << ", respData=" << callbackRsp->data;
+            ret = UBSE_ERROR;
+        } else {
+            UBSE_LOGGER_ERROR("ubse", 0) << "Failed to send " << logTag << ", " << FormatRetCode(ret);
+        }
         if (i + 1 < SEND_RETRY_TIMES) {
             std::this_thread::sleep_for(std::chrono::seconds(SEND_RETRY_DURATION));
         }

@@ -331,6 +331,73 @@ TYPED_TEST(TestClosObjectFlow, DeleteSendFailureRestoresPreviousAndAlignsRequest
     ExpectResult(*restored, Case::DELETE_ID, Case::NUMA_ID + 1);
 }
 
+TYPED_TEST(TestClosObjectFlow, DeleteGuardsStateAndMemIds)
+{
+    using T = Traits<TypeParam>;
+    using Case = ClosObjectCase<TypeParam>;
+
+    // 1. DESTROYING_STATE with same requestId is idempotent without SendObj or callback.
+    auto destroying = MakeObj<TypeParam>("del-guard", "", 100, T::DESTROYING_STATE, T::DESTROYED_STATE);
+    Seed(destroying);
+    MOCKER(SendObj<TypeParam>).expects(never());
+    MOCKER(Case::ForwardToGlobalFn()).expects(never());
+    EXPECT_EQ(UBSE_OK, Case::Handle(destroying));
+
+    // 2. DESTROYING_STATE with different requestId forwards UBSE_ERR_DELETING without mutating ledger.
+    this->ResetRow();
+    Seed(destroying);
+    auto diffReqDelete = MakeObj<TypeParam>("del-guard", "", 101, UBSE_MEM_STATE_INIT, T::DESTROYED_STATE);
+    MOCKER(SendObj<TypeParam>).expects(never());
+    const auto& deletingCb = ExpectForward(diffReqDelete, T::SUCCESS_STATE, T::DESTROYED_STATE);
+    EXPECT_EQ(UBSE_ERR_DELETING, deletingCb.errorCode);
+    EXPECT_EQ(100U, Stored(destroying)->req.requestId);
+
+    // 3. Non-SUCCESS_STATE (RUNNING_STATE) forwards UBSE_ERR_CREATING without mutating ledger.
+    this->ResetRow();
+    auto running = MakeObj<TypeParam>("del-guard", "", 102, T::RUNNING_STATE, T::SUCCESS_STATE);
+    Seed(running);
+    auto runningDelete = MakeObj<TypeParam>("del-guard", "", 103, UBSE_MEM_STATE_INIT, T::DESTROYED_STATE);
+    MOCKER(SendObj<TypeParam>).expects(never());
+    const auto& creatingCb = ExpectForward(runningDelete, T::SUCCESS_STATE, T::DESTROYED_STATE);
+    EXPECT_EQ(UBSE_ERR_CREATING, creatingCb.errorCode);
+    EXPECT_EQ(T::RUNNING_STATE, Stored(running)->status.state);
+
+    // 4. MatchesClosDeleteMemIds: mismatched memIds rejected with UBSE_ERR_NOT_EXIST; permuted and empty pass.
+    auto seedWithIds = [&] {
+        this->ResetRow();
+        auto existing = MakeObj<TypeParam>("del-memids", "", 200, T::SUCCESS_STATE, T::SUCCESS_STATE);
+        AddResult(existing, 11, Case::NUMA_ID);
+        AddResult(existing, 22, Case::NUMA_ID);
+        Seed(existing);
+        return existing;
+    };
+
+    auto existing = seedWithIds();
+    auto mismatchDelete = MakeObj<TypeParam>("del-memids", "", 201, UBSE_MEM_STATE_INIT, T::DESTROYED_STATE);
+    AddResult(mismatchDelete, 11, Case::NUMA_ID);
+    AddResult(mismatchDelete, 99, Case::NUMA_ID);
+    MOCKER(SendObj<TypeParam>).expects(never());
+    const auto& mismatchCb = ExpectForward(mismatchDelete, T::SUCCESS_STATE, T::DESTROYED_STATE);
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, mismatchCb.errorCode);
+    EXPECT_EQ(T::SUCCESS_STATE, Stored(existing)->status.state);
+    EXPECT_EQ(200U, Stored(existing)->req.requestId);
+
+    for (bool withPermuted : {true, false}) {
+        SCOPED_TRACE(withPermuted ? "permuted" : "empty");
+        existing = seedWithIds();
+        auto validDelete = MakeObj<TypeParam>("del-memids", "", 202, UBSE_MEM_STATE_INIT, T::DESTROYED_STATE);
+        if (withPermuted) {
+            AddResult(validDelete, 22, Case::NUMA_ID);
+            AddResult(validDelete, 11, Case::NUMA_ID);
+        }
+        MOCKER(SendObj<TypeParam>).expects(once()).will(returnValue(UBSE_OK));
+        MOCKER(Case::ForwardToGlobalFn()).expects(never());
+        EXPECT_EQ(UBSE_OK, Case::Handle(validDelete));
+        EXPECT_EQ(T::DESTROYING_STATE, Stored(existing)->status.state);
+        EXPECT_EQ(202U, Stored(existing)->req.requestId);
+    }
+}
+
 TYPED_TEST(TestClosObjectFlow, DestroyedStateIdempotencyForDeleteAndBorrow)
 {
     using T = Traits<TypeParam>;

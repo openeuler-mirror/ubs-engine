@@ -165,31 +165,16 @@ TEST_F(TestSchedulerFilterManager, InitNonExcludeModeDoesNotRegisterSubHealthFil
 }
 
 namespace {
-void AddSocket(nodeController::UbseNodeInfo& info, uint32_t index, uint32_t socketId, nodeController::PortStatus status)
-{
-    nodeController::UbseNumaLocation numaLoc{info.nodeId, index};
-    nodeController::UbseNumaInfo numa{};
-    numa.location = numaLoc;
-    numa.socketId = socketId;
-    numa.size = 4096;
-    numa.freeSize = 2048;
-    info.numaInfos[numaLoc] = numa;
+using nodeController::PortStatus;
+using NodeSockets = std::vector<std::pair<NodeId, SocketId>>;
 
-    nodeController::UbseCpuLocation cpuLoc{info.nodeId, index};
-    nodeController::UbseCpuInfo cpu{};
-    cpu.socketId = socketId;
-    cpu.chipId = std::to_string(index);
-    nodeController::UbsePortInfo port{};
-    port.portId = std::to_string(index + 1);
-    port.portStatus = status;
-    port.remoteSlotId = "-";
-    port.remoteChipId = "-";
-    cpu.portInfos[port.portId] = port;
-    info.cpuInfos[cpuLoc] = cpu;
-}
+struct ClosSocketSpec {
+    uint32_t socketId;
+    uint32_t portId;
+    PortStatus status = PortStatus::UP;
+};
 
-nodeController::UbseNodeInfo MakeClosSwitchNodeInfo(const std::string& nodeId, uint32_t socketId,
-                                                    nodeController::PortStatus portStatus)
+nodeController::UbseNodeInfo MakeClosNode(const std::string& nodeId, std::initializer_list<ClosSocketSpec> sockets)
 {
     nodeController::UbseNodeInfo info{};
     info.nodeId = nodeId;
@@ -198,11 +183,29 @@ nodeController::UbseNodeInfo MakeClosSwitchNodeInfo(const std::string& nodeId, u
     info.blockSize = 128;
     info.isLender = true;
     info.clusterState = nodeController::UbseNodeClusterState::UBSE_NODE_WORKING;
-    AddSocket(info, 0, socketId, portStatus);
+    uint32_t index = 0;
+    for (const auto& spec : sockets) {
+        nodeController::UbseNumaInfo numa{};
+        numa.location = {nodeId, index};
+        numa.socketId = spec.socketId;
+        numa.size = 4096;
+        numa.freeSize = 2048;
+        info.numaInfos[numa.location] = numa;
+        nodeController::UbseCpuInfo cpu{};
+        cpu.socketId = spec.socketId;
+        cpu.chipId = std::to_string(index);
+        nodeController::UbsePortInfo port{};
+        port.portId = std::to_string(spec.portId);
+        port.portStatus = spec.status;
+        port.remoteSlotId = "-";
+        port.remoteChipId = "-";
+        cpu.portInfos[port.portId] = port;
+        info.cpuInfos[{nodeId, index++}] = cpu;
+    }
     return info;
 }
 
-void RegisterClosNodes(SchedulerNodeManager& nodeMgr, const std::vector<nodeController::UbseNodeInfo>& nodeInfos)
+void RegisterClosNodes(SchedulerNodeManager& nodeMgr, std::initializer_list<nodeController::UbseNodeInfo> nodeInfos)
 {
     std::unordered_map<NodeId, nodeController::UbseNodeInfo> nodeMap;
     for (const auto& info : nodeInfos) {
@@ -212,288 +215,115 @@ void RegisterClosNodes(SchedulerNodeManager& nodeMgr, const std::vector<nodeCont
     ASSERT_EQ(nodeMgr.UpdateAllLinkInfo(nodeMap), UBSE_OK);
 }
 
-void BuildClosTopology(SchedulerNodeManager& nodeMgr, nodeController::PortStatus status)
+NodeInfo MakeCandidate(const std::string& nodeId, std::initializer_list<SocketId> socketIds)
 {
-    auto borrower = MakeClosSwitchNodeInfo("1", 0, status);
-    if (status == nodeController::PortStatus::DOWN) {
-        // An up port on another socket must not satisfy affinity for socket 0.
-        AddSocket(borrower, 1, 1, nodeController::PortStatus::UP);
-    }
-    auto remote = MakeClosSwitchNodeInfo("2", 1, nodeController::PortStatus::UP);
-    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(nodeMgr, {borrower, remote}));
-}
-
-NodeInfo MakeCandidateNodeWithSockets(const std::string& nodeId, const std::vector<SocketId>& socketIds)
-{
-    NodeInfo candidate{};
-    candidate.nodeId = nodeId;
+    NodeInfo candidate{nodeId, {}};
     for (SocketId socketId : socketIds) {
-        SocketInfo socket{};
-        socket.socketId = socketId;
-        socket.numaInfos.push_back(socketId);
-        candidate.socketInfos.push_back(socket);
+        candidate.socketInfos.push_back(SocketInfo{socketId, {socketId}});
     }
     return candidate;
 }
 
-NodeInfo MakeCandidateNode(const std::string& nodeId, SocketId socketId)
+NodeSockets CollectSockets(const std::vector<NodeInfo>& nodes)
 {
-    return MakeCandidateNodeWithSockets(nodeId, {socketId});
+    NodeSockets res;
+    for (const auto& node : nodes) {
+        for (const auto& socket : node.socketInfos) {
+            res.emplace_back(node.nodeId, socket.socketId);
+        }
+    }
+    return res;
 }
 } // namespace
 
-TEST_F(TestSchedulerFilterManager, SocketAffinityFilterClosKeepsRemoteCandidatesWhenBorrowerHasUpPort)
+TEST_F(TestSchedulerFilterManager, SocketAffinityFilterClosRequiresSameSocketAndCommonUpPort)
 {
     SchedulerNodeManager nodeMgr;
     SchedulerAccountManager accMgr;
-    ASSERT_NO_FATAL_FAILURE(BuildClosTopology(nodeMgr, nodeController::PortStatus::UP));
-    ASSERT_NE(nodeMgr.GetSocketInfo("1", 0), nullptr);
-    EXPECT_FALSE(nodeMgr.GetSocketInfo("1", 0)->GetPorts().empty());
-    EXPECT_TRUE(nodeMgr.GetReachablePeers("1", 0).empty());
+    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(
+        nodeMgr,
+        {MakeClosNode("1", {{0, 1}, {1, 2}}), MakeClosNode("2", {{0, 1}, {1, 1}}), MakeClosNode("3", {{0, 2}})}));
 
-    std::vector<NodeInfo> nodes = {MakeCandidateNode("2", 1)};
+    // BORROW: self-node restricted to affinity socket; remote kept only on matching socket + common UP port.
+    std::vector<NodeInfo> nodes = {MakeCandidate("1", {0, 1}), MakeCandidate("2", {0, 1}), MakeCandidate("3", {0})};
     SchedulerRequest req;
     req.requestNodeId_ = "99";
     req.importNodeId_ = "1";
     req.SetParam("affinitySocketId", 0);
     req.SetParam("isClosType", true);
-
     SocketAffinityFilter filter;
     EXPECT_EQ(filter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_OK);
-    ASSERT_EQ(nodes.size(), 1u);
-    EXPECT_EQ(nodes[0].nodeId, "2");
-    ASSERT_EQ(nodes[0].socketInfos.size(), 1u);
-    EXPECT_EQ(nodes[0].socketInfos[0].socketId, 1u);
-    EXPECT_TRUE(filter.GetRejectedNodes().empty());
+    EXPECT_EQ(CollectSockets(nodes), (NodeSockets{{"1", 0}, {"2", 0}}));
 
-    // Also verify Share-style request (importNodeId_ empty -> falls back to requestNodeId_).
+    // SHARE fallback: empty importNodeId_ falls back to requestNodeId_.
+    nodes = {MakeCandidate("2", {0, 1}), MakeCandidate("3", {0})};
     SchedulerRequest shareReq;
+    shareReq.requestMode_ = RequestMode::SHARE;
     shareReq.requestNodeId_ = "1";
     shareReq.SetParam("affinitySocketId", 0);
     shareReq.SetParam("isClosType", true);
     EXPECT_EQ(filter.FilterNodes(nodes, nodeMgr, accMgr, shareReq), UBSE_OK);
-    ASSERT_EQ(nodes.size(), 1u);
-    EXPECT_EQ(nodes[0].nodeId, "2");
-}
+    EXPECT_EQ(CollectSockets(nodes), (NodeSockets{{"2", 0}}));
 
-TEST_F(TestSchedulerFilterManager, SocketAffinityFilterClosClearsNodesWhenBorrowerAffinityPortsAllDown)
-{
-    SchedulerNodeManager nodeMgr;
-    SchedulerAccountManager accMgr;
-    ASSERT_NO_FATAL_FAILURE(BuildClosTopology(nodeMgr, nodeController::PortStatus::DOWN));
-    ASSERT_NE(nodeMgr.GetSocketInfo("1", 0), nullptr);
-    EXPECT_TRUE(nodeMgr.GetSocketInfo("1", 0)->GetPorts().empty());
-    ASSERT_NE(nodeMgr.GetSocketInfo("1", 1), nullptr);
-    EXPECT_FALSE(nodeMgr.GetSocketInfo("1", 1)->GetPorts().empty());
-
-    std::vector<NodeInfo> nodes = {MakeCandidateNode("2", 1)};
-    SchedulerRequest req;
-    req.importNodeId_ = "1";
-    req.SetParam("affinitySocketId", 0);
-    req.SetParam("isClosType", true);
-
-    SocketAffinityFilter filter;
-    EXPECT_EQ(filter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_OK);
+    // Borrower affinity socket DOWN clears all candidates even if another socket is UP.
+    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(
+        nodeMgr, {MakeClosNode("1", {{0, 1, PortStatus::DOWN}, {1, 1}}), MakeClosNode("2", {{0, 1}})}));
+    nodes = {MakeCandidate("2", {0})};
+    SocketAffinityFilter downFilter;
+    EXPECT_EQ(downFilter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_OK);
     EXPECT_TRUE(nodes.empty());
-    ASSERT_EQ(filter.GetRejectedNodes().size(), 1u);
-    EXPECT_EQ(filter.GetRejectedNodes()[0].nodeId, "1");
+    ASSERT_EQ(downFilter.GetRejectedNodes().size(), 1u);
+    EXPECT_EQ(downFilter.GetRejectedNodes()[0].nodeId, "1");
 }
 
-TEST_F(TestSchedulerFilterManager, SocketAffinityFilterClosShareFiltersLocalToAffinityAndKeepsRemote)
+TEST_F(TestSchedulerFilterManager, LocalPortDownFilterClosBorrowRequiresSameSocketCommonUpPort)
 {
     SchedulerNodeManager nodeMgr;
     SchedulerAccountManager accMgr;
-    auto local = MakeClosSwitchNodeInfo("1", 0, nodeController::PortStatus::UP);
-    AddSocket(local, 1, 1, nodeController::PortStatus::UP);
-    auto remote = MakeClosSwitchNodeInfo("2", 1, nodeController::PortStatus::UP);
-    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(nodeMgr, {local, remote}));
+    ASSERT_NO_FATAL_FAILURE(
+        RegisterClosNodes(nodeMgr, {MakeClosNode("1", {{0, 1}, {1, 2, PortStatus::DOWN}}),
+                                    MakeClosNode("2", {{0, 1}, {1, 2}, {2, 1}}), MakeClosNode("3", {{0, 9}})}));
 
-    std::vector<NodeInfo> nodes = {MakeCandidateNodeWithSockets("1", {0, 1}), MakeCandidateNode("2", 1)};
-    SchedulerRequest req;
-    req.requestMode_ = RequestMode::SHARE;
-    req.requestNodeId_ = "1";
-    req.SetParam("affinitySocketId", 0);
-    req.SetParam("isClosType", true);
-
-    SocketAffinityFilter filter;
-    EXPECT_EQ(filter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_OK);
-    ASSERT_EQ(nodes.size(), 2u);
-    EXPECT_EQ(nodes[0].nodeId, "1");
-    ASSERT_EQ(nodes[0].socketInfos.size(), 1u);
-    EXPECT_EQ(nodes[0].socketInfos[0].socketId, 0u);
-    EXPECT_EQ(nodes[1].nodeId, "2");
-    ASSERT_EQ(nodes[1].socketInfos.size(), 1u);
-    EXPECT_EQ(nodes[1].socketInfos[0].socketId, 1u);
-    ASSERT_EQ(filter.GetRejectedNodes().size(), 1u);
-    EXPECT_EQ(filter.GetRejectedNodes()[0].nodeId, "1");
-}
-
-TEST_F(TestSchedulerFilterManager, SocketAffinityFilterClosShareRemovesLocalWithoutAffinitySocketAndKeepsRemote)
-{
-    SchedulerNodeManager nodeMgr;
-    SchedulerAccountManager accMgr;
-    auto local = MakeClosSwitchNodeInfo("1", 0, nodeController::PortStatus::UP);
-    AddSocket(local, 1, 1, nodeController::PortStatus::UP);
-    auto remote = MakeClosSwitchNodeInfo("2", 1, nodeController::PortStatus::UP);
-    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(nodeMgr, {local, remote}));
-
-    std::vector<NodeInfo> nodes = {MakeCandidateNode("1", 1), MakeCandidateNode("2", 1)};
-    SchedulerRequest req;
-    req.requestMode_ = RequestMode::SHARE;
-    req.requestNodeId_ = "1";
-    req.SetParam("affinitySocketId", 0);
-    req.SetParam("isClosType", true);
-
-    SocketAffinityFilter filter;
-    EXPECT_EQ(filter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_OK);
-    ASSERT_EQ(nodes.size(), 1u);
-    EXPECT_EQ(nodes[0].nodeId, "2");
-    ASSERT_EQ(nodes[0].socketInfos.size(), 1u);
-    EXPECT_EQ(nodes[0].socketInfos[0].socketId, 1u);
-    ASSERT_EQ(filter.GetRejectedNodes().size(), 1u);
-    EXPECT_EQ(filter.GetRejectedNodes()[0].nodeId, "1");
-}
-
-TEST_F(TestSchedulerFilterManager, LocalPortDownFilterClosBorrowAllBorrowerPortsDownClearsCandidates)
-{
-    SchedulerNodeManager nodeMgr;
-    SchedulerAccountManager accMgr;
-    auto borrower = MakeClosSwitchNodeInfo("1", 0, nodeController::PortStatus::DOWN);
-    AddSocket(borrower, 1, 1, nodeController::PortStatus::DOWN);
-    auto lender = MakeClosSwitchNodeInfo("2", 0, nodeController::PortStatus::UP);
-    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(nodeMgr, {borrower, lender}));
-
-    std::vector<NodeInfo> nodes = {MakeCandidateNode("2", 0)};
-    SchedulerRequest req;
-    req.requestMode_ = RequestMode::BORROW;
-    req.requestNodeId_ = "1";
-    req.importNodeId_ = "1";
-
-    LocalPortDownFilter filter;
-    EXPECT_EQ(filter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_OK);
-    EXPECT_TRUE(nodes.empty());
-    ASSERT_EQ(filter.GetRejectedNodes().size(), 1u);
-    EXPECT_EQ(filter.GetRejectedNodes()[0].nodeId, "1");
-}
-
-TEST_F(TestSchedulerFilterManager, LocalPortDownFilterClosBorrowCrossSocketAllowsOtherUpSocket)
-{
-    SchedulerNodeManager nodeMgr;
-    SchedulerAccountManager accMgr;
-    auto borrower = MakeClosSwitchNodeInfo("1", 0, nodeController::PortStatus::DOWN);
-    AddSocket(borrower, 1, 1, nodeController::PortStatus::UP);
-    auto lender = MakeClosSwitchNodeInfo("2", 0, nodeController::PortStatus::UP);
-    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(nodeMgr, {borrower, lender}));
-
-    std::vector<NodeInfo> nodes = {MakeCandidateNode("2", 0)};
-    SchedulerRequest req;
-    req.requestMode_ = RequestMode::BORROW;
-    req.requestNodeId_ = "1";
-    req.importNodeId_ = "1";
-    req.importSocketId_ = 0;
-
-    LocalPortDownFilter filter;
-    EXPECT_EQ(filter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_OK);
-    ASSERT_EQ(nodes.size(), 1u);
-    EXPECT_EQ(nodes[0].nodeId, "2");
-    ASSERT_EQ(nodes[0].socketInfos.size(), 1u);
-    EXPECT_EQ(nodes[0].socketInfos[0].socketId, 0u);
-    EXPECT_TRUE(filter.GetRejectedNodes().empty());
-}
-
-TEST_F(TestSchedulerFilterManager, LocalPortDownFilterClosBorrowValidatesImportNodeNotRequestNode)
-{
-    SchedulerNodeManager nodeMgr;
-    SchedulerAccountManager accMgr;
-    auto reqNodeUp = MakeClosSwitchNodeInfo("99", 0, nodeController::PortStatus::UP);
-    auto importNodeDown = MakeClosSwitchNodeInfo("1", 0, nodeController::PortStatus::DOWN);
-    auto lender = MakeClosSwitchNodeInfo("2", 0, nodeController::PortStatus::UP);
-    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(nodeMgr, {reqNodeUp, importNodeDown, lender}));
-
-    std::vector<NodeInfo> nodes = {MakeCandidateNode("2", 0)};
+    // Only matching socket + common UP port is kept; borrower DOWN/missing socket and disjoint UP port are rejected.
+    std::vector<NodeInfo> nodes = {MakeCandidate("2", {0, 1, 2}), MakeCandidate("3", {0})};
     SchedulerRequest req;
     req.requestMode_ = RequestMode::BORROW;
     req.requestNodeId_ = "99";
     req.importNodeId_ = "1";
+    LocalPortDownFilter filter;
+    EXPECT_EQ(filter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_OK);
+    EXPECT_EQ(CollectSockets(nodes), (NodeSockets{{"2", 0}}));
 
-    LocalPortDownFilter rejectFilter;
-    EXPECT_EQ(rejectFilter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_OK);
+    // All borrower ports DOWN clears all candidates.
+    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(
+        nodeMgr,
+        {MakeClosNode("1", {{0, 1, PortStatus::DOWN}, {1, 2, PortStatus::DOWN}}), MakeClosNode("2", {{0, 1}})}));
+    nodes = {MakeCandidate("2", {0})};
+    LocalPortDownFilter downFilter;
+    EXPECT_EQ(downFilter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_OK);
     EXPECT_TRUE(nodes.empty());
-    ASSERT_EQ(rejectFilter.GetRejectedNodes().size(), 1u);
-    EXPECT_EQ(rejectFilter.GetRejectedNodes()[0].nodeId, "1");
-
-    // Flip states: requestNodeId_ DOWN while importNodeId_ UP -> remote lender must be kept.
-    auto reqNodeDown = MakeClosSwitchNodeInfo("99", 0, nodeController::PortStatus::DOWN);
-    auto importNodeUp = MakeClosSwitchNodeInfo("1", 0, nodeController::PortStatus::UP);
-    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(nodeMgr, {reqNodeDown, importNodeUp, lender}));
-
-    nodes = {MakeCandidateNode("2", 0)};
-    LocalPortDownFilter keepFilter;
-    EXPECT_EQ(keepFilter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_OK);
-    ASSERT_EQ(nodes.size(), 1u);
-    EXPECT_EQ(nodes[0].nodeId, "2");
-    EXPECT_TRUE(keepFilter.GetRejectedNodes().empty());
+    ASSERT_EQ(downFilter.GetRejectedNodes().size(), 1u);
+    EXPECT_EQ(downFilter.GetRejectedNodes()[0].nodeId, "1");
 }
 
-TEST_F(TestSchedulerFilterManager, LocalPortDownFilterClosBorrowUnregisteredImportNodeReturnsInval)
+TEST_F(TestSchedulerFilterManager, LocalPortDownFilterClosBorrowInvalidImportNodeAndShareMode)
 {
     SchedulerNodeManager nodeMgr;
     SchedulerAccountManager accMgr;
-    auto lender = MakeClosSwitchNodeInfo("2", 0, nodeController::PortStatus::UP);
-    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(nodeMgr, {lender}));
+    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(nodeMgr, {MakeClosNode("2", {{0, 1, PortStatus::DOWN}, {1, 2}})}));
 
-    std::vector<NodeInfo> nodes = {MakeCandidateNode("2", 0)};
-    SchedulerRequest req;
-    req.requestMode_ = RequestMode::BORROW;
-    req.importNodeId_ = "missing";
-
+    std::vector<NodeInfo> nodes = {MakeCandidate("2", {0, 1})};
+    SchedulerRequest borrowReq;
+    borrowReq.requestMode_ = RequestMode::BORROW;
+    borrowReq.importNodeId_ = "missing";
     LocalPortDownFilter filter;
-    EXPECT_EQ(filter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_SCHEDULER_ERROR_INVAL);
-}
+    EXPECT_EQ(filter.FilterNodes(nodes, nodeMgr, accMgr, borrowReq), UBSE_SCHEDULER_ERROR_INVAL);
 
-TEST_F(TestSchedulerFilterManager, LocalPortDownFilterShareEmptyImportNodeIdUnaffected)
-{
-    SchedulerNodeManager nodeMgr;
-    SchedulerAccountManager accMgr;
-    auto lender = MakeClosSwitchNodeInfo("2", 0, nodeController::PortStatus::UP);
-    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(nodeMgr, {lender}));
-
-    std::vector<NodeInfo> nodes = {MakeCandidateNode("2", 0)};
-    SchedulerRequest req;
-    req.requestMode_ = RequestMode::SHARE;
-    req.requestNodeId_ = "1";
-    req.importNodeId_.clear();
-
-    LocalPortDownFilter filter;
-    EXPECT_EQ(filter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_OK);
-    ASSERT_EQ(nodes.size(), 1u);
-    EXPECT_EQ(nodes[0].nodeId, "2");
-    EXPECT_TRUE(filter.GetRejectedNodes().empty());
-}
-
-TEST_F(TestSchedulerFilterManager, LocalPortDownFilterClosBorrowRemovesOnlyDownLenderSocket)
-{
-    SchedulerNodeManager nodeMgr;
-    SchedulerAccountManager accMgr;
-    auto borrower = MakeClosSwitchNodeInfo("1", 0, nodeController::PortStatus::UP);
-    auto lender = MakeClosSwitchNodeInfo("2", 0, nodeController::PortStatus::DOWN);
-    AddSocket(lender, 1, 1, nodeController::PortStatus::UP);
-    ASSERT_NO_FATAL_FAILURE(RegisterClosNodes(nodeMgr, {borrower, lender}));
-
-    std::vector<NodeInfo> nodes = {MakeCandidateNodeWithSockets("2", {0, 1})};
-    SchedulerRequest req;
-    req.requestMode_ = RequestMode::BORROW;
-    req.requestNodeId_ = "1";
-    req.importNodeId_ = "1";
-
-    LocalPortDownFilter filter;
-    EXPECT_EQ(filter.FilterNodes(nodes, nodeMgr, accMgr, req), UBSE_OK);
-    ASSERT_EQ(nodes.size(), 1u);
-    EXPECT_EQ(nodes[0].nodeId, "2");
-    ASSERT_EQ(nodes[0].socketInfos.size(), 1u);
-    EXPECT_EQ(nodes[0].socketInfos[0].socketId, 1u);
-    ASSERT_EQ(filter.GetRejectedNodes().size(), 1u);
-    EXPECT_EQ(filter.GetRejectedNodes()[0].nodeId, "2");
+    SchedulerRequest shareReq;
+    shareReq.requestMode_ = RequestMode::SHARE;
+    shareReq.requestNodeId_ = "1";
+    EXPECT_EQ(filter.FilterNodes(nodes, nodeMgr, accMgr, shareReq), UBSE_OK);
+    EXPECT_EQ(CollectSockets(nodes), (NodeSockets{{"2", 1}}));
 }
 
 } // namespace ubse::mem::scheduler::ut

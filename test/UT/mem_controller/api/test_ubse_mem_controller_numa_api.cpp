@@ -444,6 +444,45 @@ TEST_F(TestUbseMemControllerNumaApi, ValidClosSpecifiedLink_RejectsInvalidLender
     }
 }
 
+TEST_F(TestUbseMemControllerNumaApi, UbseMemNumaBorrow_InvalidClosSpecifiedLinkReturnsErrorWithoutScheduling)
+{
+    for (bool hierarchical : {false, true}) {
+        GlobalMockObject::verify();
+        SCOPED_TRACE(hierarchical ? "clos_hier" : "clos_local");
+        UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
+        UbseGlobalLedgerSummaryStore::GetInstance().Clear();
+
+        MOCKER_CPP(IsMemBorrowFeatureSupported).stubs().will(returnValue(true));
+        MOCKER_CPP(WaitInitLedgerSuccess).stubs().will(returnValue(UBSE_OK));
+        MOCKER_CPP(&UbseSmbios::IsClosType).stubs().will(returnValue(true));
+        MOCKER_CPP(GetCnaInfoWhenImportClos).expects(once()).will(returnValue(UBSE_ERROR));
+        MOCKER_CPP(BuildOperationRespWhenFail)
+            .expects(once())
+            .will(invoke(+[](UbseMemOperationResp&, const std::string&, const std::string&, std::string,
+                             uint32_t errorCode, MemOperationType) -> uint32_t {
+                EXPECT_EQ(UBSE_ERR_LINK_NOT_ALLOWED, errorCode);
+                return UBSE_OK;
+            }));
+        MOCKER_CPP(&ubse::mem::scheduler::SchedulerImpl::MemoryObjChangeHandler<UbseMemNumaBorrowImportObj>)
+            .expects(never());
+        MOCKER_CPP(SendNumaExportObj).expects(never());
+        MOCKER_CPP(ForwardNumaExportObjToCascade).expects(never());
+
+        UbseMemNumaBorrowReq req{};
+        req.name = hierarchical ? "clos_hier_bad_link" : "clos_local_bad_link";
+        req.requestNodeId = "2";
+        req.importNodeId = "2";
+        req.requestId = hierarchical ? 1102 : 1101;
+        req.size = 4096;
+        req.srcSocket = ubse::adapter_plugins::mmi::INVALID_SOCKET_ID;
+        req.linkInfo = {"1", 0, 2};
+
+        UbseMemOperationResp resp{};
+        EXPECT_EQ(UBSE_ERR_LINK_NOT_ALLOWED,
+                  hierarchical ? UbseMemNumaBorrowClos(req, resp) : UbseMemNumaBorrow(req, resp));
+    }
+}
+
 TEST_F(TestUbseMemControllerNumaApi, UbseMemNumaBorrow_BackfillsSrcSocketIntoScheduleAndExportObj)
 {
     struct Row {

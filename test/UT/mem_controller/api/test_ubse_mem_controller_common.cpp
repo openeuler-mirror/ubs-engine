@@ -241,12 +241,7 @@ void ExpectInvokeForwardsRequest(const std::string& tag, uint64_t id, void (*inv
         req.importNodeId = "import-node-" + tag;
     }
     if constexpr (std::is_same_v<Req, UbseMemAddrBorrowReq>) {
-        req.requestNodeId = realNode;
-        req.exportNodeId = realNode;
-    } else if constexpr (std::is_same_v<Req, UbseMemReturnReq>) {
-        if (tag != "share-return") {
-            req.requestNodeId = realNode;
-        }
+        req.exportNodeId = req.requestNodeId;
     }
     Simpo simpo{};
     if constexpr (std::is_same_v<Req, UbseMemReturnReq>) {

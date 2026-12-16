@@ -248,22 +248,25 @@ uint32_t CheckReqValid(const UbseMemNumaBorrowReq& req, UbseMemOperationResp& re
     if (!CheckSpecifyLink(req)) {
         BorrowFailedAdvice(
             {MemFault::BORROW_CHECK_FAILED, name, MemType::NUMA, req.size, "", requestNodeId, requestNodeId});
-        return BuildOperationRespWhenFail(resp, name, requestNodeId,
-                                          "The current networking only support "
-                                          "borrowing memory via a specific link.",
-                                          UBSE_ERR_LINK_NOT_ALLOWED, MemOperationType::NUMA_BORROW);
+        BuildOperationRespWhenFail(resp, name, requestNodeId,
+                                   "The current networking only support "
+                                   "borrowing memory via a specific link.",
+                                   UBSE_ERR_LINK_NOT_ALLOWED, MemOperationType::NUMA_BORROW);
+        return UBSE_ERR_LINK_NOT_ALLOWED;
     }
     if (!ValidSocketAndNumaIdParams(req)) {
         BorrowFailedAdvice(
             {MemFault::BORROW_CHECK_FAILED, name, MemType::NUMA, req.size, "", requestNodeId, requestNodeId});
-        return BuildOperationRespWhenFail(resp, name, requestNodeId, "Invalid NumaId",
-                                          UBSE_ERR_NUMA_ID_IS_NOT_IN_SOCKET, MemOperationType::NUMA_BORROW);
+        BuildOperationRespWhenFail(resp, name, requestNodeId, "Invalid NumaId", UBSE_ERR_NUMA_ID_IS_NOT_IN_SOCKET,
+                                   MemOperationType::NUMA_BORROW);
+        return UBSE_ERR_NUMA_ID_IS_NOT_IN_SOCKET;
     }
     if (!ValidClosSpecifiedLink(req, resolvedAttachSocketId)) {
         BorrowFailedAdvice(
             {MemFault::BORROW_CHECK_FAILED, name, MemType::NUMA, req.size, "", requestNodeId, requestNodeId});
-        return BuildOperationRespWhenFail(resp, name, requestNodeId, "Invalid specified CLOS link",
-                                          UBSE_ERR_LINK_NOT_ALLOWED, MemOperationType::NUMA_BORROW);
+        BuildOperationRespWhenFail(resp, name, requestNodeId, "Invalid specified CLOS link", UBSE_ERR_LINK_NOT_ALLOWED,
+                                   MemOperationType::NUMA_BORROW);
+        return UBSE_ERR_LINK_NOT_ALLOWED;
     }
     return UBSE_OK;
 }

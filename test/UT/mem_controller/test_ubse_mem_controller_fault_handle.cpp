@@ -1068,6 +1068,10 @@ TEST_F(TestUbseMemControllerFaultHandle, DeleteShareImportDebtInfoByNodeId_Delet
     otherObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
     UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>().PutResource("2", "other_shm", otherObj);
 
+    nodeController::UbseNodeInfo faultNode{};
+    faultNode.nodeId = "3";
+    faultNode.clusterState = nodeController::UbseNodeClusterState::UBSE_NODE_FAULT;
+    MOCKER_CPP(&nodeController::UbseNodeController::GetNodeByIdSilent).stubs().will(returnValue(faultNode));
     MOCKER_CPP(&UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
 
     DeleteShareImportDebtInfoByNodeId("3");
@@ -1100,6 +1104,10 @@ TEST_F(TestUbseMemControllerFaultHandle, DeleteShareImportDebtInfoByNodeId_Mixed
     otherObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
     UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>().PutResource("6", "other_shm", otherObj);
 
+    nodeController::UbseNodeInfo faultNode{};
+    faultNode.nodeId = "5";
+    faultNode.clusterState = nodeController::UbseNodeClusterState::UBSE_NODE_FAULT;
+    MOCKER_CPP(&nodeController::UbseNodeController::GetNodeByIdSilent).stubs().will(returnValue(faultNode));
     MOCKER_CPP(&UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
 
     DeleteShareImportDebtInfoByNodeId("5");
@@ -1129,12 +1137,43 @@ TEST_F(TestUbseMemControllerFaultHandle, CascadeHandlerDeleteFaultImportDebt_Rem
     auto otherExportKey = GenerateExportObjKey(otherExport.req.name, "other-node");
     ledger.GetDebtMap<UbseMemFdBorrowExportObj>().PutResource("other-node", otherExportKey, otherExport);
 
+    nodeController::UbseNodeInfo faultNode{};
+    faultNode.nodeId = "fault-node";
+    faultNode.clusterState = nodeController::UbseNodeClusterState::UBSE_NODE_FAULT;
+    MOCKER_CPP(&nodeController::UbseNodeController::GetNodeByIdSilent).stubs().will(returnValue(faultNode));
+
     EXPECT_EQ(UBSE_OK, CascadeHandlerDeleteFaultImportDebt("fault-node"));
     EXPECT_EQ(nullptr, ledger.GetDebtMap<UbseMemFdBorrowImportObj>().GetResource("fault-node", faultImport.req.name));
     EXPECT_EQ(nullptr, ledger.GetDebtMap<UbseMemFdBorrowExportObj>().GetResource("fault-node", faultExportKey));
     EXPECT_EQ(nullptr, ledger.GetDebtMap<UbseMemFdBorrowExportObj>().GetExportResourceByResId(faultExportKey));
     EXPECT_NE(nullptr, ledger.GetDebtMap<UbseMemFdBorrowImportObj>().GetResource("other-node", otherImport.req.name));
     EXPECT_NE(nullptr, ledger.GetDebtMap<UbseMemFdBorrowExportObj>().GetResource("other-node", otherExportKey));
+}
+
+TEST_F(TestUbseMemControllerFaultHandle, CascadeHandlerDeleteFaultImportDebt_RejectsNonFaultAndMissingNode)
+{
+    auto& ledger = UbseMemDebtLedger::GetInstance();
+    UbseMemFdBorrowImportObj workingImport{};
+    workingImport.req.name = "working_fd_import";
+    ledger.GetDebtMap<UbseMemFdBorrowImportObj>().PutResource("working-node", workingImport.req.name, workingImport);
+    UbseMemShareBorrowImportObj missingImport{};
+    missingImport.req.name = "missing_shm_import";
+    ledger.GetDebtMap<UbseMemShareBorrowImportObj>().PutResource("missing-node", missingImport.req.name, missingImport);
+
+    nodeController::UbseNodeInfo workingNode{};
+    workingNode.nodeId = "working-node";
+    workingNode.clusterState = nodeController::UbseNodeClusterState::UBSE_NODE_WORKING;
+    MOCKER_CPP(&nodeController::UbseNodeController::GetNodeByIdSilent).stubs().will(returnValue(workingNode));
+    EXPECT_EQ(UBSE_ERROR, CascadeHandlerDeleteFaultImportDebt("working-node"));
+    EXPECT_NE(nullptr,
+              ledger.GetDebtMap<UbseMemFdBorrowImportObj>().GetResource("working-node", workingImport.req.name));
+
+    GlobalMockObject::verify();
+    nodeController::UbseNodeInfo missingNode{};
+    MOCKER_CPP(&nodeController::UbseNodeController::GetNodeByIdSilent).stubs().will(returnValue(missingNode));
+    EXPECT_EQ(UBSE_ERROR, CascadeHandlerDeleteFaultImportDebt("missing-node"));
+    EXPECT_NE(nullptr,
+              ledger.GetDebtMap<UbseMemShareBorrowImportObj>().GetResource("missing-node", missingImport.req.name));
 }
 
 // === 新增 UT：覆盖三种场景(Clos单层/Clos双层/非Clos) × ②③ 故障 ===
@@ -1789,11 +1828,14 @@ UbseGlobalLedgerSummaryItem Item(const std::string& name, const std::string& imp
 }
 
 template <class Obj>
-Obj PeerExport(const std::string& name, const std::string& importNode, const std::string& exportNode)
+Obj PeerExport(const std::string& name, const std::string& importNode, const std::string& exportNode,
+               uint64_t reqId = 0, UbseMemState state = UBSE_MEM_EXPORT_SUCCESS)
 {
     Obj obj{};
     obj.req.name = name;
     obj.req.importNodeId = importNode;
+    obj.req.requestId = reqId;
+    obj.status.state = state;
     if constexpr (std::is_same_v<Obj, UbseMemAddrBorrowExportObj>) {
         obj.req.exportNodeId = exportNode;
     }
@@ -2619,10 +2661,10 @@ TEST_F(TestUbseMemControllerFaultHandle,
     store.PutNodeNumaExportItem("peerE", Item("live_numa", "deadImp", UBSE_MEM_EXPORT_SUCCESS, 12, "peerE", 4096));
     store.PutNodeAddrExportItem("peerE", Item("live_addr", "deadImp", UBSE_MEM_EXPORT_SUCCESS, 13, "peerE", 4096));
 
-    auto fdObj = PeerExport<UbseMemFdBorrowExportObj>("live_fd", "deadImp", "peerE");
+    auto fdObj = PeerExport<UbseMemFdBorrowExportObj>("live_fd", "deadImp", "peerE", 11);
     g_closFaultState.queryFdResponses = {{UBSE_OK, fdObj}};
-    g_closFaultState.queryNumaObj = PeerExport<UbseMemNumaBorrowExportObj>("live_numa", "deadImp", "peerE");
-    g_closFaultState.queryAddrObj = PeerExport<UbseMemAddrBorrowExportObj>("live_addr", "deadImp", "peerE");
+    g_closFaultState.queryNumaObj = PeerExport<UbseMemNumaBorrowExportObj>("live_numa", "deadImp", "peerE", 12);
+    g_closFaultState.queryAddrObj = PeerExport<UbseMemAddrBorrowExportObj>("live_addr", "deadImp", "peerE", 13);
 
     MOCKER(QueryFdExport).stubs().will(invoke(InvokeQueryFdExportFromState));
     MOCKER(QueryNumaExport).stubs().will(invoke(InvokeQueryNumaExportFromState));
@@ -2646,30 +2688,42 @@ TEST_F(TestUbseMemControllerFaultHandle,
     EXPECT_EQ(g_closFaultState.forwardedFdExports[0].req.requestId, out.requestId);
     EXPECT_TRUE(out.requestNodeId.empty());
 
-    // Negative cases: empty importNumaInfos and mismatched ADDR req.exportNodeId are rejected and backed off.
+    // Negative cases: empty importNumaInfos, mismatched ADDR req.exportNodeId, non-SUCCESS state, and mismatched
+    // requestId are skipped and backed off.
     store.PutNodeFdExportItem("peerE", Item("bad_fd_empty_imp", "deadImp", UBSE_MEM_EXPORT_SUCCESS, 14, "peerE", 4096));
-    auto badFd = PeerExport<UbseMemFdBorrowExportObj>("bad_fd_empty_imp", "deadImp", "peerE");
+    auto badFd = PeerExport<UbseMemFdBorrowExportObj>("bad_fd_empty_imp", "deadImp", "peerE", 14);
     badFd.algoResult.importNumaInfos.clear();
     g_closFaultState.queryFdResponses.push_back({UBSE_OK, badFd});
 
+    store.PutNodeFdExportItem("peerE", Item("bad_fd_state", "deadImp", UBSE_MEM_EXPORT_SUCCESS, 16, "peerE", 4096));
+    g_closFaultState.queryFdResponses.push_back(
+        {UBSE_OK,
+         PeerExport<UbseMemFdBorrowExportObj>("bad_fd_state", "deadImp", "peerE", 16, UBSE_MEM_EXPORT_RUNNING)});
+
+    store.PutNodeFdExportItem("peerE", Item("bad_fd_reqid", "deadImp", UBSE_MEM_EXPORT_SUCCESS, 17, "peerE", 4096));
+    g_closFaultState.queryFdResponses.push_back(
+        {UBSE_OK, PeerExport<UbseMemFdBorrowExportObj>("bad_fd_reqid", "deadImp", "peerE", 999)});
+
     store.PutNodeAddrExportItem("peerE", Item("bad_addr_node", "deadImp", UBSE_MEM_EXPORT_SUCCESS, 15, "peerE", 4096));
-    auto badAddr = PeerExport<UbseMemAddrBorrowExportObj>("bad_addr_node", "deadImp", "peerE");
+    auto badAddr = PeerExport<UbseMemAddrBorrowExportObj>("bad_addr_node", "deadImp", "peerE", 15);
     badAddr.req.exportNodeId = "otherPeer";
     g_closFaultState.queryAddrObj = badAddr;
 
     UbseMemFaultManager::SweepOrphanedClosPeerExports();
-    EXPECT_EQ(2, g_closFaultState.queryFdCalls);
+    EXPECT_EQ(4, g_closFaultState.queryFdCalls);
     EXPECT_EQ(2, g_closFaultState.queryAddrCalls);
     EXPECT_EQ(1U, g_closFaultState.forwardedFdExports.size());
     EXPECT_EQ(1U, g_closFaultState.forwardedAddrExports.size());
     ExpectExportIntact("bad_fd_empty_imp", "deadImp", 14U);
+    ExpectExportIntact("bad_fd_state", "deadImp", 16U);
+    ExpectExportIntact("bad_fd_reqid", "deadImp", 17U);
     ASSERT_EQ(UBSE_OK, store.GetAddrExportItem("bad_addr_node", "deadImp", out));
     EXPECT_EQ(UBSE_MEM_EXPORT_SUCCESS, out.state);
     EXPECT_EQ(15U, out.requestId);
 
     // Immediate re-sweep respects candidate backoff without re-querying.
     UbseMemFaultManager::SweepOrphanedClosPeerExports();
-    EXPECT_EQ(2, g_closFaultState.queryFdCalls);
+    EXPECT_EQ(4, g_closFaultState.queryFdCalls);
     EXPECT_EQ(2, g_closFaultState.queryAddrCalls);
 }
 
@@ -2752,8 +2806,8 @@ TEST_F(TestUbseMemControllerFaultHandle, SweepOrphanedClosPeerExports_OnlyConfir
     store.PutNodeFdExportItem("peerE", Item("exp_fault", "faultImp", UBSE_MEM_EXPORT_SUCCESS, 107, "peerE", 4096));
 
     g_closFaultState.queryFdResponses = {
-        {UBSE_OK, PeerExport<UbseMemFdBorrowExportObj>("exp_fault", "faultImp", "peerE")},
-        {UBSE_OK, PeerExport<UbseMemFdBorrowExportObj>("exp_absent", "absentImp", "peerE")},
+        {UBSE_OK, PeerExport<UbseMemFdBorrowExportObj>("exp_fault", "faultImp", "peerE", 107)},
+        {UBSE_OK, PeerExport<UbseMemFdBorrowExportObj>("exp_absent", "absentImp", "peerE", 101)},
     };
     MOCKER(QueryFdExport).stubs().will(invoke(InvokeQueryFdExportFromState));
     MOCKER(ForwardFdExportObjToCascade).stubs().will(invoke(CaptureForwardFdExport));
@@ -2813,7 +2867,7 @@ TEST_F(TestUbseMemControllerFaultHandle, SweepOrphanedClosPeerExports_StateOrRol
     SetNode("deadImp", NodeState::UBSE_NODE_FAULT);
     store.PutNodeFdExportItem("peerE", Item("exp_live", "deadImp", UBSE_MEM_EXPORT_SUCCESS, 401, "peerE", 4096));
     g_closFaultState.queryFdResponses = {
-        {UBSE_OK, PeerExport<UbseMemFdBorrowExportObj>("exp_live", "deadImp", "peerE")}};
+        {UBSE_OK, PeerExport<UbseMemFdBorrowExportObj>("exp_live", "deadImp", "peerE", 401)}};
     g_closFaultState.onQueryFdCall = [](const UbseMemDebtQueryRequest& req) {
         g_closFaultState.nodes.erase(req.importNodeId);
     };
@@ -2836,7 +2890,7 @@ TEST_F(TestUbseMemControllerFaultHandle, SweepOrphanedClosPeerExports_StateOrRol
     SetNode("deadImp3", NodeState::UBSE_NODE_FAULT);
     store.PutNodeFdExportItem("peerE", Item("exp_demote", "deadImp3", UBSE_MEM_EXPORT_SUCCESS, 404, "peerE", 4096));
     g_closFaultState.queryFdResponses.push_back(
-        {UBSE_OK, PeerExport<UbseMemFdBorrowExportObj>("exp_demote", "deadImp3", "peerE")});
+        {UBSE_OK, PeerExport<UbseMemFdBorrowExportObj>("exp_demote", "deadImp3", "peerE", 404)});
     g_closFaultState.getNodeByIdCalls = 0;
     g_closFaultState.onQueryFdCall = [](const UbseMemDebtQueryRequest&) {
         EXPECT_EQ(2, g_closFaultState.getNodeByIdCalls);

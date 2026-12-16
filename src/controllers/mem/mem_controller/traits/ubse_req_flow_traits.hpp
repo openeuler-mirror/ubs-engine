@@ -17,7 +17,6 @@
 
 #include "ubse_com_base.h"
 #include "ubse_com_op_code.h"
-#include "ubse_logger.h"
 #include "ubse_mmi_interface.h"
 #include "api/ubse_mem_addr_forward.h"
 #include "api/ubse_mem_controller_addr_api.h"
@@ -105,18 +104,6 @@ void DispatchMemRequest(const Req& req, UbseMemOperationResp& resp, MemOperation
     }
 }
 
-inline void RejectForward(UbseMemOperationResp& resp, const std::string& name, const std::string& realRequestNodeId,
-                          uint32_t errorCode, MemOperationType operation)
-{
-    if (realRequestNodeId.empty()) {
-        UBSE_LOGGER_ERROR("ubse", 0) << "Cannot forward request without realRequestNodeId, requestId=" << resp.requestId
-                                     << ", errorCode=" << errorCode;
-        return;
-    }
-    controller::BuildOperationRespWhenFail(resp, name, realRequestNodeId, "Node ID does not match realRequestNodeId",
-                                           errorCode, operation);
-}
-
 inline void FdBorrowReqInvoke(UbseMemFdBorrowReqSimpo& request, const std::string&)
 {
     auto req = request.GetUbseMesgInfo();
@@ -141,14 +128,7 @@ inline void AddrBorrowReqInvoke(UbseMemAddrBorrowReqSimpo& request, const std::s
     UbseMemOperationResp resp{};
     DispatchMemRequest(
         req, resp, MemOperationType::ADDR_BORROW, [&] { controller::UbseMemAddrBorrow(req, resp, realRequestNodeId); },
-        [&] {
-            if (realRequestNodeId.empty() || req.exportNodeId != realRequestNodeId ||
-                req.requestNodeId != realRequestNodeId) {
-                RejectForward(resp, req.name, realRequestNodeId, UBSE_ERR_INVALID_ARG, MemOperationType::ADDR_BORROW);
-                return;
-            }
-            controller::CascadeMasterSendAddrBorrowReqToGlobalMaster(req, resp);
-        });
+        [&] { controller::CascadeMasterSendAddrBorrowReqToGlobalMaster(req, resp); });
 }
 
 inline void ShareBorrowReqInvoke(UbseMemShareBorrowReqSimpo& request, const std::string&)
@@ -185,13 +165,7 @@ inline void FdReturnReqInvoke(UbseMemReturnReqSimpo& request, const std::string&
     UbseMemOperationResp resp{};
     DispatchMemRequest(
         req, resp, MemOperationType::FD_RETURN, [&] { controller::UbseMemFdReturn(req, resp, realRequestNodeId); },
-        [&] {
-            if (realRequestNodeId.empty() || req.requestNodeId != realRequestNodeId) {
-                RejectForward(resp, req.name, realRequestNodeId, UBSE_ERR_AUTH_FAILED, MemOperationType::FD_RETURN);
-                return;
-            }
-            controller::CascadeMasterSendFdReturnReqToGlobalMaster(req, resp);
-        });
+        [&] { controller::CascadeMasterSendFdReturnReqToGlobalMaster(req, resp); });
 }
 
 inline void NumaReturnReqInvoke(UbseMemReturnReqSimpo& request, const std::string& realRequestNodeId)
@@ -200,13 +174,7 @@ inline void NumaReturnReqInvoke(UbseMemReturnReqSimpo& request, const std::strin
     UbseMemOperationResp resp{};
     DispatchMemRequest(
         req, resp, MemOperationType::NUMA_RETURN, [&] { controller::UbseMemNumaReturn(req, resp, realRequestNodeId); },
-        [&] {
-            if (realRequestNodeId.empty() || req.requestNodeId != realRequestNodeId) {
-                RejectForward(resp, req.name, realRequestNodeId, UBSE_ERR_AUTH_FAILED, MemOperationType::NUMA_RETURN);
-                return;
-            }
-            controller::CascadeMasterSendNumaReturnReqToGlobalMaster(req, resp);
-        });
+        [&] { controller::CascadeMasterSendNumaReturnReqToGlobalMaster(req, resp); });
 }
 
 inline void AddrReturnReqInvoke(UbseMemReturnReqSimpo& request, const std::string& realRequestNodeId)
@@ -215,13 +183,7 @@ inline void AddrReturnReqInvoke(UbseMemReturnReqSimpo& request, const std::strin
     UbseMemOperationResp resp{};
     DispatchMemRequest(
         req, resp, MemOperationType::ADDR_RETURN, [&] { controller::UbseMemAddrReturn(req, resp, realRequestNodeId); },
-        [&] {
-            if (realRequestNodeId.empty() || req.requestNodeId != realRequestNodeId) {
-                RejectForward(resp, req.name, realRequestNodeId, UBSE_ERR_AUTH_FAILED, MemOperationType::ADDR_RETURN);
-                return;
-            }
-            controller::CascadeMasterSendAddrReturnReqToGlobalMaster(req, resp);
-        });
+        [&] { controller::CascadeMasterSendAddrReturnReqToGlobalMaster(req, resp); });
 }
 
 inline void ShareReturnReqInvoke(UbseMemReturnReqSimpo& request, const std::string& realRequestNodeId)
