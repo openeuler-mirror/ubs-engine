@@ -100,7 +100,7 @@ UbseResult SendMsg(BandBridgeMbuf& buf, CtrlQRespMessage& respMsg)
     if (SendCtrlQMsg(buf) != UBSE_OK) {
         return UBSE_ERROR;
     }
-    if (buf.recvBufSize < static_cast<int>(sizeof(FixedHead))) {
+    if (buf.recvBufSize < static_cast<int>(sizeof(FixedHead)) || buf.recvBufSize > static_cast<int>(RECV_BUF_SIZE)) {
         UBSE_LOG_ERROR << "Recv buf size is invalid, recvBufSize: " << buf.recvBufSize;
         return UBSE_ERROR;
     }

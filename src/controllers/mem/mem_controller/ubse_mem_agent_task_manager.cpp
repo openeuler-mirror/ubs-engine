@@ -55,9 +55,8 @@ ReadWriteLock taskIdLock;
 
 uint32_t UbseMemAgentTaskManager::GenerateTaskId()
 {
-    taskIdLock.LockWrite();
+    WriteLocker<ReadWriteLock> lock(&taskIdLock);
     const auto res = taskId++;
-    taskIdLock.UnLock();
     return res;
 }
 
@@ -65,27 +64,25 @@ template <typename T, MemResourceType ResourceType>
 UbseResult AddTask(uint32_t taskId, const T& obj, std::map<std::string, std::map<uint32_t, T>>& taskObjMap)
 {
     // 校验taskId
-    taskIdLock.LockRead();
-    if (taskId > UbseMemAgentTaskManager::GetTaskId()) {
-        UBSE_LOG_ERROR << TASK_MANGER_LOG_PREFIX << "TaskId is wrong, " << FormatRetCode(UBSE_ERROR);
-        taskIdLock.UnLock();
-        return UBSE_ERROR;
+    {
+        ReadLocker<ReadWriteLock> idGuard(&taskIdLock);
+        if (taskId > UbseMemAgentTaskManager::GetTaskId()) {
+            UBSE_LOG_ERROR << TASK_MANGER_LOG_PREFIX << "TaskId is wrong, " << FormatRetCode(UBSE_ERROR);
+            return UBSE_ERROR;
+        }
     }
-    taskIdLock.UnLock();
 
     const std::string name = obj.req.name;
-    memResourceLockMap[ResourceType]->LockWrite();
+    WriteLocker<ReadWriteLock> lock(memResourceLockMap.at(ResourceType).get());
     // 资源已存在
     if (taskObjMap.find(name) != taskObjMap.end() && taskObjMap[name].find(taskId) != taskObjMap[name].end()) {
         UBSE_LOG_ERROR << TASK_MANGER_LOG_PREFIX << "Resource is exist, name=" << name << ", taskId=" << taskId << ", "
                        << FormatRetCode(UBSE_ERROR);
-        memResourceLockMap[ResourceType]->UnLock();
         return UBSE_ERROR;
     }
 
     // 写入资源
     taskObjMap[name][taskId] = obj;
-    memResourceLockMap[ResourceType]->UnLock();
     return UBSE_OK;
 }
 
@@ -167,7 +164,7 @@ UbseResult UbseMemAgentTaskManager::AddAddrImportTask(uint32_t taskId, const Ubs
 template <typename T, MemResourceType ResourceType>
 bool DeleteTask(uint32_t taskId, std::map<std::string, std::map<uint32_t, T>>& taskObjMap)
 {
-    memResourceLockMap[ResourceType]->LockWrite();
+    WriteLocker<ReadWriteLock> lock(memResourceLockMap.at(ResourceType).get());
     for (auto it = taskObjMap.begin(); it != taskObjMap.end();) {
         if (it->second.find(taskId) != it->second.end()) {
             UBSE_LOG_INFO << TASK_MANGER_LOG_PREFIX << "Delete taskId=" << taskId << " ,name=" << it->first
@@ -178,13 +175,11 @@ bool DeleteTask(uint32_t taskId, std::map<std::string, std::map<uint32_t, T>>& t
             } else {
                 ++it; // 继续下一个元素
             }
-            memResourceLockMap[ResourceType]->UnLock();
             return true;
         } else {
             ++it; // 继续下一个元素
         }
     }
-    memResourceLockMap[ResourceType]->UnLock();
     return false;
 }
 
@@ -232,17 +227,15 @@ template <typename T, MemResourceType ResourceType>
 UbseResult GetTaskObjTemplate(const std::string& name, const std::string& importNodeId, T& returnObj,
                               const std::map<std::string, std::map<uint32_t, T>>& taskObjMap)
 {
-    memResourceLockMap[ResourceType]->LockRead();
+    ReadLocker<ReadWriteLock> lock(memResourceLockMap.at(ResourceType).get());
     std::string key = importNodeId.empty() ? name : GenerateExportObjKey(name, importNodeId);
     if (taskObjMap.find(key) == taskObjMap.end() || taskObjMap.at(key).empty()) {
         UBSE_LOG_WARN << TASK_MANGER_LOG_PREFIX << "name=" << name << ", importNodeId=" << importNodeId
                       << " is not in task manager.";
-        memResourceLockMap[ResourceType]->UnLock();
         return UBSE_ERROR;
     }
 
     returnObj = taskObjMap.at(key).rbegin()->second;
-    memResourceLockMap[ResourceType]->UnLock();
     return UBSE_OK;
 }
 

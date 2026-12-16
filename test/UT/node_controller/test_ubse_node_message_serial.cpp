@@ -463,6 +463,13 @@ TEST(NodeMessageSerial, SyncFullMaxNodeNumLimitDefense)
     // 默认上限（NODE_SERIAL_MAX_NODE_NUM）下正常通过
     EXPECT_EQ(UBSE_OK, NodeInfoSyncFullPayloadDe(buf.data, buf.size, syncSeq, outNodes, outFaultMap));
     EXPECT_EQ(nodes.size(), outNodes.size());
+
+    // 节点列表为空，单独验证故障保护表的条数上限。
+    SerialBuffer faults;
+    ASSERT_EQ(UBSE_OK, NodeInfoSyncFullPayloadSer(7, {}, {{"1", 1}, {"2", 2}}, faults.data, faults.size));
+    EXPECT_NE(UBSE_OK, NodeInfoSyncFullPayloadDe(faults.data, faults.size, syncSeq, outNodes, outFaultMap, 1));
+    EXPECT_TRUE(outFaultMap.empty());
+    EXPECT_EQ(UBSE_OK, NodeInfoSyncFullPayloadDe(faults.data, faults.size, syncSeq, outNodes, outFaultMap, 2));
 }
 
 TEST(NodeMessageSerial, InvalidEnumAndOversizedEidDefense)
