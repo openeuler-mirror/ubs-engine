@@ -38,24 +38,26 @@ typedef struct {
 void ubse_socket_path_set(const char* socket_path);
 
 /**
- * @brief 开关SDK调用级审计上报
- *
- * CLI等入口层自身记录命令级审计时，需关闭SDK逐次调用上报，避免一次命令产生多条审计日志。
- *
- * @param suppress 非0：关闭调用级审计上报；0：开启（默认）
- */
-void ubse_audit_suppress_set(int suppress);
-
-/**
  * @brief 上报一条入口层审计（CLI命令级审计使用）
  *
+ * 审计日志由daemon落账, 身份以连接凭证(uid/pid)为准; 上报类型决定日志类型(操作审计/安全审计)
+ *
+ * @param audit_type 审计类型, ubse_audit_type_t: UBSE_AUDIT_TYPE_OPERATE 或 UBSE_AUDIT_TYPE_SECURITY
  * @param interface_name 审计接口名，如"ubsectl"
  * @param success 非0：成功；0：失败
  * @param err_code 失败时的错误码，成功传0
  * @param content 审计内容
- * @return uint32_t UBSE_OK：上报成功；否则为建连/发送失败码，调用方需自行决定是否提示（审计为旁路，不应改变业务结果）
+ * @return uint32_t UBSE_OK：上报成功；否则为建连/发送失败码，或daemon拒绝上报时的响应状态码（如上报方不在白名单、
+ *                           参数非法），调用方需自行决定是否提示（审计为旁路，不应改变业务结果）
  */
-uint32_t ubse_audit_report(const char* interface_name, int success, int err_code, const char* content);
+uint32_t ubse_audit_report(int audit_type, const char* interface_name, int success, int err_code, const char* content);
+
+/**
+ * @brief 查询本进程是否已向daemon发送过业务请求(审计上报除外)
+ * 客户端入口层据此判断命令是否已由daemon的请求级审计覆盖: 未发送过业务请求的命令(如仅在本进程内完成的命令)需由入口层自行上报
+ * @return int 1：已发送过；0：未发送过
+ */
+int ubse_ipc_has_sent_request(void);
 
 /**
  * @brief Initializes the SDK client runtime state machine.

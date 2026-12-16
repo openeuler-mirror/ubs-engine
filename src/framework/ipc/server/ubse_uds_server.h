@@ -53,6 +53,17 @@ struct UbseAsyncCallBack {
 };
 
 using UbseRequestHandler = std::function<void(const UbseRequestMessage&, const UbseRequestContext&)>;
+
+// 请求生命周期观察者: 让上层在传输层就能对每个请求建立审计上下文并在收口时落账,
+// 覆盖权限拒绝/执行器不可用/处理异常等不会进入业务handler的路径(传输层自己不发审计, 保持职责单一)
+struct UbseRequestObserver {
+    // 请求已受理(requestId已生成, 尚未做权限校验): 上层据此暂存请求上下文
+    std::function<void(const UbseRequestHeader&, const UbseRequestContext&)> onAccepted;
+    // 请求以statusCode收口(任何响应发出前, 含拒绝/内部错误/连接已断无法回包): 每个requestId至多一次
+    std::function<void(uint64_t requestId, uint32_t statusCode)> onFinished;
+    // 请求头已解析但无法建立请求上下文即被拒绝(如报文超限), 无requestId
+    std::function<void(const UbseRequestHeader&, const UbseClientInfo&, uint32_t statusCode)> onRejected;
+};
 // 长连接场景下，客户端在建立长连接后，向服务端注册监听的事件；服务端在收到对应的事件后选择fd进行通知;
 using UbseIpcLongLinkClientMap = ubse::utils::PairMap<uint16_t, uint16_t, std::unordered_set<int>>;
 
@@ -72,6 +83,8 @@ public:
     uint32_t SendResponse(uint64_t requestId, const UbseResponseMessage& response);
 
     void RegisterHandler(UbseRequestHandler handler);
+
+    void RegisterRequestObserver(UbseRequestObserver observer);
 
     uint32_t AsyncSendLongLink(UbseRequestMessage requestMessage, const UbseClientInfo& clientInfo, void* ctx,
                                UbseAsyncResponseHandler handler, std::vector<uint64_t>& reqList);
@@ -119,6 +132,7 @@ protected:
     std::mutex sessionsMutex_;
     std::map<int, ClientSession> sessions_;
     UbseRequestHandler requestHandler_{};
+    UbseRequestObserver requestObserver_{};
     std::mutex requestMapMutex_;
     std::unordered_map<uint64_t, int> requestIdToFd_{};
     std::unordered_map<uint64_t, uint64_t> clientReqId_{};
@@ -159,6 +173,7 @@ private:
     uint32_t BindSocket() const;
     uint64_t GenerateAndRegisterRequestId(int fd);
     void RecordClientRequestId(uint64_t requestId, uint64_t clientRequestId);
+    void NotifyRequestFinished(uint64_t requestId, uint32_t statusCode);
     void RemoveClientRequestId(uint64_t requestId);
     void SubmitRequestTask(int fd, const UbseRequestHeader& header, std::vector<uint8_t>&& bodyData,
                            const UbseRequestContext& context);

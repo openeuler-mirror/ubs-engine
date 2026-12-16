@@ -13,10 +13,27 @@
 #include "ubse_election_role_mgr.h"
 #include <memory>
 #include "ubse_context.h"
+#include "ubse_logger_audit.h"
 namespace ubse::election {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::context;
 std::shared_ptr<RoleMgr> RoleMgr::instance_ = nullptr;
+
+static const char* RoleTypeName(RoleType type)
+{
+    switch (type) {
+        case RoleType::MASTER:
+            return "master";
+        case RoleType::STANDBY:
+            return "standby";
+        case RoleType::AGENT:
+            return "agent";
+        case RoleType::INITIALIZER:
+            return "initializer";
+        default:
+            return "unknown";
+    }
+}
 
 std::shared_ptr<ElectionRole> RoleMgr::GetRole()
 {
@@ -68,6 +85,11 @@ void RoleMgr::SwitchRole(RoleType roleType, RoleContext& ctx)
         }
         currentRole_ = std::move(newRole);
     }
+    // 角色切换统一在此落审计: 覆盖所有切换方向(master->standby/initializer->master/standby->initializer等),
+    // 不依赖各角色实现自行记录
+    UBSE_AUDIT_OPERATE("ElectionRoleSwitch")
+        << "from=" << RoleTypeName(oldRoleType) << ", to=" << RoleTypeName(roleType) << ", masterId=" << ctx.masterId
+        << ", standbyId=" << ctx.standbyId << ", turnId=" << ctx.turnId;
     switch (roleType) {
         case RoleType::MASTER:
             if (oldRoleType != RoleType::STANDBY) {

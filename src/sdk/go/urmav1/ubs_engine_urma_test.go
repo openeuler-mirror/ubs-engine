@@ -465,6 +465,53 @@ func TestSendRequestEdgeCases(t *testing.T) {
 	}
 }
 
+// TestSendRequestClientRequestIdZero 验证请求头中的clientRequestId始终显式写0:
+// 发送缓冲区来自对象池, 若不显式清零, 会把上一次调用残留的字节原样发给daemon
+func TestSendRequestClientRequestIdZero(t *testing.T) {
+	// 向池中投放一块全0xFF的脏缓冲区, 模拟复用残留
+	dirty := make([]byte, 4096)
+	for i := range dirty {
+		dirty[i] = 0xFF
+	}
+	bp.Put(dirty)
+	// 确认下一次Get会取回这块脏缓冲区, 否则本用例无法覆盖残留场景
+	if got := bp.Get(1 + 16); binary.LittleEndian.Uint64(got[9:17]) != 0xFFFFFFFFFFFFFFFF {
+		t.Fatalf("buffer pool did not return the dirty buffer")
+	} else {
+		bp.Put(got)
+	}
+
+	mock := &mockConn{}
+	payload := []byte("payload")
+	if err := sendRequest(mock, 1, 2, payload); err != nil {
+		t.Fatalf("sendRequest failed: %v", err)
+	}
+
+	msg := mock.writeData
+	if len(msg) != 1+16+len(payload) {
+		t.Fatalf("unexpected message length %d, want %d", len(msg), 1+16+len(payload))
+	}
+	if id := binary.LittleEndian.Uint64(msg[9:17]); id != 0 {
+		t.Errorf("clientRequestId should be 0, got 0x%x (residual data leaked to daemon)", id)
+	}
+	// 其余头部字段与请求体不受清零影响
+	if msg[0] != 0 {
+		t.Errorf("isResp should be 0, got %d", msg[0])
+	}
+	if v := binary.LittleEndian.Uint16(msg[1:3]); v != 1 {
+		t.Errorf("moduleCode should be 1, got %d", v)
+	}
+	if v := binary.LittleEndian.Uint16(msg[3:5]); v != 2 {
+		t.Errorf("opCode should be 2, got %d", v)
+	}
+	if v := binary.LittleEndian.Uint32(msg[5:9]); v != uint32(len(payload)) {
+		t.Errorf("bodyLen should be %d, got %d", len(payload), v)
+	}
+	if string(msg[17:]) != string(payload) {
+		t.Errorf("body should be %q, got %q", payload, msg[17:])
+	}
+}
+
 // TestUbsAllocateDevice tests the UbsAllocateDevice function
 func TestUbsAllocateDevice(t *testing.T) {
 	// Test with empty name
