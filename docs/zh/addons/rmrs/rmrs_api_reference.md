@@ -65,7 +65,7 @@ uint32_t UBSRMRSMemBorrowStrategy(const SrcMemoryBorrowParam &outSrcParam, const
 | 参数名                  | 数据类型                | 有效性规格                                                   | 参数类型 | 描述                  |
 | ----------------------- | ----------------------- | ------------------------------------------------------------ | -------- | ---------------------------- |
 | outSrcParam             | SrcMemoryBorrowParam    | <ul><li> srcNid：借入方节点ID。</li><li> srcSocketId：借入方Socket ID。</li><li> srcNumaId：借入方NUMA ID。</li><li> uid：借入方用户uid。</li><li> username：借入方用户名。</li></ul> | 入参     | 借入节点信息。               |
-| borrowSize              | uint64_t                | 如果传入的borrowSize不是obmm.memory.block.size`*`1024的整数倍，内部则按obmm.memory.block.size`*`1024对齐取整后再进行借用决策。<br>obmm.memory.block.size参数详情请参见“UB Service Core> 使用UBS Engine > 内存池化配置说明”。 | 入参     | 需要借入的内存大小。单位：KB |
+| borrowSize              | uint64_t                | 如果传入的borrowSize不是obmm.memory.block.size`*`1024的整数倍，内部则按`obmm.memory.block.size*1024`对齐取整后再进行借用决策。<br>obmm.memory.block.size参数详情请参见“UB Service Core> 使用UBS Engine > 内存池化配置说明”。 | 入参     | 需要借入的内存大小。单位：KB |
 | outBorrowStrategyResult | MemBorrowStrategyResult | <ul><li> destNid：借出方节点ID。</li><li>  destSocketId：借出方Socket ID。</li><li>   destNumaNum：同一个Socket单次借出的NUMA数量，当前限制为1。</li><li>  destNumaId：借出方NUMA ID。</li><li>  memSize：借用大小，单位为KB。</li><li>  borrowSize：内存借用大小。</li></ul> | 出参     | 决策结果。                   |
 
 **返回值 RETURN VALUE**
@@ -106,7 +106,7 @@ uint32_t UBSRMRSMemBorrowExecute(const SrcMemoryBorrowParam &outSrcParam,
 | ---------------------- | ---------------------------------- | ------------------------------------------------------------ | -------- | ------------------------------------------------ |
 | outSrcParam            | SrcMemoryBorrowParam               | <ul><li> srcNid：借入方节点ID。</li><li> srcSocketId：借入方Socket ID。</li><li> srcNumaId：借入方NUMA ID。</li><li> uid：借入方用户uid。</li><li> username：借入方用户名。</li></ul> | 入参     | 借入节点信息。                                   |
 | outDestParam           | std::vector\<DestMemoryBorrowParam> | <ul><li> destNid：借出方节点ID。</li><li> destSocketId：借出方Socket ID。</li><li> destNumaNum：同一个Socket单次借出的NUMA数量，当前限制为1。</li><li> destNumaId：借出方NUMA ID，数量[1,200]。</li><li> memSize：借用大小，单位：KB，需要为2048的正整数倍。</li></ul>|入参|决策结果。                                       |
-| outBorrowExecuteResult | MemborrowExecuteResult             | <ul><li>borrowIds：内存描述符数组。</li><li>presentNumaIds：呈现的远端NUMA数组。</li></ul> | 出参 | 执行结果（内存描述符数组，呈现的远端NUMA数组）。 |
+| outBorrowExecuteResult | MemBorrowExecuteResult             | <ul><li>borrowIds：内存描述符数组。</li><li>presentNumaIds：呈现的远端NUMA数组。</li></ul> | 出参 | 执行结果（内存描述符数组，呈现的远端NUMA数组）。 |
 
 **返回值 RETURN VALUE**
 
@@ -134,7 +134,7 @@ uint32_t UBSRMRSMemBorrowExecute(const SrcMemoryBorrowParam &outSrcParam,
 ```cpp
 #include "mempooling_interface.h"
 
-uint32_t UBSRMRSMigrateStrategy(const std::string &borrowInNode, const std::vector<VMPresetParam> &outVmInfoList,const uint64_t &borrowSize, MigrateStrategyResult &outMigrateStrategyResult)
+uint32_t UBSRMRSMigrateStrategy(const std::string &borrowInNode, const std::vector<VMPresetParam> &outVmInfoList,const uint64_t &borrowSize, MigrateStrategyResult &outMigrateStrategyResult);
 ```
 
 **描述 DESCRIPTION**
@@ -148,7 +148,7 @@ uint32_t UBSRMRSMigrateStrategy(const std::string &borrowInNode, const std::vect
 | borrowInNode             | std::string                | borrowInNode必须为真实存在的节点且为本节点。                 | 入参     | 内存借入节点。                                               |
 | outVmInfoList            | std::vector\<VMPresetParam> | <ul><li>destNid：借出方节点ID。</li><li> destSocketId：借出方Socket ID。</li><li> destNumaNum：同一个Socket单次借出的NUMA数量，当前限制为1。</li><li> destNumaId：借出方NUMA ID，数量[1,200]。</li><li> memSize：借用大小，单位：KB，需要为2048的正整数倍。</li></ul>| 入参| 预设迁出最大比例（虚拟机迁出最大比例{进程ID，可迁出最大比例}）。 |
 | borrowSize               | std::uint64_t              | <ul><li> 会向上对2*1024取整。</li><li> 不超过3221225472，即大小不超过3TB</li></ul>| 入参| 匀出本地内存大小。单位：KB                                   |
-| outMigrateStrategyResult | MigrateStrategyResult      | <ul><li> pid：vm对应PID。</li><li> memSize：对应PID迁出大小，指在远端NUMA实际占用（累计迁出）的大小。</li><li> desNumaId：迁移远端NUMA。</li><li> waitingTime：单位为ms。</li></ul>| 出参| 内存迁出策略结果{内存迁出策略执行结果，预设迁出最大比例（虚拟机迁出最大比例{进程ID，可迁出最大比例}），内存迁出动作集合预计执行时间}。 |
+| outMigrateStrategyResult | MigrateStrategyResult      | <ul><li> pid：vm对应PID。</li><li> memSize：对应PID迁出大小，指在远端NUMA实际占用（累计迁出）的大小。</li><li> destNumaId：迁移远端NUMA。</li><li> waitingTime：单位为ms。</li></ul>| 出参| 内存迁出策略结果{内存迁出策略执行结果，预设迁出最大比例（虚拟机迁出最大比例{进程ID，可迁出最大比例}），内存迁出动作集合预计执行时间}。 |
 
 **返回值 RETURN VALUE**
 
@@ -297,7 +297,7 @@ uint32_t UBSRMRSGetVmInfoListOnNode(std::vector<VmDomainInfo> &outVmDomainInfos)
 
 | 参数名           | 数据类型                  | 有效性规格                                                   | 参数类型 | 描述          |
 | ---------------- | ------------------------- | ------------------------------------------------------------ | -------- | -------------------- |
-| outVmDomainInfos | std::vector\<VmDomainInfo> | <ul><li> metaData：元信息。</li><li> numaInfo：虚机使用numa信息，key为numaId。</li><li> timestamp：时间戳。</li></ul> | 出参     | 虚拟机字段信息列表。 |
+| outVmDomainInfos | std::vector\<VmDomainInfo> | <ul><li> metaData：元信息。</li><li> numaInfo：虚机使用NUMA信息，key为numaId。</li><li> timestamp：时间戳。</li></ul> | 出参     | 虚拟机字段信息列表。 |
 
 **返回值 RETURN VALUE**
 
@@ -307,7 +307,7 @@ uint32_t UBSRMRSGetVmInfoListOnNode(std::vector<VmDomainInfo> &outVmDomainInfos)
 **约束 CONSTRAINTS**
 
 - 本节点调用，返回本节点虚机信息。
-- 仅支持查询绑定单个本地numa的虚机。
+- 仅支持查询绑定单个本地NUMA的虚机。
 - 仅采集状态为RUNNING和PAUSED状态的虚拟机。
 
 **附注 NOTES**
@@ -332,7 +332,7 @@ uint32_t UBSRMRSGetNumaInfoListOnNode(std::vector<NumaInfo> &outNumaInfos);
 
 | 参数名       | 数据类型              | 有效性规格                                                   | 参数类型 | 描述        |
 | ------------ | --------------------- | ------------------------------------------------------------ | -------- | ------------------ |
-| outNumaInfos | std::vector\<NumaInfo> |<ul><li> numaMetaInfo：numa元信息。</li><li> numaVmInfo：numa上虚拟机相关信息。</li></ul> | 出参     | NUMA字段信息列表。 |
+| outNumaInfos | std::vector\<NumaInfo> |<ul><li> numaMetaInfo：NUMA元信息。</li><li> numaVmInfo：NUMA上虚拟机相关信息。</li></ul> | 出参     | NUMA字段信息列表。 |
 
 **返回值 RETURN VALUE**
 
@@ -369,7 +369,7 @@ uint32_t UBSRMRSMemBorrow(const SrcMemoryBorrowParam &srcParam, const std::vecto
 | ----------- | ---------------------- | ------------------------------------------------------------ | -------- | ------------------------------------------------ |
 | srcParam    | SrcMemoryBorrowParam   | <ul><li> srcNid：借入方节点ID。</li><li> srcSocketId：借入方Socket ID。</li><li> srcNumaId：借入方NUMA ID。</li><li> uid：借入方用户uid。</li><li> username：借入方用户名。</li></ul> | 入参     | 借入节点信息。                                   |
 | borrowSizes | std::vector<uint64_t>  | 数量：[1,256]                                      | 入参     | 决策结果。                                       |
-| waterMark   | WaterMark              | <ul><li> highWaterMark：高水线，不超过100，且不低于低水线。</li><li> lowWaterMark：低水线。</li></ul> | 入参     | 节点上numa水位线信息。                             |
+| waterMark   | WaterMark              | <ul><li> highWaterMark：高水线，不超过100，且不低于低水线。</li><li> lowWaterMark：低水线。</li></ul> | 入参     | 节点上NUMA水位线信息。                             |
 | result      | MemBorrowExecuteResult | <ul><li> borrowIds：内存描述符数组。</li><li> presentNumaIds：呈现的远端NUMA数组。</li></ul> | 出参     | 执行结果（内存描述符数组，呈现的远端NUMA数组）。 |
 
 **返回值 RETURN VALUE**
@@ -380,7 +380,7 @@ uint32_t UBSRMRSMemBorrow(const SrcMemoryBorrowParam &srcParam, const std::vecto
 **约束 CONSTRAINTS**
 
 - 本节点调用。
-- 场景为超分场景
+- 场景为超分场景。
 - 该接口由virt进行调用，然后将参数透传给ubse。
 - 入参borrowSizes数量需为[1,256]。
 - 能借入大小的总上限和环境、芯片规格有关系。
@@ -410,7 +410,7 @@ uint32_t UBSRMRSMemMigrate(const SrcMemoryBorrowParam &srcParam, const std::vect
 | -------------- | -------------------------- | ------------------------------------------------------------ | -------- | -------------------------------------------------------- |
 | srcParam       | SrcMemoryBorrowParam       |<ul><li> srcNid：借入方节点ID。</li><li> srcSocketId：借入方Socket ID。</li><li> srcNumaId：借入方NUMA ID。</li><li> uid：借入方用户uid。</li><li> username：借入方用户名。</li></ul> | 入参     | 借入节点信息。                                           |
 | vmPresetParams | std::vector\<VMPresetParam> | <ul><li> 虚拟机数量，取值范围：[1,100]。</li><li> pid：vm对应PID。</li><li> ratio：迁出最大比例，取值范围[0,100]。</li></ul> | 入参     | 需要迁移虚拟机内存迁移参数。                             |
-| result         | MemborrowExecuteResult     | <ul><li> borrowIds：内存描述符数组。</li><li> presentNumaIds：呈现的远端NUMA数组。</li></ul> | 入参     | 超分借用执行结果（内存描述符数组，呈现的远端NUMA数组）。 |
+| result         | MemBorrowExecuteResult     | <ul><li> borrowIds：内存描述符数组。</li><li> presentNumaIds：呈现的远端NUMA数组。</li></ul> | 入参     | 超分借用执行结果（内存描述符数组，呈现的远端NUMA数组）。 |
 
 **返回值 RETURN VALUE**
 
@@ -511,7 +511,7 @@ uint32_t UBSRMRSSetWaterMark(const WaterMark &waterMark);
 
 **描述 DESCRIPTION**
 
-超分场景，容器进程信息查询。
+超分场景，设置内存水线。
 
 **参数 PARAMETERS**
 
@@ -547,13 +547,13 @@ uint32_t UBSRMRSSetRunMode(const int &runMode);
 
 **描述 DESCRIPTION**
 
-设置超分/碎片场景
+设置超分/碎片场景。
 
 **参数 PARAMETERS**
 
 | 参数名  | 数据类型 | 有效性规格                                                   | 参数类型 | 描述                |
 | ------- | -------- | ------------------------------------------------------------ | -------- | ------------------- |
-| runMode | int      | runMode：场景类型。取值范围：0:超分场景。1:内存碎片场景。有效值只有0和1。 | 入参     | 区分超分/碎片场景。 |
+| runMode | int      | runMode：场景类型。取值范围：0：超分场景。1：内存碎片场景。有效值只有0和1。 | 入参     | 区分超分/碎片场景。 |
 
 **返回值 RETURN VALUE**
 
@@ -594,12 +594,12 @@ int UBSRMRSSmapAddProcessTracking(const std::vector<pid_t> &pidVec, const std::v
 | ----------- | --------------------- | ------------------------------------------------------------ | -------- | ------------------------------------------------------------ |
 | pidVec      | std::vector<pid_t>    | <ul><li>必须是目标节点存在的虚拟机PID。</li><li> 取值范围：[1,100]。</li></ul>  | 入参     | 需要添加进程扫描的进程数组。                                   |
 | scanTimeVec | std::vector<uint32_t> | <ul><li>数量：[1,100]。</li><li> 值必须为50毫秒的正整数倍，最大值为200毫秒。</li></ul> | 入参     | 扫描周期数组，50毫秒的倍数，最小值50毫秒，最大值为200毫秒。    |
-| scanType    | int                   | 标志位。 取值范围：[0,2]<ul><li> 0：HAM_SCAN，供HAM使用。</li><li> 1：NORMAL_SCAN。</li><li> 2：STATISTIC_SCAN。</li></ul> | 入参     | 标志位。取值范围：<ul><li> 0：HAM_SCAN，供HAM使用。</li><li>1：NORMAL_SCAN。</li><li>2：STATISTIC_SCAN。</li></ul> 此模式可以统计特定时长的访存频次信息。 |
-| durationVec | std::vector<uint32_t> | <ul><li>数量:[1,100]。</li><li> 取值范围：[1,300]，单位：s。</li></ul>              | 入参     | 统计周期数组，在scanType=2时使用，默认值为1s。               |
+| scanType    | int                   | 标志位。取值范围：[0,2]<ul><li> 0：HAM_SCAN，供HAM使用。</li><li> 1：NORMAL_SCAN。</li><li> 2：STATISTIC_SCAN。</li></ul> | 入参     | 标志位。取值范围：<ul><li> 0：HAM_SCAN，供HAM使用。</li><li>1：NORMAL_SCAN。</li><li>2：STATISTIC_SCAN。</li></ul> 此模式可以统计特定时长的访存频次信息。 |
+| durationVec | std::vector<uint32_t> | <ul><li>数量：[1,100]。</li><li> 取值范围：[1,300]，单位：s。</li></ul>              | 入参     | 统计周期数组，在scanType=2时使用，默认值为1s。               |
 
 **返回值 RETURN VALUE**
 
-- 返回值0：成功返回0。
+- 返回值0：表示成功。
 
 - 返回值-1：SMAP未初始化返回-1。
 
@@ -633,7 +633,7 @@ int UBSRMRSSmapQueryFreq(const pid_t &pid, std::vector<uint16_t> &dataVec, const
 
 **描述 DESCRIPTION**
 
-通知SMAP添加进程扫描，并设置扫描周期参数。
+获取指定PID进程的冷热信息数组。
 
 **参数 PARAMETERS**
 
@@ -647,7 +647,7 @@ int UBSRMRSSmapQueryFreq(const pid_t &pid, std::vector<uint16_t> &dataVec, const
 
 **返回值 RETURN VALUE**
 
-- 返回值0：成功返回0。
+- 返回值0：表示成功。
 
 - 返回值-1：SMAP未初始化返回-1。
 
@@ -687,7 +687,7 @@ int UBSRMRSSmapRemoveProcessTracking(const std::vector<pid_t> &pidVec, int flags
 
 **返回值 RETURN VALUE**
 
-- 返回值0：成功返回0。
+- 返回值0：表示成功。
 
 - 返回值-1：SMAP未初始化返回-1。
 
@@ -729,7 +729,7 @@ int UBSRMRSSmapEnableProcessMigrate(std::vector<pid_t> pidVec, int enable, int f
 
 **返回值 RETURN VALUE**
 
-- 返回值0：成功返回0。
+- 返回值0：表示成功。
 
 - 返回值-1：SMAP未初始化返回-1。
 

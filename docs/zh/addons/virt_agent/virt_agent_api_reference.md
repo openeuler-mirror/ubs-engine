@@ -214,7 +214,7 @@ typedef struct {
     char srcNid[16];
     src_location_t srcLocations[16];
     size_t srcLocationsSize;
-} borrow_param_t
+} borrow_param_t;
 typedef struct {
     borrow_param_t borrowParam;
     uint64_t borrowSizes[64];
@@ -458,15 +458,15 @@ int32_t ubs_container_info_query(pid_param* param, pid_mem_info **pidInfos, uint
 
 **描述 DESCRIPTION**
 
-查询容器Pid本地和远端内存。
+查询容器PID本地和远端内存。
 
 **参数 Parameters**
 
 | name     | IN/OUT | description                  |
 |----------|--------|------------------------------|
-| param  | IN     | 待查询的pid信息   |
-| pidInfos | OUT    | pid对应的内存信息列表 |
-| InfoSize | OUT    | pid对应的内存信息列表大小 |
+| param  | IN     | 待查询的PID信息   |
+| pidInfos | OUT    | PID对应的内存信息列表 |
+| InfoSize | OUT    | PID对应的内存信息列表大小 |
 
 数据结构说明
 
@@ -516,7 +516,7 @@ int main(void)
         .pids = {123},
         .pids_size = 1
     };
-    pid_mem_info *pidInfos = NULL;
+    pid_mem_info *pidInfos = null;
     uint32_t InfoSize;
     ret = ubs_container_info_query(&param, &pidInfos, &InfoSize);
     if (ret != 0) {
@@ -605,6 +605,18 @@ int32_t ubs_container_get_container_pids(container_id_list *containerIdList, con
                                          uint32_t *InfoSize);
 ```
 
+**描述 DESCRIPTION**
+
+指定容器查询容器内PID。
+
+**参数 Parameters**
+
+| name            | IN/OUT | description  |
+|-----------------|--------|--------------|
+| containerIdList | IN     | 容器ID信息       |
+| param           | IN     | 容器内PID信息列表   |
+| InfoSize        | IN     | 容器内PID信息列表大小 |
+
 数据结构说明
 
 ```c
@@ -618,18 +630,6 @@ typedef struct {
     char* containerId;
 } container_pid_info;
 ```
-
-**描述 DESCRIPTION**
-
-指定容器查询容器内Pid。
-
-**参数 Parameters**
-
-| name            | IN/OUT | description  |
-|-----------------|--------|--------------|
-| containerIdList | IN     | 容器ID信息       |
-| param           | IN     | 容器内pid信息列表   |
-| InfoSize        | IN     | 容器内pid信息列表大小 |
 
 **返回值 RETURN VALUE**
 
@@ -661,7 +661,7 @@ int main(void)
             .containerId = {"123", "456"},
             .containerIdSize = 2
     };
-    container_pid_info *param = null;
+    container_pid_info *param = NULL;
     uint32_t InfoSize;
     ret = ubs_container_get_container_pids(&containerIdList, &param, &InfoSize);
     if (ret != 0) {
@@ -690,7 +690,7 @@ virt_agent_ret_t ubs_virt_agent_mem_borrow_strategy(const src_memory_borrow_para
 
 **描述 DESCRIPTION**
 
-获取内存借用策略
+获取内存借用策略。
 
 **参数 Parameters**
 
@@ -1251,6 +1251,16 @@ virt_agent库 (libubs-virt-agent.so)
 virt_agent_ret_t ubs_virt_agent_mem_fragmentation_node_anti_affinity(const NodeAntiDictionary* dict);
 ```
 
+**描述 DESCRIPTION**
+
+设置节点反亲和性关系。
+
+**参数 Parameters**
+
+| name           | IN/OUT | description                                     |
+|----------------|--------|-------------------------------------------------|
+| dict | IN     | 反亲和性信息字典。                              |
+
 数据结构说明
 
 ```c
@@ -1264,16 +1274,6 @@ struct NodeAntiDictionary {
     size_t entry_count;
 };
 ```
-
-**描述 DESCRIPTION**
-
-设置节点反亲和性关系。
-
-**参数 Parameters**
-
-| name           | IN/OUT | description                                     |
-|----------------|--------|-------------------------------------------------|
-| dict | IN     | 反亲和信息字典。                              |
 
 **返回值 RETURN VALUE**
 
@@ -1342,17 +1342,6 @@ virt_agent库 (libubs-virt-agent.so)
 virt_agent_ret_t ubs_virt_agent_sync_task_query(char *task_id, uint32_t task_id_len, async_task_info_c *result);
 ```
 
-数据结构说明
-
-```c
-using async_task_status_c = enum {
-    ASYNC_TASK_NOT_EXIST = 0,
-    ASYNC_TASK_RUNNING   = 1,
-    ASYNC_TASK_SUCCESS   = 2,
-    ASYNC_TASK_FAILED    = 3
-};
-```
-
 **描述 DESCRIPTION**
 
 借用归还任务查询。
@@ -1364,6 +1353,17 @@ using async_task_status_c = enum {
 | task_id     | IN     | 后台任务id。     |
 | task_id_len | IN     | 后台任务id长度。   |
 | result      | OUT    | 任务执行结果信息。   |
+
+数据结构说明
+
+```c
+using async_task_status_c = enum {
+    ASYNC_TASK_NOT_EXIST = 0,
+    ASYNC_TASK_RUNNING   = 1,
+    ASYNC_TASK_SUCCESS   = 2,
+    ASYNC_TASK_FAILED    = 3
+};
+```
 
 **返回值 RETURN VALUE**
 
@@ -1427,6 +1427,18 @@ virt_agent库 (libubs-virt-agent.so)
 virt_agent_ret_t ubs_virt_agent_mem_borrow(const mem_borrow_param_s *param, const bool is_async, mem_borrow_result_s *result);
 ```
 
+**描述 DESCRIPTION**
+
+大规格虚机场景，按节点借用内存。
+
+**参数 Parameters**
+
+| name     | IN/OUT | description    |
+|----------|--------|----------------|
+| param    | IN     | 借用任务入参         |
+| is_async | IN     | 是否异步执行借用任务标识符 |
+| result   | OUT    | 借用结果信息        |
+
 数据结构说明
 
 ```c++
@@ -1436,7 +1448,7 @@ typedef struct {
 
 typedef struct {
     char src_nid[VIRT_MEM_MAX_NODE_ID_LENGTH];  // 节点ID
-    numa_meta_info_s *numa_meta_infos; // numa信息了列表
+    numa_meta_info_s *numa_meta_infos; // numa信息列表
     uint32_t numa_len; // numa数量
     uint64_t borrow_size; // 借用大小, 单位MB
     uint64_t page_size; // 大页大小，单位kB，仅支持2048或1048576，必填
@@ -1455,18 +1467,6 @@ typedef struct {
     uint16_t mem_borrow_result_list_len; // 借用结果列表长度
 } mem_borrow_result_s;
 ```
-
-**描述 DESCRIPTION**
-
-大规格虚机场景，按节点借用内存。
-
-**参数 Parameters**
-
-| name     | IN/OUT | description    |
-|----------|--------|----------------|
-| param    | IN     | 借用任务入参         |
-| is_async | IN     | 是否异步执行借用任务标识符 |
-| result   | OUT    | 借用结果信息        |
 
 **返回值 RETURN VALUE**
 
@@ -1540,6 +1540,17 @@ virt_agent库 (libubs-virt-agent.so)
 virt_agent_ret_t ubs_virt_agent_page_swap_enable(const pid_t pid, const page_swap_enable_s *page_swap_enable);
 ```
 
+**描述 DESCRIPTION**
+
+大规格虚机场景，通过配额实现使能冷热页流动。
+
+**参数 Parameters**
+
+| name             | IN/OUT | description |
+|------------------|--------|-------------|
+| pid_t            | IN     | 虚拟机进程ID    |
+| page_swap_enable | IN     | 内存换页使能参数   |
+
 数据结构说明
 
 ```c++
@@ -1560,17 +1571,6 @@ typedef struct {
     uint8_t page_swap_pairs_len; // 本地远端内存映射关系列表长度
 } page_swap_enable_s;
 ```
-
-**描述 DESCRIPTION**
-
-大规格虚机场景，通过配额实现使能冷热页流动。
-
-**参数 Parameters**
-
-| name             | IN/OUT | description |
-|------------------|--------|-------------|
-| pid_t            | IN     | 虚拟机进程ID    |
-| page_swap_enable | IN     | 内存换页使能参数   |
 
 **返回值 RETURN VALUE**
 
@@ -1950,7 +1950,7 @@ int RackSyncSendForHam(HamComByteBuffer *request, HamComByteBuffer *response);
 
 **描述 DESCRIPTION**
 
-获取虚拟机迁移策略。
+libvirt与virt_agent同步调用接口。
 
 **参数 Parameters**
 
@@ -2069,7 +2069,7 @@ virt_agent_ret_t ubs_virt_agent_mem_fragmentation_node_info(numa_info_t **node_l
 
 **描述 DESCRIPTION**
 
-查询本节点Numa信息。
+查询本节点NUMA信息。
 
 **参数 Parameters**
 
@@ -2166,6 +2166,16 @@ virt_agent库 (libubs-virt-agent.so)
 virt_agent_ret_t ubs_virt_agent_mem_fragmentation_node_info_list(node_info_list_s *node_info_list);
 ```
 
+**描述 DESCRIPTION**
+
+查询集群内所有节点的内存信息。
+
+**参数 Parameters**
+
+| name           | IN/OUT | description |
+|----------------|--------|-------------|
+| node_info_list | OUT    | 节点信息列表      |
+
 数据结构说明
 
 ```c++
@@ -2203,16 +2213,6 @@ typedef struct {
     uint32_t node_len; // 节点数量
 } node_info_list_s;
 ```
-
-**描述 DESCRIPTION**
-
-查询集群内所有节点的内存信息。
-
-**参数 Parameters**
-
-| name           | IN/OUT | description |
-|----------------|--------|-------------|
-| node_info_list | OUT    | 节点信息列表      |
 
 **返回值 RETURN VALUE**
 

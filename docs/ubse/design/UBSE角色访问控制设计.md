@@ -112,7 +112,7 @@ static const std::unordered_map<std::string, std::vector<std::string>> ALL_OBJEC
 #endif // UBS_ENGINE_OBJECT_DEF_H
 ```
 
-UBSE中插件（如virtagent）提供的Object定义查看：`ubs-engine-addon-virtagent-devel.aarch64.rpm`中文件名为`virtagent_object_def.h`的文件。
+UBSE中插件（如virtagent）提供的Object定义查看：`ubs-engine-addon-virtagent-devel.aarch64.rpm`中文件名为`ubs_virt_agent_object_def.h`的文件。
 
 ### 3.2 内置权限点
 
@@ -132,7 +132,7 @@ UBSE内置管理员用户、角色及对象，具体定义及配置约束如下�
 
 为了支持典型场景应用，定义默认权限点信息，简化客户端开发复杂度。
 
-默认权限点文件中使用独立section（auth.user.default、auth.role.default），与客户端自定义权限点文件的section隔离。
+默认权限点文件中使用独立section（auth.user.default、auth.role.default），与客户端自定义权限点文件的配置节隔离。
 
 ```ini
 # Default authentication configuration file

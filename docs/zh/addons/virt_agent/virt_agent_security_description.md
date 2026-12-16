@@ -22,7 +22,7 @@ date: 2026-03-12
 **边界说明:**
 
 - 边界1：UBS VirtAgent -- MatrixServiceAgent；VirtAgent向MatrixServiceAgent提供SDK接口，通过UDS通信方式实现。允许MatrixServiceAgent查询节点信息，执行内存借用、归还、迁移等操作。
-- 边界2：UBS VirtAgent -- UBS RMRS; RMRS向VirtAgent提供动态库。允许VirtAgent查询节点信息，执行内存借用、归还、迁移等操作。
+- 边界2：UBS VirtAgent -- UBS RMRS；RMRS向VirtAgent提供动态库。允许VirtAgent查询节点信息，执行内存借用、归还、迁移等操作。
 
 > [!NOTE] 说明
 >
@@ -54,7 +54,7 @@ date: 2026-03-12
 
 | 接口名称            | SDK                                                                                                         | 权限组          | 使用用户 |
 |-----------------|-------------------------------------------------------------------------------------------------------------|--------------|------|
-| 获取virtAgent场景配置 | `virt_agent_ret_t ubs_virt_agent_case_conf_get(case_conf_info_t *case_conf_info);`                            | vm.case_conf | nova |
+| 获取VirtAgent场景配置 | `virt_agent_ret_t ubs_virt_agent_case_conf_get(case_conf_info_t *case_conf_info);`                            | vm.case_conf | nova |
 | 设置VirtAgent场景配置 | `virt_agent_ret_t ubs_virt_agent_case_conf_set(const char *param, case_conf_set_info_t *case_conf_set_info);` | vm.case_conf | nova |
 | 更新虚拟机迁移状态       | `int32_t update_page_flow_and_status(const char *opt, const char *uuid);`                                   | vm.migrate   | nova |
 
@@ -108,12 +108,12 @@ date: 2026-03-12
 **边界说明:**
 
 - origin Node
-  - 边界1：UBS VirtAgent -- libvirt; 通过UDS方式通信，libvirt通知UBS VirtAgent准备确定性迁移，迁移结束清理资源。
-  - 边界2：libvirt -- qemu; 通过qmp指令交互，当前特性未对三方件原生边界做修改。 继承三方件安全特性。
+  - 边界1：UBS VirtAgent -- libvirt；通过UDS方式通信，libvirt通知UBS VirtAgent准备确定性迁移，迁移结束清理资源。
+  - 边界2：libvirt -- qemu；通过qmp指令交互，当前特性未对三方件原生边界做修改。继承三方件安全特性。
 - origin Node -- dest Node
-  - 边界3：libvirt(origin) -- libvirt(dest); 通过TCP通信交互，当前特性未对三方件原生边界做修改. 继承三方件安全特性。
-  - 边界4：qemu(origin) -- qemu(dest); 使用UB通道实现内存迁移。
-- master Node -- slaver Node(origin/dest)
+  - 边界3：libvirt(origin) -- libvirt(dest)；通过TCP通信交互，当前特性未对三方件原生边界做修改。继承三方件安全特性。
+  - 边界4：qemu(origin) -- qemu(dest)；使用UB通道实现内存迁移。
+- master Node -- slave Node(origin/dest)
   - 边界5：UBS Engine框架提供节点间通信能力。
 
 ### 攻击路径
@@ -130,7 +130,7 @@ date: 2026-03-12
 
 ## 安全编译
 
-安全编译选项CMakeLists添加如下编译选项
+安全编译选项CMakeLists添加如下编译选项：
 
 ```text
 -fPIC                                           # 实现动态库随机加载

@@ -67,7 +67,7 @@ bash build.sh ut --skip-run-tests
 
 ## Architecture
 
-```
+```text
 src/
 ├── framework/      # Core framework (cert, com, config, context, event, ha, http, ipc, log, misc,
 │                   #  plugin_mgr, security, serde, storage, thread_pool, timer, trace_context,

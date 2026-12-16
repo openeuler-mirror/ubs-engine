@@ -5,7 +5,7 @@ changefreq: monthly
 date: 2026-03-12
 ---
 
-# Ucache 用户指南
+# UCache用户指南
 
 ## 简介
 
@@ -16,7 +16,7 @@ date: 2026-03-12
 ### 须知
 
 - UCache组件由UCache UBS Engine插件与UCache UBTurbo插件组成。
-- 需要已安装SMAP、UBS Engine、UB Turbo。
+- 需要已安装SMAP、UBS Engine、UBTurbo。
 - 需要关闭文件页透明大页设置，执行以下命令。
 
 ```bash
@@ -33,14 +33,14 @@ rpm -ivh ucache-*.aarch64.rpm
 
 检查库文件、配置文件、头文件路径如下所示：
 
-```bash
+```text
 /usr/lib64/libucache_plugin.so
 /etc/ubse/plugins/plugin_ucache.conf
 ```
 
-参数配置说明
+**参数配置说明**
 
-```bash
+```ini
 ubse.plugin.name=ucache
 ubse.plugin.pkg=libucache_plugin.so
 # 采集间隔
@@ -71,7 +71,7 @@ master.masterInterval=10
 master.maxBorrowSize=1073741824
 ```
 
-参数说明表
+**参数说明表**
 
 | 参数名称                       | 参数值                                                                 | 说明                                                                                                   |
 | ------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -93,7 +93,7 @@ master.maxBorrowSize=1073741824
 
 修改/etc/ubse/ubse_plugin_admission.conf，启用“ucache=778”。
 
-```bash
+```ini
 # vm plugin. Default value: 205
 # vm=205
 # mempooling plugin. Default value: 777
@@ -102,7 +102,7 @@ master.maxBorrowSize=1073741824
 ucache=778
 ```
 
-新增参数说明
+**新增参数说明**
 
 | 序号 | 参数 | 说明 | 取值 | 配置节点 | 应用场景 |
 | - | - | - | - | - | - |
