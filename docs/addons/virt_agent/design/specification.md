@@ -16,7 +16,7 @@
 - 内存碎片场景, 最大内存借用比例不超过25%, 虚拟机性能劣化不超过5%
 - 目前内存碎片, 针对2M大页场景
 - 内存借用/归还特性, 依赖UBS RMRS与UBS Engine提供的内存借用/归还能力. 需要满足相关组件对借用功能的约束; 当前实现, 默认只允许同平面内容借用, 可以通过RMRS的配置, 修改为优先同平面并支持跨平面借用[^跨平面]
-  - UBS RMRS接口约束描述, 请参考[Design_docs_Reference.md](../../../../src/addons/rmrs/docs/Design_docs_Reference.md)
+  - UBS RMRS接口约束描述, 请参考[Design_docs_Reference.md](../../rmrs/Design_docs_Reference.md)
 
 ## 虚拟机确定性热迁移
 
