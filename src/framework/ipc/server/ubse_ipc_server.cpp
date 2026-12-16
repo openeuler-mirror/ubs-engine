@@ -23,6 +23,7 @@
 #include "ubse_ipc_common.h"
 #include "ubse_logger.h"
 #include "ubse_logger_audit.h"
+#include "ubse_uds_client.h"
 #include "ubse_vsock_server.h"
 
 namespace ubse::ipc {
@@ -49,9 +50,14 @@ static bool IsVsockEnabled()
 // 唯一例外是handler卡死永不回包: 由定时扫描按处理超时收口(CLI超时被杀即属此类), 正常请求不产生额外记录
 // CLI来源(对端进程为ubsectl)的请求不逐条落盘, 而是按进程聚合为一条[ubsectl]记录: 一条命令(含分页查询的多次调用)一条记录
 constexpr int AUDIT_TIMEOUT_SWEEP_INTERVAL_MS = 2 * 1000; // 扫描周期(超时收口与CLI聚合落盘共用), 决定CLI记录的最长延迟
-constexpr int AUDIT_CONTEXT_TIMEOUT_S = 60; // 受理后超过该时长未收口视为处理超时
-constexpr int AUDIT_CLI_IDLE_MS = 1000;     // CLI进程最后一次调用后空闲超过该时长, 聚合落盘
-constexpr size_t AUDIT_CMD_MAX_LEN = 512;   // 命令行进入审计的最大长度
+// 受理后超过该时长未收口视为处理超时: 覆盖SDK默认业务总超时并留60秒余量(与客户端排空上限同源, 避免SDK默认超时调整后两处不一致),
+// 否则仍在正常处理的长请求(如关闭了CLI定时器的内存命令)会被误记为超时且丢失真实结果
+constexpr int AUDIT_CONTEXT_TIMEOUT_S = static_cast<int>(DEFAULT_TOTAL_TIMEOUT / 1000) + 60;
+constexpr int AUDIT_CLI_IDLE_MS = 1000; // CLI进程最后一次调用后空闲超过该时长, 聚合落盘
+// CLI聚合自首次受理起的最长时长: 正常ubsectl进程寿命不超过30s(SIGALRM), 记录不会被拆分;
+// 持续调用的客户端(间隔始终小于空闲阈值)最多压这么久即落盘, 不会一直压着不落审计
+constexpr int AUDIT_CLI_MAX_WINDOW_MS = 30 * 1000;
+constexpr size_t AUDIT_CMD_MAX_LEN = 512; // 命令行进入审计的最大长度
 
 // 读/proc/<pid>/下的小文件原文; 失败返回空
 static std::string ReadProcFile(const std::string& path)
@@ -214,7 +220,8 @@ void UbseIpcServer::FlushCliAggregates(bool flushAll)
     {
         std::lock_guard<std::mutex> lock(auditMutex_);
         for (auto it = cliAggregates_.begin(); it != cliAggregates_.end();) {
-            if (flushAll || now - it->second.lastFinishedAt >= std::chrono::milliseconds(AUDIT_CLI_IDLE_MS)) {
+            if (flushAll || now - it->second.lastFinishedAt >= std::chrono::milliseconds(AUDIT_CLI_IDLE_MS) ||
+                now - it->second.first.acceptedAt >= std::chrono::milliseconds(AUDIT_CLI_MAX_WINDOW_MS)) {
                 ready.emplace_back(std::move(it->second));
                 it = cliAggregates_.erase(it);
             } else {

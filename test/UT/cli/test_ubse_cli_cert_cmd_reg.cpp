@@ -16,6 +16,7 @@
 #include "ubse_cert_cli_import.h"
 #include "ubse_cli_cert_cmd_reg.h"
 #include "ubse_error.h"
+#include "ubse_ipc_common.h"
 #include "ubse_serial_util.h"
 #include "test_mock_invoke.h"
 namespace ubse::ut::cli {
@@ -54,6 +55,20 @@ TEST_F(TestUbseCliCertCmdReg, CertImportFailed)
     MOCKER(&ImportCertSet).stubs().will(invoke(mock_import_cert_set_failed));
     EXPECT_NO_THROW(UbseCliRegCertModule::UbseCliCertImportFunc(map)->UbseCliDisplayResult());
     MOCKER(&ubse_invoke_call).reset();
+}
+
+// 注册到注册表后命令级审计类型不能丢失: 证书命令(带选项/不带选项两条注册路径)须保持安全审计类型,
+// 否则仅在本进程完成的证书命令结果会被daemon记成操作审计
+TEST_F(TestUbseCliCertCmdReg, SecurityAuditTypeKeptAfterRegister)
+{
+    UbseCliModuleRegistry::GetInstance().UbseCliReset();
+    UBSE_CLI_REGISTER_MODULE("CLI_CERT_MODULE", UbseCliRegCertModule);
+    UbseCliModuleRegistry::GetInstance().UbseCliCallAllModuleSignUp();
+    EXPECT_TRUE(UbseCliModuleRegistry::GetInstance().UbseCliCommandExist("import_cert"));
+    EXPECT_EQ(UbseCliModuleRegistry::GetInstance().UbseCliGetMatchCommand().auditType, UBSE_AUDIT_TYPE_SECURITY);
+    EXPECT_TRUE(UbseCliModuleRegistry::GetInstance().UbseCliCommandExist("remove_cert"));
+    EXPECT_EQ(UbseCliModuleRegistry::GetInstance().UbseCliGetMatchCommand().auditType, UBSE_AUDIT_TYPE_SECURITY);
+    UbseCliModuleRegistry::GetInstance().UbseCliReset();
 }
 
 TEST_F(TestUbseCliCertCmdReg, CertImportSuccess)
