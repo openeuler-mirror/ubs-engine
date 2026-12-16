@@ -16,15 +16,110 @@
 #include <mockcpp/mokc.h>
 
 #include <securec.h>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
 #include "ubse_ipc_client.h"
 #include "ubs_virt_agent_mem_fragmentation.h"
 #include "ubs_virt_agent_mem_fragmentation_helper.h"
 #include "vm_serial_util.h"
 
 using namespace vm;
+using namespace vm::mempooling;
 namespace ubse::vm::ut {
 
 constexpr uint32_t TEST_VIRT_MAX_NODE_ID_LENGTH = 48;
+
+namespace {
+// Fills the response buffer with a serialized single-node node_info_list message.
+uint32_t StubInvokeNodeInfoList(uint16_t, uint16_t, const ubse_api_buffer_t*, ubse_api_buffer_t* responseData)
+{
+    ::vm::mem_fragmentation::NodeInfo nodeInfo;
+    nodeInfo.nodeId = "n1";
+    NumaMetaData metaData;
+    metaData.nodeId = "n1";
+    metaData.hostName = "h1";
+    metaData.numaId = 0;
+    nodeInfo.numaInfos.push_back(NumaInfo{1, metaData});
+    nodeInfo.isCurrent = true;
+    ::vm::mem_fragmentation::MemFragmentationNodeInfoListMsg msg(
+        std::vector<::vm::mem_fragmentation::NodeInfo>{nodeInfo});
+    if (msg.Serialize() != VM_OK) {
+        return 1;
+    }
+    responseData->buffer = static_cast<uint8_t*>(malloc(msg.SerializedDataSize()));
+    if (responseData->buffer == nullptr) {
+        return 1;
+    }
+    responseData->length = msg.SerializedDataSize();
+    if (memcpy_s(responseData->buffer, msg.SerializedDataSize(), msg.SerializedData(), msg.SerializedDataSize()) != 0) {
+        free(responseData->buffer);
+        responseData->buffer = nullptr;
+        responseData->length = 0;
+        return 1;
+    }
+    return 0;
+}
+
+// Fills the response buffer with a serialized single-node vm_info_list message.
+uint32_t StubInvokeVmInfoList(uint16_t, uint16_t, const ubse_api_buffer_t*, ubse_api_buffer_t* responseData)
+{
+    VmDomainInfo vmInfo;
+    vmInfo.metaData.nodeId = "n1";
+    vmInfo.metaData.hostName = "h1";
+    vmInfo.metaData.uuid = "uuid1";
+    vmInfo.metaData.name = "vm1";
+    vmInfo.metaData.state = "running";
+    vmInfo.numaInfo[0] = VmDomainNumaInfo{0, 2048, 1024, 0, true};
+    ::vm::mem_fragmentation::VmNodeInfo vmNodeInfo;
+    vmNodeInfo.nodeId = "n1";
+    vmNodeInfo.vmInfos.push_back(vmInfo);
+    vmNodeInfo.isCurrent = true;
+    ::vm::mem_fragmentation::MemFragmentationVmInfoListMsg msg(
+        std::vector<::vm::mem_fragmentation::VmNodeInfo>{vmNodeInfo});
+    if (msg.Serialize() != VM_OK) {
+        return 1;
+    }
+    responseData->buffer = static_cast<uint8_t*>(malloc(msg.SerializedDataSize()));
+    if (responseData->buffer == nullptr) {
+        return 1;
+    }
+    responseData->length = msg.SerializedDataSize();
+    if (memcpy_s(responseData->buffer, msg.SerializedDataSize(), msg.SerializedData(), msg.SerializedDataSize()) != 0) {
+        free(responseData->buffer);
+        responseData->buffer = nullptr;
+        responseData->length = 0;
+        return 1;
+    }
+    return 0;
+}
+
+// Fills the response buffer with a serialized borrow result message.
+uint32_t StubInvokeMemBorrowResult(uint16_t, uint16_t, const ubse_api_buffer_t*, ubse_api_buffer_t* responseData)
+{
+    mem_borrow_result_c entry{};
+    entry.borrow_ids_size = 1;
+    strcpy_s(entry.borrow_ids_ptr[0], MAX_BORROW_ID_LENGTH, "id1");
+    entry.present_numa_ids_size = 1;
+    entry.present_numa_ids_ptr[0] = 0;
+    ::vm::mem_fragmentation::MemFragmentationMemBorrowResultMsg msg(std::vector<mem_borrow_result_c>{entry});
+    if (msg.Serialize() != VM_OK) {
+        return 1;
+    }
+    responseData->buffer = static_cast<uint8_t*>(malloc(msg.SerializedDataSize()));
+    if (responseData->buffer == nullptr) {
+        return 1;
+    }
+    responseData->length = msg.SerializedDataSize();
+    if (memcpy_s(responseData->buffer, msg.SerializedDataSize(), msg.SerializedData(), msg.SerializedDataSize()) != 0) {
+        free(responseData->buffer);
+        responseData->buffer = nullptr;
+        responseData->length = 0;
+        return 1;
+    }
+    return 0;
+}
+} // namespace
 
 TestLibvirtAgentMemFragmentation::TestLibvirtAgentMemFragmentation() = default;
 
@@ -442,6 +537,435 @@ TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_sync_task_query_SuccessW
     virt_agent_ret_t ret = ubs_virt_agent_sync_task_query(taskId, 1, &result);
     EXPECT_EQ(ret, VA_SUCCESS);
     GlobalMockObject::verify();
+}
+
+/* ---------------- node_info_list / vm_info_list / heartbeat ---------------- */
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_fragmentation_node_info_list_WhenParamNull_ReturnsInvalid)
+{
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_node_info_list(nullptr), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_fragmentation_node_info_list_WhenInvokeFail_ReturnsBase)
+{
+    node_info_list_s list{};
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(1));
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_node_info_list(&list), VA_ERROR_BASE);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation,
+       ubs_virt_agent_mem_fragmentation_node_info_list_WhenDeserializeFail_ReturnsError)
+{
+    node_info_list_s list{};
+    // A successful invoke with an empty response cannot be deserialized.
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(0));
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_node_info_list(&list), VA_ERROR_DESERIALIZE_FAILED);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_fragmentation_node_info_list_WhenConvertFail_ReturnsBase)
+{
+    node_info_list_s list{};
+    MOCKER(ubse_invoke_call).stubs().will(invoke(StubInvokeNodeInfoList));
+    MOCKER(NodeInfoListToCStyle).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_node_info_list(&list), VA_ERROR_BASE);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_fragmentation_node_info_list_Success)
+{
+    node_info_list_s list{};
+    MOCKER(ubse_invoke_call).stubs().will(invoke(StubInvokeNodeInfoList));
+    MOCKER(NodeInfoListToCStyle).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_node_info_list(&list), VA_SUCCESS);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_fragmentation_vm_info_list_WhenParamNull_ReturnsInvalid)
+{
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_vm_info_list(nullptr), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_fragmentation_vm_info_list_WhenInvokeFail_ReturnsBase)
+{
+    vm_info_list_s list{};
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(1));
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_vm_info_list(&list), VA_ERROR_BASE);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_fragmentation_vm_info_list_WhenDeserializeFail_ReturnsError)
+{
+    vm_info_list_s list{};
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(0));
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_vm_info_list(&list), VA_ERROR_DESERIALIZE_FAILED);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_fragmentation_vm_info_list_WhenConvertFail_ReturnsBase)
+{
+    vm_info_list_s list{};
+    MOCKER(ubse_invoke_call).stubs().will(invoke(StubInvokeVmInfoList));
+    MOCKER(VmNodeInfoListToCStyle).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_vm_info_list(&list), VA_ERROR_BASE);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_fragmentation_vm_info_list_Success)
+{
+    vm_info_list_s list{};
+    MOCKER(ubse_invoke_call).stubs().will(invoke(StubInvokeVmInfoList));
+    MOCKER(VmNodeInfoListToCStyle).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_vm_info_list(&list), VA_SUCCESS);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_fragmentation_heartbeat_WhenInvokeFail_ReturnsBase)
+{
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(1));
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_heartbeat(), VA_ERROR_BASE);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_fragmentation_heartbeat_Success)
+{
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(0));
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_heartbeat(), VA_SUCCESS);
+    GlobalMockObject::verify();
+}
+
+/* ---------------- mem_borrow ---------------- */
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_WhenParamOrResultNull_ReturnsInvalid)
+{
+    mem_borrow_param_s param{};
+    mem_borrow_result_s result{};
+    EXPECT_EQ(ubs_virt_agent_mem_borrow(nullptr, true, &result), VA_ERROR_INVALID_PARAM);
+    EXPECT_EQ(ubs_virt_agent_mem_borrow(&param, true, nullptr), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_WhenNodeIdEmpty_ReturnsInvalid)
+{
+    mem_borrow_param_s param{};
+    param.page_size = HUGE_PAGE_SIZE_2M_KB;
+    mem_borrow_result_s result{};
+    EXPECT_EQ(ubs_virt_agent_mem_borrow(&param, true, &result), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_WhenPageSizeInvalid_ReturnsInvalid)
+{
+    mem_borrow_param_s param{};
+    strcpy_s(param.src_nid, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    param.borrow_size = 0;
+    param.page_size = 4096;
+    mem_borrow_result_s result{};
+    EXPECT_EQ(ubs_virt_agent_mem_borrow(&param, true, &result), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_WhenInvokeFail_ReturnsBase)
+{
+    mem_borrow_param_s param{};
+    strcpy_s(param.src_nid, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    param.page_size = HUGE_PAGE_SIZE_2M_KB;
+    mem_borrow_result_s result{};
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(1));
+    EXPECT_EQ(ubs_virt_agent_mem_borrow(&param, true, &result), VA_ERROR_BASE);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_WhenDeserializeFail_ReturnsError)
+{
+    mem_borrow_param_s param{};
+    strcpy_s(param.src_nid, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    param.page_size = HUGE_PAGE_SIZE_2M_KB;
+    mem_borrow_result_s result{};
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(0));
+    EXPECT_EQ(ubs_virt_agent_mem_borrow(&param, true, &result), VA_ERROR_DESERIALIZE_FAILED);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_WhenConvertFail_ReturnsBase)
+{
+    mem_borrow_param_s param{};
+    strcpy_s(param.src_nid, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    param.page_size = HUGE_PAGE_SIZE_2M_KB;
+    mem_borrow_result_s result{};
+    MOCKER(ubse_invoke_call).stubs().will(invoke(StubInvokeMemBorrowResult));
+    MOCKER(BorrowResultToCStyle).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(ubs_virt_agent_mem_borrow(&param, true, &result), VA_ERROR_BASE);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_Success)
+{
+    mem_borrow_param_s param{};
+    strcpy_s(param.src_nid, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    param.page_size = HUGE_PAGE_SIZE_2M_KB;
+    mem_borrow_result_s result{};
+    MOCKER(ubse_invoke_call).stubs().will(invoke(StubInvokeMemBorrowResult));
+    MOCKER(BorrowResultToCStyle).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(ubs_virt_agent_mem_borrow(&param, true, &result), VA_SUCCESS);
+    GlobalMockObject::verify();
+}
+
+/* ---------------- page_swap_enable ---------------- */
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_page_swap_enable_WhenParamNull_ReturnsInvalid)
+{
+    EXPECT_EQ(ubs_virt_agent_page_swap_enable(1234, nullptr), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_page_swap_enable_WhenInvokeFail_ReturnsBase)
+{
+    page_swap_enable_s param{};
+    param.page_swap_pairs_len = 0;
+    param.page_swap_pairs = nullptr;
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(1));
+    EXPECT_EQ(ubs_virt_agent_page_swap_enable(1234, &param), VA_ERROR_BASE);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_page_swap_enable_Success)
+{
+    page_swap_enable_s param{};
+    param.page_swap_pairs_len = 0;
+    param.page_swap_pairs = nullptr;
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(0));
+    EXPECT_EQ(ubs_virt_agent_page_swap_enable(1234, &param), VA_SUCCESS);
+    GlobalMockObject::verify();
+}
+
+/* ---------------- mem_borrow_execute ---------------- */
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_execute_WhenSettingNull_ReturnsInvalid)
+{
+    mem_borrow_result_c result{};
+    EXPECT_EQ(ubs_virt_agent_mem_borrow_execute(nullptr, &result), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_execute_WhenDestSizeExceeds_ReturnsInvalid)
+{
+    borrow_setting_c setting{};
+    strcpy_s(setting.borrow_strategy.src_host_id, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    setting.borrow_strategy.dest_numa_infos_size = MAX_DEST_PARAM_SIZE + 1;
+    setting.page_size = HUGE_PAGE_SIZE_2M_KB;
+    mem_borrow_result_c result{};
+    EXPECT_EQ(ubs_virt_agent_mem_borrow_execute(&setting, &result), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_execute_WhenNumaNumsExceeds_ReturnsInvalid)
+{
+    borrow_setting_c setting{};
+    strcpy_s(setting.borrow_strategy.src_host_id, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    setting.borrow_strategy.dest_numa_infos_size = 1;
+    setting.borrow_strategy.dest_numa_infos[0].numa_nums = MAX_DEST_NUMA_NUM + 1;
+    setting.page_size = HUGE_PAGE_SIZE_2M_KB;
+    mem_borrow_result_c result{};
+    EXPECT_EQ(ubs_virt_agent_mem_borrow_execute(&setting, &result), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_execute_WhenPageSizeInvalid_ReturnsInvalid)
+{
+    borrow_setting_c setting{};
+    strcpy_s(setting.borrow_strategy.src_host_id, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    setting.borrow_strategy.dest_numa_infos_size = 0;
+    setting.page_size = 4096;
+    mem_borrow_result_c result{};
+    EXPECT_EQ(ubs_virt_agent_mem_borrow_execute(&setting, &result), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_execute_WhenInvokeFail_ReturnsBase)
+{
+    borrow_setting_c setting{};
+    strcpy_s(setting.borrow_strategy.src_host_id, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    setting.borrow_strategy.dest_numa_infos_size = 0;
+    setting.page_size = HUGE_PAGE_SIZE_2M_KB;
+    mem_borrow_result_c result{};
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(1));
+    EXPECT_EQ(ubs_virt_agent_mem_borrow_execute(&setting, &result), VA_ERROR_BASE);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_execute_WhenUnpackFail_ReturnsError)
+{
+    borrow_setting_c setting{};
+    strcpy_s(setting.borrow_strategy.src_host_id, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    setting.borrow_strategy.dest_numa_infos_size = 0;
+    setting.page_size = HUGE_PAGE_SIZE_2M_KB;
+    mem_borrow_result_c result{};
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(0));
+    MOCKER(ubse_mem_borrow_execute_msg_unpack).stubs().will(returnValue(static_cast<virt_agent_ret_t>(1)));
+    EXPECT_EQ(ubs_virt_agent_mem_borrow_execute(&setting, &result), VA_ERROR_DESERIALIZE_FAILED);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_execute_WhenPageSizeZero_UsesDefaultAndSucceeds)
+{
+    borrow_setting_c setting{};
+    strcpy_s(setting.borrow_strategy.src_host_id, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    setting.borrow_strategy.dest_numa_infos_size = 0;
+    setting.page_size = 0;
+    mem_borrow_result_c result{};
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(0));
+    MOCKER(ubse_mem_borrow_execute_msg_unpack).stubs().will(returnValue(VA_SUCCESS));
+    EXPECT_EQ(ubs_virt_agent_mem_borrow_execute(&setting, &result), VA_SUCCESS);
+    GlobalMockObject::verify();
+}
+
+/* ---------------- node_anti_affinity ---------------- */
+
+TEST_F(TestLibvirtAgentMemFragmentation,
+       ubs_virt_agent_mem_fragmentation_node_anti_affinity_WhenEntryCountZero_ReturnsInvalid)
+{
+    NodeAntiDictionary dict{};
+    dict.entry_count = 0;
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_node_anti_affinity(&dict), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation,
+       ubs_virt_agent_mem_fragmentation_node_anti_affinity_WhenEntryCountExceeds_ReturnsInvalid)
+{
+    NodeAntiDictionary dict{};
+    dict.entry_count = MAX_NODE_NUM + 1;
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_node_anti_affinity(&dict), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation,
+       ubs_virt_agent_mem_fragmentation_node_anti_affinity_WhenKeyTooLong_ReturnsInvalid)
+{
+    NodeAntiDictionary dict{};
+    dict.entry_count = 1;
+    memset(dict.entries[0].key, 'a', VIRT_MEM_MAX_NODE_ID_LENGTH);
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_node_anti_affinity(&dict), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation,
+       ubs_virt_agent_mem_fragmentation_node_anti_affinity_WhenValueCountExceeds_ReturnsInvalid)
+{
+    NodeAntiDictionary dict{};
+    dict.entry_count = 1;
+    strcpy_s(dict.entries[0].key, VIRT_MEM_MAX_NODE_ID_LENGTH, "k1");
+    dict.entries[0].value_count = MAX_NODE_NUM + 1;
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_node_anti_affinity(&dict), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation,
+       ubs_virt_agent_mem_fragmentation_node_anti_affinity_WhenValueTooLong_ReturnsInvalid)
+{
+    NodeAntiDictionary dict{};
+    dict.entry_count = 1;
+    strcpy_s(dict.entries[0].key, VIRT_MEM_MAX_NODE_ID_LENGTH, "k1");
+    dict.entries[0].value_count = 1;
+    memset(dict.entries[0].value[0], 'a', VIRT_MEM_MAX_NODE_ID_LENGTH);
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_node_anti_affinity(&dict), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation,
+       ubs_virt_agent_mem_fragmentation_node_anti_affinity_WhenSerializeFail_ReturnsCode)
+{
+    NodeAntiDictionary dict{};
+    dict.entry_count = 1;
+    strcpy_s(dict.entries[0].key, VIRT_MEM_MAX_NODE_ID_LENGTH, "k1");
+    dict.entries[0].value_count = 1;
+    strcpy_s(dict.entries[0].value[0], VIRT_MEM_MAX_NODE_ID_LENGTH, "v1");
+    MOCKER(serialize_data).stubs().will(returnValue(VA_ERROR_MEM_COPY_FAILED));
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_node_anti_affinity(&dict), VA_ERROR_MEM_COPY_FAILED);
+    GlobalMockObject::verify();
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_fragmentation_node_anti_affinity_Success)
+{
+    NodeAntiDictionary dict{};
+    dict.entry_count = 1;
+    strcpy_s(dict.entries[0].key, VIRT_MEM_MAX_NODE_ID_LENGTH, "k1");
+    dict.entries[0].value_count = 1;
+    strcpy_s(dict.entries[0].value[0], VIRT_MEM_MAX_NODE_ID_LENGTH, "v1");
+    MOCKER(serialize_data).stubs().will(returnValue(VA_SUCCESS));
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(0));
+    EXPECT_EQ(ubs_virt_agent_mem_fragmentation_node_anti_affinity(&dict), VA_SUCCESS);
+    GlobalMockObject::verify();
+}
+
+/* ---------------- extra invalid-parameter branches ---------------- */
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_borrow_strategy_WhenSrcNidTooLong_ReturnsInvalid)
+{
+    src_memory_borrow_param srcParam{};
+    memset(srcParam.src_nid, 'a', VIRT_MEM_MAX_NODE_ID_LENGTH);
+    borrow_strategy_c borrowStrategy{};
+    EXPECT_EQ(ubs_virt_agent_mem_borrow_strategy(&srcParam, &borrowStrategy), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_migrate_strategy_WhenVmInfoListSizeZero_ReturnsInvalid)
+{
+    MemMigrateStrategySrcParam param{};
+    strcpy_s(param.borrowInNode, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    param.vmInfoListSize = 0;
+    MemMigrateStrategy strategy{};
+    EXPECT_EQ(ubs_virt_agent_mem_migrate_strategy(&param, &strategy), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_migrate_strategy_WhenVmInfoListSizeExceeds_ReturnsInvalid)
+{
+    MemMigrateStrategySrcParam param{};
+    strcpy_s(param.borrowInNode, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    param.vmInfoListSize = MAX_VM_NUM + 1;
+    MemMigrateStrategy strategy{};
+    EXPECT_EQ(ubs_virt_agent_mem_migrate_strategy(&param, &strategy), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_migrate_strategy_WhenBorrowInNodeTooLong_ReturnsInvalid)
+{
+    MemMigrateStrategySrcParam param{};
+    memset(param.borrowInNode, 'a', VIRT_MEM_MAX_NODE_ID_LENGTH);
+    param.vmInfoListSize = 1;
+    MemMigrateStrategy strategy{};
+    EXPECT_EQ(ubs_virt_agent_mem_migrate_strategy(&param, &strategy), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_migrate_execute_WhenVmInfoListSizeZero_ReturnsInvalid)
+{
+    MemMigrateExecuteSrcParam param{};
+    strcpy_s(param.borrowInNode, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    param.vmInfoListSize = 0;
+    EXPECT_EQ(ubs_virt_agent_mem_migrate_execute(&param), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_migrate_execute_WhenBorrowIdTooLong_ReturnsInvalid)
+{
+    MemMigrateExecuteSrcParam param{};
+    strcpy_s(param.borrowInNode, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    param.vmInfoListSize = 1;
+    param.borrowIdsCount = 1;
+    memset(param.borrowIds[0], 'a', MAX_BORROW_ID_LENGTH);
+    EXPECT_EQ(ubs_virt_agent_mem_migrate_execute(&param), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_rollback_WhenNodeIdTooLong_ReturnsInvalid)
+{
+    RollbackSrcParam srcParam{};
+    memset(srcParam.node_id, 'a', VIRT_MEM_MAX_NODE_ID_LENGTH);
+    srcParam.borrow_id_size = 1;
+    strcpy_s(srcParam.borrow_id_list[0], MAX_BORROW_ID_LENGTH, "id1");
+    EXPECT_EQ(ubs_virt_agent_mem_rollback(&srcParam), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_rollback_WhenBorrowIdTooLong_ReturnsInvalid)
+{
+    RollbackSrcParam srcParam{};
+    strcpy_s(srcParam.node_id, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    srcParam.borrow_id_size = 1;
+    memset(srcParam.borrow_id_list[0], 'a', MAX_BORROW_ID_LENGTH);
+    EXPECT_EQ(ubs_virt_agent_mem_rollback(&srcParam), VA_ERROR_INVALID_PARAM);
+}
+
+TEST_F(TestLibvirtAgentMemFragmentation, ubs_virt_agent_mem_rollback_WhenBorrowIdSizeExceeds_ReturnsInvalid)
+{
+    RollbackSrcParam srcParam{};
+    strcpy_s(srcParam.node_id, VIRT_MEM_MAX_NODE_ID_LENGTH, "node0");
+    srcParam.borrow_id_size = MAX_BORROW_ID_COUNT + 1;
+    EXPECT_EQ(ubs_virt_agent_mem_rollback(&srcParam), VA_ERROR_INVALID_PARAM);
 }
 
 } // namespace ubse::vm::ut

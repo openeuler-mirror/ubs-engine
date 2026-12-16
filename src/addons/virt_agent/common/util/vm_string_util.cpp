@@ -265,6 +265,7 @@ void VmStringUtil::StrSplit(const std::string& src, const std::string& sep, std:
     }
 }
 
+// Sanitize external strings written to logs by replacing control characters with spaces.
 std::string VmStringUtil::SanitizeLogStr(const std::string& str, size_t maxLen)
 {
     std::string sanitized;
@@ -274,6 +275,7 @@ std::string VmStringUtil::SanitizeLogStr(const std::string& str, size_t maxLen)
             break;
         }
         const auto c = static_cast<unsigned char>(ch);
+        // Replace control characters (0x00-0x1F, e.g. \n, \r, \t, \0, ESC) and 0x7F (DEL) with spaces.
         sanitized.push_back((c < 0x20 || c == 0x7f) ? ' ' : ch);
     }
     return sanitized;

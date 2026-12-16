@@ -13,8 +13,11 @@
 #include <algorithm>
 #include <cctype>
 #include <iterator>
+#include <regex>
 #include "ubse_error.h"
+#include "ubse_file_util.h"
 #include "ubse_logger.h"
+#include "ubse_os_util.h"
 #include "ubse_str_util.h"
 #include "securec.h"
 
@@ -34,6 +37,7 @@ bool IsValidHexString(const std::string& str, bool allowDashes = false)
 
 bool EidStrToArray(const std::string& eidStrIn, std::array<uint8_t, 16>& eid)
 {
+    eid.fill(0);
     // 序列化侧仅输出小写，解析侧统一规范化为小写，保证往返一致
     std::string eidStr;
     std::transform(eidStrIn.begin(), eidStrIn.end(), std::back_inserter(eidStr),
@@ -136,5 +140,37 @@ std::string UpiUint16ToStr(uint16_t upi)
     // 格式化输出：4个字符，不足补0
     oss << std::hex << std::nouppercase << std::setw(4) << std::setfill('0') << upi;
     return oss.str();
+}
+
+// 遍历/sys/bus/ub/devices/下的eid目录，读取guid文件内容，建立guid到eid的映射
+std::map<UbseMtiGuidEidArray, UbseMtiGuidEidArray> BuildGuidToEidMap()
+{
+    std::map<UbseMtiGuidEidArray, UbseMtiGuidEidArray> guidToEidMap;
+    const std::regex eidDirPattern("^[0-9a-fA-F]{5}$");
+    const auto devDirs = utils::UbseFileUtil::ListFiles(UB_DEVICES_PATH, eidDirPattern);
+    for (const auto& dev : devDirs) {
+        const auto filePath = UB_DEVICES_PATH + dev + "/guid";
+        std::string fileContent{};
+        if (utils::UbseOsUtil::ReadFileContent(filePath, fileContent) != UBSE_OK) {
+            UBSE_LOG_WARN << "Failed to read guid file, dev :" << dev;
+            continue;
+        }
+        const auto nativeGuid = utils::Trim(fileContent);
+        std::string guidStr;
+        std::copy_if(nativeGuid.begin(), nativeGuid.end(), std::back_inserter(guidStr),
+                     [](char c) { return c != '-'; });
+        UbseMtiGuidEidArray guid;
+        if (!GuidStrToArray(guidStr, guid)) {
+            UBSE_LOG_WARN << "Invalid guid format, dev :" << dev << ", guid :" << nativeGuid;
+            continue;
+        }
+        UbseMtiGuidEidArray eid;
+        if (!EidStrToArray(dev, eid)) {
+            UBSE_LOG_WARN << "Invalid eid format, dev :" << dev;
+            continue;
+        }
+        guidToEidMap[guid] = eid;
+    }
+    return guidToEidMap;
 }
 } // namespace ubse::mti

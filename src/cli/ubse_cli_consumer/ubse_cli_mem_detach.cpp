@@ -38,7 +38,7 @@ public:
         UbseSerialization serial;
         serial << name;
         if (!serial.Check()) {
-            return UbseCliRegModule::UbseCliStringPromptReply(data::error::REQUEST_INFO_SER_FAILED);
+            return UbseCliRegModule::UbseCliErrorPromptReply(data::error::REQUEST_INFO_SER_FAILED);
         }
         // 接口调用
         ubse_api_buffer_t reqBuffer{serial.GetBuffer(), static_cast<uint32_t>(serial.GetLength())};
@@ -49,7 +49,7 @@ public:
         if (ret == UBSE_ERR_TIMED_OUT) {
             return query.UbseCliGetShmMemByName(name, UbseCliShmOperation::DETACH);
         } else if (ret != UBSE_OK) {
-            return UbseCliRegModule::UbseCliStringPromptReply(GetErrorMessage(ret));
+            return UbseCliRegModule::UbseCliErrorPromptReply(GetErrorMessage(ret), static_cast<int>(ret));
         }
         // 成功回显
         return UbseCliRegModule::UbseCliStringPromptReply("Detach successfully");
@@ -62,7 +62,7 @@ private:
 std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemDetach::UbseCliDetachMem(const std::string& name)
 {
     if (this->pImpl_ == nullptr) {
-        return UbseCliRegModule::UbseCliStringPromptReply(systemd::error::ALLOCATION_ERROR);
+        return UbseCliRegModule::UbseCliErrorPromptReply(systemd::error::ALLOCATION_ERROR);
     }
     return this->pImpl_->UbseCliDetachMem(name);
 }

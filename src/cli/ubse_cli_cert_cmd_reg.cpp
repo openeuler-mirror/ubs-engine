@@ -61,13 +61,13 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegCertModule::UbseCliCertImportFunc(
     auto ca_crl_path = params.find(CA_CRL_PATH);
     std::string ca_crl_path_value{};
     if (server_cert_path == params.end()) {
-        return UbseCliStringPromptReply(NO_SERVER_CERT_PATH);
+        return UbseCliErrorPromptReply(NO_SERVER_CERT_PATH);
     }
     if (trust_cert_path == params.end()) {
-        return UbseCliStringPromptReply(NO_TRUST_CERT_PATH);
+        return UbseCliErrorPromptReply(NO_TRUST_CERT_PATH);
     }
     if (server_key_path == params.end()) {
-        return UbseCliStringPromptReply(NO_SERVER_KEY_PATH);
+        return UbseCliErrorPromptReply(NO_SERVER_KEY_PATH);
     }
     if (ca_crl_path != params.end()) {
         ca_crl_path_value = ca_crl_path->second;
@@ -75,7 +75,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegCertModule::UbseCliCertImportFunc(
     std::string errMsg{};
     if (!ImportCertSet(server_cert_path->second, trust_cert_path->second, server_key_path->second, ca_crl_path_value,
                        errMsg)) {
-        return UbseCliStringPromptReply(FAILED_IMPORT + errMsg);
+        return UbseCliErrorPromptReply(FAILED_IMPORT + errMsg);
     }
     return UbseCliStringPromptReply(SUCCESS_IMPORT);
 }
@@ -85,11 +85,11 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegCertModule::UbseCliCaCrlImportFunc(
 {
     auto ca_crl_path = params.find(CA_CRL_PATH);
     if (ca_crl_path == params.end()) {
-        return UbseCliStringPromptReply(NO_CA_CRL);
+        return UbseCliErrorPromptReply(NO_CA_CRL);
     }
     std::string errMsg{};
     if (!ImportCaCrl(ca_crl_path->second, errMsg)) {
-        return UbseCliStringPromptReply(FAILED_CHANGE_CRL + errMsg);
+        return UbseCliErrorPromptReply(FAILED_CHANGE_CRL + errMsg);
     }
     return UbseCliStringPromptReply(SUCCESS_CHANGE_CRL);
 }
@@ -101,10 +101,10 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegCertModule::UbseCliCertDeleteFunc(
     std::string errMsg{};
     ret = DeleteCertSet(errMsg);
     if (ret == UBSE_ERROR_FILE_NOT_EXIST) {
-        return UbseCliStringPromptReply(FAILED_NOT_EXIST);
+        return UbseCliErrorPromptReply(FAILED_NOT_EXIST, static_cast<int>(ret));
     }
     if (ret != UBSE_OK) {
-        return UbseCliStringPromptReply(FAILED_REMOVE + errMsg);
+        return UbseCliErrorPromptReply(FAILED_REMOVE + errMsg, static_cast<int>(ret));
     }
     return UbseCliStringPromptReply(SUCCESS_REMOVE);
 }

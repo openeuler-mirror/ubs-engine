@@ -132,7 +132,7 @@ UBSE内置管理员用户、角色及对象，具体定义及配置约束如下�
 
 为了支持典型场景应用，定义默认权限点信息，简化客户端开发复杂度。
 
-默认权限点文件中使用独立section（auth.user.default、auth.role.default），与客户端自定义权限点文件的配置节隔离。
+默认权限点文件中使用独立section（auth.user.default、auth.role.default），与客户端自定义权限点文件的section隔离。
 
 ```ini
 # Default authentication configuration file

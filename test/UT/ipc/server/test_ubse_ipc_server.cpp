@@ -66,6 +66,8 @@ static UbseResult StubUserName(uid_t, std::string& userName)
 TestUbseIpcServer::TestUbseIpcServer() = default;
 void TestUbseIpcServer::SetUp()
 {
+    // SDK审计已改为异步旁路: 用例中的真实SDK调用不再触发后台审计线程, 避免其与用例清理阶段的上下文析构并发
+    ubse_audit_suppress_set(1);
     MOCKER(&security::UbseSecurityModule::ModifyEffectiveCapabilities).stubs().will(returnValue(UBSE_OK));
     context::UbseContext::GetInstance().moduleMap_[typeid(ubse::task_executor::UbseTaskExecutorModule)] =
         std::make_shared<ubse::task_executor::UbseTaskExecutorModule>();
@@ -89,6 +91,7 @@ void TestUbseIpcServer::TearDown()
     context::UbseContext::GetInstance().moduleMap_.clear();
     context::UbseContext::GetInstance().allModulesReady_.store(false);
     api::server::UbseApiServerAuthManager::GetInstance().clear();
+    ubse_audit_suppress_set(0); // 恢复默认, 避免影响同二进制内其他用例
     GlobalMockObject::verify();
     Test::TearDown();
 }

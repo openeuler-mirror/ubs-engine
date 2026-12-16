@@ -79,7 +79,7 @@ TEST_F(TestUbseNpuMsgExecute, AllocDeviceExecute_AllocDevicesImplFailed)
     // Mock UbseAllocRequestUnpack to succeed
     MOCKER(UbseAllocRequestUnpack).stubs().will(returnValue(UBSE_OK));
     // Mock AllocDevicesImpl to fail
-    std::string newBusInstanceGuid;
+    std::string newBusInstanceGuid(UBSE_UB_DEVICE_GUID_SIZE, '\0');
     std::vector<std::shared_ptr<IResource>> devList;
     MOCKER(AllocDevicesImpl)
         .stubs()
@@ -97,7 +97,7 @@ TEST_F(TestUbseNpuMsgExecute, AllocDeviceExecute_Success)
     // Mock UbseAllocRequestUnpack to succeed
     MOCKER(UbseAllocRequestUnpack).stubs().will(returnValue(UBSE_OK));
     // Mock AllocDevicesImpl to succeed
-    std::string newBusInstanceGuid;
+    std::string newBusInstanceGuid(UBSE_UB_DEVICE_GUID_SIZE, '\0');
     std::vector<std::shared_ptr<IResource>> devList;
     MOCKER(AllocDevicesImpl)
         .stubs()
@@ -198,7 +198,7 @@ TEST_F(TestUbseNpuMsgExecute, AllocDeviceExecute_RespPackFailed)
     // Mock UbseAllocRequestUnpack to succeed
     MOCKER(UbseAllocRequestUnpack).stubs().will(returnValue(UBSE_OK));
     // Mock AllocDevicesImpl to succeed
-    std::string newBusInstanceGuid;
+    std::string newBusInstanceGuid(UBSE_UB_DEVICE_GUID_SIZE, '\0');
     std::vector<std::shared_ptr<IResource>> devList;
     MOCKER(AllocDevicesImpl)
         .stubs()
@@ -488,6 +488,28 @@ TEST_F(TestUbseNpuMsgExecute, UbseAllocRequestUnpack_IsAllocValidUpi_Success)
 
     EXPECT_EQ(UbseAllocRequestUnpack(req, requestInfo, true), UBSE_OK);
     EXPECT_EQ(requestInfo.upiStr, 0x0010);
+}
+
+TEST_F(TestUbseNpuMsgExecute, UbseAllocRequestUnpack_IsAllocShortGuid_Failed)
+{
+    // Build buffer for isAlloc=true where guid is 32 bytes on wire but an early '\0'
+    // truncates it to a non-empty string shorter than UBSE_UB_DEVICE_GUID_SIZE
+    std::vector<uint8_t> buf;
+    buf.push_back('0');
+    buf.push_back('0');
+    buf.push_back('1');
+    buf.push_back('0');
+    buf.push_back(0x41); // 'A'
+    buf.push_back(0x42); // 'B'
+    for (size_t i = 2; i < UBSE_UB_DEVICE_GUID_SIZE; i++) {
+        buf.push_back(0x00);
+    }
+    buf.push_back(0); // devListSize = 0
+
+    TransReqMsg req{buf.data(), static_cast<uint32_t>(buf.size())};
+    UbseAllocRequest requestInfo{};
+
+    EXPECT_EQ(UbseAllocRequestUnpack(req, requestInfo, true), UBSE_ERROR_DESERIALIZE_FAILED);
 }
 
 TEST_F(TestUbseNpuMsgExecute, QueryProductTypeExecute_Server)

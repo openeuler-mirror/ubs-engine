@@ -193,7 +193,9 @@ int PemPasswordCallback(char* buf, int size, int rwflag, void* usrdata)
     if (len > size) {
         len = size; // 防止溢出
     }
-    memcpy_s(buf, static_cast<size_t>(size), value, static_cast<size_t>(len));
+    if (memcpy_s(buf, static_cast<size_t>(size), value, static_cast<size_t>(len)) != EOK) {
+        return 0; // 失败
+    }
     return len; // 返回实际写入的字节数
 }
 

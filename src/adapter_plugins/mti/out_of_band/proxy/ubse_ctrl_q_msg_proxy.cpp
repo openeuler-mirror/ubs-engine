@@ -100,15 +100,19 @@ UbseResult SendMsg(BandBridgeMbuf& buf, CtrlQRespMessage& respMsg)
     if (SendCtrlQMsg(buf) != UBSE_OK) {
         return UBSE_ERROR;
     }
+    if (buf.recvBufSize < static_cast<int>(sizeof(FixedHead))) {
+        UBSE_LOG_ERROR << "Recv buf size is invalid, recvBufSize: " << buf.recvBufSize;
+        return UBSE_ERROR;
+    }
     auto ret = reinterpret_cast<FixedHead*>(buf.recvBuf)->ret;
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Recv resp failed, seq: " << sendSeq << ", ret: " << ret;
         return UBSE_ERROR;
     }
     auto blockNums = reinterpret_cast<FixedHead*>(buf.recvBuf)->bbNum;
-    // 检查接收的基本块数量是否有效，如果为0或超过接收缓冲区大小，返回错误
-    if (blockNums == 0 || blockNums * BASIC_BLOCK_SIZE > RECV_BUF_SIZE) {
-        UBSE_LOG_ERROR << "Block nums is invalid, blockNums: " << blockNums;
+    // 检查接收的基本块数量是否有效，如果为0或超过实际回填长度，返回错误
+    if (blockNums == 0 || blockNums * BASIC_BLOCK_SIZE > buf.recvBufSize) {
+        UBSE_LOG_ERROR << "Block nums is invalid, blockNums: " << blockNums << ", recvBufSize: " << buf.recvBufSize;
         return UBSE_ERROR;
     }
     auto recvSeq = reinterpret_cast<FixedHead*>(buf.recvBuf)->seq;

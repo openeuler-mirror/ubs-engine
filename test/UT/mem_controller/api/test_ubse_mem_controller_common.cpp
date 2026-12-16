@@ -13,6 +13,8 @@
 #include "test_ubse_mem_controller_common.h"
 #include <ubse_com_module.h>
 #include <ubse_error.h>
+#include <chrono>
+#include <future>
 #include <string>
 #include "ubse_election.h"
 #include "ubse_init_ledger_state.h"
@@ -151,7 +153,7 @@ TEST_F(TestUbseMemControllerCommonHelper, MigrationRecoveryExcludesFaultNodes)
 
     // NODE_DOWN/RAS FAULT 登记后，故障节点不再阻塞判定；故障事实跨升主保留。
     state.SetFaultNode("2", true);
-    state.SetInitLedgerDone("2", false);
+    EXPECT_FALSE(state.IsInitLedgerDone("2"));
     EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
     state.RetryMigrationRecovery();
 
@@ -825,6 +827,72 @@ TEST_F(TestUbseMemControllerCommonHelper, WaitInitLedgerSuccessFailedTest)
     auto node = CreateTestNode(ubse::nodeController::UbseNodeClusterState::UBSE_NODE_SMOOTHING);
     MOCKER_CPP(&UbseNodeController::GetNodeById).stubs().will(returnValue(node));
     EXPECT_EQ(WaitInitLedgerSuccess(TEST_NODE_ID), UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS);
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, PreBmcSkipsLedgerWaitOnlyForUnexport)
+{
+    auto node = CreateTestNode(ubse::nodeController::UbseNodeClusterState::UBSE_NODE_PRE_BMC);
+    MOCKER_CPP(&UbseNodeController::GetNodeById).stubs().will(returnValue(node));
+    MOCKER_CPP(&UbseInitLedgerState::WaitInitLedgerDone).expects(once()).will(returnValue(true));
+
+    EXPECT_EQ(WaitInitLedgerSuccess(TEST_NODE_ID, true), UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS);
+    EXPECT_EQ(WaitInitLedgerSuccess(TEST_NODE_ID), UBSE_OK);
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, WaitInitLedgerSuccessReturnsPartialForMarkedNode)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    auto node = CreateTestNode(ubse::nodeController::UbseNodeClusterState::UBSE_NODE_WORKING);
+    MOCKER_CPP(&UbseNodeController::GetNodeById).stubs().will(returnValue(node));
+    state.SetInitLedgerDone(TEST_NODE_ID, true);
+
+    state.SetFaultNode(TEST_NODE_ID, true);
+    EXPECT_FALSE(state.IsInitLedgerDone(TEST_NODE_ID));
+    EXPECT_EQ(WaitInitLedgerSuccess(TEST_NODE_ID), UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS);
+    state.SetInitLedgerDone(TEST_NODE_ID, true);
+    EXPECT_TRUE(state.IsInitLedgerDone(TEST_NODE_ID));
+    EXPECT_EQ(WaitInitLedgerSuccess(TEST_NODE_ID), UBSE_OK);
+    state.SetInitLedgerDone(TEST_NODE_ID, false);
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, MigrationRecoveryCountsLateFaultOnceAndRequiresFreshLedgerOnTakeover)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    state.ResetMigrationRecovery(false);
+    state.ResetMigrationRecovery(true);
+    state.SetInitLedgerDone("1", true);
+    EXPECT_EQ(MigrationRecoveryAction::WAIT_FOR_RECONCILIATION, state.TryStartMigrationRecovery(2));
+    state.SetFaultNode("2", true);
+    state.SetFaultNode("2", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(2));
+    EXPECT_EQ(MigrationRecoveryAction::RECOVERY_ALREADY_TRIGGERED, state.TryStartMigrationRecovery(2));
+
+    state.ResetMigrationRecovery(true);
+    EXPECT_FALSE(state.IsInitLedgerDone("1"));
+    EXPECT_EQ(std::vector<std::string>({"2"}), state.GetFaultNodes());
+    EXPECT_EQ(MigrationRecoveryAction::WAIT_FOR_RECONCILIATION, state.TryStartMigrationRecovery(2));
+    state.SetInitLedgerDone("1", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(2));
+    state.ResetMigrationRecovery(false);
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, WaitInitLedgerDoneWakesOnFault)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    const std::string nodeId = "waiting-node";
+    std::promise<void> started;
+    auto ready = started.get_future();
+    auto result = std::async(std::launch::async, [&]() {
+        started.set_value();
+        return state.WaitInitLedgerDone(nodeId, 5000);
+    });
+    ready.wait();
+    EXPECT_EQ(result.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
+    state.SetFaultNode(nodeId, true);
+    EXPECT_EQ(result.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    EXPECT_FALSE(result.get());
+    state.SetFaultNode(nodeId, false);
+    EXPECT_FALSE(state.WaitInitLedgerDone(nodeId, 0));
 }
 
 TEST_F(TestUbseMemControllerCommonHelper, WaitInitLedgerSuccessNodeFaultTest)

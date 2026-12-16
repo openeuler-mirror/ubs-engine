@@ -14,6 +14,7 @@
 
 #include <ubse_api_server.h>
 #include <ubse_conf.h>
+#include <ubse_error.h>
 #include <ubse_mem_controller.h>
 #include <ubse_node.h>
 #include "mockcpp/mockcpp.hpp"
@@ -390,3 +391,348 @@ TEST_F(TestMigrateStrategy, MakeMigrateStrategyDecision_ShouldReturnOnecopy_When
 }
 
 } // namespace ubse::vm::ut
+
+namespace vm {
+uint32_t IsNeighborNode(const std::string& destHostName, const uint32_t& hugePageSize, uint32_t* migrateStrategy);
+uint32_t IsBorrowCircle(const std::string& hostname, bool& isCircle);
+uint32_t IsSameRack(const std::string& destHostName, bool& isSameRack);
+} // namespace vm
+
+namespace ubse::ut::vm {
+
+namespace {
+constexpr uint32_t COVER_SOCKET = 1;
+constexpr uint32_t COVER_PAGE_SIZE = 2048;
+
+uint32_t MockTopologyContainNode(const JumpCount& jump,
+                                 std::unordered_map<std::string, std::vector<VmNodeData>>& nodeData)
+{
+    std::vector<VmNodeData> nodeList;
+    TelemetrySocketData socketData{.nodeId = "nid-1", .hostname = "node"};
+    VmNodeData nodeDataItem(MemNodeData(std::move(socketData)));
+    nodeList.push_back(nodeDataItem);
+    nodeData.emplace("nid-1", nodeList);
+    return VM_OK;
+}
+
+uint32_t MockTopologyFailed(const JumpCount& jump, std::unordered_map<std::string, std::vector<VmNodeData>>& nodeData)
+{
+    return VM_ERROR;
+}
+
+UbseResult MockNodeNumaInfoOk(const std::string& nodeId, std::vector<UbseNodeNumaInfo>& numaNodeInfoList)
+{
+    UbseNodeNumaInfo first{};
+    first.numaId = 1;
+    first.socketId = 2;
+    UbseNodeNumaInfo second{};
+    second.numaId = 3;
+    second.socketId = 4;
+    numaNodeInfoList.push_back(first);
+    numaNodeInfoList.push_back(second);
+    return UBSE_OK;
+}
+
+UbseResult MockNodeNumaInfoEmpty(const std::string& nodeId, std::vector<UbseNodeNumaInfo>& numaNodeInfoList)
+{
+    return UBSE_OK;
+}
+
+UbseResult MockNodeNumaInfoFailed(const std::string& nodeId, std::vector<UbseNodeNumaInfo>& numaNodeInfoList)
+{
+    return UBSE_ERR_INTERNAL;
+}
+
+pid_t MockPidOk(const string& uuid)
+{
+    return 1;
+}
+
+VmResult MockNumaInfoOk(pid_t pid, MigrateInfoBase& info)
+{
+    info.numaId = 1;
+    info.pageSize = COVER_PAGE_SIZE;
+    return VM_OK;
+}
+
+VmResult MockSocketOk(uint32_t numaId, uint32_t* socketId)
+{
+    *socketId = COVER_SOCKET;
+    return VM_OK;
+}
+
+uint32_t MockGetNodeInfosContain(std::vector<NodeInfo>& nodeInfos)
+{
+    NodeInfo info{};
+    info.hostName = "node";
+    nodeInfos.push_back(info);
+    return VM_OK;
+}
+
+uint32_t MockGetNodeInfosEmpty(std::vector<NodeInfo>& nodeInfos)
+{
+    return VM_OK;
+}
+
+uint32_t MockGetNodeInfosFailed(std::vector<NodeInfo>& nodeInfos)
+{
+    return VM_ERROR;
+}
+
+uint32_t MockCurrentNodeOk(UbseRoleInfo& currentNode)
+{
+    currentNode.nodeId = "nid-1";
+    return VM_OK;
+}
+
+uint32_t MockCurrentNodeFailed(UbseRoleInfo& currentNode)
+{
+    return VM_ERROR;
+}
+
+UbseResult MockCircleCheckOk(const std::string& srcNodeId, const std::string& dstNodeId, bool& isCircle)
+{
+    isCircle = false;
+    return UBSE_OK;
+}
+
+UbseResult MockCircleCheckFailed(const std::string& srcNodeId, const std::string& dstNodeId, bool& isCircle)
+{
+    return UBSE_ERR_INTERNAL;
+}
+
+uint32_t MockGetMigrateInfoSameSocket(MigrateInfoBase& local, MigrateInfoBase& remote, const std::string& uuid,
+                                      const std::string& destHostName, uint32_t destNumaId)
+{
+    local.socketId = COVER_SOCKET;
+    local.pageSize = COVER_PAGE_SIZE;
+    remote.socketId = COVER_SOCKET;
+    return VM_OK;
+}
+
+uint32_t MockGetMigrateInfoDiffSocket(MigrateInfoBase& local, MigrateInfoBase& remote, const std::string& uuid,
+                                      const std::string& destHostName, uint32_t destNumaId)
+{
+    local.socketId = COVER_SOCKET;
+    local.pageSize = COVER_PAGE_SIZE;
+    remote.socketId = COVER_SOCKET + 1;
+    return VM_OK;
+}
+
+uint32_t MockGetMigrateInfoFailed(MigrateInfoBase& local, MigrateInfoBase& remote, const std::string& uuid,
+                                  const std::string& destHostName, uint32_t destNumaId)
+{
+    return VM_ERROR;
+}
+
+UbseResult MockCircleCheckCircleTrue(const std::string& srcNodeId, const std::string& dstNodeId, bool& isCircle)
+{
+    isCircle = true;
+    return UBSE_OK;
+}
+
+uint32_t MockGetBoolTrue(const std::string& section, const std::string& configKey, bool& configVal)
+{
+    configVal = true;
+    return VM_OK;
+}
+
+uint32_t MockGetBoolFalse(const std::string& section, const std::string& configKey, bool& configVal)
+{
+    configVal = false;
+    return VM_OK;
+}
+} // namespace
+
+class TestMigrateStrategyCoverage : public testing::Test {
+public:
+    void SetUp() override
+    {
+        Test::SetUp();
+    }
+
+    void TearDown() override
+    {
+        Test::TearDown();
+        GlobalMockObject::verify();
+    }
+};
+
+TEST_F(TestMigrateStrategyCoverage, GetMigrateStrategy_DeserializeFailed)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    EXPECT_NE(VirtMigrateStrategy::GetMigrateStrategy(req, context), VM_OK);
+}
+
+TEST_F(TestMigrateStrategyCoverage, GetLocalMigrateInfo_Branches)
+{
+    MigrateInfoBase local;
+    MOCKER(MigrateInfoUtil::GetPidByVmUUID).stubs().will(returnValue(static_cast<pid_t>(-1)));
+    EXPECT_EQ(VirtMigrateStrategy::GetLocalMigrateInfo(local, "uuid"), VM_ERROR);
+    MOCKER(MigrateInfoUtil::GetPidByVmUUID).reset();
+
+    MOCKER(MigrateInfoUtil::GetPidByVmUUID).stubs().will(returnValue(MockPidOk("uuid")));
+    MOCKER(MigrateInfoUtil::GetNumaIdAndPageSizeByPid).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMigrateStrategy::GetLocalMigrateInfo(local, "uuid"), VM_ERROR);
+    MOCKER(MigrateInfoUtil::GetNumaIdAndPageSizeByPid).reset();
+
+    MOCKER(MigrateInfoUtil::GetNumaIdAndPageSizeByPid).stubs().will(invoke(MockNumaInfoOk));
+    MOCKER(MigrateInfoUtil::GetSocketIdByNumaId).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMigrateStrategy::GetLocalMigrateInfo(local, "uuid"), VM_ERROR);
+    MOCKER(MigrateInfoUtil::GetSocketIdByNumaId).reset();
+
+    MOCKER(MigrateInfoUtil::GetSocketIdByNumaId).stubs().will(invoke(MockSocketOk));
+    EXPECT_EQ(VirtMigrateStrategy::GetLocalMigrateInfo(local, "uuid"), VM_OK);
+    EXPECT_EQ(local.numaId, 1U);
+    EXPECT_EQ(local.socketId, COVER_SOCKET);
+}
+
+TEST_F(TestMigrateStrategyCoverage, GetRemoteMigrateInfo_Branches)
+{
+    MigrateInfoBase remote;
+    MOCKER(UbseGetNodeNumaInfoByNodeId).stubs().will(invoke(MockNodeNumaInfoFailed));
+    EXPECT_EQ(VirtMigrateStrategy::GetRemoteMigrateInfo(remote, "node", 1, "nid-1"), VM_ERROR);
+    MOCKER(UbseGetNodeNumaInfoByNodeId).reset();
+
+    MOCKER(UbseGetNodeNumaInfoByNodeId).stubs().will(invoke(MockNodeNumaInfoEmpty));
+    EXPECT_EQ(VirtMigrateStrategy::GetRemoteMigrateInfo(remote, "node", 1, "nid-1"), VM_ERROR);
+    MOCKER(UbseGetNodeNumaInfoByNodeId).reset();
+
+    MOCKER(UbseGetNodeNumaInfoByNodeId).stubs().will(invoke(MockNodeNumaInfoOk));
+    EXPECT_EQ(VirtMigrateStrategy::GetRemoteMigrateInfo(remote, "node", 1, "nid-1"), VM_OK);
+    EXPECT_EQ(remote.numaId, 1U);
+    EXPECT_EQ(remote.socketId, 2U);
+    EXPECT_EQ(remote.dstNodeId, "nid-1");
+
+    MigrateInfoBase notFound;
+    EXPECT_EQ(VirtMigrateStrategy::GetRemoteMigrateInfo(notFound, "node", 9, "nid-1"), VM_ERROR);
+    MOCKER(UbseGetNodeNumaInfoByNodeId).reset();
+}
+
+TEST_F(TestMigrateStrategyCoverage, GetMigrateInfo_DstNodeMissing)
+{
+    MigrateInfoBase local;
+    MigrateInfoBase remote;
+    MOCKER(MigrateInfoUtil::GetPidByVmUUID).stubs().will(returnValue(MockPidOk("uuid")));
+    MOCKER(MigrateInfoUtil::GetNumaIdAndPageSizeByPid).stubs().will(invoke(MockNumaInfoOk));
+    MOCKER(MigrateInfoUtil::GetSocketIdByNumaId).stubs().will(invoke(MockSocketOk));
+    MOCKER(UbseVmGetNodeTopologyInfo).stubs().will(invoke(MockTopologyContainNode));
+    EXPECT_EQ(VirtMigrateStrategy::GetMigrateInfo(local, remote, "uuid", "unknown-host", 1), VM_ERROR);
+    MOCKER(MigrateInfoUtil::GetPidByVmUUID).reset();
+    MOCKER(MigrateInfoUtil::GetNumaIdAndPageSizeByPid).reset();
+    MOCKER(MigrateInfoUtil::GetSocketIdByNumaId).reset();
+    MOCKER(UbseVmGetNodeTopologyInfo).reset();
+}
+
+TEST_F(TestMigrateStrategyCoverage, IsNeighborNode_Branches)
+{
+    uint32_t strategy = static_cast<uint32_t>(MigrateStrategy::MULTICOPY_MIGRATE_POLICY);
+    MOCKER(UbseVmGetNodeTopologyInfo).stubs().will(invoke(MockTopologyFailed));
+    EXPECT_EQ(IsNeighborNode("node", COVER_PAGE_SIZE, &strategy),
+              static_cast<uint32_t>(UbseVmResult::VM_GET_NODE_TOPOLOGY_INFO_FAILED));
+    MOCKER(UbseVmGetNodeTopologyInfo).reset();
+
+    MOCKER(UbseVmGetNodeTopologyInfo).stubs().will(invoke(MockTopologyContainNode));
+    EXPECT_EQ(IsNeighborNode("node", COVER_PAGE_SIZE, &strategy), VM_OK);
+    EXPECT_EQ(strategy, static_cast<uint32_t>(MigrateStrategy::HAM_MIGRATE_POLICY));
+
+    strategy = static_cast<uint32_t>(MigrateStrategy::MULTICOPY_MIGRATE_POLICY);
+    EXPECT_EQ(IsNeighborNode("other", COVER_PAGE_SIZE, &strategy), VM_OK);
+    EXPECT_EQ(strategy, static_cast<uint32_t>(MigrateStrategy::MULTICOPY_MIGRATE_POLICY));
+    MOCKER(UbseVmGetNodeTopologyInfo).reset();
+}
+
+TEST_F(TestMigrateStrategyCoverage, IsBorrowCircle_Branches)
+{
+    bool isCircle = true;
+    MOCKER(UbseVmGetNodeTopologyInfo).stubs().will(invoke(MockTopologyFailed));
+    EXPECT_EQ(IsBorrowCircle("node", isCircle), static_cast<uint32_t>(UbseVmResult::VM_GET_NODE_TOPOLOGY_INFO_FAILED));
+    MOCKER(UbseVmGetNodeTopologyInfo).reset();
+
+    MOCKER(UbseVmGetNodeTopologyInfo).stubs().will(invoke(MockTopologyContainNode));
+    EXPECT_EQ(IsBorrowCircle("unknown", isCircle), static_cast<uint32_t>(UbseVmResult::VM_GET_HOSTNAME_NODEID_FAILED));
+    MOCKER(UbseGetCurrentNodeInfo).stubs().will(invoke(MockCurrentNodeFailed));
+    EXPECT_EQ(IsBorrowCircle("node", isCircle), static_cast<uint32_t>(UbseVmResult::VM_GET_CUR_NODE_INFO_FAILED));
+    MOCKER(UbseGetCurrentNodeInfo).reset();
+
+    MOCKER(UbseGetCurrentNodeInfo).stubs().will(invoke(MockCurrentNodeOk));
+    MOCKER(UbseMemDebtCircleCheck).stubs().will(invoke(MockCircleCheckFailed));
+    EXPECT_EQ(IsBorrowCircle("node", isCircle), static_cast<uint32_t>(UBSE_ERR_INTERNAL));
+    MOCKER(UbseMemDebtCircleCheck).reset();
+
+    MOCKER(UbseMemDebtCircleCheck).stubs().will(invoke(MockCircleCheckOk));
+    isCircle = true;
+    EXPECT_EQ(IsBorrowCircle("node", isCircle), VM_OK);
+    EXPECT_FALSE(isCircle);
+    MOCKER(UbseVmGetNodeTopologyInfo).reset();
+    MOCKER(UbseGetCurrentNodeInfo).reset();
+    MOCKER(UbseMemDebtCircleCheck).reset();
+}
+
+TEST_F(TestMigrateStrategyCoverage, IsSameRack_Branches)
+{
+    bool isSameRack = false;
+    MOCKER(UbseGetNodeInfos).stubs().will(invoke(MockGetNodeInfosFailed));
+    EXPECT_EQ(IsSameRack("node", isSameRack), VM_ERROR);
+    MOCKER(UbseGetNodeInfos).reset();
+
+    MOCKER(UbseGetNodeInfos).stubs().will(invoke(MockGetNodeInfosEmpty));
+    EXPECT_EQ(IsSameRack("node", isSameRack), VM_OK);
+    EXPECT_FALSE(isSameRack);
+    MOCKER(UbseGetNodeInfos).reset();
+
+    MOCKER(UbseGetNodeInfos).stubs().will(invoke(MockGetNodeInfosContain));
+    EXPECT_EQ(IsSameRack("node", isSameRack), VM_OK);
+    EXPECT_TRUE(isSameRack);
+    MOCKER(UbseGetNodeInfos).reset();
+}
+
+TEST_F(TestMigrateStrategyCoverage, MakeMigrateStrategyDecision_CrossRack)
+{
+    uint32_t strategy = static_cast<uint32_t>(MigrateStrategy::MULTICOPY_MIGRATE_POLICY);
+    MOCKER(UbseGetNodeInfos).stubs().will(invoke(MockGetNodeInfosEmpty));
+    EXPECT_EQ(VirtMigrateStrategy::MakeMigrateStrategyDecision(8192, "uuid", "node", 0, &strategy), VM_OK);
+    EXPECT_EQ(strategy, static_cast<uint32_t>(MigrateStrategy::CROSS_RACK_MULTICOPY_MIGRATE_POLICY));
+    MOCKER(UbseGetNodeInfos).reset();
+}
+
+TEST_F(TestMigrateStrategyCoverage, MakeHamMigrateDecision_Branches)
+{
+    uint32_t strategy = static_cast<uint32_t>(MigrateStrategy::MULTICOPY_MIGRATE_POLICY);
+    MOCKER(UbseGetBool).stubs().will(invoke(MockGetBoolFalse));
+    EXPECT_EQ(VirtMigrateStrategy::MakeHamMigrateDecision("uuid", "node", 0, &strategy), VM_OK);
+    EXPECT_EQ(strategy, static_cast<uint32_t>(MigrateStrategy::MULTICOPY_MIGRATE_POLICY));
+    MOCKER(UbseGetBool).reset();
+
+    MOCKER(UbseGetBool).stubs().will(invoke(MockGetBoolTrue));
+    MOCKER(UbseVmGetNodeTopologyInfo).stubs().will(invoke(MockTopologyContainNode));
+    MOCKER(UbseGetCurrentNodeInfo).stubs().will(invoke(MockCurrentNodeOk));
+    MOCKER(UbseMemDebtCircleCheck).stubs().will(invoke(MockCircleCheckCircleTrue));
+    EXPECT_EQ(VirtMigrateStrategy::MakeHamMigrateDecision("uuid", "node", 0, &strategy), VM_OK);
+    EXPECT_EQ(strategy, static_cast<uint32_t>(MigrateStrategy::MULTICOPY_MIGRATE_POLICY));
+
+    MOCKER(UbseMemDebtCircleCheck).reset();
+    MOCKER(UbseMemDebtCircleCheck).stubs().will(invoke(MockCircleCheckOk));
+    MOCKER(VirtMigrateStrategy::GetMigrateInfo).stubs().will(invoke(MockGetMigrateInfoFailed));
+    EXPECT_EQ(VirtMigrateStrategy::MakeHamMigrateDecision("uuid", "node", 0, &strategy), VM_ERROR);
+    MOCKER(VirtMigrateStrategy::GetMigrateInfo).reset();
+
+    MOCKER(VirtMigrateStrategy::GetMigrateInfo).stubs().will(invoke(MockGetMigrateInfoDiffSocket));
+    strategy = static_cast<uint32_t>(MigrateStrategy::ONECOPY_MIGRATE_POLICY);
+    EXPECT_EQ(VirtMigrateStrategy::MakeHamMigrateDecision("uuid", "node", 0, &strategy), VM_OK);
+    EXPECT_EQ(strategy, static_cast<uint32_t>(MigrateStrategy::MULTICOPY_MIGRATE_POLICY));
+    MOCKER(VirtMigrateStrategy::GetMigrateInfo).reset();
+
+    MOCKER(VirtMigrateStrategy::GetMigrateInfo).stubs().will(invoke(MockGetMigrateInfoSameSocket));
+    strategy = static_cast<uint32_t>(MigrateStrategy::MULTICOPY_MIGRATE_POLICY);
+    EXPECT_EQ(VirtMigrateStrategy::MakeHamMigrateDecision("uuid", "node", 0, &strategy), VM_OK);
+    EXPECT_EQ(strategy, static_cast<uint32_t>(MigrateStrategy::HAM_MIGRATE_POLICY));
+    MOCKER(VirtMigrateStrategy::GetMigrateInfo).reset();
+    MOCKER(UbseGetBool).reset();
+    MOCKER(UbseVmGetNodeTopologyInfo).reset();
+    MOCKER(UbseGetCurrentNodeInfo).reset();
+    MOCKER(UbseMemDebtCircleCheck).reset();
+}
+
+} // namespace ubse::ut::vm

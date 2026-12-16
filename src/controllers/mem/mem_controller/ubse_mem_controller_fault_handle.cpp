@@ -12,6 +12,7 @@
 
 #include "ubse_mem_controller_fault_handle.h"
 
+#include <securec.h>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -701,7 +702,10 @@ static void FillOkReply(UbseByteBuffer& resp)
     auto reply = UbseReplyResultToString(UbseReplyResult::OK);
     auto* buf = new (std::nothrow) uint8_t[reply.size()];
     if (buf != nullptr) {
-        std::memcpy(buf, reply.data(), reply.size());
+        if (memcpy_s(buf, reply.size(), reply.data(), reply.size()) != EOK) {
+            delete[] buf;
+            return;
+        }
         resp = {buf, reply.size(), [](uint8_t* p) noexcept {
                     delete[] p;
                 }};

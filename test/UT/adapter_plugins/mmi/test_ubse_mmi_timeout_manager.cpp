@@ -14,6 +14,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <future>
+
 #include <thread>
 
 #include "ubse_mmi_timeout_manager.h"
@@ -85,6 +87,32 @@ TEST_F(TestUbseMmiTimeoutGuard, MultipleTimeoutsInSequence)
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
     }
     EXPECT_EQ(callbackCount, 3);
+}
+
+TEST_F(TestUbseMmiTimeoutGuard, CancelWaitsForRunningCallback)
+{
+    using namespace std::chrono_literals;
+    std::promise<void> callbackStarted;
+    std::promise<void> releaseCallback;
+    auto release = releaseCallback.get_future();
+    UbseMmiTimeoutGuard guard(0, [&]() {
+        callbackStarted.set_value();
+        release.wait();
+    });
+    if (callbackStarted.get_future().wait_for(5s) != std::future_status::ready) {
+        releaseCallback.set_value();
+        FAIL() << "Timeout callback did not start";
+    }
+
+    std::promise<void> cancelling;
+    auto cancelled = std::async(std::launch::async, [&]() {
+        cancelling.set_value();
+        guard.Cancel();
+    });
+    cancelling.get_future().wait();
+    EXPECT_EQ(cancelled.wait_for(50ms), std::future_status::timeout);
+    releaseCallback.set_value();
+    cancelled.get();
 }
 
 } // namespace ubse::ut::mmi

@@ -79,17 +79,18 @@ public:
             if (it != queryFuncMap_.end()) {
                 return it->second(name, UbseCliMemQuery::WaitType::WAIT_CREATING);
             } else {
-                return UbseCliRegModule::UbseCliStringPromptReply("ERROR: Unsupported opcode.");
+                return UbseCliRegModule::UbseCliErrorPromptReply("ERROR: Unsupported opcode.");
             }
         } else if (this->callErrorCode_ == UBSE_ERR_TIMED_OUT) {
             auto it = queryFuncMap_.find(Opcode);
             if (it != queryFuncMap_.end()) {
                 return it->second(name, UbseCliMemQuery::WaitType::WAIT_CREATING);
             } else {
-                return UbseCliRegModule::UbseCliStringPromptReply("ERROR: Unsupported opcode.");
+                return UbseCliRegModule::UbseCliErrorPromptReply("ERROR: Unsupported opcode.");
             }
         } else {
-            return UbseCliRegModule::UbseCliStringPromptReply(GetErrorMessage(this->callErrorCode_));
+            return UbseCliRegModule::UbseCliErrorPromptReply(GetErrorMessage(this->callErrorCode_),
+                                                             static_cast<int>(this->callErrorCode_));
         }
     }
 
@@ -103,7 +104,7 @@ public:
             serial << slotId;
         }
         if (!serial.Check()) {
-            return UbseCliRegModule::UbseCliStringPromptReply(data::error::REQUEST_INFO_SER_FAILED);
+            return UbseCliRegModule::UbseCliErrorPromptReply(data::error::REQUEST_INFO_SER_FAILED);
         }
         // 接口调用
         ubse_api_buffer_t reqBuffer{serial.GetBuffer(), static_cast<uint32_t>(serial.GetLength())};
@@ -115,13 +116,13 @@ public:
             // 超时处理
             return query.UbseCliGetShmMemByName(name, UbseCliShmOperation::CREATE);
         } else if (ret != UBSE_OK) {
-            return UbseCliRegModule::UbseCliStringPromptReply(GetErrorMessage(ret));
+            return UbseCliRegModule::UbseCliErrorPromptReply(GetErrorMessage(ret), static_cast<int>(ret));
         }
         // 解序列化
         UbseMemShmInfo shmDesc;
         UbseDeSerialization deSerialization(resBuffer.buffer, resBuffer.length);
         if (!shmDesc.Deserialize(deSerialization)) {
-            return UbseCliRegModule::UbseCliStringPromptReply(data::error::RES_INFO_DESER_FAILED);
+            return UbseCliRegModule::UbseCliErrorPromptReply(data::error::RES_INFO_DESER_FAILED);
         }
         // 成功回显
         return UbseCliRegModule::UbseCliStringPromptReply(shmDesc.GetStringResult());
@@ -149,12 +150,12 @@ std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemCreate::UbseCliCreateNum
                                                                                      const std::string& linkInfo)
 {
     if (this->pImpl_ == nullptr) {
-        return UbseCliRegModule::UbseCliStringPromptReply(systemd::error::ALLOCATION_ERROR);
+        return UbseCliRegModule::UbseCliErrorPromptReply(systemd::error::ALLOCATION_ERROR);
     }
     UbseSerialization ubse_req_serial;
     ubse_req_serial << name << size << linkInfo;
     if (!ubse_req_serial.Check()) {
-        return UbseCliRegModule::UbseCliStringPromptReply(data::error::REQUEST_INFO_SER_FAILED);
+        return UbseCliRegModule::UbseCliErrorPromptReply(data::error::REQUEST_INFO_SER_FAILED);
     }
     return this->pImpl_
         ->UbseCliCreateMemImpl<static_cast<uint16_t>(UBSE_MEM), static_cast<uint16_t>(UBSE_MEM_CLI_NUMA_CREATE)>(
@@ -164,12 +165,12 @@ std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemCreate::UbseCliCreateNum
 std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemCreate::UbseCliCreateFdMem(const std::string& name, size_t size)
 {
     if (this->pImpl_ == nullptr) {
-        return UbseCliRegModule::UbseCliStringPromptReply(systemd::error::ALLOCATION_ERROR);
+        return UbseCliRegModule::UbseCliErrorPromptReply(systemd::error::ALLOCATION_ERROR);
     }
     UbseSerialization ubse_req_serial;
     ubse_req_serial << name << size;
     if (!ubse_req_serial.Check()) {
-        return UbseCliRegModule::UbseCliStringPromptReply(data::error::REQUEST_INFO_SER_FAILED);
+        return UbseCliRegModule::UbseCliErrorPromptReply(data::error::REQUEST_INFO_SER_FAILED);
     }
     return this->pImpl_
         ->UbseCliCreateMemImpl<static_cast<uint16_t>(UBSE_MEM), static_cast<uint16_t>(UBSE_MEM_CLI_FD_CREATE)>(
@@ -179,7 +180,7 @@ std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemCreate::UbseCliCreateSha
     const std::string& name, size_t size, const std::vector<uint32_t>& region)
 {
     if (this->pImpl_ == nullptr) {
-        return UbseCliRegModule::UbseCliStringPromptReply(systemd::error::ALLOCATION_ERROR);
+        return UbseCliRegModule::UbseCliErrorPromptReply(systemd::error::ALLOCATION_ERROR);
     }
     return this->pImpl_->UbseCliCreateShareMemImpl(name, size, region);
 }

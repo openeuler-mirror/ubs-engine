@@ -1460,6 +1460,10 @@ uint32_t UbseMemControllerDispatcher::UbseMemFdPermissionDispatch(const UbseIpcM
     }
     UBSE_LOG_INFO << "Success to Send to master";
     auto response = UbseBaseMessage::DeConvert<UbseMemFdPermissionRespMessage>(respMessagePtr);
+    if (response == nullptr) {
+        UBSE_LOG_ERROR << "Invalid fd permission RPC response type, requestId=" << context.requestId;
+        return UBSE_ERROR_NULLPTR;
+    }
     auto fdPermissionResp = response->fdPermissionResp;
     auto apiServer = ubse::context::UbseContext::GetInstance().GetModule<UbseApiServerModule>();
     if (apiServer == nullptr) {
@@ -2001,7 +2005,12 @@ UbseResult UbseMemControllerDispatcher::UbseMemNumaDelete(const UbseIpcMessage& 
     }
     // buffer 转结构
     UbseMemReturnReq req{};
-    UbseMemNumaDeleteUnpack(buffer, req);
+    ret = UbseMemNumaDeleteUnpack(buffer, req);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "UbseMemNumaDeleteUnpack failed, " << FormatRetCode(ret)
+                       << ", requestId=" << context.requestId;
+        return ret;
+    }
     req.requestNodeId = localNodeId;
     req.importNodeId = localNodeId;
     SetBaseReqInfo(req, context);

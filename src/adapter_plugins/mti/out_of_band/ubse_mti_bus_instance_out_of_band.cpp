@@ -50,7 +50,7 @@ void ParseLsubBusInstanceOutput(std::vector<UbseMtiBusInst>& busInstanceList, co
             continue;
         }
         std::istringstream lineStream(line);
-        UbseMtiBusInst info;
+        UbseMtiBusInst info{};
         std::string eidStr;
         std::string guidStr;
         std::string typeStr;
@@ -127,7 +127,7 @@ UbseResult GetBusInstanceSubDevices(const std::string& eidStr, std::vector<UbseM
             UBSE_LOG_ERROR << "Invalid guid format, dev :" << dev << ", guid :" << nativeGuid;
             return UBSE_ERROR;
         }
-        UbseMtiEid eid;
+        UbseMtiEid eid{};
         if (!EidStrToArray(dev, eid)) {
             UBSE_LOG_ERROR << "Invalid eid format, dev :" << dev;
             return UBSE_ERROR;

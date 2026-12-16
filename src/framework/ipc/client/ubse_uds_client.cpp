@@ -1085,7 +1085,8 @@ uint32_t UbseUDSClient::SendWithWait(UbseRequestMessage request, UbseResponseMes
     if (request.header.bodyLen > UBSE_MESSAGE_SIZE) {
         return UBSE_ERROR_INVAL;
     }
-    uint64_t reqId = RandomId();
+    // 保留客户端入口层写入的“已审计”标记位, daemon分发层据此避免重复记录审计
+    uint64_t reqId = RandomId() | (request.header.clientRequestId & UBSE_IPC_CLIENT_AUDITED_FLAG);
     UbseSyncReq::GetInstance().RegisterRequest(reqId);
     request.header.clientRequestId = reqId;
     if (!IsConnected()) {

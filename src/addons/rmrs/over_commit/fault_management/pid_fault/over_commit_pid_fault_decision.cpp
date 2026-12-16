@@ -91,6 +91,7 @@ std::vector<MigrationTask> PidFaultDecision::GreedySelectTasks(std::vector<Migra
 
 // 计算numa的可导出内存口径（与调度器UpdateNumaMemInfo保持一致，考虑预留内存）:
 // memTotal按allocator类型×pmdMapping比例折算（pmdMapping%的大页/系统内存才预留为可导出）；
+// buddy基页场景先扣除NUMA上所有规格大页池(hugepage_pool_bytes，钳0)再乘ratio，与HandleDefault一致；
 // memFree从mempool可用量(cleared+uncleared)起算叠加空闲大页×ratio，上限memTotal；memUsed=memTotal-memFree
 static void CalcNumaMemSize(const UbseNumaInfo& numaInfo, UbseAllocator allocator, uint32_t pmdMapping,
                             bool isPageSize64K, uint64_t& memTotal, uint64_t& memUsed)
@@ -114,10 +115,14 @@ static void CalcNumaMemSize(const UbseNumaInfo& numaInfo, UbseAllocator allocato
                 memFree += static_cast<uint64_t>(numaInfo.free_hugepages_2M * HUGEPAGE_2M_MB * BYTES_PER_MB * ratio);
             }
             break;
-        default:
-            memTotal = static_cast<uint64_t>(numaInfo.size * BYTES_PER_KB * ratio);
+        default: {
+            // 大页池页已从MemFree中剥离但仍计入MemTotal，基页池基数需扣除后再乘ratio（镜像调度器HandleDefault）
+            uint64_t totalBytes = numaInfo.size * BYTES_PER_KB;
+            totalBytes = totalBytes > numaInfo.hugepage_pool_bytes ? totalBytes - numaInfo.hugepage_pool_bytes : 0;
+            memTotal = static_cast<uint64_t>(totalBytes * ratio);
             memFree += static_cast<uint64_t>(numaInfo.freeSize * BYTES_PER_KB * ratio);
             break;
+        }
     }
     if (memFree > memTotal) {
         memFree = memTotal;

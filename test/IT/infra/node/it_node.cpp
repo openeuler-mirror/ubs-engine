@@ -24,6 +24,7 @@
 
 #include "ubse_error.h"
 #include "it_console_log.h"
+#include "it_shm_scope.h"
 
 namespace ubse::it::infra {
 
@@ -534,8 +535,8 @@ void ItNode::InitObmmShm()
     if (obmmCtrl_ != nullptr) {
         return;
     }
-    // shm name 与 obmm_stub.cpp 约定: /obmm_stub_<nodeId>
-    obmmShmName_ = "/obmm_stub_" + spec_.nodeId;
+    // shm name 与 obmm_stub.cpp 约定: /obmm_stub_<scope><nodeId>
+    obmmShmName_ = "/obmm_stub_" + ShmScopePrefix() + spec_.nodeId;
     obmmShmFd_ = shm_open(obmmShmName_.c_str(), O_CREAT | O_RDWR, 0600);
     if (obmmShmFd_ < 0) {
         IT_LOG_WARN << "Failed to create OBMM shm '" << obmmShmName_ << "': " << strerror(errno);
@@ -642,8 +643,8 @@ void ItNode::InitComShm()
     if (comCtrl_ != nullptr) {
         return;
     }
-    // shm name 与 ubse_com_engine_it_mock.cpp 约定: /com_stub_<nodeId>
-    comShmName_ = "/com_stub_" + spec_.nodeId;
+    // shm name 与 ubse_com_engine_it_mock.cpp 约定: /com_stub_<scope><nodeId>
+    comShmName_ = "/com_stub_" + ShmScopePrefix() + spec_.nodeId;
     comShmFd_ = shm_open(comShmName_.c_str(), O_CREAT | O_RDWR, 0600);
     if (comShmFd_ < 0) {
         IT_LOG_WARN << "Failed to create Com shm '" << comShmName_ << "': " << strerror(errno);

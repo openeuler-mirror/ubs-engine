@@ -516,7 +516,7 @@ int main(void)
         .pids = {123},
         .pids_size = 1
     };
-    pid_mem_info *pidInfos = null;
+    pid_mem_info *pidInfos = NULL;
     uint32_t InfoSize;
     ret = ubs_container_info_query(&param, &pidInfos, &InfoSize);
     if (ret != 0) {
@@ -661,7 +661,7 @@ int main(void)
             .containerId = {"123", "456"},
             .containerIdSize = 2
     };
-    container_pid_info *param = NULL;
+    container_pid_info *param = null;
     uint32_t InfoSize;
     ret = ubs_container_get_container_pids(&containerIdList, &param, &InfoSize);
     if (ret != 0) {

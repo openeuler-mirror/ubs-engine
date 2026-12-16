@@ -88,6 +88,10 @@ uint32_t UbseQueryResult(const std::string& name, UbseMemResult& result, UbseMem
     }
 
     auto ubseMemOptResultSimpoPtr = UbseBaseMessage::DeConvert<UbseMemOptResultSimpo>(ubseResponsePtr);
+    if (ubseMemOptResultSimpoPtr == nullptr) {
+        UBSE_LOG_ERROR << "DeConvert UbseMemOptResultSimpo failed, " << FormatRetCode(UBSE_ERROR_NULLPTR);
+        return UBSE_ERROR_NULLPTR;
+    }
     result = std::get<0>(ubseMemOptResultSimpoPtr->GetUbseMesgInfo());
     return UBSE_OK;
 }

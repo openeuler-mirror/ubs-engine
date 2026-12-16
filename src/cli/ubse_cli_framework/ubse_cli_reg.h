@@ -149,13 +149,20 @@ public:
 
     virtual ~UbseCliRegModule() = default;
 
+    // 成功提示：仅用于命令执行成功的回显
     static inline std::shared_ptr<UbseCliResultEcho> UbseCliStringPromptReply(const std::string& str)
     {
-        return std::make_shared<UbseCliStringEcho>(str);
+        return std::make_shared<UbseCliStringEcho>(str, true, 0);
     }
-    static inline std::shared_ptr<UbseCliResultEcho> UbseCliVariableCelReply(UbseCliVariableCellInfo variable_cell)
+    // 失败提示：显式携带执行结果与错误码，审计不依赖提示文本内容
+    static inline std::shared_ptr<UbseCliResultEcho> UbseCliErrorPromptReply(const std::string& str, int err_code = 0)
     {
-        return std::make_shared<UbseCliVariableCellEcho>(variable_cell);
+        return std::make_shared<UbseCliStringEcho>(str, false, err_code);
+    }
+    static inline std::shared_ptr<UbseCliResultEcho> UbseCliVariableCelReply(UbseCliVariableCellInfo variable_cell,
+                                                                             bool success = true, int err_code = 0)
+    {
+        return std::make_shared<UbseCliVariableCellEcho>(variable_cell, success, err_code);
     }
     static inline bool DisableTimeoutTimer()
     {

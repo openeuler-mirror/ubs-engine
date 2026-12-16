@@ -226,21 +226,27 @@ foreach(scene IN LISTS UBSE_IT_SCENARIOS)
 endforeach()
 
 get_property(IT_SCENE_BINARIES GLOBAL PROPERTY UBSE_IT_SCENE_BINARIES)
+get_property(IT_SCENE_METADATA GLOBAL PROPERTY UBSE_IT_SCENE_METADATA)
 
-set(IT_SCENE_BINARY_PATHS "")
-foreach(b ${IT_SCENE_BINARIES})
-    list(APPEND IT_SCENE_BINARY_PATHS ${CMAKE_BINARY_DIR}/bin/${b})
+# 构造 "<二进制路径>:<节点数>" 条目列表：节点数随参数直传给调度脚本，
+# 脚本按节点预算并发执行，无需按二进制名推断节点数。
+set(IT_SCENE_ENTRIES "")
+foreach(entry IN LISTS IT_SCENE_METADATA)
+    string(REPLACE " " ";" it_parts "${entry}")
+    list(GET it_parts 0 it_bin)
+    list(GET it_parts 1 it_nodes)
+    list(APPEND IT_SCENE_ENTRIES "${CMAKE_BINARY_DIR}/bin/${it_bin}:${it_nodes}")
 endforeach()
 
 if(SKIP_RUN_TESTS)
     set(IT_RUN_ALL_COMMAND ${CMAKE_COMMAND} -E echo "Skip run IT tests, only build scene binaries")
-elseif(NOT IT_SCENE_BINARY_PATHS)
+elseif(NOT IT_SCENE_ENTRIES)
     set(IT_RUN_ALL_COMMAND ${CMAKE_COMMAND} -E echo "No IT scene binaries registered" && ${CMAKE_COMMAND} -E false)
 else()
     set(IT_RUN_ALL_COMMAND
         ${CMAKE_SOURCE_DIR}/scripts/run_all_it_tests.sh
         ${CMAKE_BINARY_DIR}/coverage/it
-        ${IT_SCENE_BINARY_PATHS}
+        ${IT_SCENE_ENTRIES}
     )
 endif()
 add_custom_target(it

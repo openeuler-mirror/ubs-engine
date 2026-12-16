@@ -156,11 +156,11 @@ ubs-engine-client-devel-\<version>-\<release>.aarch64.rpm安装后的权限如�
 
 UBS Engine的暴露面安全设计，主要分为：
 
-- 基于UDS的对外接口安全设计
-- 基于UB/TCP节点间通信安全设计
-- UBM对接安全设计
-- 配置文件的读取安全设计
-- lib库的加载安全设计
+- 基于UDS的对外接口安全设计。
+- 基于UB/TCP节点间通信安全设计。
+- UBM对接安全设计。
+- 配置文件的读取安全设计。
+- lib库的加载安全设计。
 
 #### 基于UDS的对外接口安全设计
 
@@ -258,7 +258,7 @@ openssl x509 -in certs_node1/server.pem -noout -text | grep -A6 "Subject Alterna
 
 - **单行法**（openssl ≥ 1.1.1）：`openssl req -new -key key.pem ... -addext "subjectAltName=otherName:1.3.6.1.4.1.2011.999.1;UTF8:${NODE_ID}"`。
 - **老版本openssl** 需注册OID：配置顶部加 `[ new_oids ]` 段 `UBSE_NodeId = 1.3.6.1.4.1.2011.999.1`，再写 `otherName.1 = UBSE_NodeId;UTF8:${NODE_ID}`。
-- 导入：`ubsectl import cert -s certs_node1/server.pem -c shared_ca/CA/cacert.pem -k certs_node1/server_key.pem -l shared_ca/CA/ca.crl`。（四个路径均须替换为绝对路径）
+- 导入：`ubsectl import cert -s certs_node1/server.pem -c shared_ca/CA/cacert.pem -k certs_node1/server_key.pem -l shared_ca/CA/ca.crl`。
 - 约束：每节点分别写入各自的nodeId，不得复制同一张证书；当otherName ≠ 本节点nodeId时，握手将被拒绝。
 
 **安全风险提示**

@@ -544,11 +544,17 @@ uint32_t ProcessMemPidBridge::Init()
         return UBSE_ERROR;
     }
 
-    process_mem::manager::ProcessMemPidInfoManager::GetInstance().Init();
+    auto mgrRet = process_mem::manager::ProcessMemPidInfoManager::GetInstance().Init();
+    if (mgrRet != UBSE_OK) {
+        UBSE_LOG_ERROR << "ProcessMemPidInfoManager Init failed, " << ubse::log::FormatRetCode(mgrRet);
+        return mgrRet;
+    }
 
     auto decisionRet = process_mem::decision::ProcessMemPidDecision::GetInstance().Init();
     if (decisionRet != UBSE_OK) {
         UBSE_LOG_ERROR << "ProcessMemPidDecision Init failed, " << ubse::log::FormatRetCode(decisionRet);
+        // 回滚已启动的 collect 执行器/定时器, 避免 Init 失败路径泄漏
+        process_mem::manager::ProcessMemPidInfoManager::GetInstance().UnInit();
         return decisionRet;
     }
 
@@ -557,11 +563,12 @@ uint32_t ProcessMemPidBridge::Init()
 
 uint32_t ProcessMemPidBridge::UnInit()
 {
+    // 先停 decision(join OOM 线程/停执行器), 线程内仍可能调用 libmempooling 符号, 之后再卸载库
+    process_mem::decision::ProcessMemPidDecision::GetInstance().UnInit();
+    process_mem::manager::ProcessMemPidInfoManager::GetInstance().UnInit();
     if (memPoolingHandle != nullptr) {
         dlclose(memPoolingHandle);
     }
-    process_mem::decision::ProcessMemPidDecision::GetInstance().UnInit();
-    process_mem::manager::ProcessMemPidInfoManager::GetInstance().UnInit();
     return UBSE_OK;
 }
 

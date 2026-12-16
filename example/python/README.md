@@ -137,7 +137,7 @@ NUMA 内存查询的实现可以分为以下四个主要步骤：
 * **网卡**：可选依赖（可选使用TCP辅助UB建链，默认采用UB自举建链）
 * **用户权限**：安装与管理需 `root` 权限
 
-> 更多要求详见[部署说明](../../docs/build_install/部署说明.md)。
+> 更多要求详见[部署说明](../../docs/ubse/build_install/部署说明.md)。
 
 RPM 包安装（所有集群节点均需安装 `ubs-engine` 主包。）
 
@@ -154,9 +154,9 @@ sudo dnf install -y python3-ubs-engine
 
 启动 ubs engine 服务，各个节点均需启动。
 
-ubs engine 默认开启安全通信，需确保成功导入证书，否则集群状态可能异常，证书导入参考：[ubse_cli_user_guide](../../docs/zh/ubse_cli_user_guide.md#证书管理)，或修改配置文件 `/etc/ubse/ubse.conf`，将 `cert.use` 设置为 `false`，关闭安全通信。
+ubs engine 默认开启安全通信，需确保成功导入证书，否则集群状态可能异常，证书导入参考：[ubse_cli_user_guide](../../docs/zh/ubse/ubse_cli_user_guide.md#证书管理)，或修改配置文件 `/etc/ubse/ubse.conf`，将 `cert.use` 设置为 `false`，关闭安全通信。
 
-> **证书 otherName 传 nodeId**：导入的 server.pem 中 SAN 的 otherName（OID `1.3.6.1.4.1.2011.999.1`，UTF8String）值必须等于本节点 nodeId，否则 TLS 握手被拒。第三方/自建 CA 完整生成示例见 [ubse_security_description.md：证书 otherName OID 传 nodeId 示例](../../docs/zh/ubse_security_description.md#证书-othername-oid-传-nodeid-示例)。
+> **证书 otherName 传 nodeId**：导入的 server.pem 中 SAN 的 otherName（OID `1.3.6.1.4.1.2011.999.1`，UTF8String）值必须等于本节点 nodeId，否则 TLS 握手被拒。第三方/自建 CA 完整生成示例见 [ubse_security_description.md：证书 otherName OID 传 nodeId 示例](../../docs/zh/ubse/ubse_security_description.md#证书-othername-oid-传-nodeid-示例)。
 
 ```shell
 sudo systemctl start ubse
@@ -192,7 +192,7 @@ sudo ubsectl display cluster
 
 #### 4.2.1 配置客户端程序
 
-关于UBSE鉴权机制，详见[UBSE角色访问控制设计](../../docs/design/UBSE角色访问控制设计.md)。
+关于UBSE鉴权机制，详见[UBSE角色访问控制设计](../../docs/ubse/design/UBSE角色访问控制设计.md)。
 下发配置的用户需有 root 权限，假设使用UBS ENGINE API 接口的用户为 test_user。
 
 1. 将 test_user 加入 ubse 用户组中。

@@ -42,7 +42,7 @@ declare -A MODULE_INCLUDE=(
 )
 
 COMMON_EXCLUDE=".h src/main/ test/ cmake-build-debug/"
-ADDON_EXCLUDE="src/addons/rmrs src/addons/ucache src/addons/virt_agent"
+ADDON_EXCLUDE="src/addons"
 
 declare -A MODULE_EXCLUDE=(
     ["ut"]="${COMMON_EXCLUDE}"

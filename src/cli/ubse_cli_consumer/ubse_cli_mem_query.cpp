@@ -63,12 +63,13 @@ public:
     std::shared_ptr<framework::UbseCliResultEcho> HandleQueryError(const std::string& name)
     {
         if (errorCode_ == UBSE_ERR_NOT_EXIST) {
-            return UbseCliRegModule::UbseCliStringPromptReply(memory::error::MEM_QUERY_NOT_EXIST_IN_CREATING);
+            return UbseCliRegModule::UbseCliErrorPromptReply(memory::error::MEM_QUERY_NOT_EXIST_IN_CREATING,
+                                                             static_cast<int>(errorCode_));
         } else if (errorCode_ == UBSE_ERR_NOT_SUPPORTED) {
-            return UbseCliRegModule::UbseCliStringPromptReply(GetErrorMessage(errorCode_));
+            return UbseCliRegModule::UbseCliErrorPromptReply(GetErrorMessage(errorCode_), static_cast<int>(errorCode_));
         } else {
-            return UbseCliRegModule::UbseCliStringPromptReply(errorMsg_ +
-                                                              " The failure occurred during the query process.");
+            return UbseCliRegModule::UbseCliErrorPromptReply(
+                errorMsg_ + " The failure occurred during the query process.", static_cast<int>(errorCode_));
         }
     }
 
@@ -86,7 +87,7 @@ public:
                     return UbseCliRegModule::UbseCliStringPromptReply(info.GetStringResult());
                 case UbseMemStage::UBSE_ERR_WAIT_UNEXPORT:
                 case UbseMemStage::UBSE_NOT_EXIST:
-                    return UbseCliRegModule::UbseCliStringPromptReply(memory::error::MEM_QUERY_NOT_EXIST_IN_CREATING);
+                    return UbseCliRegModule::UbseCliErrorPromptReply(memory::error::MEM_QUERY_NOT_EXIST_IN_CREATING);
                 case UbseMemStage::UBSE_ERR_ONLY_IMPORT:
                     return UbseCliRegModule::UbseCliStringPromptReply(info.GetStringResult() +
                                                                       "\nbut export node is fault");
@@ -95,7 +96,7 @@ public:
                     sleep(RETRY_WAIT_TIME);
                     continue;
                 default:
-                    return UbseCliRegModule::UbseCliStringPromptReply(memory::error::MEM_STATE_UNKNOWN_IN_CREATING);
+                    return UbseCliRegModule::UbseCliErrorPromptReply(memory::error::MEM_STATE_UNKNOWN_IN_CREATING);
             }
         }
     }
@@ -182,7 +183,7 @@ public:
         if (IsRemoveOperation(op)) {
             return UbseCliRegModule::UbseCliStringPromptReply(GetSuccessMessage(op));
         }
-        return UbseCliRegModule::UbseCliStringPromptReply("Memory not exist");
+        return UbseCliRegModule::UbseCliErrorPromptReply("Memory not exist");
     }
 
     // 获取操作对应的成功消息
@@ -210,12 +211,14 @@ public:
             if (!ShmMemoryGet(name, shmDesc)) {
                 // 处理获取失败
                 if (errorCode_ == UBSE_ERR_NOT_EXIST) {
-                    return UbseCliRegModule::UbseCliStringPromptReply(memory::error::MEM_QUERY_NOT_EXIST_IN_CREATING);
+                    return UbseCliRegModule::UbseCliErrorPromptReply(memory::error::MEM_QUERY_NOT_EXIST_IN_CREATING,
+                                                                     static_cast<int>(errorCode_));
                 } else if (errorCode_ == UBSE_ERR_NOT_SUPPORTED) {
-                    return UbseCliRegModule::UbseCliStringPromptReply(GetErrorMessage(errorCode_));
+                    return UbseCliRegModule::UbseCliErrorPromptReply(GetErrorMessage(errorCode_),
+                                                                     static_cast<int>(errorCode_));
                 } else {
-                    return UbseCliRegModule::UbseCliStringPromptReply(
-                        errorMsg_ + " The failure occurred during the query process.");
+                    return UbseCliRegModule::UbseCliErrorPromptReply(
+                        errorMsg_ + " The failure occurred during the query process.", static_cast<int>(errorCode_));
                 }
             }
             // 获取当前状态并处理
@@ -233,7 +236,7 @@ public:
                 case UbseMemStage::UBSE_NOT_EXIST:
                     return HandleMemoryRemoved(operation);
                 default:
-                    return UbseCliRegModule::UbseCliStringPromptReply(memory::error::MEM_STATE_UNKNOWN_IN_CREATING);
+                    return UbseCliRegModule::UbseCliErrorPromptReply(memory::error::MEM_STATE_UNKNOWN_IN_CREATING);
             }
         }
     }
@@ -256,7 +259,7 @@ std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemQuery::UbseCliGetNumaMem
                                                                                        WaitType waitType)
 {
     if (this->pImpl_ == nullptr) {
-        return UbseCliRegModule::UbseCliStringPromptReply(systemd::error::ALLOCATION_ERROR);
+        return UbseCliRegModule::UbseCliErrorPromptReply(systemd::error::ALLOCATION_ERROR);
     }
     return this->pImpl_->UbseCliQueryMemByNameImpl<UbseNumaInfo, static_cast<uint16_t>(UBSE_MEM),
                                                    static_cast<uint16_t>(UBSE_MEM_CLI_NUMA_INFO_GET_BY_NAME)>(name,
@@ -266,7 +269,7 @@ std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemQuery::UbseCliGetFdMemBy
                                                                                      WaitType waitType)
 {
     if (this->pImpl_ == nullptr) {
-        return UbseCliRegModule::UbseCliStringPromptReply(systemd::error::ALLOCATION_ERROR);
+        return UbseCliRegModule::UbseCliErrorPromptReply(systemd::error::ALLOCATION_ERROR);
     }
     return this->pImpl_->UbseCliQueryMemByNameImpl<UbseFdInfo, static_cast<uint16_t>(UBSE_MEM),
                                                    static_cast<uint16_t>(UBSE_MEM_CLI_FD_INFO_GET_BY_NAME)>(name,
@@ -277,7 +280,7 @@ std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemQuery::UbseCliGetShmMemB
                                                                                       UbseCliShmOperation operation)
 {
     if (this->pImpl_ == nullptr) {
-        return UbseCliRegModule::UbseCliStringPromptReply(systemd::error::ALLOCATION_ERROR);
+        return UbseCliRegModule::UbseCliErrorPromptReply(systemd::error::ALLOCATION_ERROR);
     }
     return this->pImpl_->UbseCliQueryShmMemByNameImpl(name, operation);
 }
@@ -517,16 +520,16 @@ std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemDisplayBorrowDetail::Ubs
     const Filter& filter)
 {
     if (this->pImpl_ == nullptr) {
-        return UbseCliRegModule::UbseCliStringPromptReply(systemd::error::ALLOCATION_ERROR);
+        return UbseCliRegModule::UbseCliErrorPromptReply(systemd::error::ALLOCATION_ERROR);
     }
     std::unordered_map<std::string, std::string> node_id_with_hostname{};
     if (!this->pImpl_->UbseCliGetIdsWithHostName(node_id_with_hostname)) {
-        return UbseCliRegModule::UbseCliStringPromptReply(this->pImpl_->GetErrorMsg());
+        return UbseCliRegModule::UbseCliErrorPromptReply(this->pImpl_->GetErrorMsg());
     }
     std::vector<ubse::mem::controller::message::FlatDebtInformation> borrow_account{};
     std::vector<ubse::mem::controller::message::FlatDebtInformation> lend_account{};
     if (!this->pImpl_->UbseCliGetAllDebtInfo(node_id_with_hostname, borrow_account, lend_account, filter)) {
-        return UbseCliRegModule::UbseCliStringPromptReply(this->pImpl_->GetErrorMsg());
+        return UbseCliRegModule::UbseCliErrorPromptReply(this->pImpl_->GetErrorMsg());
     }
     std::unordered_map<std::string, UbseBorrowDetailInfo> ubse_borrow_details{};
     std::unordered_map<std::string, UbseShmAttachRecord> shm_export_account{};
@@ -539,6 +542,7 @@ std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemDisplayBorrowDetail::Ubs
         ubse_borrow_details.insert({key + " single_export_shm", value.ubseOneBorrowDetailInfo});
     }
     if (ubse_borrow_details.empty()) {
+        // 查询成功但结果为空，审计按成功语义记录
         return UbseCliRegModule::UbseCliStringPromptReply(memory::info::MEM_BORROW_DETAIL_EMPTY);
     }
     return UbseCliRegModule::UbseCliVariableCelReply(

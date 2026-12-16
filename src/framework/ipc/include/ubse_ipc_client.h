@@ -38,6 +38,26 @@ typedef struct {
 void ubse_socket_path_set(const char* socket_path);
 
 /**
+ * @brief 开关SDK调用级审计上报
+ *
+ * CLI等入口层自身记录命令级审计时，需关闭SDK逐次调用上报，避免一次命令产生多条审计日志。
+ *
+ * @param suppress 非0：关闭调用级审计上报；0：开启（默认）
+ */
+void ubse_audit_suppress_set(int suppress);
+
+/**
+ * @brief 上报一条入口层审计（CLI命令级审计使用）
+ *
+ * @param interface_name 审计接口名，如"ubsectl"
+ * @param success 非0：成功；0：失败
+ * @param err_code 失败时的错误码，成功传0
+ * @param content 审计内容
+ * @return uint32_t UBSE_OK：上报成功；否则为建连/发送失败码，调用方需自行决定是否提示（审计为旁路，不应改变业务结果）
+ */
+uint32_t ubse_audit_report(const char* interface_name, int success, int err_code, const char* content);
+
+/**
  * @brief Initializes the SDK client runtime state machine.
  *
  * Transitions the runtime state from FINALIZED to READY (fork child re-init
@@ -60,7 +80,8 @@ uint32_t ubse_sdk_runtime_initialize(void);
  * concurrency-support guarantee). Calls originating from inside an SDK
  * callback are rejected (detected via thread-local flag) to prevent
  * self-deadlock. Blocks until all in-flight SDK business calls complete
- * (drain wait).
+ * (drain wait), then flushes pending async SDK call-level audit reports
+ * and stops the audit worker thread before tearing down the long link.
  */
 void ubse_sdk_runtime_finalize(void);
 

@@ -1001,15 +1001,15 @@ UbseResult MemInstanceInnerAddrBorrow::GenerateAddrRemoteNuma(int& remoteNumaId)
     return UBSE_MMI_OBMM_OP_FAILED;
 }
 
-void RollBackPreOnline(std::vector<obmm_preimport_info>& obmmPreImportInfos,
+void RollBackPreOnline(std::vector<ObmmPreImportInfoPtr>& obmmPreImportInfos,
                        std::vector<PreImportHandleRecord>& preImportHandleRecords)
 {
     for (size_t i = 0; i < obmmPreImportInfos.size(); ++i) {
-        auto tempObmmPreImportInfo = obmmPreImportInfos[i];
-        auto ret = RmObmmExecutor::GetInstance().ObmmUnPreImport(&tempObmmPreImportInfo, 0u);
+        const auto& tempObmmPreImportInfo = obmmPreImportInfos[i];
+        auto ret = RmObmmExecutor::GetInstance().ObmmUnPreImport(tempObmmPreImportInfo.get(), 0u);
         if (UBSE_RESULT_FAIL(ret)) {
-            UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmUnPreImport failed, scna= " << tempObmmPreImportInfo.scna
-                           << ", dcna= " << tempObmmPreImportInfo.dcna;
+            UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmUnPreImport failed, scna=" << tempObmmPreImportInfo->scna
+                           << ", dcna=" << tempObmmPreImportInfo->dcna << ", ret=" << ret;
             continue;
         }
         if (i < preImportHandleRecords.size()) {
@@ -1039,7 +1039,7 @@ UbseResult SetPreImportDecoderParam(const SocketCnaInfo& cnaTopoInfo, uint64_t p
 UbseResult MemPreImport(BasicPreImportInfo& basicPreImportInfo,
                         const mem::decoder::utils::PreImportDecoderParam& preImportDecoderParam,
                         const adapter_plugins::mti::mami::UbseMamiMemImportResult importValue,
-                        std::vector<obmm_preimport_info>& obmmPreImportInfos,
+                        std::vector<ObmmPreImportInfoPtr>& obmmPreImportInfos,
                         std::vector<PreImportHandleRecord>& preImportHandleRecords)
 {
     auto ret = UBSE_OK;
@@ -1048,30 +1048,28 @@ UbseResult MemPreImport(BasicPreImportInfo& basicPreImportInfo,
                                              preImportDecoderParam.marId, 0};
     std::vector<uint64_t> preImportHandles{};
     basicPreImportInfo.pa = importValue.hpa;
-    auto preImportInfo = ConstructPreImportInfo(basicPreImportInfo);
+    ObmmPreImportInfoPtr preImportInfo(ConstructPreImportInfo(basicPreImportInfo), std::free);
     if (!preImportInfo) {
         UBSE_LOG_ERROR << MMI_LOG_INFO << "PreImportInfo is nullptr.";
         mem::decoder::utils::UbseMemPrehandleManager::GetInstance().RollbackPreImportHandle(loc, importValue.handle);
         RollBackPreOnline(obmmPreImportInfos, preImportHandleRecords);
         return UBSE_ERROR_INVAL;
     }
-    ret = RmObmmExecutor::GetInstance().ObmmPreImport(preImportInfo, 0u);
+    ret = RmObmmExecutor::GetInstance().ObmmPreImport(preImportInfo.get(), 0u);
     if (UBSE_RESULT_FAIL(ret)) {
-        UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmPreImport failed.";
-        RmCommonUtils::GetInstance().SafeFree(preImportInfo);
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmPreImport failed, ret=" << ret;
         mem::decoder::utils::UbseMemPrehandleManager::GetInstance().RollbackPreImportHandle(loc, importValue.handle);
         RollBackPreOnline(obmmPreImportInfos, preImportHandleRecords);
         return ret;
     }
-    obmmPreImportInfos.push_back(*preImportInfo);
+    obmmPreImportInfos.push_back(std::move(preImportInfo));
     preImportHandleRecords.push_back({loc, importValue.handle});
-    RmCommonUtils::GetInstance().SafeFree(preImportInfo);
 
     return ret;
 }
 
 UbseResult GetDcna(const UbsePortInfo portInfo, const SocketCnaInfo cnaTopoInfo,
-                   std::vector<obmm_preimport_info>& obmmPreImportInfos,
+                   std::vector<ObmmPreImportInfoPtr>& obmmPreImportInfos,
                    std::vector<PreImportHandleRecord>& preImportHandleRecords, uint64_t preImportSize)
 {
     uint32_t portId;
@@ -1117,6 +1115,8 @@ UbseResult GetDcna(const UbsePortInfo portInfo, const SocketCnaInfo cnaTopoInfo,
     ret = MemPreImport(basicPreImportInfo, preImportDecoderParam, importValue, obmmPreImportInfos,
                        preImportHandleRecords);
     if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Memory pre-import failed, scna=" << basicPreImportInfo.scna
+                       << ", dcna=" << basicPreImportInfo.dcna << ", ret=" << ret;
         return ret;
     }
     return UBSE_OK;
@@ -1124,7 +1124,7 @@ UbseResult GetDcna(const UbsePortInfo portInfo, const SocketCnaInfo cnaTopoInfo,
 
 UbseResult PreOnlineHandler(const std::vector<SocketCnaInfo>& cnaTopoInfos, uint64_t preImportSize)
 {
-    std::vector<obmm_preimport_info> obmmPreImportInfos{};
+    std::vector<ObmmPreImportInfoPtr> obmmPreImportInfos{};
     std::vector<PreImportHandleRecord> preImportHandleRecords{};
     auto nodeInfos = UbseNodeController::GetInstance().GetAllNodes();
     for (auto& cnaTopoInfo : cnaTopoInfos) {

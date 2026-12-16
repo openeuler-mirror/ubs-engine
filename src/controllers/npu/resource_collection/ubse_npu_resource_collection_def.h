@@ -60,9 +60,9 @@ struct CollectDeviceLoc {
     uint8_t dieId;
     uint16_t pfeId;
     uint16_t vfeId;
-    UbseMtiEid eid;
-    CollectionGuid guid;
-    CollectionUpi upi;
+    UbseMtiEid eid{};
+    CollectionGuid guid{};
+    CollectionUpi upi{};
     CollectDeviceLoc();
     CollectDeviceLoc(const UbseMtiEid&, const CollectionGuid&, const CollectionUpi&);
 };

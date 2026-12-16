@@ -14,6 +14,9 @@
 
 #include <securec.h>
 #include <mockcpp/mockcpp.hpp>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 #include "ubse_error.h"
 #include "ubse_ipc_client.h"
@@ -29,12 +32,15 @@ using namespace ubse::ipc;
 TestUbseIpcClient::TestUbseIpcClient() = default;
 void TestUbseIpcClient::SetUp()
 {
+    // SDK审计已改为异步旁路: 用例默认关闭SDK调用级审计, 避免后台审计线程与mockcpp桩替换/用例清理并发
+    ubse_audit_suppress_set(1);
     Test::SetUp();
 }
 
 void TestUbseIpcClient::TearDown()
 {
     GlobalMockObject::verify();
+    ubse_audit_suppress_set(0); // 恢复默认, 避免影响同二进制内其他用例
     Test::TearDown();
 }
 
@@ -64,6 +70,34 @@ TEST_F(TestUbseIpcClient, UbseInvokeCall_SendFailed)
     ubse_api_buffer_t request_data = {nullptr, 0};
     ubse_api_buffer_t response_data = {nullptr, 0};
     EXPECT_EQ(ubse_invoke_call(0, 0, &request_data, &response_data), UBSE_ERR_IPC_CONNECTION_FAILED);
+}
+
+namespace {
+std::mutex g_sdkIpcThreadMtx;
+std::vector<std::thread::id> g_sdkIpcThreads;
+
+// 记录每次短连接断开所在线程: 业务调用与审计上报各有一次连接->发送->断开
+// 不用invoke桩替代Send: mockcpp对const引用的类类型参数会报Parameter mismatch
+void RecordIpcThread()
+{
+    std::lock_guard<std::mutex> lock(g_sdkIpcThreadMtx);
+    g_sdkIpcThreads.push_back(std::this_thread::get_id());
+}
+} // namespace
+
+// 审计上报结果需回传调用方(CLI据此向stderr提示): 建连失败不得被吞成成功
+TEST_F(TestUbseIpcClient, UbseAuditReport_ReturnsErrorWhenConnectFailed)
+{
+    MOCKER_CPP(&UbseUDSClient::ConnectToServer).stubs().will(returnValue(UBSE_ERR_IPC_CONNECTION_FAILED));
+    EXPECT_EQ(ubse_audit_report("ut_audit", 1, 0, "cmd=ut"), UBSE_ERR_IPC_CONNECTION_FAILED);
+}
+
+TEST_F(TestUbseIpcClient, UbseAuditReport_ReturnsOkWhenSendSuccess)
+{
+    UbseResponseMessage responseData{{0, 0}, nullptr};
+    MOCKER_CPP(&UbseUDSClient::ConnectToServer).stubs().will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseUDSClient::Send).stubs().with(_, outBound(responseData)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(ubse_audit_report("ut_audit", 0, 50, "cmd=ut"), UBSE_OK);
 }
 
 TEST_F(TestUbseIpcClient, UbseInvokeCall_CopyResponseBodyEmpty)
@@ -353,6 +387,29 @@ TEST_F(TestUbseIpcClient, UbseApiBufferDelete_ValidBuffer)
     ubse_api_buffer_delete(&apiBuffer);
     EXPECT_EQ(apiBuffer.buffer, nullptr);
     EXPECT_EQ(apiBuffer.length, 0);
+}
+
+// SDK审计为旁路异步: 审计报文由后台线程发送, 不占用业务调用线程; finalize返回前已完成排空发送
+TEST_F(TestUbseIpcClient, UbseInvokeCall_SdkAuditSentByBackgroundThread)
+{
+    ubse_audit_suppress_set(0); // 本用例验证的即为SDK调用级审计, 打开被夹具关闭的开关
+    {
+        std::lock_guard<std::mutex> lock(g_sdkIpcThreadMtx);
+        g_sdkIpcThreads.clear();
+    }
+    MOCKER_CPP(&UbseUDSClient::ConnectToServer).stubs().will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseUDSClient::Send).stubs().will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseUDSClient::Disconnect).stubs().will(invoke(RecordIpcThread));
+    ubse_api_buffer_t request_data = {nullptr, 0};
+    ubse_api_buffer_t response_data = {nullptr, 0};
+    EXPECT_EQ(ubse_invoke_call(0, 0, &request_data, &response_data), UBSE_OK);
+    // finalize排空并join审计后台线程, 之后可确定性地检查发送线程
+    ubse_sdk_runtime_finalize();
+    (void)ubse_sdk_runtime_initialize(); // 拉回READY, 不影响同二进制内其他用例
+    std::lock_guard<std::mutex> lock(g_sdkIpcThreadMtx);
+    ASSERT_EQ(g_sdkIpcThreads.size(), 2u);
+    EXPECT_EQ(g_sdkIpcThreads[0], std::this_thread::get_id()); // 业务调用: 调用线程
+    EXPECT_NE(g_sdkIpcThreads[1], std::this_thread::get_id()); // 审计上报: 后台线程
 }
 
 } // namespace ubse::ut::ipc

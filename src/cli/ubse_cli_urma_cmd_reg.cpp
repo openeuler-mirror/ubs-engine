@@ -145,10 +145,10 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::UbseCliProcessUrmaDevIn
         std::string devEid{};
         ubseDeSerial >> uramName >> urmaType >> devEid >> feNames >> feEids >> urmaStatus;
         if ((!ubseDeSerial.Check()) || (feNames.size() <= 1 || feEids.size() <= 1)) {
-            return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+            return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
         }
         if (urmaStatus >= urmaStatusArr.size()) {
-            return UbseCliStringPromptReply(URMA_CLI_URMA_STATUS_ERROR);
+            return UbseCliErrorPromptReply(URMA_CLI_URMA_STATUS_ERROR);
         }
         variableCellBuilder.UbseCliSetCellData(row, UBSE_CLI_NUM_1, uramName);
         variableCellBuilder.UbseCliSetCellData(row, UBSE_CLI_NUM_2, devEid);
@@ -176,7 +176,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::UbseCliProcessUrmaQosTa
         uint32_t bandwidth{};
         ubseDeSerial >> priority >> bandwidth;
         if (!ubseDeSerial.Check()) {
-            return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+            return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
         }
         variableCellBuilder.UbseCliSetCellData(row, UBSE_CLI_NUM_1, std::to_string(priority));
         variableCellBuilder.UbseCliSetCellData(row, UBSE_CLI_NUM_2, std::to_string(bandwidth));
@@ -203,24 +203,24 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::ValidateSingleQosParam(
                                                                                 uint32_t& priority, uint32_t& bandwidth)
 {
     if (!IsPositiveInteger(priToken) || !IsPositiveInteger(cirToken)) {
-        return UbseCliStringPromptReply(URMA_QOS_INVALID_PRI_BAND);
+        return UbseCliErrorPromptReply(URMA_QOS_INVALID_PRI_BAND);
     }
     try {
         unsigned long long priValue = std::stoull(priToken);
         unsigned long long cirValue = std::stoull(cirToken);
         if (priValue > UINT32_MAX || cirValue > UINT32_MAX) {
-            return UbseCliStringPromptReply(URMA_QOS_INVALID_PRI_BAND);
+            return UbseCliErrorPromptReply(URMA_QOS_INVALID_PRI_BAND);
         }
         priority = static_cast<uint32_t>(priValue);
         bandwidth = static_cast<uint32_t>(cirValue);
     } catch (const std::exception& e) {
-        return UbseCliStringPromptReply(URMA_QOS_INVALID_PRI_BAND);
+        return UbseCliErrorPromptReply(URMA_QOS_INVALID_PRI_BAND);
     }
     if (priority > UBSE_CLI_NUM_1) {
-        return UbseCliStringPromptReply(URMA_QOS_PRI_RANGE_ERROR);
+        return UbseCliErrorPromptReply(URMA_QOS_PRI_RANGE_ERROR);
     }
     if (bandwidth == 0) {
-        return UbseCliStringPromptReply(URMA_QOS_INVALID_PRI_BAND);
+        return UbseCliErrorPromptReply(URMA_QOS_INVALID_PRI_BAND);
     }
     return nullptr;
 }
@@ -234,13 +234,13 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::ParseAndValidateQosPara
     std::vector<std::string> cirList = ParseCommaSeparatedDeviceList(cirStr);
 
     if (priList.empty() || cirList.empty()) {
-        return UbseCliStringPromptReply(URMA_QOS_INVALID_PRI_BAND);
+        return UbseCliErrorPromptReply(URMA_QOS_INVALID_PRI_BAND);
     }
     if (priList.size() != cirList.size()) {
-        return UbseCliStringPromptReply(URMA_QOS_PRI_BAND_MISMATCH);
+        return UbseCliErrorPromptReply(URMA_QOS_PRI_BAND_MISMATCH);
     }
     if (priList.size() > UBSE_CLI_NUM_2) {
-        return UbseCliStringPromptReply(URMA_QOS_COUNT_EXCEED);
+        return UbseCliErrorPromptReply(URMA_QOS_COUNT_EXCEED);
     }
     for (size_t i = 0; i < priList.size(); ++i) {
         uint32_t priority;
@@ -254,7 +254,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::ParseAndValidateQosPara
     }
     std::set<uint32_t> uniquePriorities(priorities.begin(), priorities.end());
     if (uniquePriorities.size() != priorities.size()) {
-        return UbseCliStringPromptReply(URMA_QOS_PRI_DUPLICATE);
+        return UbseCliErrorPromptReply(URMA_QOS_PRI_DUPLICATE);
     }
     return nullptr;
 }
@@ -269,9 +269,9 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::MapQosErrorToMessage(ui
         {UBSE_URMACONTRL_ERROR_ETS_TEMPLATE_NOT_EXISTED, URMA_QOS_TEMPLATE_NOT_EXISTED}};
     auto it = errorMap.find(ret);
     if (it != errorMap.end()) {
-        return UbseCliStringPromptReply(it->second);
+        return UbseCliErrorPromptReply(it->second, static_cast<int>(ret));
     }
-    return UbseCliStringPromptReply(URMA_QOS_INTERNAL_ERROR + std::to_string(ret));
+    return UbseCliErrorPromptReply(URMA_QOS_INTERNAL_ERROR + std::to_string(ret), static_cast<int>(ret));
 }
 
 std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::UbseCreateUrmaQosFunc(
@@ -280,7 +280,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::UbseCreateUrmaQosFunc(
     auto priOpt = params.find(URMA_QOS_PRI_OPT);
     auto bandOpt = params.find(URMA_QOS_BAND_OPT);
     if (priOpt == params.end() || bandOpt == params.end()) {
-        return UbseCliStringPromptReply(URMA_QOS_PRI_BAND_REQUIRED);
+        return UbseCliErrorPromptReply(URMA_QOS_PRI_BAND_REQUIRED);
     }
 
     std::vector<uint32_t> priorities;
@@ -297,7 +297,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::UbseCreateUrmaQosFunc(
         ubseReqSerial << priorities[i] << bandwidths[i];
     }
     if (!ubseReqSerial.Check()) {
-        return UbseCliStringPromptReply(SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(SERIALIZATION_ERROR);
     }
 
     ubse_api_buffer_t ubseReqBuffer{ubseReqSerial.GetBuffer(), static_cast<uint32_t>(ubseReqSerial.GetLength())};
@@ -340,13 +340,13 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::UbseDisplayUrmaQosFunc(
     uint32_t urmaQosSize{};
     ubseDeSerial >> urmaQosSize;
     if (!ubseDeSerial.Check()) {
-        return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
     }
     if (urmaQosSize == 0) {
         return UbseCliStringPromptReply(URMA_QOS_QUERY_EMPTY_ERROR);
     }
     if (ret == UBSE_URMACONTRL_ERROR_ETS_TEMPLATE_NOT_APPLIED) {
-        return UbseCliStringPromptReply(URMA_QOS_PRIO_GROUP_EXIST_BUT_NOT_APPLIED);
+        return UbseCliErrorPromptReply(URMA_QOS_PRIO_GROUP_EXIST_BUT_NOT_APPLIED, static_cast<int>(ret));
     }
 
     return UbseCliProcessUrmaQosTable(ubseDeSerial, urmaQosSize);
@@ -390,11 +390,11 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::ParseAndValidateUrmaPar
         try {
             unsigned long long nodeValue = std::stoull(urmaNodeCli->second);
             if (nodeValue > UINT32_MAX) {
-                return UbseCliStringPromptReply(URMA_NODE_ID_ERROR);
+                return UbseCliErrorPromptReply(URMA_NODE_ID_ERROR);
             }
             nodeId = static_cast<uint32_t>(nodeValue);
         } catch (const std::exception& e) {
-            return UbseCliStringPromptReply(URMA_NODE_ID_ERROR);
+            return UbseCliErrorPromptReply(URMA_NODE_ID_ERROR);
         }
     }
     // 处理设备名称参数（可选）
@@ -403,12 +403,12 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::ParseAndValidateUrmaPar
     } else {
         deviceNameList = ParseCommaSeparatedDeviceList(urmaDeviceCli->second);
         if (deviceNameList.empty()) {
-            return UbseCliStringPromptReply(URMA_NAME_FORMAT_ERROR);
+            return UbseCliErrorPromptReply(URMA_NAME_FORMAT_ERROR);
         }
     }
     // 校验：显式传入 UINT32_MAX 或非法类型值视为错误
     if (nodeId == UINT32_MAX && urmaNodeCli != params.end()) {
-        return UbseCliStringPromptReply(URMA_NODE_ID_ERROR);
+        return UbseCliErrorPromptReply(URMA_NODE_ID_ERROR);
     }
     return nullptr; // 解析成功
 }
@@ -430,32 +430,32 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegUrmaModule::UbseQueryUrmaDevInfoFun
         ubseReqSerial << deviceName;
     }
     if (!ubseReqSerial.Check()) {
-        return UbseCliStringPromptReply(URMA_INTERNAL_ERROR);
+        return UbseCliErrorPromptReply(URMA_INTERNAL_ERROR);
     }
     ubse_api_buffer_t ubseReqBuffer{ubseReqSerial.GetBuffer(), static_cast<uint32_t>(ubseReqSerial.GetLength())};
     ubse_api_buffer_t ubseResBuffer{};
     uint32_t ret = ubse_invoke_call(UBSE_URMA, UBSE_URMA_CLI_DEV_GET, &ubseReqBuffer, &ubseResBuffer);
     UbseCliBufferGuard ubseCliBufferGuard(ubseResBuffer);
     if (ret == UBSE_ERR_NOT_EXIST) {
-        return UbseCliStringPromptReply(URMA_NODE_ID_ERROR);
+        return UbseCliErrorPromptReply(URMA_NODE_ID_ERROR, static_cast<int>(ret));
     }
     if (ret == UBSE_ERR_NOT_SUPPORTED) {
-        return UbseCliStringPromptReply(URMA_NODE_NOT_SUPPORT);
+        return UbseCliErrorPromptReply(URMA_NODE_NOT_SUPPORT, static_cast<int>(ret));
     }
     if (ret == UBSE_ERROR_INVAL) {
-        return UbseCliStringPromptReply(URMA_NODE_STATE_ERROR);
+        return UbseCliErrorPromptReply(URMA_NODE_STATE_ERROR, static_cast<int>(ret));
     }
     if (ret != UBSE_OK) {
-        return UbseCliStringPromptReply(URMA_INTERNAL_ERROR);
+        return UbseCliErrorPromptReply(URMA_INTERNAL_ERROR, static_cast<int>(ret));
     }
     UbseDeSerialization ubseDeSerial(ubseResBuffer.buffer, ubseResBuffer.length);
     uint32_t urmaSize{};
     ubseDeSerial >> urmaSize;
     if (!ubseDeSerial.Check()) {
-        return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
     }
     if (urmaSize == 0) {
-        return UbseCliStringPromptReply(URMA_EMPTY_ERROR);
+        return UbseCliStringPromptReply(URMA_EMPTY_ERROR); // 查询成功但结果为空，审计按成功语义记录
     }
     return UbseCliProcessUrmaDevInfoTable(ubseDeSerial, urmaSize);
 }

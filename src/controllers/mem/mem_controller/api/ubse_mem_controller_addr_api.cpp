@@ -892,7 +892,7 @@ uint32_t AddrImportExpectDestroyedMasterCallBack(UbseMemOperationResp& resp, con
     if (importObj.status.state == UBSE_MEM_IMPORT_DESTROYED) {
         EraseAddrImport(importObj);
         SchedulerImpl::GetInstance().MemoryObjChangeHandler(importObj);
-        if (auto waitResult = WaitInitLedgerSuccess(exportNodeId); waitResult != UBSE_OK) {
+        if (auto waitResult = WaitInitLedgerSuccess(exportNodeId, true); waitResult != UBSE_OK) {
             BorrowFailedAdvice({MemFault::RETURN_EXPORT_IN_MAINTENANCE, name, MemType::ADDR, 0, exportNodeId,
                                 req.requestNodeId, req.requestNodeId});
             BuildOperationRespWhenFail(resp, name, req.requestNodeId, "exportNode is not working.",

@@ -13,6 +13,7 @@
 #ifndef UBSE_MEM_AGENT_TASK_MANAGER_H
 #define UBSE_MEM_AGENT_TASK_MANAGER_H
 
+#include <atomic>
 #include <map>
 
 #include "ubse_common_def.h"
@@ -118,7 +119,7 @@ private:
     static std::map<std::string, std::map<uint32_t, UbseMemNumaBorrowImportObj>> numaImportTaskObjMap;
     static std::map<std::string, std::map<uint32_t, UbseMemShareBorrowImportObj>> shareImportTaskObjMap;
     static std::map<std::string, std::map<uint32_t, UbseMemAddrBorrowImportObj>> addrImportTaskObjMap;
-    static uint32_t taskId;
+    static std::atomic<uint32_t> taskId;
 };
 
 template <typename T>

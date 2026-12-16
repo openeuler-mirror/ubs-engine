@@ -44,7 +44,7 @@ std::shared_ptr<UbseCliResultEcho> HandleSimpleIpcResponse(ubse_api_buffer_t& re
     UbseCliBufferGuard ubseCliBufferGuard(resBuffer);
     if (invokeRet != UBSE_OK) {
         UBSE_LOG_ERROR << "IPC invoke failed, ret=" << invokeRet;
-        return UbseCliRegModule::UbseCliStringPromptReply(GetErrorMessage(invokeRet));
+        return UbseCliRegModule::UbseCliErrorPromptReply(GetErrorMessage(invokeRet), static_cast<int>(invokeRet));
     }
     UbseDeSerialization deserial{resBuffer.buffer, resBuffer.length};
     int successCode = 0;
@@ -54,10 +54,10 @@ std::shared_ptr<UbseCliResultEcho> HandleSimpleIpcResponse(ubse_api_buffer_t& re
         return UbseCliRegModule::UbseCliStringPromptReply(successMsg);
     }
     if (!deserial.Check()) {
-        return UbseCliRegModule::UbseCliStringPromptReply("ERROR: Invalid response from daemon.");
+        return UbseCliRegModule::UbseCliErrorPromptReply("ERROR: Invalid response from daemon.");
     }
     UBSE_LOG_ERROR << "Daemon error response: successCode=" << successCode << ", errMsg=" << errMsg;
-    return UbseCliRegModule::UbseCliStringPromptReply("ERROR: " + errMsg);
+    return UbseCliRegModule::UbseCliErrorPromptReply("ERROR: " + errMsg);
 }
 
 std::shared_ptr<UbseCliResultEcho> HandleStructIpcResponse(ubse_api_buffer_t& resBuffer, uint32_t invokeRet,
@@ -66,7 +66,7 @@ std::shared_ptr<UbseCliResultEcho> HandleStructIpcResponse(ubse_api_buffer_t& re
     UbseCliBufferGuard ubseCliBufferGuard(resBuffer);
     if (invokeRet != UBSE_OK) {
         UBSE_LOG_ERROR << "IPC invoke failed, ret=" << invokeRet;
-        return UbseCliRegModule::UbseCliStringPromptReply(GetErrorMessage(invokeRet));
+        return UbseCliRegModule::UbseCliErrorPromptReply(GetErrorMessage(invokeRet), static_cast<int>(invokeRet));
     }
     UbseDeSerialization deserial{resBuffer.buffer, resBuffer.length};
     int successCode = 0;
@@ -76,10 +76,10 @@ std::shared_ptr<UbseCliResultEcho> HandleStructIpcResponse(ubse_api_buffer_t& re
         return UbseCliRegModule::UbseCliStringPromptReply(formatSuccess());
     }
     if (!deserial.Check()) {
-        return UbseCliRegModule::UbseCliStringPromptReply("ERROR: Invalid response from daemon.");
+        return UbseCliRegModule::UbseCliErrorPromptReply("ERROR: Invalid response from daemon.");
     }
     UBSE_LOG_ERROR << "Daemon error response: successCode=" << successCode << ", errMsg=" << errMsg;
-    return UbseCliRegModule::UbseCliStringPromptReply("ERROR: " + errMsg);
+    return UbseCliRegModule::UbseCliErrorPromptReply("ERROR: " + errMsg);
 }
 
 static constexpr uint64_t kBytesPerKiB = 1024ULL;
@@ -150,7 +150,8 @@ public:
         UbseSerialization serializer;
         auto ret = newConfig.Serialize(serializer);
         if (ret != UBSE_OK) {
-            return UbseCliRegModule::UbseCliStringPromptReply(data::error::REQUEST_INFO_SER_FAILED);
+            return UbseCliRegModule::UbseCliErrorPromptReply(data::error::REQUEST_INFO_SER_FAILED,
+                                                             static_cast<int>(ret));
         }
         ubse_api_buffer_t reqBuffer{serializer.GetBuffer(), static_cast<uint32_t>(serializer.GetLength())};
         ubse_api_buffer_t resBuffer{};
@@ -178,7 +179,8 @@ public:
         UbseSerialization serializer;
         auto serRet = newConfig.Serialize(serializer);
         if (serRet != UBSE_OK || !serializer.Check()) {
-            return UbseCliRegModule::UbseCliStringPromptReply(data::error::REQUEST_INFO_SER_FAILED);
+            return UbseCliRegModule::UbseCliErrorPromptReply(data::error::REQUEST_INFO_SER_FAILED,
+                                                             static_cast<int>(serRet));
         }
         ubse_api_buffer_t reqBuffer{serializer.GetBuffer(), static_cast<uint32_t>(serializer.GetLength())};
         ubse_api_buffer_t resBuffer{};
@@ -196,21 +198,21 @@ public:
         UbseCliBufferGuard ubseCliBufferGuard(resBuffer);
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << "DisplayProcessMem IPC invoke failed, ret=" << ret;
-            return UbseCliRegModule::UbseCliStringPromptReply(GetErrorMessage(ret));
+            return UbseCliRegModule::UbseCliErrorPromptReply(GetErrorMessage(ret), static_cast<int>(ret));
         }
 
         UbseDeSerialization deserial{resBuffer.buffer, resBuffer.length};
         size_t count = 0;
         deserial >> count;
         if (!deserial.Check()) {
-            return UbseCliRegModule::UbseCliStringPromptReply("ERROR: Deserialization failed.");
+            return UbseCliRegModule::UbseCliErrorPromptReply("ERROR: Deserialization failed.");
         }
 
         std::vector<process_mem::def::ProcessMemDisplayEntry> entries;
         for (size_t i = 0; i < count; ++i) {
             process_mem::def::ProcessMemDisplayEntry entry;
             if (entry.Deserialize(deserial) != UBSE_OK) {
-                return UbseCliRegModule::UbseCliStringPromptReply("ERROR: Deserialization failed.");
+                return UbseCliRegModule::UbseCliErrorPromptReply("ERROR: Deserialization failed.");
             }
             entries.push_back(std::move(entry));
         }
@@ -240,7 +242,7 @@ std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemPid::UbseCliSetProcessMe
     const process_mem::def::ProcessMemNewConfigInfo& newConfig)
 {
     if (pImpl_ == nullptr) {
-        return UbseCliRegModule::UbseCliStringPromptReply(systemd::error::ALLOCATION_ERROR);
+        return UbseCliRegModule::UbseCliErrorPromptReply(systemd::error::ALLOCATION_ERROR);
     }
     return pImpl_->UbseCliSetProcessMemImpl(newConfig);
 }
@@ -249,7 +251,7 @@ std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemPid::UbseCliRemoveProces
                                                                                      const std::string& identifier)
 {
     if (pImpl_ == nullptr) {
-        return UbseCliRegModule::UbseCliStringPromptReply(systemd::error::ALLOCATION_ERROR);
+        return UbseCliRegModule::UbseCliErrorPromptReply(systemd::error::ALLOCATION_ERROR);
     }
     return pImpl_->UbseCliRemoveProcessMemImpl(isPid, identifier);
 }
@@ -257,7 +259,7 @@ std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemPid::UbseCliRemoveProces
 std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemPid::UbseCliDisplayProcessMemConfig()
 {
     if (pImpl_ == nullptr) {
-        return UbseCliRegModule::UbseCliStringPromptReply(systemd::error::ALLOCATION_ERROR);
+        return UbseCliRegModule::UbseCliErrorPromptReply(systemd::error::ALLOCATION_ERROR);
     }
     return pImpl_->UbseCliDisplayProcessMemConfigImpl();
 }
@@ -265,7 +267,7 @@ std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemPid::UbseCliDisplayProce
 std::shared_ptr<framework::UbseCliResultEcho> UbseCliMemPid::UbseCliDisplayProcessMemDetail()
 {
     if (pImpl_ == nullptr) {
-        return UbseCliRegModule::UbseCliStringPromptReply(systemd::error::ALLOCATION_ERROR);
+        return UbseCliRegModule::UbseCliErrorPromptReply(systemd::error::ALLOCATION_ERROR);
     }
     return pImpl_->UbseCliDisplayProcessMemDetailImpl();
 }

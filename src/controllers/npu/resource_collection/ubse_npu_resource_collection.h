@@ -71,6 +71,13 @@ public:
      *         其余失败仅记日志并返回UBSE_OK
      */
     UbseResult ValidateAndRefreshNic();
+
+    /**
+     * 实时刷新pfe eid：遍历本地已采集的P_IDEV、NIC_PFE设备，按guid从/sys/bus/ub/device反查eid并更新
+     * 用于规避1825 pfe eid在bus instance中暂未可见导致H2N检查失败的问题
+     */
+    void RefreshPfeEid();
+
     UbseResult SetDevice(std::shared_ptr<CollectionDevice>& dev);
     UbseResult RemoveDeviceEmptyVmBusi(const std::shared_ptr<CollectionDevice>& device);
     /**

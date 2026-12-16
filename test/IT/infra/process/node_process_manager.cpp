@@ -75,6 +75,11 @@ std::vector<std::string> NodeProcessManager::BuildChildEnvironment() const
     }
 
     environment.emplace_back("UBSE_IT_NODE_ID=" + nodeId_);
+    // 并发执行时 daemon 与测试进程必须用同一作用域命名 /dev/shm 控制块，
+    // 该变量在父进程环境里被上面的 UBSE_IT_ 前缀过滤掉，此处显式补传。
+    if (const char* segment = std::getenv("UBSE_IT_IP_SEGMENT"); segment != nullptr && segment[0] != '\0') {
+        environment.emplace_back(std::string("UBSE_IT_IP_SEGMENT=") + segment);
+    }
     environment.emplace_back("UBSE_IT_NODE_IP=" + nodeIp_);
     environment.emplace_back("UBSE_IT_LOCAL_IP=" + nodeIp_);
     environment.emplace_back("UBSE_IT_CONF_DIR=" + workDir_);

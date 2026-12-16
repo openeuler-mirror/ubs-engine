@@ -75,7 +75,7 @@ uint32_t AllocDeviceExecute(TransReqMsg req, TransRespMsg& resp)
         UBSE_LOG_ERROR << "AllocDevices failed," << FormatRetCode(ret);
         return ret;
     }
-
+    // 客户端传入的 guid 已在解包阶段完成长度校验；生成路径 GuidToStr 恒为 32 字符。
     std::copy(newBusInstanceGuidStr.begin(), newBusInstanceGuidStr.end(), newBusInstanceGuid.begin());
     // 封装回复数据
     ret = AllocDevResponsePack(newBusInstanceGuid, devList, resp);
@@ -321,6 +321,13 @@ uint32_t UbseAllocRequestUnpack(const TransReqMsg& buffer, UbseAllocRequest& req
     auto validGuidLen = strlen(requestInfo.busInstanceGuid.c_str());
     if (validGuidLen < requestInfo.busInstanceGuid.size()) {
         requestInfo.busInstanceGuid.resize(validGuidLen);
+    }
+    // 解包阶段即校验 guid 长度（空 guid 表示创建新 bus instance，合法）：非空时必须为完整长度。
+    // 分配与释放路径统一校验：分配路径可避免资源成功绑定后因长度非法无法回滚；
+    // 释放路径可避免非法短 guid 静默流入查找，错误码与分配路径保持一致。
+    if (!requestInfo.busInstanceGuid.empty() && requestInfo.busInstanceGuid.size() != UBSE_UB_DEVICE_GUID_SIZE) {
+        UBSE_LOG_ERROR << "Invalid bus instance guid size: " << requestInfo.busInstanceGuid.size();
+        return UBSE_ERROR_DESERIALIZE_FAILED;
     }
     if (auto ret = UnpackDeviceList(unpackUtil, requestInfo.ubDevList); ret != UBSE_OK) {
         return ret;

@@ -607,18 +607,23 @@ bool CheckShareDetachPermission(const UbseUdsInfo& memUds, const UbseUdsInfo& re
     return false;
 }
 
-uint32_t WaitInitLedgerSuccess(const std::string& importNode)
+uint32_t WaitInitLedgerSuccess(const std::string& nodeId, bool isUnexport)
 {
-    auto nodeInfo = nodeController::UbseNodeController::GetInstance().GetNodeById(importNode);
+    auto nodeInfo = nodeController::UbseNodeController::GetInstance().GetNodeById(nodeId);
     if (nodeInfo.nodeId.empty()) {
-        UBSE_LOG_ERROR << "nodeId:" << importNode << "is not found";
+        UBSE_LOG_ERROR << "nodeId=" << nodeId << " is not found";
         return UBSE_ERR_NODE_NOT_EXIST;
     }
-    if (UbseInitLedgerState::GetInstance().WaitInitLedgerDone(importNode, MAX_WAIT_TIME_MS)) {
+    // 预下电节点不参与本轮对账，新主无法确认导出账本。仅在解除导入成功后跳过解除导出。
+    if (isUnexport && nodeInfo.clusterState == nodeController::UbseNodeClusterState::UBSE_NODE_PRE_BMC) {
+        UBSE_LOG_INFO << "Skip unexport for PRE_BMC node, nodeId=" << nodeId;
+        return UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS;
+    }
+    if (UbseInitLedgerState::GetInstance().WaitInitLedgerDone(nodeId, MAX_WAIT_TIME_MS)) {
         return UBSE_OK;
     }
-    nodeInfo = nodeController::UbseNodeController::GetInstance().GetNodeById(importNode);
-    UBSE_LOG_WARN << "nodeId=" << importNode << ", state=" << static_cast<int32_t>(nodeInfo.clusterState);
+    nodeInfo = nodeController::UbseNodeController::GetInstance().GetNodeById(nodeId);
+    UBSE_LOG_WARN << "nodeId=" << nodeId << ", state=" << static_cast<int32_t>(nodeInfo.clusterState);
     return UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS;
 }
 } // namespace ubse::mem::controller

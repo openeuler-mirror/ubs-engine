@@ -165,7 +165,7 @@ bash build.sh package
     bash build.sh ut --skip-run-tests
     ```
 
-2. 运行全部测试。
+2. 运行测试。
 
    * 运行全部测试。
   

@@ -15,6 +15,7 @@
 #include <dlfcn.h>
 #include <cstring>
 #include <iostream>
+#include <mutex>
 #include <sstream>
 #include <string>
 
@@ -26,7 +27,6 @@
 namespace ubse::log {
 using namespace ubse::common::def;
 static bool g_isOpenAudit{false};
-constexpr int AUDIT_RESULT_SUCCESS = 1; // success
 static bool g_loaded{false};            // 标识 libaudit 是否已成功加载
 static void* g_auditLibHandle{nullptr}; // 动态加载的 libaudit 库的句柄
 int g_auditfd = -1;
@@ -181,6 +181,11 @@ void AuditLoggerEntry::SendAuditMessage(RecordType type, const std::string& logM
 {
     // libaudit.so加载失败或函数符号未解析成功
     if (!g_loaded || g_auditLogUserMessageFunc == nullptr) {
+        // 首次降级时显式告警，避免审计未落盘而不被感知
+        static std::once_flag degradeWarnOnce;
+        std::call_once(degradeWarnOnce, []() {
+            syslog(LOG_WARNING, "ubse audit: libaudit unavailable, audit records degraded to syslog");
+        });
         // audit功能退化为syslog
         syslog(LOG_INFO, "%s", logMessage.c_str());
         return;
@@ -195,34 +200,49 @@ void AuditLoggerEntry::SendAuditMessage(RecordType type, const std::string& logM
         }
     }
 }
+void AuditLoggerEntry::AppendResult(std::ostringstream& oss)
+{
+    // 结果与错误码放在消息前缀，内容部分由调用方填充，避免内容中拼出伪造的result字段
+    oss << "[result=" << (result_ == AUDIT_RESULT_SUCCESS ? "success" : "fail") << "]";
+    if (errCode_ != 0) {
+        oss << "[errCode=" << errCode_ << "]";
+    }
+}
 void OperateLoggerEntry::Sendlog(AuditLoggerEntry& auditLoggerEntry)
 {
     std::ostringstream oss;
     oss << "[" << interface_ << "]"
-        << "[type: " << RecordToString(type_) << "]"
-        << " " << auditLoggerEntry.Str() << std::endl;
+        << "[type: " << RecordToString(type_) << "]";
+    AppendResult(oss);
+    oss << " " << auditLoggerEntry.Str();
+    oss << std::endl;
     std::string logMessage = oss.str();
-    SendAuditMessage(type_, logMessage, AUDIT_RESULT_SUCCESS);
+    SendAuditMessage(type_, logMessage, result_);
 }
 void RuntimeLoggerEntry::Sendlog(AuditLoggerEntry& auditLoggerEntry)
 {
     std::ostringstream oss;
-    oss << " [type: " << RecordToString(type_) << "]"
-        << " " << auditLoggerEntry.Str() << std::endl;
+    oss << " [type: " << RecordToString(type_) << "]";
+    AppendResult(oss);
+    oss << " " << auditLoggerEntry.Str();
+    oss << std::endl;
     std::string logMessage = oss.str();
-    SendAuditMessage(type_, logMessage, AUDIT_RESULT_SUCCESS);
+    SendAuditMessage(type_, logMessage, result_);
 }
 void SecurityLoggerEntry::Sendlog(AuditLoggerEntry& auditLoggerEntry)
 {
     std::ostringstream oss;
-    oss << " [type: " << RecordToString(type_) << "]"
-        << " " << auditLoggerEntry.Str() << std::endl;
+    oss << " [type: " << RecordToString(type_) << "]";
+    AppendResult(oss);
+    oss << " " << auditLoggerEntry.Str();
+    oss << std::endl;
     std::string logMessage = oss.str();
-    SendAuditMessage(type_, logMessage, AUDIT_RESULT_SUCCESS);
+    SendAuditMessage(type_, logMessage, result_);
 }
 
 bool UbseAuditlog::operator==(AuditLoggerEntry& auditloggerEntry)
 {
+    auditloggerEntry.SetResult(success_, errCode_);
     auditloggerEntry.Sendlog(auditloggerEntry);
     return true;
 }

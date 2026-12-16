@@ -150,13 +150,13 @@ UbseLoggerEntry::UbseLoggerEntry(const UbseLoggerEntry& other)
     traceId = other.traceId;
     if (other.heapBuffer) {
         heapBuffer = std::make_unique<char[]>(maxSize);
-        errno_t ret = memcpy_s(heapBuffer.get(), currentSize, other.heapBuffer.get(), currentSize);
+        errno_t ret = memcpy_s(heapBuffer.get(), maxSize, other.heapBuffer.get(), currentSize);
         if (EOK != ret) {
             heapBuffer.reset();
             std::cerr << "Failed to copy heapBuffer." << std::endl;
         }
     } else {
-        errno_t ret = memcpy_s(logEntryBuffer, currentSize, other.logEntryBuffer, currentSize);
+        errno_t ret = memcpy_s(logEntryBuffer, sizeof(logEntryBuffer), other.logEntryBuffer, currentSize);
         if (EOK != ret) {
             std::cerr << "Failed to copy logEntryBuffer." << std::endl;
         }
@@ -183,14 +183,14 @@ UbseLoggerEntry& UbseLoggerEntry::operator=(const UbseLoggerEntry& other)
 
     if (other.heapBuffer) {
         heapBuffer = std::make_unique<char[]>(maxSize);
-        errno_t ret = memcpy_s(heapBuffer.get(), currentSize, other.heapBuffer.get(), currentSize);
+        errno_t ret = memcpy_s(heapBuffer.get(), maxSize, other.heapBuffer.get(), currentSize);
         if (EOK != ret) {
             heapBuffer.reset();
             std::cerr << "ERROR: failed to copy." << std::endl;
         }
     } else {
         heapBuffer.reset();
-        errno_t ret = memcpy_s(logEntryBuffer, currentSize, other.logEntryBuffer, currentSize);
+        errno_t ret = memcpy_s(logEntryBuffer, sizeof(logEntryBuffer), other.logEntryBuffer, currentSize);
         if (EOK != ret) {
             std::cerr << "ERROR: failed to copy." << std::endl;
         }
@@ -408,13 +408,13 @@ char* UbseLoggerEntry::DecodeDouble(std::ostream& os, char* buffer)
     return buffer + sizeof(double);
 }
 
-char* UbseLoggerEntry::DecodeString(std::ostream& os, char* buffer)
+char* UbseLoggerEntry::DecodeString(std::ostream& os, char* buffer, const char* end)
 {
-    while (*buffer != '\0') {
+    while (buffer < end && *buffer != '\0') {
         os << *buffer;
         ++buffer;
     }
-    return ++buffer;
+    return buffer < end ? buffer + 1 : buffer;
 }
 
 void UbseLoggerEntry::DecodeData(std::ostream& os, char* start, const char* end)
@@ -442,7 +442,7 @@ void UbseLoggerEntry::DecodeData(std::ostream& os, char* start, const char* end)
                 start = DecodeDouble(os, start);
                 break;
             case UbseLoggerTypeId::STRING:
-                start = DecodeString(os, start);
+                start = DecodeString(os, start, end);
                 break;
             default:
                 return;

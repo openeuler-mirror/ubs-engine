@@ -289,13 +289,19 @@ UbseResult GetCustomMetaFromShmExportObj(const UbseMemShareBorrowExportObj& expo
     customMeta.gid = exportObj.req.udsInfo.gid;
     customMeta.pid = exportObj.req.udsInfo.pid;
     customMeta.requestSize = exportObj.req.size;
+    const auto& region = exportObj.req.shmRegion;
+    if (region.nodeNum != region.nodelist.size()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Invalid SHM region node count, nodeNum=" << region.nodeNum
+                       << ", listSize=" << region.nodelist.size();
+        return UBSE_ERROR_INVAL;
+    }
     std::vector<uint32_t> regionNodeIndex{};
     if (exportObj.req.shmAnonymous) {
         UBSE_LOG_DEBUG << "Share memory " << exportObj.req.name << " is anonymous.";
         customMeta.anonymous = 1; // 1 mean anonymous
     }
-    for (auto i = 0; i < exportObj.req.shmRegion.nodeNum; i++) {
-        regionNodeIndex.push_back(exportObj.req.shmRegion.nodelist[i].index);
+    for (const auto& node : region.nodelist) {
+        regionNodeIndex.push_back(node.index);
     }
     auto ret = SetMaskFromRegionIndex(regionNodeIndex, customMeta.regionMask);
     if (ret != UBSE_OK) {
@@ -414,12 +420,21 @@ UbseResult GetCustomMetaFromAddrImportObj(const UbseMemAddrBorrowImportObj& impo
     customMeta.type = static_cast<uint8_t>(UbseBorrowType::ADDR_BORROW);
     customMeta.srcPid = importObj.req.importPid;
     customMeta.dstPid = importObj.req.exportPid;
-    customMeta.decoderResult = importObj.status.decoderResult[index];
-    std::string name = importObj.req.name;
-    if (importObj.algoResult.exportNumaInfos.empty()) {
-        UBSE_LOG_ERROR << MMI_LOG_INFO << "The exportNumaInfos is empty.";
+    const auto& decoderResults = importObj.status.decoderResult;
+    if (index < 0 || static_cast<size_t>(index) >= decoderResults.size()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Invalid address import decoder index=" << index
+                       << ", decoderCount=" << decoderResults.size();
         return UBSE_ERROR_INVAL;
     }
+    customMeta.decoderResult = decoderResults[index];
+    const auto numaCount = importObj.algoResult.exportNumaInfos.size();
+    if (numaCount == 0 || numaCount > TOPOLOGY_MAX_NUMA_PER_SOCKET ||
+        numaCount != importObj.algoResult.importNumaInfos.size()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Invalid address import NUMA counts, exportCount=" << numaCount
+                       << ", importCount=" << importObj.algoResult.importNumaInfos.size();
+        return UBSE_ERROR_INVAL;
+    }
+    std::string name = importObj.req.name;
 
     if (strcpy_s(customMeta.name, UBSE_MEM_INTERNAL_KEY_CAPACITY, name.c_str()) != EOK ||
         strcpy_s(customMeta.requestNodeId, UBSE_MEM_MAX_NODE_ID_LENGTH, requestNodeId.c_str()) != EOK ||
@@ -433,12 +448,6 @@ UbseResult GetCustomMetaFromAddrImportObj(const UbseMemAddrBorrowImportObj& impo
     }
     UBSE_LOG_INFO << MMI_LOG_INFO << "customMeta.username=" << customMeta.username << ", uid=" << customMeta.uid
                   << ", gid=" << customMeta.gid;
-    if (importObj.algoResult.exportNumaInfos.size() != importObj.algoResult.importNumaInfos.size()) {
-        UBSE_LOG_ERROR << MMI_LOG_INFO << "The sizes of importNumaInfos and exportNumaInfos are different. importSize="
-                       << importObj.algoResult.importNumaInfos.size()
-                       << ", exportSize=" << importObj.algoResult.exportNumaInfos.size();
-        return UBSE_ERROR_INVAL;
-    }
     customMeta.importSocket = importObj.req.srcSocket;
     customMeta.exportSocket = importObj.algoResult.exportNumaInfos[0].socketId;
     customMeta.attachSocket = importObj.algoResult.attachSocketId;
