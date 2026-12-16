@@ -1,25 +1,18 @@
----
-description: 说明 UBS VirtAgent 插件配置文件的格式与配置原则，详细介绍虚拟机信息采集周期、内存借用水位等决策配置项的取值范围与默认值。
-keywords: [VirtAgent, 虚拟化插件, 配置说明, 内存借用, 水位配置]
-changefreq: monthly
-date: 2026-03-12
----
-
 # 配置项说明
 
-## 配置原则说明
+## 1 配置原则说明
 
-1. UBS VirtAgent的配置能力通过文件的方式暴露。
+1. UBS VirtAgent的配置能力通过文件的方式暴露
 2. UBS VirtAgent配置文件采用ini文件格式：
 
-    - 由键（key）和值（value）构成。
+    - 由键（key）和值（value）构成
 
-    - 配置文件包含多个键值对。
+    - 配置文件包含多个键值对
 
-    - 每个键值对用等号（**=**）进行连接；左边为键，作为配置项的名称；右边为值，作为配置项内容。
+    - 每个键值对用等号（**=**）进行连接；左边为键，作为配置项的名称；右边为值，作为配置项内容
 
-3. 配置项设计，各节点配置独立。
-4. 配置后需要重启节点UBS Engine进程（UBS VirtAgent属于UBS Engine的插件，在同一进程内）。
+3. 配置项设计，各节点配置独立
+4. 配置后需要重启节点UBS Engine进程（UBS VirtAgent属于UBS Engine的插件，在同一进程内）
 
 UBS VirtAgent配置文件样例如下：
 
@@ -42,33 +35,32 @@ low.watermark=80
 
 ```
 
-## 配置详细说明
+## 2 配置详细说明
 
-配置项说明
+配置项说明：
 
 | 序号  | 参数                              | 说明                                                | 取值                                                                                                                                                               |
 |:----|:--------------------------------|:--------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 1   | ubse.plugin.name                | VM模块插件名。                                          | 固定值为virt_agent。                                                                                                                                                  |
 | 2   | ubse.plugin.pkg                 | VM模块依赖的so文件名称。                                    | 固定值为libvirtagent.so。                                                                                                                                             |
-| 3   | ubse.plugin.vm.export.interval  | VM模块数据采集周期。                                       | 默认值：2<br>单位：s<br>取值范围：[1,60]<br>参数配置取值范围之外或错误值都会被重置为默认值。                                                                                                        |
-| 4   | borrow.watermark                | 决策模块第二逃生水线占比配置，高于会触发内存借用。                         | 默认值：92<br>单位：%<br>取值范围：[70,95]<br>且high.watermark <= borrow.watermark - 5<br>参数配置取值范围之外或错误值都会被重置为默认值。                                                           |
-| 5   | high.watermark                  | 决策模块第一逃生水线占比配置，高于会触发内存迁移。                   | 默认值：85<br>单位：%<br>取值范围：[65,90]<br>且low.watermark +5 <= high.watermark <= borrow.watermark - 5<br>参数配置取值范围之外或错误值都会被重置为默认值。                                       |
-| 6   | low.watermark                   | 决策模块低水线占比配置，低于会触发内存归还。                    | 默认值：80<br>单位：%<br>取值范围：[60,80]<br>且low.watermark +5 <= high.watermark<br>参数配置取值范围之外或错误值都会被重置为默认值。                                                               |
+| 3   | ubse.plugin.vm.export.interval  | VM模块数据采集周期。                                       | 默认值：2<br>单位：s<br>取值范围：[1, 60]<br>参数配置取值范围之外或错误值都会被重置为默认值。                                                                                                        |
+| 4   | borrow.watermark                | 决策模块第二逃生水线占比配置，高于会触发内存借用。                         | 默认值：92<br>单位：%<br>取值范围：[70, 95]<br>且high.watermark <= borrow.watermark - 5<br>参数配置取值范围之外或错误值都会被重置为默认值。                                                           |
+| 5   | high.watermark                  | 决策模块第一逃生水线占比配置，高于会触发内存迁移。                    | 默认值：85<br>单位：%<br>取值范围：[65, 90]<br>且low.watermark +5 <= high.watermark <= borrow.watermark - 5<br>参数配置取值范围之外或错误值都会被重置为默认值。                                       |
+| 6   | low.watermark                   | 决策模块低水线占比配置，低于会触发内存归还。                    | 默认值：80<br>单位：%<br>取值范围：[60, 80]<br>且low.watermark +5 <= high.watermark<br>参数配置取值范围之外或错误值都会被重置为默认值。                                                               |
 | 7   | borrow.maxMemPerBorrowSize      | 单块借用内存的借用量上限。                                     | 默认值：4096<br>单位：MB<br>取值范围：{1024,2048,3072,4096}<br>且borrow.minMemPerBorrowSize <= borrow.maxMemPerBorrowSize<br>参数配置取值范围之外或错误值都会被重置为默认值。                         |
 | 8   | borrow.minMemPerBorrowSize      | 单块借用内存的借用量下限。                                     | 默认值：1024<br>单位：MB<br>取值范围：{1024,2048,3072,4096}<br>参数配置取值范围之外或错误值都会被重置为默认值。                                                                                      |
 | 9   | borrow.maxPerTotalMemBorrowSize | 单次决策最多内存借用上限。                                     | 默认值：16384<br>单位：MB<br>取值范围：[4096, 20480]<br>参数配置取值范围之外或错误值都会被重置为默认值。                                                                                             |
 | 10  | borrow.oomBorrowMemSize         | oom事件期望借用内存大小。                                    | 默认值：1024<br>单位：MB<br>取值范围：[1024,4096]<br>参数配置取值范围之外或错误值都会被重置为默认值。                                                                                                |
-| 11  | mig.ham.maxTimeout              | 单个VM确定性热迁移的任务的超时时间。                               | 默认值：60<br>单位：s<br>取值范围：[10,10800]<br>参数配置取值范围之外或错误值都会被重置为默认值。                                                                                                   |
-| 12  | escape.algorithm.dir            | 自定义逃生算法so文件的绝对路径，配置中应包含so文件名称。由配置方保证加载so文件的安全可靠性。 | 默认值：/usr/lib64/libstrategy.so<br>支持用户配置为自己实现的算法so文件。                                                                                                             |
-| 13  | mig.isEnableHamMigrate          | 是否支持确定性热迁移开关。                                     | 默认值：false<br>取值范围：<ul><li>false</li><li>true</li></ul>开启确定性热迁移，使用true。                                                                                                        |
-| 14  | mig.migrateOneCopyMemoryBound   | UB代际下虚机热迁移决策OneCopy迁移策略的虚机内存阈值。                   | 默认值：4096<br>单位：MB<br>取值范围：[256,4096]<br>当虚机内存规格不大于mig.migrateOneCopyMemoryBound时，为OneCopy迁移；当开启确定性热迁移开关，目的节点为当前节点的邻居节点，虚拟机使用2M大页，节点间内存借用没有成环，且虚拟机内存规格大于mig.migrateOneCopyMemoryBound配置项的值时，为确定性热迁移；其他情况为MultiCopy迁移。<br>参数配置取值范围之外或错误值都会被重置为默认值。 |
+| 11  | mig.ham.maxTimeout              | 单个VM确定性热迁移的任务的超时时间。                               | 默认值：60<br>单位：s<br>取值范围：[10, 10800]<br>参数配置取值范围之外或错误值都会被重置为默认值。                                                                                                   |
+| 12  | escape.algorithm.dir            | 自定义逃生算法so文件的绝对路径，配置中应包含so文件名称。由配置方保证加载so文件的安全可靠性。 | 默认值：/usr/lib64/libstrategy.so<br>支持用户配置为自己实现的算法so文件，要求so文件同样要放在usr/lib64目录下。                                                                                     |
+| 13  | mig.isEnableHamMigrate          | 是否支持确定性热迁移开关。                                     | 默认值：false<br>取值范围：<br>-false<br>-true<br>开启确定性热迁移，使用true。                                                                                                        |
+| 14  | mig.migrateOneCopyMemoryBound   | UB代际下虚机热迁移决策OneCopy迁移策略的虚机内存阈值。                   | 默认值：4096<br>单位：MB<br>取值范围：[256,4096]<br>当目的节点为当前节点的邻居节点，虚拟机使用2M大页，节点间内存借用没有成环，且虚拟机内存规格大于mig.migrateOneCopyMemoryBound配置项的值时，为确定性热迁移。<br>参数配置取值范围之外或错误值都会被重置为默认值。 |
 | 15  | virt.pageType                   | 虚拟化场景页面类型配置。                                      | 默认值：1<br>取值范围：<br>0<br>1<br>用于设置冷内存迁出时的页面单位，标准设置为0，2M设置为1。                                                                                                       |
 | 16  | virt.sceneType                  | 虚拟化场景类型应用配置。                                      | 默认值：1<br>取值范围：<br>0<br>1<br>容器场景设置为0，虚机场景设置为1。                                                                                                                   |
 
-## 内存开销估算与 MemoryMax 配置
+## 3 内存开销估算与 MemoryMax 配置
 
-UBSE 以 systemd 服务（`ubse.service`）运行，进程内存上限由 unit 中的 `MemoryMax` 控制（默认 `256M`，见 `/usr/lib/systemd/system/ubse.service`）。
- UBS VirtAgent 作为 UBSE 的插件在同一进程内运行，其内存开销随纳管 Pod 数、活跃 borrowId 数、虚机迁出容量和超分虚机数变化；baseline 随集群节点数增长，不宜直接套用其他环境的固定值，应按式估算或在目标节点空跑实测。
+UBSE 以 systemd 服务（`ubse.service`）运行，进程内存上限由 unit 中的 `MemoryMax` 控制（默认 `256M`，见 `/usr/lib/systemd/system/ubse.service`）。UBS VirtAgent 作为 UBSE 的插件在同一进程内运行，其内存开销随纳管 Pod 数、活跃 borrowId 数、虚机迁出容量和超分虚机数变化；baseline 随集群节点数增长，不宜直接套用其他环境的固定值，应按式估算或在目标节点空跑实测。
 
 **超出上限的后果**：UBSE 进程会被 cgroup 直接杀死（由 `Restart=on-failure` 重启），内存借用业务随之中断，务必预留余量。
 
@@ -80,7 +72,7 @@ UBSE 以 systemd 服务（`ubse.service`）运行，进程内存上限由 unit �
 
 **MemoryMax 调整**：修改 `/usr/lib/systemd/system/ubse.service` 中的 `MemoryMax`（建议用 `systemctl edit ubse` 创建 drop-in，避免升级时被覆盖），执行 `systemctl daemon-reload && systemctl restart ubse` 生效。
 
-### 容器借用场景
+### 3.1 容器借用场景
 
 容器借用场景下，稳态增量上界按下式估算：
 
@@ -99,7 +91,7 @@ UBSE 以 systemd 服务（`ubse.service`）运行，进程内存上限由 unit �
 
 结论：物理机内存约 2860 GB 时，容量推导值约 179 个，受 `MAX_BORROW_ID_COUNT=100` 约束后最大活跃 borrowId 数为 100 个，可借入容量上限约 `100 × 4 GB = 400 GB`，对应 UBSE 内存上涨约 60 MB（`B × N_borrow = 0.6 MB/个 × 100`）。
 
-### 虚机碎片场景（碎片迁出）
+### 3.2 虚机碎片场景（碎片迁出）
 
 碎片迁出场景：节点上已有一台正常虚机，剩余本地内存不足以再创建一台等大虚机；此时借用远端内存，将第一台虚机 25% 的内存迁出，腾出的本地内存用于创建第二台虚机。稳态增量与迁出容量按下式估算：
 
@@ -116,7 +108,7 @@ UBSE 以 systemd 服务（`ubse.service`）运行，进程内存上限由 unit �
 
 结论：节点总内存约 2860 GB 时，最多可迁出约 357 GB，按最大情况系数 K≈4 估算 UBSE 内存上涨约 715 MB（平均情况 K≈2 时约 360 MB）。
 
-### 虚机超分场景
+### 3.3 虚机超分场景
 
 增量与虚机数量按下式估算：
 
@@ -135,7 +127,7 @@ UBSE 以 systemd 服务（`ubse.service`）运行，进程内存上限由 unit �
 
 结论：节点总内存约 2860 GB 时，容量推导值约 357 个，受 `MAX_VM_NUM=300` 约束后最大虚机数为 300 个，按最大情况系数 10 MB/个估算，UBSE 内存上涨约 3000 MB（≈ 3 GB）。
 
-### MemoryMax 配置建议
+### 3.4 MemoryMax 配置建议
 
 按上述估算式，各场景 UBSE 进程增量上界汇总如下（规划时按实际部署的场景与规模取值）：
 
@@ -145,6 +137,4 @@ UBSE 以 systemd 服务（`ubse.service`）运行，进程内存上限由 unit �
 | 虚机碎片迁出 | 迁出约 357 GB | ≈ 715 MB（最大 K≈4；平均 K≈2 时约 360 MB） | 已超过默认值，需要上调 |
 | 虚机超分 | 300 个 8G 虚机（受 MAX_VM_NUM 约束） | ≈ 3 GB | 已超过默认值，需要上调 |
 
-> [!NOTE] 说明
-> 
-> 表内增量为各场景上界，判断余量应按 `baseline(n) + 增量` 与 `MemoryMax` 比较（`baseline(n)` 见本章开头的「基线占用」，如 3 节点约 98 MB、8 节点约 218 MB）；调整方法与超限后果见本章开头的「MemoryMax 调整」。
+- 表内增量为各场景上界，判断余量应按 `baseline(n) + 增量` 与 `MemoryMax` 比较（`baseline(n)` 见本章开头的「基线占用」，如 3 节点约 98 MB、8 节点约 218 MB）；调整方法与超限后果见本章开头的「MemoryMax 调整」。

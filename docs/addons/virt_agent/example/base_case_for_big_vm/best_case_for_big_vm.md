@@ -161,7 +161,7 @@ class NodeInfoT:
 	     pod_id: str # 物理节点所在二层超节点ID（superPodId），读取失败时为空串
 ```
 ### 6.1.3 调用示例
-详见[test_node_info_list.py](../../../sdk/python/sample/test_node_info_list.py)
+详见[test_node_info_list.py](../../../../../src/addons/virt_agent/sdk/python/sample/test_node_info_list.py)
 ## 6.2 ubs_mem_borrow
 ### 6.2.1 接口说明
 `def ubs_mem_borrow(param: 'BorrowParamT', is_async: bool = False) -> List['MemBorrowResultT']`
@@ -188,7 +188,7 @@ class MemBorrowResultT:
  	     task_id: str # 异步任务ID
 ```
 ### 6.2.3 调用示例
-详见[test_mem_borrow.py](../../../sdk/python/sample/test_mem_borrow.py)
+详见[test_mem_borrow.py](../../../../../src/addons/virt_agent/sdk/python/sample/test_mem_borrow.py)
 ## 6.3 ubs_page_swap_enable
 ### 6.3.1 接口说明 
 `def ubs_page_swap_enable(pid: int, page_swap_enable: List['PageSwapPairT']) -> int`
@@ -211,7 +211,7 @@ class PageSwapPairT:
 int # 0 成功，其他值失败
 ```
 ### 6.3.3 调用示例
-详见[test_page_swap_enable.py](../../../sdk/python/sample/test_page_swap_enable.py)
+详见[test_page_swap_enable.py](../../../../../src/addons/virt_agent/sdk/python/sample/test_page_swap_enable.py)
 ## 6.4 ubs_mem_return
 ### 6.4.1 接口说明 
 `def ubs_mem_return(is_async: bool = False) -> Tuple[int, str]`
@@ -227,7 +227,7 @@ is_async # 是否异步执行归还
 Tuple[int, str] # int: 0 成功，其他值失败；str: 异步任务的task_id
 ```
 ### 6.4.3 调用示例
-详见[test_mem_return.py](../../../sdk/python/sample/test_mem_return.py)
+详见[test_mem_return.py](../../../../../src/addons/virt_agent/sdk/python/sample/test_mem_return.py)
 ## 6.5 ubs_task_result_query
 ### 6.5.1 接口说明
 `def ubs_task_result_query(task_id: str) -> Tuple[int, TaskInfoT]`
@@ -252,4 +252,4 @@ class TaskInfoT:
  	     mem_borrow_result: BorrowExecuteResT # 内存借用结果
 ```
 ### 6.5.3 调用示例
-详见[test_task_query.py](../../../sdk/python/sample/test_task_query.py)
+详见[test_task_query.py](../../../../../src/addons/virt_agent/sdk/python/sample/test_task_query.py)

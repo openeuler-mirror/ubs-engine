@@ -157,6 +157,6 @@ N/A
 
 |文档名称|内容简介|
 |----|---|
-|《[virt_agent API 参考](./addons/virt_agent/virt_agent_api_reference.md)》|本文档主要介绍virt_agent对外提供的API。|
+|《[virt_agent API 参考](./addons/virt_agent/virt_agent_api_reference/README.md)》|本文档主要介绍virt_agent对外提供的API。|
 |《[virt_agent 配置项说明](../zh/addons/virt_agent/virt_agent_configuration_instructions.md)》|本文档介绍了UBS Virtagent配置说明，包含配置原则、ini文件格式、节点独立配置及重启要求。|
 |《[virt_agent 安全设计](../zh/addons/virt_agent/virt_agent_security_description.md)》|本文档描述了UBS Virtagent安全设计，包含安全架构、权限最小化、暴露面安全及安全编译等内容。|

@@ -27,7 +27,6 @@ UBSVirtAgent/
 │   │   │   │   ├── util                 // 工具相关
 │   │   │   ├── conf                     // 配置
 │   │   │   ├── dao                      // 数据库相关
-│   │   │   ├── docs                     // 文档资料
 │   │   │   ├── default_strategy         // 默认的超分决策策略
 │   │   │   ├── export                   // 信息采集
 │   │   │   │   ├── libvirt_helper       // libvirt采集
@@ -68,7 +67,7 @@ UBSVirtAgent/
 
 ## 3.架构 Architecture
 
-UBSVirtAgent 架构详细介绍请查看：[Architecture](../design/architecture.md)。
+UBSVirtAgent 架构详细介绍请查看：[Architecture](design/architecture.md)。
 
 ## 4.功能 Function
 
@@ -85,4 +84,4 @@ UBSVirtAgent 架构详细介绍请查看：[Architecture](../design/architecture
 
 ## 5.使用指南 Getting Started
 
-UBSVirtAgent作为UBSE中的插件，使用方法均与UBSE一致，不再赘述，详见UBSE的[README.md](../../../../../README.md)文件。
+UBSVirtAgent作为UBSE中的插件，使用方法均与UBSE一致，不再赘述，详见UBSE的[README.md](../../../README.md)文件。
