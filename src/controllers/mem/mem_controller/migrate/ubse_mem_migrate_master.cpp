@@ -977,7 +977,8 @@ static uint32_t ExportWaitTimeout(const MigrationRunContext& ctx, const std::str
     {
         std::lock_guard<std::mutex> lock(g_migrateTasksMutex);
         if (g_migrateTasks.count(ctx.name) != 0) {
-            timer::UbseTimerHandlerUnregister(timerName);
+            // 任务仍存活且导出结果未到: 保留定时器继续看门, 超时后由下方统一 FailMigration;
+            // 任务正常结束路径(ContinueNewExportMigration)会注销该定时器。
             return UBSE_OK;
         }
     }
@@ -1918,7 +1919,13 @@ bool ReadNewExportMigrationSession(const UbseMemShareBorrowExportObj& obj, UbseM
         return false;
     }
     if (obj.status.errCode != UBSE_OK) {
-        UBSE_LOG_WARN << "Accept migrate export failure result without prepared ledger, name=" << obj.req.name
+        if (prepared == nullptr) {
+            // 失败回包同样要求有对应账本, 避免陈旧同名回包被当作本轮结果。
+            UBSE_LOG_WARN << "Ignore stale migrate export failure result without prepared ledger, name=" << obj.req.name
+                          << ", requestId=" << obj.req.requestId << ", errCode=" << FormatRetCode(obj.status.errCode);
+            return false;
+        }
+        UBSE_LOG_WARN << "Accept migrate export failure result, name=" << obj.req.name
                       << ", requestId=" << obj.req.requestId << ", errCode=" << FormatRetCode(obj.status.errCode);
         return true;
     }

@@ -182,5 +182,5 @@ int main(int argc, char* argv[])
         uint8_t auditType = UbseCliModuleRegistry::GetInstance().UbseCliGetMatchCommand().auditType;
         ReportCliAudit(UbseCliJoinAuditArgs(args), auditType, "local", cmdSuccess, cmdErrCode);
     }
-    return cmdResult == nullptr ? UBSE_ERROR : UBSE_OK;
+    return (cmdResult == nullptr || !cmdSuccess) ? UBSE_ERROR : UBSE_OK;
 }
