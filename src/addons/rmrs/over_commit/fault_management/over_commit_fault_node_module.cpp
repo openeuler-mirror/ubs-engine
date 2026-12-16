@@ -41,6 +41,18 @@ constexpr uint64_t KB_TO_B = 1024;
 constexpr uint64_t MB_TO_KBYTES = 1024;
 constexpr uint64_t NUM_TO_RATIO = 100;
 
+// 远端借出方可控的字符串(如 debtInfo.name)记日志前清洗控制字符, 避免日志注入
+static std::string SanitizeLogText(const std::string& str)
+{
+    std::string sanitized;
+    sanitized.reserve(str.size());
+    for (const char ch : str) {
+        const auto c = static_cast<unsigned char>(ch);
+        sanitized.push_back((c < 0x20 || c == 0x7f) ? ' ' : ch);
+    }
+    return sanitized;
+}
+
 MpResult OverCommitFaultNodeModule::ProcessBorrowOutNodeFault(const std::string& nodeId)
 {
     LOG_DEBUG << "ProcessBorrowOutNodeFault start.";
@@ -971,7 +983,7 @@ BorrowRecord ConvertDebtInfoToBorrowRecord(const UbseNumaMemoryDebtInfo& debtInf
             record.borrowLocalNuma = static_cast<int16_t>(usrInfo.srcNuma);
         } else {
             LOG_WARN << "[FaultManager][Simplified] invalid usrInfo.srcNuma=" << usrInfo.srcNuma
-                     << ", keep unknown(-1), debt=" << debtInfo.name << ".";
+                     << ", keep unknown(-1), debt=" << SanitizeLogText(debtInfo.name) << ".";
         }
     }
 
@@ -989,8 +1001,8 @@ MpResult AggregatePidBorrowRecords(const std::vector<UbseNumaMemoryDebtInfo>& de
 
     for (const auto& debtInfo : debtInfos) {
         if (!MemBorrowExecutor::IsValidBorrowIdFormat(debtInfo)) {
-            LOG_WARN << "[FaultManager][Simplified] Skipping debt with invalid borrowId format: " << debtInfo.name
-                     << ".";
+            LOG_WARN << "[FaultManager][Simplified] Skipping debt with invalid borrowId format: "
+                     << SanitizeLogText(debtInfo.name) << ".";
             continue;
         }
 

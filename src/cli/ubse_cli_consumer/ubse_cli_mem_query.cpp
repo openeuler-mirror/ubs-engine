@@ -89,8 +89,9 @@ public:
                 case UbseMemStage::UBSE_NOT_EXIST:
                     return UbseCliRegModule::UbseCliErrorPromptReply(memory::error::MEM_QUERY_NOT_EXIST_IN_CREATING);
                 case UbseMemStage::UBSE_ERR_ONLY_IMPORT:
-                    return UbseCliRegModule::UbseCliStringPromptReply(info.GetStringResult() +
-                                                                      "\nbut export node is fault");
+                    return UbseCliRegModule::UbseCliErrorPromptReply(
+                        info.GetStringResult() + "\nbut export node is fault",
+                        static_cast<int>(UbseMemStage::UBSE_ERR_ONLY_IMPORT));
                 case UbseMemStage::UBSE_CREATING:
                 case UbseMemStage::UBSE_DELETING:
                     sleep(RETRY_WAIT_TIME);
@@ -174,7 +175,7 @@ public:
         bool isAttach = !IsExportOperation(op);
         std::string message = desc.GetStringResult(isAttach);
         message += "\nbut export node is faulty";
-        return UbseCliRegModule::UbseCliStringPromptReply(message);
+        return UbseCliRegModule::UbseCliErrorPromptReply(message, static_cast<int>(UbseMemStage::UBSE_ERR_ONLY_IMPORT));
     }
 
     // 处理已归还状态（NOT_EXIST 或 ERR_WAIT_UNEXPORT）

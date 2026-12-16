@@ -13,6 +13,7 @@
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
+#include <algorithm>
 #include <cstdlib>
 #include "ubse_common_def.h"
 #include "ubse_error.h"
@@ -110,8 +111,10 @@ UbseResult SendMsg(BandBridgeMbuf& buf, CtrlQRespMessage& respMsg)
         return UBSE_ERROR;
     }
     auto blockNums = reinterpret_cast<FixedHead*>(buf.recvBuf)->bbNum;
+    // 用 size_t 计算消息长度避免窄类型乘法溢出, 再与实际缓冲区大小比较
+    const size_t msgSize = static_cast<size_t>(blockNums) * BASIC_BLOCK_SIZE;
     // 检查接收的基本块数量是否有效，如果为0或超过实际回填长度，返回错误
-    if (blockNums == 0 || blockNums * BASIC_BLOCK_SIZE > buf.recvBufSize) {
+    if (blockNums == 0 || msgSize > static_cast<size_t>(buf.recvBufSize)) {
         UBSE_LOG_ERROR << "Block nums is invalid, blockNums: " << blockNums << ", recvBufSize: " << buf.recvBufSize;
         return UBSE_ERROR;
     }
@@ -121,7 +124,6 @@ UbseResult SendMsg(BandBridgeMbuf& buf, CtrlQRespMessage& respMsg)
         return UBSE_ERROR;
     }
     respMsg.blockNums = blockNums;
-    auto msgSize = blockNums * BASIC_BLOCK_SIZE;
     respMsg.blocks = reinterpret_cast<CtrlQBasicBlock*>(buf.recvBuf);
     return UBSE_OK;
 }
