@@ -1000,6 +1000,16 @@ bool UbseUDSServer::UpgradeSession(int fd, bool isPersistent)
     }
 
     auto& session = it->second;
+    const SessionType targetType = isPersistent ? SessionType::PERSISTENT : SessionType::TRANSIENT;
+    if (session.connType == targetType) {
+        return true;
+    }
+    if (session.connType != SessionType::PENDING) {
+        UBSE_LOG_ERROR << "Invalid session upgrade: fd=" << fd << ", currentType=" << static_cast<int>(session.connType)
+                       << ", targetType=" << static_cast<int>(targetType);
+        return false;
+    }
+
     uid_t uid = session.clientInfo.uid;
 
     if (isPersistent) {

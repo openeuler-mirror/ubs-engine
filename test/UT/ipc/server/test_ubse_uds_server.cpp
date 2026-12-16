@@ -348,4 +348,40 @@ TEST_F(TestUbseUdsServer, AsyncSendLongLink_SendFailed)
     EXPECT_EQ(reqList.size(), 0);
     server->clientMap_.clear();
 }
+
+TEST_F(TestUbseUdsServer, UpgradeSession_RepeatedPersistentIsIdempotent)
+{
+    const int fd = 42;
+    const uid_t uid = 1000;
+    server->sessions_[fd] =
+        UbseUDSServer::ClientSession{.fd = fd,
+                                     .clientInfo = UbseClientInfo{.uid = uid, .gid = uid, .pid = 1234},
+                                     .connType = UbseUDSServer::SessionType::PENDING,
+                                     .state = UbseUDSServer::SessionState::CONNECT,
+                                     .readBuffer = {},
+                                     .writeBuffer = {}};
+    server->totalPending_ = 1;
+
+    EXPECT_TRUE(server->UpgradeSession(fd, true));
+    EXPECT_EQ(server->totalPending_, 0u);
+    EXPECT_EQ(server->globalPersistent_, 1u);
+    EXPECT_EQ(server->userStats_[uid].persistentCount, 1u);
+
+    // 同一fd再次升级为持久连接时应保持幂等，totalPending_不应重复递减
+    EXPECT_TRUE(server->UpgradeSession(fd, true));
+    EXPECT_EQ(server->totalPending_, 0u);
+    EXPECT_EQ(server->globalPersistent_, 1u);
+    EXPECT_EQ(server->userStats_[uid].persistentCount, 1u);
+
+    // 已是持久连接的会话再升级为临时连接，应被拒绝且计数不变
+    EXPECT_FALSE(server->UpgradeSession(fd, false));
+    EXPECT_EQ(server->totalPending_, 0u);
+    EXPECT_EQ(server->globalPersistent_, 1u);
+    EXPECT_EQ(server->globalTransient_, 0u);
+
+    server->RemoveSession(fd);
+    EXPECT_EQ(server->totalPending_, 0u);
+    EXPECT_EQ(server->globalPersistent_, 0u);
+    EXPECT_EQ(server->userStats_[uid].persistentCount, 0u);
+}
 } // namespace ubse::ut::ipc
