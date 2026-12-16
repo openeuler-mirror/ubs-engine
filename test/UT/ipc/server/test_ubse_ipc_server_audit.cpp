@@ -299,6 +299,23 @@ TEST_F(TestUbseIpcServerAudit, AsyncFailureResponseWritesFailRecord)
     EXPECT_THAT(records[0], HasSubstr(AuditPeerFields()));
 }
 
+// 应答体超过UBSE_MESSAGE_SIZE: 传输层改写为UBSE_ERROR_INVAL之后才收口审计, 不能按handler原状态码记成成功
+TEST_F(TestUbseIpcServerAudit, OversizedResponseWritesFailRecordWithInval)
+{
+    EXPECT_EQ(server->RegisterHandler(UBSE_MEM, UBSE_MEM_FD_LIST,
+                                      [serverPtr = server.get()](const UbseIpcMessage&, const UbseRequestContext& ctx) {
+                                          UbseIpcMessage response{nullptr, UBSE_MESSAGE_SIZE + 1};
+                                          return serverPtr->SendResponse(UBSE_OK, ctx.requestId, response);
+                                      }),
+              UBSE_OK);
+    StartServer(*server);
+    EXPECT_EQ(CallFdList(), UBSE_ERROR_INVAL);
+    auto records = RecordsWithPrefix("[IpcRequest]");
+    ASSERT_EQ(records.size(), 1);
+    EXPECT_THAT(records[0], HasSubstr("[IpcRequest][type: OperateLog]" + FailResult(UBSE_ERROR_INVAL)));
+    EXPECT_THAT(records[0], HasSubstr(AuditPeerFields()));
+}
+
 // handler已返回但尚未回包(异步接口在途)时服务停止: 已受理请求须按daemon不可达收口落审计, 不能静默丢失
 TEST_F(TestUbseIpcServerAudit, StopClosesPendingAcceptedRequestWithDaemonUnreachableRecord)
 {

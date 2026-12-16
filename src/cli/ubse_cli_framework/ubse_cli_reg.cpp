@@ -211,7 +211,8 @@ void UbseCliModuleRegistry::UbseCliRegister(std::vector<UbseCliCommandInfo>& com
         } else {
             this->fullCommandInfo_.insert(std::make_pair(
                 command_key,
-                UbseCliCommandInfo{command_info.command, command_info.type, {}, command_info.commandFunc}));
+                UbseCliCommandInfo{
+                    command_info.command, command_info.type, {}, command_info.commandFunc, command_info.auditType}));
         }
     }
 }
@@ -244,9 +245,9 @@ void UbseCliModuleRegistry::UbseCliRegisterOptions(const std::string& command_ke
     if (filtered_options.size() > UBSE_MAX_OPTIONS_NUM || filtered_options.size() == 0) {
         return;
     }
-    this->fullCommandInfo_.insert(std::make_pair(
-        command_key,
-        UbseCliCommandInfo{command_info.command, command_info.type, filtered_options, command_info.commandFunc}));
+    this->fullCommandInfo_.insert(
+        std::make_pair(command_key, UbseCliCommandInfo{command_info.command, command_info.type, filtered_options,
+                                                       command_info.commandFunc, command_info.auditType}));
 }
 
 bool UbseCliModuleRegistry::UbseCliCommandExist(const std::string& command_key)

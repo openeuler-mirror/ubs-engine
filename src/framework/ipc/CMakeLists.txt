@@ -12,6 +12,7 @@ target_link_libraries(api_server_auth PRIVATE ubse_context ubse_utils ubse_confi
 add_library(ubse_ipc_server STATIC ubse_ipc_socket.cpp server/ubse_uds_server.cpp server/ubse_vsock_server.cpp server/ubse_ipc_server.cpp
         ubse_sync_req.cpp ubse_ipc_utils.cpp ubse_ipc_log.cpp ubse_ipc_common.cpp)
 target_include_directories(ubse_ipc_server
-        PUBLIC ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/server ${CMAKE_CURRENT_LIST_DIR}/include)
+        PUBLIC ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/server ${CMAKE_CURRENT_LIST_DIR}/include
+        PRIVATE ${CMAKE_CURRENT_LIST_DIR}/client) # 仅供引用SDK默认业务总超时常量, 保持服务端审计超时与其对齐
 target_link_libraries(ubse_ipc_server PRIVATE ubse_thread_pool ubse_utils ubse_log ubse_context ubse_config ubse_security
         ubse_election api_server_auth)

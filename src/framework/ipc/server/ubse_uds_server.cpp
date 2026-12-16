@@ -854,24 +854,6 @@ void UbseUDSServer::RegisterHandler(UbseRequestHandler handler)
 
 uint32_t UbseUDSServer::SendResponse(uint64_t requestId, const UbseResponseMessage& response)
 {
-    // 所有响应(含权限拒绝/内部错误)的统一收口点: 先通知上层按最终状态码落审计, 再实际发送;
-    // 无论连接是否仍在, daemon已对该请求作出决定, 审计不依赖客户端是否收到响应
-    NotifyRequestFinished(requestId, response.header.statusCode);
-
-    int targetFd = -1;
-
-    // 查找请求对应的文件描述符
-    {
-        std::lock_guard<std::mutex> lock(requestMapMutex_);
-        auto it = requestIdToFd_.find(requestId);
-        if (it == requestIdToFd_.end()) {
-            UBSE_LOG_WARN << "Request ID " << requestId << " not found, response discarded";
-            return UBSE_ERR_IPC_CONNECTION_FAILED;
-        }
-        targetFd = it->second;
-        requestIdToFd_.erase(it); // 清理映射
-    }
-
     auto finalResponse = response;
     // 获取请求ID，同时清理映射，避免clientReqId_无界增长导致内存耗尽
     {
@@ -887,6 +869,24 @@ uint32_t UbseUDSServer::SendResponse(uint64_t requestId, const UbseResponseMessa
     if (finalResponse.header.bodyLen > UBSE_MESSAGE_SIZE) {
         UBSE_LOG_WARN << "Response size " << finalResponse.header.bodyLen << " exceeds limit.";
         finalResponse = {{UBSE_ERROR_INVAL, 0}, nullptr};
+    }
+
+    // 所有响应(含权限拒绝/内部错误/超限改写)的统一收口点: 先按最终状态码通知上层落审计, 再实际发送;
+    // 无论连接是否仍在, daemon已对该请求作出决定, 审计不依赖客户端是否收到响应
+    NotifyRequestFinished(requestId, finalResponse.header.statusCode);
+
+    int targetFd = -1;
+
+    // 查找请求对应的文件描述符
+    {
+        std::lock_guard<std::mutex> lock(requestMapMutex_);
+        auto it = requestIdToFd_.find(requestId);
+        if (it == requestIdToFd_.end()) {
+            UBSE_LOG_WARN << "Request ID " << requestId << " not found, response discarded";
+            return UBSE_ERR_IPC_CONNECTION_FAILED;
+        }
+        targetFd = it->second;
+        requestIdToFd_.erase(it); // 清理映射
     }
 
     int fdToClose = -1;
