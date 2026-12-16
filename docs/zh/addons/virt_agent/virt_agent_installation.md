@@ -34,8 +34,8 @@ virt_agent 运行所依赖的系统库（如 `glibc`、`systemd`、`libxml2`、`
 
 virt_agent 作为 UBSE 插件运行，部署依赖：
 
-- 已完整安装的 `ubs-engine` 主包（安装部署见 [UBSE 安装说明](../../../../../docs/zh/ubse_installation.md)）。
-- mempooling（RMRS）插件：virt_agent 的内存借用/迁移能力依赖该插件，需先行安装（安装部署见 [RMRS 用户指南](../../../rmrs/docs/User_Guide.md)）。
+- 已完整安装的 `ubs-engine` 主包（安装部署见 [UBSE 安装说明](../../ubse/ubse_installation.md)）。
+- mempooling（RMRS）插件：virt_agent 的内存借用/迁移能力依赖该插件，需先行安装（安装部署见 [RMRS 用户指南](../rmrs/rmrs_user_guide.md)）。
 - Python 运行环境（仅使用 Python SDK 时需要）。
 
 ### 2.3 安装 RPM 包
@@ -85,7 +85,7 @@ sudo dnf install -y ubs-engine-virtagent-devel-<version>-<release>.aarch64.rpm
 | 目录/文件 | 说明                                                                                                                                                                                                                                                                                         |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 顶层模块  | 高层封装：<ul><li>`ubs_virt_case_conf.py`（场景配置查询脚本，可直接运行）</li><li>`ubs_virt_agent_fragmentation.py`（内存碎片借用/迁移/归还/回滚/任务查询）</li><li>`ubs_virt_agent_query.py`（节点/虚机查询）</li><li>`ubs_virt_agent_vm_migrate.py`（虚机迁移）</li><li>`ubs_virt_agent_case_conf.py`</li><li>`ubs_virt_agent_log.py`</li></ul> |
-| `ffi/`    | 逐接口 ctypes 封装：内存借用（`ubs_virt_agent_mem_borrow.py` 等）、归还（`ubs_virt_agent_mem_return.py`）、迁移、回滚、任务查询、反亲和、换页使能、场景配置读写等                                                                                                                            |
+| `ffi/`    | 逐接口 Python 绑定封装：内存借用（`ubs_virt_agent_mem_borrow.py` 等）、归还（`ubs_virt_agent_mem_return.py`）、迁移、回滚、任务查询、反亲和、换页使能、场景配置读写等                                                                                                                            |
 | `models/` | 数据结构定义（`BorrowParamT`、`CaseConfInfoT` 等）                                                                                                                                                                                                                                           |
 
 ## 3. 配置与服务启停

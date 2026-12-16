@@ -161,7 +161,7 @@ int main(void)
     int32_t ret;
     char param[128] = "{\"caseType\": \"overCommitment\",\"overCommitment\": 1.25}";
     case_conf_set_info_t case_conf_set_info;    
-    ret = ubs_virt_agent_case_conf_set(&param, &case_conf_set_info);
+    ret = ubs_virt_agent_case_conf_set(param, &case_conf_set_info);
     if (ret != VA_SUCCESS) {
         perror("set failed.\n");
         return -1;
@@ -348,7 +348,7 @@ int main(void)
         .containerParam = {{12345, 25}},
         .containerParamSize = 1
     };
-    ret = ubs_virt_agent_waterline_mem_migrate(&memBorrowRequest);
+    ret = ubs_virt_agent_waterline_mem_migrate(&memMigrateRequest);
     if (ret != 0) {
         perror("ubs_virt_agent_waterline_mem_migrate failed.\n");
         return -1;
@@ -661,7 +661,7 @@ int main(void)
             .containerId = {"123", "456"},
             .containerIdSize = 2
     };
-    container_pid_info *param = null;
+    container_pid_info *param = NULL;
     uint32_t InfoSize;
     ret = ubs_container_get_container_pids(&containerIdList, &param, &InfoSize);
     if (ret != 0) {
@@ -1517,6 +1517,7 @@ int main(void)
     for (int i = 0; i < param -> numa_len; ++i) {
         numa_meta_infos[i].numa_id = i;
     }
+    param -> numa_meta_infos = numa_meta_infos;
     mem_borrow_result_s result;
     const virt_agent_ret_t ret = ubs_virt_agent_mem_borrow(param, true, &result);
     if (ret != 0) {
@@ -1608,33 +1609,35 @@ typedef struct {
 int main(void)
 {
     const pid_t pid = 123; // 虚拟机实际进程号
-    page_swap_enable_s *page_swap_enable = (page_swap_enable_s *)malloc(sizeof(page_swap_enable) * page_swap_pairs_len);
+    page_swap_enable_s *page_swap_enable = (page_swap_enable_s *)malloc(sizeof(page_swap_enable_s));
     page_swap_enable -> page_swap_pairs_len = 2;
     page_swap_enable -> page_swap_pairs = (page_swap_pair_s *)malloc(sizeof(page_swap_pair_s) * page_swap_enable -> page_swap_pairs_len);
-    page_swap_enable -> page_swap_pairs[0] -> local_numa_len = 2;
-    page_swap_enable -> page_swap_pairs[0] -> local_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> local_numa_len);
-    page_swap_enable -> page_swap_pairs[0] -> local_numas[0].numa_id = 0;
-    page_swap_enable -> page_swap_pairs[0] -> local_numas[0].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[0] -> local_numas[1].numa_id = 1;
-    page_swap_enable -> page_swap_pairs[0] -> local_numas[1].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[0] -> remote_numa_len = 2;
-    page_swap_enable -> page_swap_pairs[0] -> remote_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> remote_numa_len);
-    page_swap_enable -> page_swap_pairs[0] -> remote_numas[0].numa_id = 4;
-    page_swap_enable -> page_swap_pairs[0] -> remote_numas[0].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[0] -> remote_numas[1].numa_id = 5;
-    page_swap_enable -> page_swap_pairs[0] -> remote_numas[1].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[1] -> local_numa_len = 2;
-    page_swap_enable -> page_swap_pairs[1] -> local_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> local_numa_len);
-    page_swap_enable -> page_swap_pairs[1] -> local_numas[0].numa_id = 2;
-    page_swap_enable -> page_swap_pairs[1] -> local_numas[0].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[1] -> local_numas[1].numa_id = 3;
-    page_swap_enable -> page_swap_pairs[1] -> local_numas[1].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[1] -> remote_numa_len = 2;
-    page_swap_enable -> page_swap_pairs[1] -> remote_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> remote_numa_len);
-    page_swap_enable -> page_swap_pairs[1] -> remote_numas[0].numa_id = 7;
-    page_swap_enable -> page_swap_pairs[1] -> remote_numas[0].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[1] -> remote_numas[1].numa_id = 8;
-    page_swap_enable -> page_swap_pairs[1] -> remote_numas[1].numa_id = 786432;
+    /* 第 1 组映射：本地 NUMA 0、1 -> 远端 NUMA 4、5 */
+    page_swap_enable -> page_swap_pairs[0].local_numa_len = 2;
+    page_swap_enable -> page_swap_pairs[0].local_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> page_swap_pairs[0].local_numa_len);
+    page_swap_enable -> page_swap_pairs[0].local_numas[0].numa_id = 0;
+    page_swap_enable -> page_swap_pairs[0].local_numas[0].quota = 786432;
+    page_swap_enable -> page_swap_pairs[0].local_numas[1].numa_id = 1;
+    page_swap_enable -> page_swap_pairs[0].local_numas[1].quota = 786432;
+    page_swap_enable -> page_swap_pairs[0].remote_numa_len = 2;
+    page_swap_enable -> page_swap_pairs[0].remote_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> page_swap_pairs[0].remote_numa_len);
+    page_swap_enable -> page_swap_pairs[0].remote_numas[0].numa_id = 4;
+    page_swap_enable -> page_swap_pairs[0].remote_numas[0].quota = 786432;
+    page_swap_enable -> page_swap_pairs[0].remote_numas[1].numa_id = 5;
+    page_swap_enable -> page_swap_pairs[0].remote_numas[1].quota = 786432;
+    /* 第 2 组映射：本地 NUMA 2、3 -> 远端 NUMA 7、8 */
+    page_swap_enable -> page_swap_pairs[1].local_numa_len = 2;
+    page_swap_enable -> page_swap_pairs[1].local_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> page_swap_pairs[1].local_numa_len);
+    page_swap_enable -> page_swap_pairs[1].local_numas[0].numa_id = 2;
+    page_swap_enable -> page_swap_pairs[1].local_numas[0].quota = 786432;
+    page_swap_enable -> page_swap_pairs[1].local_numas[1].numa_id = 3;
+    page_swap_enable -> page_swap_pairs[1].local_numas[1].quota = 786432;
+    page_swap_enable -> page_swap_pairs[1].remote_numa_len = 2;
+    page_swap_enable -> page_swap_pairs[1].remote_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> page_swap_pairs[1].remote_numa_len);
+    page_swap_enable -> page_swap_pairs[1].remote_numas[0].numa_id = 7;
+    page_swap_enable -> page_swap_pairs[1].remote_numas[0].quota = 786432;
+    page_swap_enable -> page_swap_pairs[1].remote_numas[1].numa_id = 8;
+    page_swap_enable -> page_swap_pairs[1].remote_numas[1].quota = 786432;
     virt_agent_ret_t ret = ubs_virt_agent_page_swap_enable(pid, page_swap_enable);
     if (ret != 0) {
         return ret;
@@ -2141,7 +2144,7 @@ typedef struct {
 int main(void)
 {
     int32_t ret;
-    numa_info_t* node_list = null;
+    numa_info_t* node_list = NULL;
     uint32_t node_cnt;
     ret = ubs_virt_agent_mem_fragmentation_node_info(&node_list, &node_cnt);
     if (ret != VA_SUCCESS) {
@@ -2340,7 +2343,7 @@ typedef struct {
 int main(void)
 {
     int32_t ret;
-    vm_domain_info_t* vm_info_list = null;
+    vm_domain_info_t* vm_info_list = NULL;
     uint32_t vm_info_cnt;
     ret = ubs_virt_agent_mem_fragmentation_vm_info(&vm_info_list, &vm_info_cnt);
     if (ret != VA_SUCCESS) {

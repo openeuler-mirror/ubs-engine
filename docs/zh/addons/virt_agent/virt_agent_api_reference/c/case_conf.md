@@ -150,7 +150,7 @@ int main(void)
     int32_t ret;
     char param[128] = "{\"caseType\": \"overCommitment\",\"overCommitment\": 1.25}";
     case_conf_set_info_t case_conf_set_info;    
-    ret = ubs_virt_agent_case_conf_set(&param, &case_conf_set_info);
+    ret = ubs_virt_agent_case_conf_set(param, &case_conf_set_info);
     if (ret != VA_SUCCESS) {
         perror("set failed.\n");
         return -1;
