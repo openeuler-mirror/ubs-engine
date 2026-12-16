@@ -149,8 +149,7 @@ void ReapSubHealthProcessAsync(pid_t pid)
 
 uint32_t RunSubHealthDetection(const std::atomic<bool>& subHealthEnabled)
 {
-    struct stat toolStat {
-    };
+    struct stat toolStat{};
     if (stat(SUB_HEALTH_HIKPTOOL_BIN.c_str(), &toolStat) != 0 || !S_ISREG(toolStat.st_mode) ||
         access(SUB_HEALTH_HIKPTOOL_BIN.c_str(), X_OK) != 0) {
         UBSE_LOG_ERROR << "[SUB_HEALTH] hikptool is invalid or not executable"
@@ -2266,9 +2265,8 @@ uint32_t UbseNodeController::RestoreNodeInfoFromMirror(const UbseNodeInfo& info,
     // 使用numaInfos更新拓扑数据中的本端信息
     UbseSocketIdChange(info.nodeId);
     rwMutex.unlock();
-    UBSE_LOG_INFO << "nodeId=" << info.nodeId
-                  << " restored from mirror, state=" << static_cast<uint32_t>(info.clusterState)
-                  << ", faultUpdateTimeSysMs=" << faultTimeSysMs;
+    UBSE_LOG_INFO << "nodeId=" << info.nodeId << " restored from mirror, state="
+                  << static_cast<uint32_t>(info.clusterState) << ", faultUpdateTimeSysMs=" << faultTimeSysMs;
     return UBSE_OK;
 }
 

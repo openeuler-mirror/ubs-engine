@@ -42,8 +42,6 @@ public:
                                              std::vector<mami::UbseMamiMemHandleValue>& handleValues) override;
     common::def::UbseResult GetMtiComEid(std::map<UbseMtiIouInfo, UbseMtiEidGroup>& comUrmaInfoMap) override;
 
-    common::def::UbseResult RefreshMtiComEid() override;
-
     common::def::UbseResult UbseGetFeEid(UbseMtiIouInfo iouInfo, std::vector<UbseMtiFeInfo>& allFeInfos) override;
 
     common::def::UbseResult UbseCreateEtsProfile(const UbseMtiEtsProfile& etsProfile) override;

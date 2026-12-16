@@ -10,9 +10,10 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include <atomic>
-#include <chrono>
+#include <dlfcn.h>
 #include <csignal>
+#include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <thread>
 
@@ -28,18 +29,16 @@ using namespace ubse::log;
 
 UbseContext& g_ubseContext = UbseContext::GetInstance();
 
-static_assert(std::atomic<bool>::is_always_lock_free);
-static_assert(std::atomic<int>::is_always_lock_free);
-static std::atomic<int> g_stopSignal{0};
-
 void SignalHandler(int signum)
 {
+    std::cout << "Received signal " << signum << std::endl;
     if (signum == SIGPIPE) {
+        std::cout << "SIGPIPE signal received, ignore it." << std::endl;
         return;
     }
-    // 信号处理函数只写无锁原子变量，日志和等待线程的唤醒由主线程处理。
-    g_stopSignal.store(signum);
-    g_globalStop.store(true);
+
+    g_globalStop.store(true); // 设置全局停止标志
+    g_globalCv.notify_all();  // 唤醒所有等待线程
 }
 } // namespace ubse
 
@@ -64,26 +63,23 @@ int main(int argc, char* argv[])
 
     // 启动上下文
     UbseResult ret = g_ubseContext.Run(argc, argv);
-    const bool startupFailed = ret != UBSE_OK && !g_globalStop.load();
-    if (startupFailed) {
+    if (ret != UBSE_OK) {
         std::cerr << "UbseContext::Run failed" << std::endl;
-    } else if (!g_globalStop.load()) {
-        std::cout << "ubse service started successfully." << std::endl;
-        while (!g_globalStop.load()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100)); // 100ms
-        }
+        ubse::g_ubseContext.Stop();
+        ubse::timer::UbseTimerFrameworkFinalize();
+        AuditDestroy();
+        std::cerr << "ubse service failed to start." << std::endl;
+        return static_cast<int>(ret);
     }
-    if (const int signum = g_stopSignal.load(); signum != 0) {
-        std::cout << "Received stop signal=" << signum << std::endl;
+    std::cout << "ubse service started successfully." << std::endl;
+
+    while (!g_globalStop.load()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100)); // 100ms
     }
     // 停止上下文
     g_ubseContext.Stop();
     // 回收timer框架异步拆除线程(模块Stop内的注销可能已触发handlers清空拆除)
     ubse::timer::UbseTimerFrameworkFinalize();
     AuditDestroy();
-    if (startupFailed) {
-        std::cerr << "ubse service failed to start." << std::endl;
-        return static_cast<int>(ret);
-    }
     return 0;
 }

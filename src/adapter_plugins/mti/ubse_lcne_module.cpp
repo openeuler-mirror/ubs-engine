@@ -14,9 +14,9 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #include <cstdint>
+#include <iostream>
 #include <shared_mutex>
 #include <unordered_set>
-#include <utility>
 #include "securec.h"
 
 #include "ubse_conf.h"
@@ -131,19 +131,16 @@ void UbseLcneModule::UpdateClusterIpListAndLocalIp()
         UBSE_LOG_ERROR << "Collect ip list failed, " << FormatRetCode(ret);
         return;
     }
-    std::string matchedIp;
     for (auto& ip : localIps) {
         if (auto it = std::find(ips.begin(), ips.end(), ip); it != ips.end()) {
-            matchedIp = *it;
+            localIp = *it;
         }
     }
-    if (matchedIp.empty()) {
+    if (localIp.empty()) {
         UBSE_LOG_ERROR << "Get local ip failed.";
         return;
     }
-    std::unique_lock<std::shared_mutex> lock(rw_mutex);
-    localIp.swap(matchedIp);
-    clusterIpList.swap(ips);
+    clusterIpList = ips;
 }
 
 bool UbseLcneModule::CheckPluginDeployed(const std::string& pluginName, const std::string& soPath)
@@ -170,97 +167,45 @@ UbseResult UbseLcneModule::Initialize()
     // Init阶段，向lcne设备模块获取信息
     auto ret = GetLcneConf();
     if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "[MTI] Failed to get LCNE configuration, " << FormatRetCode(ret);
-        return ret;
+        UBSE_LOG_ERROR << "[MTI] Failed to get mock lcne port.";
+        return UBSE_ERROR;
     }
-    isSsuScenario_.store(CheckSsuScenario(), std::memory_order_release);
-    const bool isSsuScenario = isSsuScenario_.load(std::memory_order_acquire);
-    UBSE_LOG_INFO << "[MTI] Ssu scenario=" << (isSsuScenario ? "true" : "false");
+    isSsuScenario_ = CheckSsuScenario();
+    UBSE_LOG_INFO << "[MTI] Ssu scenario=" << (isSsuScenario_ ? "true" : "false");
+    std::unique_lock<std::shared_mutex> lock(rw_mutex);
     while (!g_globalStop.load()) {
-        ComUrmaSnapshot data;
-        std::unique_lock<std::mutex> refreshLock(refreshMutex_);
         // ssu 场景下无法调用 lcne 接口，仅从 urma_admin show 获取本节点 eid 数据，其他数据获取不到
-        ret = isSsuScenario ? GetLocalUrmaEidByUrmaAdmin(data) : GetLcneData(data);
-        if (ret != UBSE_OK) {
-            refreshLock.unlock();
-            UBSE_LOG_WARN << "[MTI] Failed to get device info, will retry in 3s, " << FormatRetCode(ret);
-            if (WaitRetryOrStop(NO_3)) {
-                break;
-            }
-            continue;
+        if ((isSsuScenario_ ? GetLocalUrmaEidByUrmaAdmin() : GetLcneData()) == UBSE_OK) {
+            UBSE_LOG_INFO << "[MTI] get device info succeed.";
+            break;
+        };
+        // 等待3秒循环访问
+        if (g_globalCv.wait_for(lock, std::chrono::seconds(3), [] { return g_globalStop.load(); })) {
+            std::cout << "Stopped in the process of continuously obtaining lcne device information." << std::endl;
+            break;
         }
-        ret = BuildNodeComInfo(data);
-        if (ret != UBSE_OK) {
-            return ret;
-        }
-        PublishComUrmaInfo(std::move(data), isSsuScenario);
-        refreshLock.unlock();
-        UBSE_LOG_INFO << "[MTI] get device info succeed.";
-        UpdateClusterIpListAndLocalIp();
-        return UBSE_OK;
     }
-    UBSE_LOG_INFO << "[MTI] Stop requested during LCNE initialization.";
-    return UBSE_ERROR;
-}
-
-UbseResult UbseLcneModule::GetLcneData(ComUrmaSnapshot& data)
-{
-    auto ret = ubseLcneTopology.RegHttpHandler();
-    if (ret != UBSE_OK) {
-        return ret;
+    // 填充通信信息
+    ret = FillNodeComInfo();
+    if (UBSE_RESULT_FAIL(ret)) {
+        UBSE_LOG_ERROR << "[MTI] Failed to generate bonding eid.";
+        return UBSE_ERROR;
     }
-    ret = ubseLcneTopology.Start();
-    if (ret != UBSE_OK) {
-        return ret;
-    }
-    return QueryComUrmaInfo(data);
-}
-
-UbseResult UbseLcneModule::QueryComUrmaInfo(ComUrmaSnapshot& data)
-{
-    auto ret = UbseLcneBusInstance::GetInstance().QueryBusinstance(data.bus);
-    if (ret != UBSE_OK) {
-        return ret;
-    }
-    ret = UbseLcneNodeInfo::GetGetInstance().QueryAllLcneIODieInfo(data.ioInfo);
-    if (ret != UBSE_OK) {
-        return ret;
-    }
-    ret = UbseLcneHostInfo::GetGetInstance().QueryLcneHostInfo(data.hostInfo);
-    if (ret != UBSE_OK) {
-        return ret;
-    }
-    return GetComUrmaEid(data);
-}
-
-UbseResult UbseLcneModule::RefreshComUrmaInfo()
-{
-    std::lock_guard<std::mutex> refreshLock(refreshMutex_);
-    ComUrmaSnapshot data;
-    const bool isSsuScenario = isSsuScenario_.load(std::memory_order_acquire);
-    auto ret = isSsuScenario ? GetLocalUrmaEidByUrmaAdmin(data) : QueryComUrmaInfo(data);
-    if (ret != UBSE_OK) {
-        return ret;
-    }
-    ret = BuildNodeComInfo(data);
-    if (ret != UBSE_OK) {
-        return ret;
-    }
-    PublishComUrmaInfo(std::move(data), isSsuScenario);
+    UpdateClusterIpListAndLocalIp();
     return UBSE_OK;
 }
-
-void UbseLcneModule::PublishComUrmaInfo(ComUrmaSnapshot&& data, bool isSsuScenario)
+UbseResult UbseLcneModule::GetLcneData()
 {
-    std::unique_lock<std::shared_mutex> lock(rw_mutex);
-    if (!isSsuScenario) {
-        std::swap(ubseLcneBusInstanceInfo, data.bus);
-        localBoardIOInfo.swap(data.ioInfo);
-        std::swap(localBoardHostInfo, data.hostInfo);
+    auto topoChangeRet = ubseLcneTopology.RegHttpHandler();
+    auto topoRet = ubseLcneTopology.Start();
+    auto busInstanceRet = UbseLcneBusInstance::GetInstance().QueryBusinstance(ubseLcneBusInstanceInfo);
+    auto ioDieInfoRet = UbseLcneNodeInfo::GetGetInstance().QueryAllLcneIODieInfo(localBoardIOInfo);
+    auto hostInfoRet = UbseLcneHostInfo::GetGetInstance().QueryLcneHostInfo(localBoardHostInfo);
+    if (topoRet == UBSE_OK && topoChangeRet == UBSE_OK && busInstanceRet == UBSE_OK && ioDieInfoRet == UBSE_OK &&
+        hostInfoRet == UBSE_OK) {
+        return GetComUrmaEid();
     }
-    allSocketComEid.swap(data.eids);
-    std::swap(ubseNodeInfo_, data.localNode);
-    ubseNodeInfos_.swap(data.nodes);
+    return UBSE_ERROR;
 }
 
 void UbseLcneModule::UnInitialize() {}
@@ -272,104 +217,102 @@ UbseResult UbseLcneModule::Start()
 
 void UbseLcneModule::Stop() {}
 
-UbseResult UbseLcneModule::GetLocalUrmaEidByUrmaAdmin(ComUrmaSnapshot& data)
+UbseResult UbseLcneModule::GetLocalUrmaEidByUrmaAdmin()
 {
     // ssu 场景下 lcne 接口不可用，执行一次 urma_admin show 解析本板所有 iou 的 eid
-    auto ret = UbseLcneFeEid::GetInstance().GetAllComUrmaEidByUrmaAdmin(data.eids);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "[MTI] Failed to get UrmaEid from urma_admin, " << FormatRetCode(ret);
-        return ret;
-    }
-    UbseLcneUrmaEid::GetInstance().OutPutUrmaEidResultToLog(data.eids);
-    return UBSE_OK;
-}
-
-UbseResult UbseLcneModule::GetComUrmaEid(ComUrmaSnapshot& data)
-{
-    if (!UbseSmbios::GetInstance().IsClosType()) {
-        auto ret = UbseLcneUrmaEid::GetInstance().GetUrmaEid(data.eids);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "[MTI] Failed to get UrmaEid from static, " << FormatRetCode(ret);
-        }
-        return ret;
-    }
-    if (data.ioInfo.size() != NO_2) {
-        UBSE_LOG_ERROR << "[MTI] Failed to get iou info, iou size=" << data.ioInfo.size();
+    if (UbseLcneFeEid::GetInstance().GetAllComUrmaEidByUrmaAdmin(allSocketComEid) != UBSE_OK) {
+        UBSE_LOG_ERROR << "[MTI] Failed to get UrmaEid from urma_admin.";
         return UBSE_ERROR;
     }
-    for (const auto& [dev, info] : data.ioInfo) {
-        UbseMtiIouInfo iou(data.bus.localSlotId, dev.ubpuId, dev.iouId);
-        UbseMtiEidGroup fe;
-        auto ret = UbseLcneFeEid::GetInstance().GetComUrmaEidClos(iou, fe);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "[MTI] Failed to get UrmaEid from local board, " << FormatRetCode(ret);
-            return ret;
-        }
-        data.eids.emplace(dev, std::move(fe));
-    }
-    UbseLcneUrmaEid::GetInstance().OutPutUrmaEidResultToLog(data.eids);
+    UbseLcneUrmaEid::GetInstance().OutPutUrmaEidResultToLog(allSocketComEid);
     return UBSE_OK;
 }
 
-UbseResult UbseLcneModule::BuildNodeComInfo(ComUrmaSnapshot& data)
+UbseResult UbseLcneModule::GetComUrmaEid()
 {
+    UbseResult ret;
+    if (!UbseSmbios::GetInstance().IsClosType()) {
+        ret = UbseLcneUrmaEid::GetInstance().GetUrmaEid(allSocketComEid);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "[MTI] Failed to get UrmaEid from static.";
+            return ret;
+        }
+    } else {
+        if (localBoardIOInfo.size() != NO_2) {
+            UBSE_LOG_ERROR << "[MTI] Failed to get iou info, iou size=" << localBoardIOInfo.size();
+            return UBSE_ERROR;
+        }
+        for (auto& dev : localBoardIOInfo) {
+            UbseMtiIouInfo iou(dev.first.slotId, dev.first.ubpuId, dev.first.iouId);
+            iou.slotId = ubseLcneBusInstanceInfo.localSlotId;
+            UbseMtiEidGroup fe;
+            if (UbseLcneFeEid::GetInstance().GetComUrmaEidClos(iou, fe) != UBSE_OK) {
+                UBSE_LOG_ERROR << "[MTI] Failed to get UrmaEid from local board.";
+                return UBSE_ERROR;
+            }
+            iou.slotId = dev.first.slotId;
+            allSocketComEid[iou] = fe;
+        }
+        UbseLcneUrmaEid::GetInstance().OutPutUrmaEidResultToLog(allSocketComEid);
+    }
+    return UBSE_OK;
+}
+
+UbseResult UbseLcneModule::FillNodeComInfo()
+{
+    ubseNodeInfos_.clear();
     if (UbseSmbios::GetInstance().IsClosType()) {
         uint32_t serverIdx = 0;
-        auto ret = UbseSmbios::GetInstance().GetServerIdx(serverIdx);
+        auto ret = adapter_plugins::smbios::UbseSmbios::GetInstance().GetServerIdx(serverIdx);
         if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "[MTI] Failed to get super node basic info, " << FormatRetCode(ret);
+            UBSE_LOG_ERROR << "Failed to get super node basic info, " << FormatRetCode(ret);
             return ret;
         }
-        data.localNode = {std::to_string(serverIdx + 1), utils::GenerateUrmaDevEid(0, serverIdx + 1, 0, 0)};
-        data.nodes.push_back(data.localNode);
-        return UBSE_OK;
-    }
-
-    std::unordered_set<std::string> seen;
-    for (const auto& [iou, socketComEid] : data.eids) {
-        if (!seen.insert(iou.slotId).second) {
-            continue;
+        ubseNodeInfo_.nodeId = std::to_string(serverIdx + 1);
+        ubseNodeInfo_.eid = utils::GenerateUrmaDevEid(0, serverIdx + 1, 0, 0);
+        ubseNodeInfos_.insert(ubseNodeInfos_.begin(), ubseNodeInfo_);
+    } else {
+        std::string& localNodeId = ubseLcneBusInstanceInfo.localNodeId;
+        for (const auto& [iou, socketComEid] : allSocketComEid) {
+            if (IsPrimaryEidExist(iou.slotId)) {
+                continue;
+            }
+            uint32_t slotId = 0;
+            if (ConvertStrToUint32(iou.slotId, slotId) != UBSE_OK) {
+                UBSE_LOG_ERROR << "Convert slotId failed, " << FormatRetCode(UBSE_ERROR);
+                return UBSE_ERROR;
+            }
+            std::string bondingEidString = utils::GenerateUrmaDevEid(0, slotId, 0, 0);
+            if (iou.slotId == localNodeId) {
+                ubseNodeInfo_.nodeId = localNodeId;
+                ubseNodeInfo_.eid = bondingEidString;
+                ubseNodeInfos_.insert(ubseNodeInfos_.begin(), ubseNodeInfo_);
+            } else {
+                ubseNodeInfos_.push_back({iou.slotId, bondingEidString});
+            }
         }
-        uint32_t slotId = 0;
-        auto ret = ConvertStrToUint32(iou.slotId, slotId);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "[MTI] Convert slotId=" << iou.slotId << " failed, " << FormatRetCode(ret);
-            return ret;
-        }
-        UbseMtiNodeInfo node{iou.slotId, utils::GenerateUrmaDevEid(0, slotId, 0, 0)};
-        if (iou.slotId == data.bus.localNodeId) {
-            data.localNode = node;
-            data.nodes.insert(data.nodes.begin(), std::move(node));
-        } else {
-            data.nodes.push_back(std::move(node));
-        }
-    }
-    // 静态 EID 查询可能成功但不含本节点，不能用不完整的数据覆盖当前快照。
-    if (data.localNode.nodeId.empty()) {
-        UBSE_LOG_ERROR << "[MTI] No communication EID for local node " << data.bus.localNodeId;
-        return UBSE_ERROR;
     }
     return UBSE_OK;
-}
-
-void UbseLcneModule::GetCpuTopoInputs(std::map<UbseMtiIouInfo, UbseMtiEidGroup>& eids,
-                                      std::map<UbseMtiIouInfo, UbseLcneIODieInfo>& ioInfo)
-{
-    std::shared_lock<std::shared_mutex> lock(rw_mutex);
-    eids = allSocketComEid;
-    ioInfo = localBoardIOInfo;
 }
 
 const std::map<UbseMtiIouInfo, UbseMtiEidGroup> UbseLcneModule::GetMtiComEid()
 {
-    std::shared_lock<std::shared_mutex> lock(rw_mutex);
     return allSocketComEid;
 }
 
 const std::map<UbseMtiIouInfo, UbseLcneIODieInfo> UbseLcneModule::GetLocalBoardIOInfo()
 {
-    std::shared_lock<std::shared_mutex> lock(rw_mutex);
     return localBoardIOInfo;
+}
+
+bool UbseLcneModule::IsPrimaryEidExist(const std::string& nodeId)
+{
+    for (const auto& nodeInfo : ubseNodeInfos_) {
+        if (nodeId == nodeInfo.nodeId) {
+            return true;
+        }
+    }
+    return false;
 }
 
 UbseResult UbseLcneModule::UbseGetLocalNodeInfo(UbseMtiNodeInfo& ubseNodeInfo)
@@ -393,25 +336,21 @@ UbseResult UbseLcneModule::UbseGetDevTopology(UbseDevTopology& devTopology)
 
 UbseLcneOSInfo UbseLcneModule::GetUbseLcneOSInfo()
 {
-    std::shared_lock<std::shared_mutex> lock(rw_mutex);
     return localBoardHostInfo;
 }
 
 std::vector<std::string> UbseLcneModule::GetClusterIpList()
 {
-    std::shared_lock<std::shared_mutex> lock(rw_mutex);
     return clusterIpList;
 }
 
 std::string UbseLcneModule::GetClusterLocalIp()
 {
-    std::shared_lock<std::shared_mutex> lock(rw_mutex);
     return localIp;
 }
 
 std::string UbseLcneModule::GetCurSlotId()
 {
-    std::shared_lock<std::shared_mutex> lock(rw_mutex);
     return ubseLcneBusInstanceInfo.localSlotId;
 }
 } // namespace ubse::mti

@@ -13,47 +13,26 @@
 #include "ubse_context.h"
 
 #include <cxxabi.h>
-#include <chrono>
 #include <climits>
 #include <csignal>
 #include <filesystem>
 #include <iostream>
-#include <mutex>
 #include <string>
 #include <thread>
 
-#include "ubse_error.h"
 #include "src/framework/plugin_mgr/ubse_plugin_loader.h"
+#include "ubse_error.h"
 namespace ubse::context {
 
 std::atomic<bool> g_globalStop{false};
 std::condition_variable_any g_globalCv;
-static std::mutex g_retryMutex;
 
-bool WaitRetryOrStop(uint32_t intervalSec, const std::atomic<bool>* localStop)
-{
-    std::unique_lock<std::mutex> lock(g_retryMutex);
-    return g_globalCv.wait_for(lock, std::chrono::seconds(intervalSec), [localStop] {
-        return g_globalStop.load() || (localStop != nullptr && localStop->load());
-    });
-}
-
-void RequestStopAndNotify(std::atomic<bool>& stop)
-{
-    // 与等待端共用锁，避免在检查停止标志和进入等待之间漏掉通知。
-    {
-        std::lock_guard<std::mutex> lock(g_retryMutex);
-        stop.store(true);
-    }
-    g_globalCv.notify_all();
-}
-
-std::string Demangle(const std::string& mangledName)
+std::string Demangle(const std::string &mangledName)
 {
     int status = 0;
     auto demangled = abi::__cxa_demangle(mangledName.c_str(), nullptr, nullptr, &status);
     // 使用智能指针自动释放内存
-    std::unique_ptr<char, void (*)(void*)> guard(demangled, std::free);
+    std::unique_ptr<char, void (*)(void *)> guard(demangled, std::free);
     if (status != 0) {
         return mangledName; // 返回原始名称
     }
@@ -61,8 +40,8 @@ std::string Demangle(const std::string& mangledName)
     return demangled ? std::string(demangled) : mangledName;
 }
 
-inline long CountDuration(const std::chrono::time_point<std::chrono::system_clock>& start,
-                          const std::chrono::time_point<std::chrono::system_clock>& end)
+inline long CountDuration(const std::chrono::time_point<std::chrono::system_clock> &start,
+                          const std::chrono::time_point<std::chrono::system_clock> &end)
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
 }
@@ -96,7 +75,7 @@ UbseResult UbseContext::ProcessingCoreModule()
     }
     return UBSE_OK;
 }
-UbseResult UbseContext::Run(int argc, char* argv[], ProcessMode mode)
+UbseResult UbseContext::Run(int argc, char *argv[], ProcessMode mode)
 {
     std::cout << "UbseContext::Run-start ProcessMode: " << static_cast<int>(mode) << std::endl;
     auto startTime = std::chrono::system_clock::now();
@@ -146,8 +125,8 @@ UbseResult UbseContext::Run(int argc, char* argv[], ProcessMode mode)
     return UBSE_OK;
 }
 
-UbseResult InitModule(const std::string& moduleName, std::shared_ptr<UbseModule> module,
-                      std::chrono::system_clock::time_point& moduleStartTime)
+UbseResult InitModule(const std::string &moduleName, std::shared_ptr<UbseModule> module,
+                      std::chrono::system_clock::time_point &moduleStartTime)
 {
     UbseResult res = module->Initialize();
     if (res != UBSE_OK) {
@@ -162,8 +141,8 @@ UbseResult InitModule(const std::string& moduleName, std::shared_ptr<UbseModule>
     return UBSE_OK;
 }
 
-UbseResult StartModule(const std::string& moduleName, std::shared_ptr<UbseModule> module,
-                       std::chrono::system_clock::time_point& moduleStartTime)
+UbseResult StartModule(const std::string &moduleName, std::shared_ptr<UbseModule> module,
+                       std::chrono::system_clock::time_point &moduleStartTime)
 {
     UbseResult res = module->Start();
     if (res != UBSE_OK) {
@@ -178,10 +157,10 @@ UbseResult StartModule(const std::string& moduleName, std::shared_ptr<UbseModule
     return UBSE_OK;
 }
 
-UbseResult UbseContext::InitCoreModules(std::chrono::time_point<std::chrono::system_clock>& moduleStartTime)
+UbseResult UbseContext::InitCoreModules(std::chrono::time_point<std::chrono::system_clock> &moduleStartTime)
 {
     std::cout << "UbseContext::InitCoreModules-CORE" << std::endl;
-    for (const auto& [name, module] : sortedModules_) {
+    for (const auto &[name, module] : sortedModules_) {
         if (g_globalStop.load()) {
             break;
         }
@@ -197,10 +176,10 @@ UbseResult UbseContext::InitCoreModules(std::chrono::time_point<std::chrono::sys
     }
     return UBSE_OK;
 }
-UbseResult UbseContext::InitNonCoreModules(std::chrono::time_point<std::chrono::system_clock>& moduleStartTime)
+UbseResult UbseContext::InitNonCoreModules(std::chrono::time_point<std::chrono::system_clock> &moduleStartTime)
 {
     std::cout << "UbseContext::InitNonCoreModules-NonCORE" << std::endl;
-    for (const auto& [name, module] : sortedModules_) {
+    for (const auto &[name, module] : sortedModules_) {
         if (g_globalStop.load()) {
             break;
         }
@@ -217,10 +196,10 @@ UbseResult UbseContext::InitNonCoreModules(std::chrono::time_point<std::chrono::
     return UBSE_OK;
 }
 
-UbseResult UbseContext::StartCoreModules(std::chrono::time_point<std::chrono::system_clock>& moduleStartTime)
+UbseResult UbseContext::StartCoreModules(std::chrono::time_point<std::chrono::system_clock> &moduleStartTime)
 {
     std::cout << "UbseContext::StartCoreModules-CORE" << std::endl;
-    for (const auto& [name, module] : sortedModules_) {
+    for (const auto &[name, module] : sortedModules_) {
         if (g_globalStop.load()) {
             break;
         }
@@ -237,10 +216,10 @@ UbseResult UbseContext::StartCoreModules(std::chrono::time_point<std::chrono::sy
     }
     return UBSE_OK;
 }
-UbseResult UbseContext::StartNonCoreModules(std::chrono::time_point<std::chrono::system_clock>& moduleStartTime)
+UbseResult UbseContext::StartNonCoreModules(std::chrono::time_point<std::chrono::system_clock> &moduleStartTime)
 {
     std::cout << "UbseContext::StartNonCoreModules-NonCORE" << std::endl;
-    for (const auto& [name, module] : sortedModules_) {
+    for (const auto &[name, module] : sortedModules_) {
         if (g_globalStop.load()) {
             break;
         }
@@ -294,12 +273,12 @@ UbseResult UbseContext::InitAndStartNonCoreModules()
     return UBSE_OK;
 }
 
-UbseResult UbseContext::InitModule(std::vector<std::pair<std::string, std::shared_ptr<UbseModule>>>& sortedModuleVec)
+UbseResult UbseContext::InitModule(std::vector<std::pair<std::string, std::shared_ptr<UbseModule>>> &sortedModuleVec)
 {
     std::cout << "UbseContext::InitModule-start" << std::endl;
     auto startTime = std::chrono::system_clock::now();
     auto moduleStartTime = startTime;
-    for (const auto& [name, module] : sortedModuleVec) {
+    for (const auto &[name, module] : sortedModuleVec) {
         if (!g_globalStop.load()) {
             auto ret = ubse::context::InitModule(name, module, moduleStartTime);
             if (ret != UBSE_OK) {
@@ -313,12 +292,12 @@ UbseResult UbseContext::InitModule(std::vector<std::pair<std::string, std::share
     return UBSE_OK;
 }
 
-UbseResult UbseContext::StartModule(std::vector<std::pair<std::string, std::shared_ptr<UbseModule>>>& sortedModuleVec)
+UbseResult UbseContext::StartModule(std::vector<std::pair<std::string, std::shared_ptr<UbseModule>>> &sortedModuleVec)
 {
     std::cout << "UbseContext::StartModule-start" << std::endl;
     auto startTime = std::chrono::system_clock::now();
     auto moduleStartTime = startTime;
-    for (const auto& [name, module] : sortedModuleVec) {
+    for (const auto &[name, module] : sortedModuleVec) {
         if (!g_globalStop.load()) {
             auto ret = ubse::context::StartModule(name, module, moduleStartTime);
             if (ret != UBSE_OK) {
@@ -332,14 +311,14 @@ UbseResult UbseContext::StartModule(std::vector<std::pair<std::string, std::shar
     return UBSE_OK;
 }
 
-UbseResult UbseContext::StopModule(std::vector<std::pair<std::string, std::shared_ptr<UbseModule>>>& sortedModuleVec)
+UbseResult UbseContext::StopModule(std::vector<std::pair<std::string, std::shared_ptr<UbseModule>>> &sortedModuleVec)
 {
     std::cout << "UbseContext::StopModule-start" << std::endl;
     for (auto it = sortedModuleVec.rbegin(); it != sortedModuleVec.rend(); ++it) {
         try {
             moduleMap_.erase(it->first);
             it->second->Stop();
-        } catch (const std::exception& e) {
+        } catch (const std::exception &e) {
             std::cerr << "UbseContext::StopModule-Error: stopping module " << it->first << ": " << e.what()
                       << std::endl;
         }
@@ -349,13 +328,13 @@ UbseResult UbseContext::StopModule(std::vector<std::pair<std::string, std::share
     return UBSE_OK;
 }
 
-UbseResult UbseContext::DestroyModule(std::vector<std::pair<std::string, std::shared_ptr<UbseModule>>>& sortedModuleVec)
+UbseResult UbseContext::DestroyModule(std::vector<std::pair<std::string, std::shared_ptr<UbseModule>>> &sortedModuleVec)
 {
     std::cout << "UbseContext::DestroyModule-start" << std::endl;
     for (auto it = sortedModuleVec.rbegin(); it != sortedModuleVec.rend(); ++it) {
         try {
             it->second->UnInitialize();
-        } catch (const std::exception& e) {
+        } catch (const std::exception &e) {
             std::cerr << "UbseContext::DestroyModule-Error: destroying module " << it->first << ": " << e.what()
                       << std::endl;
         }
@@ -377,7 +356,7 @@ void UbseContext::StopNonCoreModules()
         try {
             moduleMap_.erase(it->first);
             it->second->Stop();
-        } catch (const std::exception& e) {
+        } catch (const std::exception &e) {
             std::cerr << "UbseContext::StopModule-Error: stopping module " << it->first << ": " << e.what()
                       << std::endl;
         }
@@ -395,7 +374,7 @@ void UbseContext::DestroyNonCoreModules()
         }
         try {
             it->second->UnInitialize();
-        } catch (const std::exception& e) {
+        } catch (const std::exception &e) {
             std::cerr << "UbseContext::DestroyModule-Error: destroying module " << it->first << ": " << e.what()
                       << std::endl;
         }
@@ -421,7 +400,7 @@ void UbseContext::StopCoreModules()
         try {
             moduleMap_.erase(it->first);
             it->second->Stop();
-        } catch (const std::exception& e) {
+        } catch (const std::exception &e) {
             std::cerr << "UbseContext::StopModule-Error: stopping module " << it->first << ": " << e.what()
                       << std::endl;
         }
@@ -439,7 +418,7 @@ void UbseContext::DestroyCoreModules()
         }
         try {
             it->second->UnInitialize();
-        } catch (const std::exception& e) {
+        } catch (const std::exception &e) {
             std::cerr << "UbseContext::Stop-Error: destroying module " << it->first << ": " << e.what() << std::endl;
         }
         std::cout << "UbseContext::DestroyModule-Module: " << it->first << std::endl;
@@ -449,7 +428,7 @@ void UbseContext::DestroyCoreModules()
 void UbseContext::Stop()
 {
     allModulesReady_.store(false);
-    RequestStopAndNotify(g_globalStop);
+    g_globalStop.store(true);
     std::cout << "UbseContext::Stop-start, allModulesReady=" << allModulesReady_.load()
               << ", globalStop=" << g_globalStop.load() << std::endl;
 
@@ -469,10 +448,10 @@ void UbseContext::Stop()
 UbseResult UbseContext::RegisterArg()
 {
     std::cout << "UbseContext::RegisterArg-start" << std::endl;
-    for (const auto& [name, module] : moduleMap_) {
+    for (const auto &[name, module] : moduleMap_) {
         try {
             module->RegArgs();
-        } catch (const std::exception& e) {
+        } catch (const std::exception &e) {
             std::cerr << "UbseContext::RegisterArg-Error: registering arguments for module " << name << ": " << e.what()
                       << std::endl;
             return UBSE_ERROR_PARSE_ARGS_FAILED;
@@ -482,7 +461,7 @@ UbseResult UbseContext::RegisterArg()
     return UBSE_OK;
 }
 
-UbseResult UbseContext::ParserArgs(int argc, char* argv[])
+UbseResult UbseContext::ParserArgs(int argc, char *argv[])
 {
     int i = 1;
     while (i < argc) {
@@ -506,14 +485,14 @@ UbseResult UbseContext::ParserArgs(int argc, char* argv[])
         ++i;
     }
     std::cout << "UbseContext::ParserArgs-Args: ";
-    for (const auto& it : argMap_) {
+    for (const auto &it : argMap_) {
         std::cout << "[" << it.first << ": " << it.second << "] ";
     }
     std::cout << std::endl;
     return UBSE_OK;
 }
 
-UbseResult UbseContext::GetArgStr(const std::string& argName, std::string& argValue)
+UbseResult UbseContext::GetArgStr(const std::string &argName, std::string &argValue)
 {
     auto it = argMap_.find(argName);
     if (it != argMap_.end()) {
@@ -529,12 +508,12 @@ UbseResult UbseContext::CreateCoreModules()
     try {
         ResolveActivation(UbseModuleCategory::CORE);
         sorted = TopologicalSort();
-    } catch (const std::exception& e) {
+    } catch (const std::exception &e) {
         std::cerr << "UbseContext::CreateCoreModules-Error: " << e.what() << std::endl;
         return UBSE_ERROR_MODULE_LOAD_FAILED;
     }
 
-    for (const auto& name : sorted) {
+    for (const auto &name : sorted) {
         if (moduleMap_.find(name) != moduleMap_.end()) {
             std::cerr << "UbseContext::CreateCoreModules-Warning: module " << name << " already exists" << std::endl;
             continue;
@@ -554,7 +533,7 @@ UbseResult UbseContext::CreateCoreModules()
     }
 
     std::cout << "UbseContext::CreateCoreModules-ModuleList: ";
-    for (const auto& [name, _] : sortedModules_) {
+    for (const auto &[name, _] : sortedModules_) {
         std::cout << "[" << name << "] ";
     }
     std::cout << std::endl;
@@ -565,7 +544,7 @@ UbseResult UbseContext::CreateCoreModules()
 UbseResult UbseContext::CreatePluginModules()
 {
     auto pluginRegistry = UbseModuleRegistry::GetInstance().TakeRegistry();
-    for (auto& [name, entry] : pluginRegistry) {
+    for (auto &[name, entry] : pluginRegistry) {
         registry_[name] = std::move(entry);
     }
 
@@ -573,12 +552,12 @@ UbseResult UbseContext::CreatePluginModules()
     try {
         ResolveActivation(UbseModuleCategory::PLUGIN);
         sorted = TopologicalSort();
-    } catch (const std::exception& e) {
+    } catch (const std::exception &e) {
         std::cerr << "UbseContext::CreatePluginModules-Error: " << e.what() << std::endl;
         return UBSE_ERROR_MODULE_LOAD_FAILED;
     }
 
-    for (const auto& name : sorted) {
+    for (const auto &name : sorted) {
         if (moduleMap_.find(name) != moduleMap_.end()) {
             std::cerr << "UbseContext::CreatePluginModules-Warning: module " << name << " already exists" << std::endl;
             continue;
@@ -598,7 +577,7 @@ UbseResult UbseContext::CreatePluginModules()
     }
 
     std::cout << "UbseContext::CreatePluginModules-ModuleList: ";
-    for (const auto& [name, _] : sortedModules_) {
+    for (const auto &[name, _] : sortedModules_) {
         std::cout << "[" << name << "] ";
     }
     std::cout << std::endl;
@@ -610,13 +589,13 @@ void UbseContext::ResolveActivation()
 {
     activated_.clear();
 
-    for (const auto& [name, entry] : registry_) {
+    for (const auto &[name, entry] : registry_) {
         if (entry.category == UbseModuleCategory::CORE) {
             ActivateWithDependencies(name);
         }
     }
 
-    for (const auto& [name, entry] : registry_) {
+    for (const auto &[name, entry] : registry_) {
         if (entry.category == UbseModuleCategory::PLUGIN) {
             ActivateWithDependencies(name);
         }
@@ -629,20 +608,20 @@ void UbseContext::ResolveActivation(UbseModuleCategory category)
         activated_.clear();
     }
 
-    for (const auto& [name, entry] : registry_) {
+    for (const auto &[name, entry] : registry_) {
         if (entry.category == category) {
             ActivateWithDependencies(name);
         }
     }
 }
 
-void UbseContext::ActivateWithDependencies(const std::string& name)
+void UbseContext::ActivateWithDependencies(const std::string &name)
 {
     std::set<std::string> inStack;
     ActivateWithDependenciesImpl(name, inStack);
 }
 
-void UbseContext::ActivateWithDependenciesImpl(const std::string& name, std::set<std::string>& inStack)
+void UbseContext::ActivateWithDependenciesImpl(const std::string &name, std::set<std::string> &inStack)
 {
     if (activated_.find(name) != activated_.end()) {
         return;
@@ -662,7 +641,7 @@ void UbseContext::ActivateWithDependenciesImpl(const std::string& name, std::set
 
     inStack.insert(name);
 
-    for (const auto& dep : it->second.dependencies) {
+    for (const auto &dep : it->second.dependencies) {
         ActivateWithDependenciesImpl(dep, inStack);
     }
 
@@ -670,7 +649,7 @@ void UbseContext::ActivateWithDependenciesImpl(const std::string& name, std::set
 
     activated_.insert(name);
 
-    const char* catStr = "";
+    const char *catStr = "";
     switch (it->second.category) {
         case UbseModuleCategory::CORE:
             catStr = "CORE";
@@ -689,14 +668,14 @@ std::vector<std::string> UbseContext::TopologicalSort()
     std::vector<std::string> result;
     std::set<std::string> visited;
 
-    std::function<void(const std::string&)> visit = [&](const std::string& name) {
+    std::function<void(const std::string &)> visit = [&](const std::string &name) {
         if (visited.find(name) != visited.end()) {
             return;
         }
 
         auto it = registry_.find(name);
         if (it != registry_.end()) {
-            for (const auto& dep : it->second.dependencies) {
+            for (const auto &dep : it->second.dependencies) {
                 if (activated_.find(dep) == activated_.end()) {
                     std::cerr << "UbseContext::TopologicalSort-Error: " << dep << " which is a dependency of " << name
                               << " is not activated" << std::endl;
@@ -710,13 +689,13 @@ std::vector<std::string> UbseContext::TopologicalSort()
         result.push_back(name);
     };
 
-    for (const auto& name : activated_) {
+    for (const auto &name : activated_) {
         visit(name);
     }
 
     std::vector<std::string> coreModules;
     std::vector<std::string> otherModules;
-    for (const auto& name : result) {
+    for (const auto &name : result) {
         auto it = registry_.find(name);
         if (it != registry_.end() && it->second.category == UbseModuleCategory::CORE) {
             coreModules.push_back(name);

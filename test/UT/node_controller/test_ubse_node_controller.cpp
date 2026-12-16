@@ -873,8 +873,9 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_CurrentNodeNotInCa
     reportNodeInfo.nodeId = "node1";
     reportNodeInfo.groupId = 1;
     bool needRecovery = true; // 初始化为 true，验证函数会重置
-    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-                                                       UbseNodeClusterState::UBSE_NODE_SMOOTHING, false, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(
+        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+        UbseNodeClusterState::UBSE_NODE_SMOOTHING, false, needRecovery);
     EXPECT_FALSE(allowed);
     EXPECT_FALSE(needRecovery);
 }
@@ -889,8 +890,9 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_SameGroupFirstAdd_
     reportNodeInfo.nodeId = "node2";
     reportNodeInfo.groupId = 1; // 同组
     bool needRecovery = false;
-    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-                                                       UbseNodeClusterState::UBSE_NODE_SMOOTHING, false, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(
+        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+        UbseNodeClusterState::UBSE_NODE_SMOOTHING, false, needRecovery);
     EXPECT_TRUE(allowed);
     EXPECT_FALSE(needRecovery);
 }
@@ -906,8 +908,9 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_SameGroupExisting_
     reportNodeInfo.groupId = 1;
     bool needRecovery = false;
     // INIT -> SMOOTHING 是允许的
-    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-                                                       UbseNodeClusterState::UBSE_NODE_SMOOTHING, true, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(
+        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+        UbseNodeClusterState::UBSE_NODE_SMOOTHING, true, needRecovery);
     EXPECT_TRUE(allowed);
     EXPECT_FALSE(needRecovery);
 }
@@ -922,8 +925,9 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_DiffGroupNonWorkin
     reportNodeInfo.nodeId = "node2";
     reportNodeInfo.groupId = 2; // 跨组
     bool needRecovery = false;
-    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-                                                       UbseNodeClusterState::UBSE_NODE_SMOOTHING, false, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(
+        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+        UbseNodeClusterState::UBSE_NODE_SMOOTHING, false, needRecovery);
     EXPECT_TRUE(allowed);
     EXPECT_FALSE(needRecovery);
 }
@@ -945,8 +949,9 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_DiffGroupWorkingEx
     reportNodeInfo.nodeId = "node2";
     reportNodeInfo.groupId = 2;
     bool needRecovery = false;
-    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_WORKING,
-                                                       UbseNodeClusterState::UBSE_NODE_WORKING, true, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(
+        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_WORKING,
+        UbseNodeClusterState::UBSE_NODE_WORKING, true, needRecovery);
     EXPECT_TRUE(allowed);
     EXPECT_FALSE(needRecovery);
 }
@@ -967,15 +972,15 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_DiffGroupWorkingEx
     reportNodeInfo.nodeId = "node2";
     reportNodeInfo.groupId = 2;
     bool needRecovery = false;
-    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-                                                       UbseNodeClusterState::UBSE_NODE_WORKING, true, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(
+        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+        UbseNodeClusterState::UBSE_NODE_WORKING, true, needRecovery);
     EXPECT_FALSE(allowed);
     EXPECT_TRUE(needRecovery);
 }
 
 // 跨组节点 WORKING-后续添加-节点不存在：返回 false，needRecovery=true
-TEST_F(TestUbseNodeController,
-       CanUpdateClusterStateForReport_DiffGroupWorkingExisting_NotInCache_ReturnFalseAndRecovery)
+TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_DiffGroupWorkingExisting_NotInCache_ReturnFalseAndRecovery)
 {
     auto& ctrl = UbseNodeController::GetInstance();
     ctrl.currentNodeId = "1";
@@ -984,8 +989,9 @@ TEST_F(TestUbseNodeController,
     reportNodeInfo.nodeId = "node_not_exist";
     reportNodeInfo.groupId = 2;
     bool needRecovery = false;
-    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-                                                       UbseNodeClusterState::UBSE_NODE_WORKING, true, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(
+        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+        UbseNodeClusterState::UBSE_NODE_WORKING, true, needRecovery);
     EXPECT_FALSE(allowed);
     EXPECT_TRUE(needRecovery);
 }
@@ -1000,8 +1006,9 @@ TEST_F(TestUbseNodeController, CanUpdateClusterStateForReport_DiffGroupWorkingFi
     reportNodeInfo.nodeId = "node2";
     reportNodeInfo.groupId = 2;
     bool needRecovery = false;
-    auto allowed = ctrl.CanUpdateClusterStateForReport(reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
-                                                       UbseNodeClusterState::UBSE_NODE_WORKING, false, needRecovery);
+    auto allowed = ctrl.CanUpdateClusterStateForReport(
+        reportNodeInfo, UbseNodeClusterState::UBSE_NODE_INIT,
+        UbseNodeClusterState::UBSE_NODE_WORKING, false, needRecovery);
     EXPECT_FALSE(allowed);
     EXPECT_TRUE(needRecovery);
 }
@@ -1170,7 +1177,8 @@ TEST_F(TestUbseNodeController, GetSubHealthSocketPairByPort)
 
     UbseNodeController::SubHealthSocketPair socketPair{};
 
-    auto ret = controller.GetSubHealthSocketPairByPort("1", "1", "1", socketPair);
+    auto ret = controller.GetSubHealthSocketPairByPort(
+        "1", "1", "1", socketPair);
 
     EXPECT_EQ(ret, UBSE_OK);
     EXPECT_EQ(socketPair.importNodeId, "1");

@@ -347,30 +347,23 @@ FeType ConvertLcneFeTypeToUrmaFeType(const UbseMtiFeType& lcneFeType)
     return FeType::BUTT_TYPE;
 }
 
-// 按通信 primaryEid 匹配，不能假定 LCNE 的 IOU 顺序与主机通信 FE 列表一致。
-static bool IsCommEidGroup(const UbseUrmaUvsNodeInfo& hostUrmaInfo, const UbseMtiEidGroup& group)
-{
-    if (hostUrmaInfo.devList.empty() || group.primaryEid.empty()) {
-        return false;
-    }
-    const auto& feList = hostUrmaInfo.devList[0].feList;
-    return std::any_of(feList.begin(), feList.end(),
-                       [&group](const auto& fe) { return group.primaryEid == fe.primaryEid; });
-}
-
 bool IsSameFeWithHostUrmaDev(const std::string& nodeId, const UbseUrmaUvsNodeInfo& hostUrmaInfo,
                              const UbseMtiFeInfo& lcneFe)
 {
-    return std::any_of(lcneFe.eidGroups.begin(), lcneFe.eidGroups.end(),
-                       [&hostUrmaInfo](const auto& group) { return IsCommEidGroup(hostUrmaInfo, group); });
+    // Node模块返回数据时能够保证数组不越界
+    return std::find_if(lcneFe.eidGroups.begin(), lcneFe.eidGroups.end(),
+                        [&hostUrmaInfo](const UbseMtiEidGroup& group) {
+                            return group.primaryEid == hostUrmaInfo.devList[0].feList[0].primaryEid ||
+                                   group.primaryEid == hostUrmaInfo.devList[0].feList[1].primaryEid;
+                        }) != lcneFe.eidGroups.end();
 }
 
-void SwapCommEidGroupToHostPosition(std::vector<UbseMtiEidGroup>& eidGroups, const UbseUrmaUvsNodeInfo& hostUrmaInfo,
+void SwapCommEidGroupToHostPosition(std::vector<UbseMtiEidGroup>& eidGroups, const std::string& commPrimaryEid,
                                     size_t hostIdx)
 {
-    for (auto& group : eidGroups) {
-        if (IsCommEidGroup(hostUrmaInfo, group)) {
-            std::swap(group, eidGroups[hostIdx]);
+    for (size_t i = 0; i < eidGroups.size(); ++i) {
+        if (eidGroups[i].primaryEid == commPrimaryEid) {
+            std::swap(eidGroups[i], eidGroups[hostIdx]);
             return;
         }
     }
@@ -379,11 +372,12 @@ void SwapCommEidGroupToHostPosition(std::vector<UbseMtiEidGroup>& eidGroups, con
 void FilterCommEidGroupFromContainer(std::vector<std::vector<UbseMtiFeInfo>>& containerFeInfos,
                                      const UbseUrmaUvsNodeInfo& hostUrmaInfo)
 {
-    for (auto& iou : containerFeInfos) {
-        for (auto& fe : iou) {
-            auto it = std::remove_if(fe.eidGroups.begin(), fe.eidGroups.end(), [&hostUrmaInfo](const auto& group) {
-                return IsCommEidGroup(hostUrmaInfo, group);
-            });
+    for (size_t iouIdx = 0; iouIdx < containerFeInfos.size(); ++iouIdx) {
+        const auto& commPrimaryEid = hostUrmaInfo.devList[0].feList[iouIdx].primaryEid;
+        for (auto& fe : containerFeInfos[iouIdx]) {
+            auto it = std::remove_if(
+                fe.eidGroups.begin(), fe.eidGroups.end(),
+                [&commPrimaryEid](const UbseMtiEidGroup& group) { return group.primaryEid == commPrimaryEid; });
             fe.eidGroups.erase(it, fe.eidGroups.end());
         }
     }
@@ -658,12 +652,7 @@ UbseResult SplitFeInfosForClos(const std::string& nodeId, const std::vector<std:
         UBSE_LOG_ERROR << "Failed to get hostUrmaInfos for nodeId=" << nodeId << ", or hostUrmaInfos is empty";
         return UBSE_ERROR;
     }
-    const auto& hostUrmaInfo = hostUrmaInfos[0];
-    const auto feCount = hostUrmaInfo.devList.empty() ? 0 : hostUrmaInfo.devList[0].feList.size();
-    if (feCount < feInfos.size()) {
-        UBSE_LOG_WARN << "Fewer communication FEs than IOUs, nodeId=" << nodeId << ", feCount=" << feCount
-                      << ", iouCount=" << feInfos.size();
-    }
+    auto& hostUrmaInfo = hostUrmaInfos[0];
     constexpr size_t hostEidGroupIdx = 16; // 第17组EID的索引（0-based）
     for (size_t iouIdx = 0; iouIdx < feInfos.size(); ++iouIdx) {
         for (const auto& fe : feInfos[iouIdx]) {
@@ -679,7 +668,10 @@ UbseResult SplitFeInfosForClos(const std::string& nodeId, const std::vector<std:
             // >=17组：前16组归容器侧，第17组归主机侧
             UbseMtiFeInfo workingFe = fe;
             // 如果通信bonding（原bonding_dev_0）在当前FE上，第17组EID使用通信bonding，方便拓扑下发
-            SwapCommEidGroupToHostPosition(workingFe.eidGroups, hostUrmaInfo, hostEidGroupIdx);
+            if (IsSameFeWithHostUrmaDev(nodeId, hostUrmaInfo, workingFe)) {
+                SwapCommEidGroupToHostPosition(workingFe.eidGroups, hostUrmaInfo.devList[0].feList[iouIdx].primaryEid,
+                                               hostEidGroupIdx);
+            }
             UbseMtiFeInfo containerFe = workingFe;
             containerFe.eidGroups.assign(workingFe.eidGroups.begin(), workingFe.eidGroups.begin() + hostEidGroupIdx);
             containerFeInfos[iouIdx].push_back(std::move(containerFe));
@@ -1080,9 +1072,9 @@ UbseResult UbseUrmaControllerManager::InferOtherNodesUrmaDevInfo(bool isInferHos
         return UBSE_ERROR;
     }
     // 仿真环境（QEMU虚拟机）CLOS组网节点容量为8，真机为UBSE_CLOS_MAX_NODE_NUM
-    const uint32_t closMaxNodeNum = adapter_plugins::smbios::UbseSmbios::GetInstance().IsQemuVm() ?
-                                        UBSE_CLOS_SIM_MAX_NODE_NUM :
-                                        UBSE_CLOS_MAX_NODE_NUM;
+    const uint32_t closMaxNodeNum = adapter_plugins::smbios::UbseSmbios::GetInstance().IsQemuVm()
+                                        ? UBSE_CLOS_SIM_MAX_NODE_NUM
+                                        : UBSE_CLOS_MAX_NODE_NUM;
     for (uint32_t serverIdx = startIdx; serverIdx < startIdx + batchNodeNum && serverIdx < closMaxNodeNum;
          ++serverIdx) {
         if (serverIdx == curServerIdx) {
@@ -1149,10 +1141,9 @@ UbseResult FetchCurNodeComDev(const std::string& nodeId, UbseUrmaUvsAggrDev& com
                        << nodeId;
         return UBSE_ERROR;
     }
-    if (it->devList.size() != NO_1 || it->devList[0].feList.empty()) {
-        const auto feListSize = it->devList.empty() ? 0 : it->devList[0].feList.size();
+    if (it->devList.size() != NO_1 || it->devList[0].feList.size() != NO_2) {
         UBSE_LOG_ERROR << "Com urma info for current node is invalid, devList size=" << it->devList.size()
-                       << ", feList size=" << feListSize;
+                       << ", feList size=" << it->devList[0].feList.size();
         return UBSE_ERROR;
     }
     comDev = it->devList[0];

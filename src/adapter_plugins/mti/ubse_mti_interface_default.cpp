@@ -94,9 +94,8 @@ UbseResult UbseMtiInterfaceDefault::GetClusterCpuTopo(UbseMtiCpuTopoInfoMap& top
     if (ret != UBSE_OK) {
         return ret;
     }
-    std::map<UbseMtiIouInfo, UbseMtiEidGroup> allSocketComEid;
-    std::map<UbseMtiIouInfo, UbseLcneIODieInfo> localBoardIOInfo;
-    module->GetCpuTopoInputs(allSocketComEid, localBoardIOInfo);
+    std::map<UbseMtiIouInfo, UbseMtiEidGroup> allSocketComEid = module->GetMtiComEid();
+    std::map<UbseMtiIouInfo, UbseLcneIODieInfo> localBoardIOInfo = module->GetLocalBoardIOInfo();
     for (const auto& [devName, devicInfoPair] : devTopology) {
         UbseMtiIouInfo iouInfo(devicInfoPair.first.slotId, devicInfoPair.first.chipId, devicInfoPair.first.cardId);
         UbseMtiCpuTopoInfo info{};
@@ -159,15 +158,6 @@ UbseResult UbseMtiInterfaceDefault::GetAllMemHandles(const mami::UbseMamiMemHand
                                                      std::vector<mami::UbseMamiMemHandleValue>& handleValues)
 {
     return lcne::UbseLcneDecoderHandle::GetInstance().GetAllMemHandles(queryInfo, handleValues);
-}
-
-UbseResult UbseMtiInterfaceDefault::RefreshMtiComEid()
-{
-    auto module = UbseContext::GetInstance().GetModule<UbseLcneModule>();
-    if (module == nullptr) {
-        return UBSE_ERROR_MODULE_LOAD_FAILED;
-    }
-    return module->RefreshComUrmaInfo();
 }
 
 UbseResult UbseMtiInterfaceDefault::GetMtiComEid(std::map<UbseMtiIouInfo, UbseMtiEidGroup>& comUrmaInfoMap)

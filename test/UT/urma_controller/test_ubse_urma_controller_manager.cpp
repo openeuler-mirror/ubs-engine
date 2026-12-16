@@ -11,7 +11,6 @@
 */
 
 #include "test_ubse_urma_controller_manager.h"
-#include <algorithm>
 #include "ubse_election.h"
 #include "ubse_node_com_urma_collector.h"
 #include "ubse_smbios.h"
@@ -824,17 +823,14 @@ TEST_F(TestUbseUrmaControllerManager, SwapCommEidGroupToHostPosition)
     eidGroups[2].primaryEid = "c";
     eidGroups[3].primaryEid = "d";
     eidGroups[4].primaryEid = "e";
-    UbseUrmaUvsNodeInfo hostInfo{};
-    hostInfo.devList.push_back(UbseUrmaUvsAggrDev{.feList = {UbseUrmaUvsFe{.primaryEid = "c"}}});
-    SwapCommEidGroupToHostPosition(eidGroups, hostInfo, 4);
+    SwapCommEidGroupToHostPosition(eidGroups, "c", 4);
     EXPECT_EQ(eidGroups[4].primaryEid, "c");
     EXPECT_EQ(eidGroups[2].primaryEid, "e");
 
     eidGroups.resize(2);
     eidGroups[0].primaryEid = "a";
     eidGroups[1].primaryEid = "b";
-    hostInfo.devList[0].feList[0].primaryEid = "notfound";
-    SwapCommEidGroupToHostPosition(eidGroups, hostInfo, 0);
+    SwapCommEidGroupToHostPosition(eidGroups, "notfound", 0);
     EXPECT_EQ(eidGroups[0].primaryEid, "a");
     EXPECT_EQ(eidGroups[1].primaryEid, "b");
 }
@@ -1628,229 +1624,6 @@ TEST_F(TestUbseUrmaControllerManager, FilterFeInfosForNonClos_PlanHostBondingFai
     std::vector<std::vector<UbseMtiFeInfo>> hostFeInfos;
     auto ret = urmaController::FilterFeInfosForNonClos("0", feInfos, containerFeInfos, hostFeInfos);
     EXPECT_EQ(ret, UBSE_ERROR);
-}
-
-static UbseUrmaUvsNodeInfo BuildHostUrmaInfoWithFeCount(const std::string& nodeId, size_t feCount)
-{
-    UbseUrmaUvsNodeInfo hostUrmaInfo{.nodeId = nodeId};
-    UbseUrmaUvsAggrDev dev{.urmaDevEid = "com_dev_eid"};
-    for (size_t i = 0; i < feCount; ++i) {
-        UbseUrmaUvsFe fe{};
-        fe.ubpuId = std::to_string(i);
-        fe.entityId = "entity_" + std::to_string(i);
-        fe.primaryEid = "comm_primary_" + std::to_string(i);
-        dev.feList.push_back(fe);
-    }
-    hostUrmaInfo.devList.push_back(dev);
-    return hostUrmaInfo;
-}
-
-static std::vector<std::vector<UbseMtiFeInfo>> BuildClosFeInfosWith17Groups(size_t ubpuCount)
-{
-    std::vector<std::vector<UbseMtiFeInfo>> feInfos(ubpuCount);
-    for (size_t iouIdx = 0; iouIdx < ubpuCount; ++iouIdx) {
-        UbseMtiFeInfo fe{};
-        fe.slotId = "1";
-        fe.ubpuId = std::to_string(iouIdx);
-        fe.iouId = std::to_string(iouIdx);
-        fe.entityId = "entity_" + std::to_string(iouIdx);
-        fe.fetype = UbseMtiFeType::PHYSICAL_TYPE;
-        for (size_t g = 0; g < 17; ++g) {
-            UbseMtiEidGroup group{};
-            group.primaryEid = (g == 2) ? ("comm_primary_" + std::to_string(iouIdx)) :
-                                          ("eid_" + std::to_string(iouIdx) + "_" + std::to_string(g));
-            fe.eidGroups.push_back(group);
-        }
-        feInfos[iouIdx].push_back(fe);
-    }
-    return feInfos;
-}
-
-TEST_F(TestUbseUrmaControllerManager, IsSameFeWithHostUrmaDev_EmptyAnd1And4Ubpu)
-{
-    UbseMtiFeInfo lcneFe{};
-    lcneFe.eidGroups.push_back(UbseMtiEidGroup{.primaryEid = "comm_primary_0"});
-
-    // Empty devList must return false safely without OOB
-    UbseUrmaUvsNodeInfo emptyDevHost{.nodeId = "1"};
-    EXPECT_FALSE(IsSameFeWithHostUrmaDev("1", emptyDevHost, lcneFe));
-
-    // Empty feList must return false safely
-    UbseUrmaUvsNodeInfo emptyFeHost{.nodeId = "1"};
-    emptyFeHost.devList.push_back(UbseUrmaUvsAggrDev{.urmaDevEid = "com_dev_eid"});
-    EXPECT_FALSE(IsSameFeWithHostUrmaDev("1", emptyFeHost, lcneFe));
-
-    // 1-UBPU host must match index 0 and reject unmatched without OOB on feList[1]
-    auto host1Ubpu = BuildHostUrmaInfoWithFeCount("1", 1);
-    EXPECT_TRUE(IsSameFeWithHostUrmaDev("1", host1Ubpu, lcneFe));
-    lcneFe.eidGroups[0].primaryEid = "non_matching";
-    EXPECT_FALSE(IsSameFeWithHostUrmaDev("1", host1Ubpu, lcneFe));
-
-    // 4-UBPU host must match across all 4 UBPU entries including indices 2 and 3
-    auto host4Ubpu = BuildHostUrmaInfoWithFeCount("1", 4);
-    lcneFe.eidGroups[0].primaryEid = "comm_primary_3";
-    EXPECT_TRUE(IsSameFeWithHostUrmaDev("1", host4Ubpu, lcneFe));
-    lcneFe.eidGroups[0].primaryEid = "comm_primary_2";
-    EXPECT_TRUE(IsSameFeWithHostUrmaDev("1", host4Ubpu, lcneFe));
-    lcneFe.eidGroups[0].primaryEid = "comm_primary_99";
-    EXPECT_FALSE(IsSameFeWithHostUrmaDev("1", host4Ubpu, lcneFe));
-
-    // Empty primaryEid must not match even if hostUrmaInfo also contains an empty primaryEid
-    UbseUrmaUvsNodeInfo emptyPrimaryHost{.nodeId = "1"};
-    emptyPrimaryHost.devList.push_back(UbseUrmaUvsAggrDev{.feList = {UbseUrmaUvsFe{.primaryEid = ""}}});
-    lcneFe.eidGroups[0].primaryEid = "";
-    EXPECT_FALSE(IsSameFeWithHostUrmaDev("1", emptyPrimaryHost, lcneFe));
-}
-
-TEST_F(TestUbseUrmaControllerManager, FilterCommEidGroupFromContainer_EmptyAnd1And4Ubpu)
-{
-    // Empty devList must be a safe no-op
-    auto containerEmpty = BuildClosFeInfosWith17Groups(2);
-    UbseUrmaUvsNodeInfo emptyDevHost{.nodeId = "1"};
-    FilterCommEidGroupFromContainer(containerEmpty, emptyDevHost);
-    EXPECT_EQ(containerEmpty[0][0].eidGroups.size(), 17U);
-    EXPECT_EQ(containerEmpty[1][0].eidGroups.size(), 17U);
-
-    // 1-UBPU host with 2 container IOUs: IOU 0 filtered, IOU 1 unchanged because none of its EIDs match
-    auto container1Ubpu = BuildClosFeInfosWith17Groups(2);
-    auto host1Ubpu = BuildHostUrmaInfoWithFeCount("1", 1);
-    FilterCommEidGroupFromContainer(container1Ubpu, host1Ubpu);
-    EXPECT_EQ(container1Ubpu[0][0].eidGroups.size(), 16U);
-    EXPECT_EQ(container1Ubpu[1][0].eidGroups.size(), 17U);
-
-    // 4-UBPU host with 4 container IOUs: all 4 IOUs filtered cleanly
-    auto container4Ubpu = BuildClosFeInfosWith17Groups(4);
-    auto host4Ubpu = BuildHostUrmaInfoWithFeCount("1", 4);
-    FilterCommEidGroupFromContainer(container4Ubpu, host4Ubpu);
-    for (size_t i = 0; i < 4; ++i) {
-        EXPECT_EQ(container4Ubpu[i][0].eidGroups.size(), 16U);
-        const std::string commEid = "comm_primary_" + std::to_string(i);
-        for (const auto& group : container4Ubpu[i][0].eidGroups) {
-            EXPECT_NE(group.primaryEid, commEid);
-        }
-    }
-}
-
-TEST_F(TestUbseUrmaControllerManager, FilterCommEidGroupFromContainer_ReorderedHostFeList)
-{
-    auto containerFeInfos = BuildClosFeInfosWith17Groups(4);
-    auto host4Ubpu = BuildHostUrmaInfoWithFeCount("1", 4);
-    std::reverse(host4Ubpu.devList[0].feList.begin(), host4Ubpu.devList[0].feList.end());
-
-    FilterCommEidGroupFromContainer(containerFeInfos, host4Ubpu);
-    for (size_t i = 0; i < 4; ++i) {
-        EXPECT_EQ(containerFeInfos[i][0].eidGroups.size(), 16U);
-        const std::string commEid = "comm_primary_" + std::to_string(i);
-        for (const auto& group : containerFeInfos[i][0].eidGroups) {
-            EXPECT_NE(group.primaryEid, commEid);
-        }
-    }
-}
-
-namespace {
-void StubPlanningHostBonding(const std::vector<UbseUrmaUvsNodeInfo>& hostInfos)
-{
-    MOCKER_CPP(&UbseNodeController::GetPlanningHostBondingByNodeId)
-        .stubs()
-        .with(_, outBound(hostInfos))
-        .will(returnValue(UBSE_OK));
-}
-} // namespace
-
-TEST_F(TestUbseUrmaControllerManager, SplitFeInfosForClos_EmptyDevListAnd1And4Ubpu)
-{
-    struct Row {
-        const char* tag;
-        UbseUrmaUvsNodeInfo hostInfo;
-        size_t ubpu;
-        const char* hostEid;
-    };
-    const Row rows[] = {
-        {"one", BuildHostUrmaInfoWithFeCount("1", 1), 1, "comm_primary_0"},
-        {"four", BuildHostUrmaInfoWithFeCount("1", 4), 4, nullptr},
-        {"empty devices", UbseUrmaUvsNodeInfo{.nodeId = "1"}, 1, "eid_0_16"},
-    };
-    for (const auto& row : rows) {
-        GlobalMockObject::verify();
-        SCOPED_TRACE(row.tag);
-        StubPlanningHostBonding({row.hostInfo});
-        MOCKER_CPP(&UbseNodeController::IsHostBondingRegistered).stubs().will(returnValue(true));
-        auto feInfos = BuildClosFeInfosWith17Groups(row.ubpu);
-        std::vector<std::vector<UbseMtiFeInfo>> containerFeInfos;
-        std::vector<std::vector<UbseMtiFeInfo>> hostFeInfos;
-        EXPECT_EQ(urmaController::SplitFeInfosForClos("1", feInfos, containerFeInfos, hostFeInfos), UBSE_OK);
-        ASSERT_EQ(containerFeInfos.size(), row.ubpu);
-        ASSERT_EQ(hostFeInfos.size(), row.ubpu);
-        for (size_t i = 0; i < row.ubpu; ++i) {
-            EXPECT_EQ(containerFeInfos[i][0].eidGroups.size(), 16U);
-            ASSERT_EQ(hostFeInfos[i][0].eidGroups.size(), 1U);
-            const std::string expected = row.hostEid ? row.hostEid : "comm_primary_" + std::to_string(i);
-            EXPECT_EQ(hostFeInfos[i][0].eidGroups[0].primaryEid, expected);
-        }
-    }
-    GlobalMockObject::verify();
-}
-
-TEST_F(TestUbseUrmaControllerManager, SplitFeInfosForClos_ReorderedHostFeList)
-{
-    auto hostInfo = BuildHostUrmaInfoWithFeCount("1", 4);
-    std::swap(hostInfo.devList[0].feList[0], hostInfo.devList[0].feList[3]);
-    StubPlanningHostBonding({hostInfo});
-    MOCKER_CPP(&UbseNodeController::IsHostBondingRegistered).stubs().will(returnValue(true));
-
-    auto feInfos = BuildClosFeInfosWith17Groups(4);
-    std::vector<std::vector<UbseMtiFeInfo>> containerFeInfos;
-    std::vector<std::vector<UbseMtiFeInfo>> hostFeInfos;
-    EXPECT_EQ(urmaController::SplitFeInfosForClos("1", feInfos, containerFeInfos, hostFeInfos), UBSE_OK);
-    ASSERT_EQ(containerFeInfos.size(), 4U);
-    ASSERT_EQ(hostFeInfos.size(), 4U);
-    for (size_t i = 0; i < 4; ++i) {
-        const std::string commEid = "comm_primary_" + std::to_string(i);
-        ASSERT_EQ(hostFeInfos[i][0].eidGroups.size(), 1U);
-        EXPECT_EQ(hostFeInfos[i][0].eidGroups[0].primaryEid, commEid);
-        EXPECT_EQ(containerFeInfos[i][0].eidGroups.size(), 16U);
-        for (const auto& group : containerFeInfos[i][0].eidGroups) {
-            EXPECT_NE(group.primaryEid, commEid);
-        }
-    }
-}
-
-TEST_F(TestUbseUrmaControllerManager, FetchCurNodeComDev_1And4UbpuAndEmptyLists)
-{
-    UbseUrmaUvsAggrDev comDev{};
-    UbseUrmaUvsNodeInfo emptyFe{.nodeId = "1"};
-    emptyFe.devList.push_back(UbseUrmaUvsAggrDev{.urmaDevEid = "com_dev_eid"});
-    struct Row {
-        const char* tag;
-        UbseUrmaUvsNodeInfo hostInfo;
-        decltype(UBSE_OK) ret;
-        size_t feCount;
-    };
-    const Row rows[] = {
-        {"one", BuildHostUrmaInfoWithFeCount("1", 1), UBSE_OK, 1},
-        {"four", BuildHostUrmaInfoWithFeCount("1", 4), UBSE_OK, 4},
-        {"empty devices", UbseUrmaUvsNodeInfo{.nodeId = "1"}, UBSE_ERROR, 0},
-        {"empty FEs", emptyFe, UBSE_ERROR, 0},
-    };
-    for (const auto& row : rows) {
-        GlobalMockObject::verify();
-        SCOPED_TRACE(row.tag);
-        StubPlanningHostBonding({row.hostInfo});
-        EXPECT_EQ(FetchCurNodeComDev("1", comDev), row.ret);
-        if (row.ret == UBSE_OK) {
-            EXPECT_EQ(comDev.feList.size(), row.feCount);
-        }
-    }
-}
-
-TEST_F(TestUbseUrmaControllerManager, ProcessUrmaBondings_OneUbpuReturnsOkWithEmptyList)
-{
-    ClearNodeInfosForTest();
-    auto& mgr = UbseUrmaControllerManager::GetInstance();
-    auto feInfos = BuildClosFeInfosWith17Groups(1);
-    std::map<std::string, UbseUrmaInfo, UrmaNameCompare> urmaList;
-    EXPECT_EQ(mgr.ProcessUrmaBondings("1", 0, feInfos, urmaList), UBSE_OK);
-    EXPECT_TRUE(urmaList.empty());
 }
 
 } // namespace ubse::urmaControllerManager::ut

@@ -12,8 +12,6 @@
 
 #ifndef UBSE_NODE_COM_URMA_COLLECTOR_H
 #define UBSE_NODE_COM_URMA_COLLECTOR_H
-#include <mutex>
-#include <shared_mutex>
 #include "ubse_common_def.h"
 #include "ubse_node_controller.h"
 #include "adapter_plugins/mti/ubse_mti_def.h"
@@ -40,10 +38,6 @@ public:
     UbseResult GetPlanningHostBondingByNodeId(const std::string& nodeId,
                                               std::vector<UbseUrmaUvsNodeInfo>& hostUrmaInfos);
 
-    bool HasComUrmaInfo() const;
-
-    UbseResult RefreshMtiComEid();
-
     UbseResult FillComUrmaInfo();
 
     UbseResult FillComUrmaInfoClos();
@@ -59,23 +53,13 @@ public:
     UbseResult GetCurNodeIouList(std::vector<UbseMtiIouInfo>& iouList);
 
 private:
-    using ComUrmaInfoMap = std::map<std::string, UbseUrmaUvsAggrDev>;
-
-    // 实际填充逻辑，先写入局部 map；成功后由外层持写锁原子 swap 至 comUrmaInfos
-    UbseResult FillComUrmaInfoInner(ComUrmaInfoMap& targetInfos);
-
-    UbseResult FillComUrmaInfoClosInner(ComUrmaInfoMap& targetInfos);
-
-    UbseResult ProcessClusterNode(ComUrmaInfoMap& targetInfos, const std::string& curNodeId, uint32_t serverIdx);
+    UbseResult ProcessClusterNode(const std::string& curNodeId, uint32_t serverIdx);
 
     UbseResult ProcessFeDevice(uint32_t serverIdx, const UbseUrmaUvsFe& srcFe, UbseUrmaUvsFe& destFe);
 
-    void FillComUrmaFeInfo(ComUrmaInfoMap& targetInfos, const std::string& nodeId,
-                           const std::pair<UbseMtiIouInfo, UbseMtiEidGroup>& socketComEid);
+    void FillComUrmaFeInfo(const std::string& nodeId, const std::pair<UbseMtiIouInfo, UbseMtiEidGroup>& socketComEid);
 
-    std::mutex refreshMutex_;
-    mutable std::shared_mutex comUrmaInfosMutex_;
-    ComUrmaInfoMap comUrmaInfos;
+    std::map<std::string, UbseUrmaUvsAggrDev> comUrmaInfos;
 };
 
 } // namespace ubse::nodeController
