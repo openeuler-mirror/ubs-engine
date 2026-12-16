@@ -27,20 +27,24 @@
 | UBSE_NODE | 0x0003 | 节点模块 |
 | UBSE_LONG_LINK_REGISTER | 0x0004 | 向服务端注册监听长连接事件 |
 | UBSE_URMA | 0x0005 | URMA模块 |
+| UBSE_NPU | 0x0006 | NPU模块 |
+| UBSE_SSU | 0x0007 | SSU模块 |
+| UBSE_VIP | 0x0008 | VIP框架模块，容器模式下经UDS注入配置 |
 
 ### 2.2 URMA 操作码 (op_code)
 
 | 操作码 | 十六进制 | 说明 | 对应函数 |
 |--------|----------|------|----------|
-| UBSE_URMA_QOS_SET | 0x0001 | 设置URMA QoS | UbsSetBandwidth |
-| UBSE_URMA_QOS_GET | 0x0002 | 获取URMA QoS | UbsGetBandwidth |
-| UBSE_URMA_QOS_RESET | 0x0003 | 重置URMA QoS | UbsResetBandwidth |
-| UBSE_URMA_CLI_QOS_GET | 0x0004 | CLI获取URMA QoS | - |
-| UBSE_URMA_DEV_GET | 0x0005 | 获取URMA设备信息 | UbsGetVfeDevice, UbsGetSharedDevice |
-| UBSE_URMA_DEV_ALLOC | 0x0006 | 分配URMA设备 | UbsAllocateDevice |
-| UBSE_URMA_DEV_FREE | 0x0007 | 释放URMA设备 | UbsFreeDevice |
-| UBSE_URMA_CLI_DEV_GET | 0x0008 | CLI获取URMA设备信息 | - |
-| UBSE_URMA_CLI_DEV_ACTIVATE | 0x0009 | CLI激活URMA设备 | - |
+| UBSE_URMA_QOS_CREATE | 0x0001 | 创建URMA QoS | ubs_urma_qos_create |
+| UBSE_URMA_QOS_DELETE | 0x0002 | 删除URMA QoS | ubs_urma_qos_delete |
+| UBSE_URMA_CLI_QOS_GET | 0x0003 | CLI查询URMA QoS | - |
+| UBSE_URMA_DEV_GET | 0x0004 | 获取URMA设备信息 | ubs_urma_dev_get |
+| UBSE_URMA_DEV_ALLOC | 0x0005 | 分配URMA设备 | ubs_urma_dev_alloc |
+| UBSE_URMA_DEV_FREE | 0x0006 | 释放URMA设备 | ubs_urma_dev_free |
+| UBSE_URMA_CLI_DEV_GET | 0x0007 | CLI获取URMA设备信息 | - |
+| UBSE_URMA_CLI_QOS_CREATE | 0x0008 | CLI创建URMA QoS | - |
+| UBSE_URMA_CLI_QOS_DELETE | 0x0009 | CLI删除URMA QoS | - |
+| UBSE_URMA_QOS_GET | 0x000A | 查询URMA QoS | ubs_urma_qos_get |
 
 ### 2.3 内存操作码 (op_code)
 
@@ -53,12 +57,14 @@
 | UBSE_MEM_FD_GET | 0x0005 | FD信息获取 |
 | UBSE_MEM_FD_LIST | 0x0006 | FD列表查询 |
 | UBSE_MEM_FD_DELETE | 0x0007 | FD删除/归还 |
+| UBSE_MEM_FD_GET_MEM_ID_BY_IMPORT | 0x0008 | 按导入关系查询FD内存编号 |
 | UBSE_MEM_NUMA_CREATE | 0x0010 | NUMA内存创建 |
 | UBSE_MEM_NUMA_WITH_LEND_INFO | 0x0011 | 带出借方信息的NUMA创建 |
 | UBSE_MEM_NUMA_CREATE_WITH_CANDIDATE | 0x0012 | 带候选节点的NUMA创建 |
 | UBSE_MEM_NUMA_GET | 0x0013 | NUMA信息获取 |
 | UBSE_MEM_NUMA_LIST | 0x0014 | NUMA列表查询 |
 | UBSE_MEM_NUMA_DELETE | 0x0015 | NUMA删除/归还 |
+| UBSE_MEM_NUMA_GET_MEM_ID_BY_IMPORT | 0x0016 | 按导入关系查询NUMA内存编号 |
 | UBSE_MEM_SHM_CREATE | 0x0020 | 共享内存创建 |
 | UBSE_MEM_SHM_ATTACH | 0x0021 | 共享内存附加 |
 | UBSE_MEM_SHM_GET | 0x0022 | 共享内存信息获取 |
@@ -69,6 +75,27 @@
 | UBSE_MEM_SHM_CREATE_WITH_AFFINITY | 0x0027 | 带亲和的共享内存创建 |
 | UBSE_MEM_SHM_LIST_WITH_PREFIX | 0x0028 | 带前缀的共享内存列表查询 |
 | UBSE_MEM_SHM_CREATE_WITH_LENDER | 0x0029 | 带指定借出方的共享内存创建 |
+| UBSE_MEM_SHM_GET_MEM_ID_BY_IMPORT | 0x002A | 按导入关系查询共享内存编号 |
+| UBSE_MEM_CLI_NODE_BORROW | 0x0030 | CLI节点内存借用 |
+| UBSE_MEM_CLI_NODE_LEND | 0x0031 | CLI节点内存出借 |
+| UBSE_MEM_CLI_BORROW_DETAIL_DEBT_PARTIAL_FETCH | 0x0032 | CLI分段获取借用详情中的债务信息 |
+| UBSE_MEM_CLI_CHECK_STATUS | 0x0033 | CLI检查内存状态 |
+| UBSE_MEM_CLI_CONFIG | 0x0034 | CLI查询节点内存配置 |
+| UBSE_MEM_CLI_NUMA_STATUS | 0x0035 | CLI查询NUMA内存状态 |
+| UBSE_MEM_CLI_DELETE_MEMORY | 0x0037 | CLI删除内存 |
+| UBSE_MEM_CLI_NUMA_STATE_QUERY | 0x0038 | CLI查询NUMA状态 |
+| UBSE_MEM_CLI_NUMA_CREATE | 0x0039 | CLI创建NUMA内存 |
+| UBSE_MEM_CLI_NUMA_INFO_GET_BY_NAME | 0x0040 | CLI按名称查询NUMA借用关系 |
+| UBSE_MEM_CLI_FD_CREATE | 0x0041 | CLI创建FD内存 |
+| UBSE_MEM_CLI_FD_INFO_GET_BY_NAME | 0x0042 | CLI按名称查询FD借用关系 |
+| UBSE_MEM_CLI_SHM_CREATE | 0x0043 | CLI创建共享内存 |
+| UBSE_MEM_CLI_SHM_INFO_GET_BY_NAME | 0x0044 | CLI按名称查询共享内存借用关系 |
+| UBSE_MEM_CLI_SHM_ATTACH | 0x0045 | CLI附加共享内存 |
+| UBSE_MEM_CLI_SHM_DETACH | 0x0046 | CLI分离共享内存 |
+| UBSE_MEM_CLI_MEMORY_DELETE_BY_NAME_TYPE | 0x0047 | CLI按名称和类型删除内存（聚合接口） |
+| UBSE_MEM_CLI_PID_SET_THRESHOLD | 0x0048 | CLI设置PID阈值 |
+| UBSE_MEM_CLI_PRINT_PID_INFO | 0x0049 | CLI查询PID信息 |
+| UBSE_MEM_CLI_PID_UNSET | 0x0050 | CLI删除PID配置 |
 
 ### 2.4 节点操作码 (op_code)
 
@@ -81,6 +108,62 @@
 | UBSE_NODE_CLI_NODE_INFO | 0x0005 | CLI节点信息 |
 | UBSE_NODE_CLI_CPU_TOPO_LIST | 0x0006 | CLI CPU拓扑列表 |
 | UBSE_CLUSTER_INFO | 0x0007 | 集群信息 |
+| UBSE_NODE_CLI_CLUSTER_INFO | 0x0008 | CLI集群信息 |
+
+### 2.5 选举操作码 (op_code)
+
+| 操作码 | 十六进制 | 说明 |
+|--------|----------|------|
+| UBSE_ELECTION_QUERY_NODE_ID | 0x0001 | 查询节点ID |
+
+### 2.6 NPU 操作码 (op_code)
+
+| 操作码 | 十六进制 | 说明 | 对应函数 |
+|--------|----------|------|----------|
+| UBSE_NPU_TEST | 0x0001 | NPU测试 | - |
+| UBSE_NPU_GET_HOST_DEVICES | 0x0002 | 查询Host侧NPU设备 | ubs_npu_device_list_query |
+| UBSE_NPU_ALLOC_UB_DEVICES | 0x0003 | 分配UB设备 | ubs_npu_device_alloc |
+| UBSE_NPU_FREE_UB_DEVICES | 0x0004 | 释放UB设备 | ubs_npu_device_free |
+| UBSE_NPU_QUERY_UBA_TID_SIZE | 0x0005 | 查询UBA TID大小 | ubs_uba_tid_size_query |
+| UBSE_NPU_QUERY_PRODUCT_TYPE | 0x0006 | 查询产品类型 | ubs_npu_product_type_query |
+
+### 2.7 SSU 操作码 (op_code)
+
+| 操作码 | 十六进制 | 说明 |
+|--------|----------|------|
+| UBSE_IPC_SSU_LIST_ALLOC_INFO | 0x0004 | 查询分配信息列表 |
+| UBSE_IPC_SSU_GET_ALLOC_INFO_BY_NAME | 0x0005 | 按名称查询分配信息 |
+| UBSE_IPC_SSU_GET_NS_STATS | 0x0006 | 查询命名空间统计信息 |
+| UBSE_IPC_SSU_GET_CONNECT_INFO | 0x0007 | 查询连接信息 |
+| UBSE_IPC_SSU_ADD_ACCESS_PERMISSION | 0x0008 | 添加访问权限 |
+| UBSE_IPC_SSU_REMOVE_ACCESS_PERMISSION | 0x0009 | 移除访问权限 |
+| UBSE_IPC_SSU_ALLOC_SPACE | 0x000A | 分配存储空间 |
+| UBSE_IPC_SSU_ATTACH_SPACE | 0x000B | 挂载存储空间 |
+| UBSE_IPC_SSU_DETACH_SPACE | 0x000C | 卸载存储空间 |
+| UBSE_IPC_SSU_FREE_SPACE | 0x000D | 释放存储空间 |
+| UBSE_IPC_SSU_ATTACH_LINEAR_SPACE | 0x000E | 挂载线性编址空间 |
+| UBSE_IPC_SSU_DETACH_LINEAR_SPACE | 0x000F | 卸载线性编址空间 |
+| UBSE_IPC_SSU_ATTACH_STRIPED_SPACE | 0x0010 | 挂载条带化空间 |
+| UBSE_IPC_SSU_DETACH_STRIPED_SPACE | 0x0011 | 卸载条带化空间 |
+| UBSE_IPC_SSU_GET_FE_DEVICE_LIST | 0x0012 | 查询FE设备列表 |
+| UBSE_IPC_SSU_FE_DEVICE_ALLOC | 0x0013 | 分配VFE设备 |
+| UBSE_IPC_SSU_FE_DEVICE_FREE | 0x0014 | 释放VFE设备 |
+
+### 2.8 VIP 操作码 (op_code)
+
+| 操作码 | 十六进制 | 说明 |
+|--------|----------|------|
+| UBSE_VIP_CFG_PUSH | 0x0001 | 推送VIP配置 |
+
+### 2.9 长连接事件操作码 (op_code)
+
+模块码为 UBSE_LONG_LINK_REGISTER 时，客户端使用下列操作码向服务端登记需要监听的故障事件；故障发生时，服务端使用同一组操作码通过长连接向客户端推送通知。
+
+| 操作码 | 十六进制 | 说明 | 对应函数 |
+|--------|----------|------|----------|
+| UBSE_LONGLINK_FAULT_SHM | 0x0001 | 共享内存故障通知 | ubs_mem_shm_fault_register |
+| UBSE_LONGLINK_FAULT_FD | 0x0002 | FD内存故障通知 | ubs_mem_fd_fault_register |
+| UBSE_LONGLINK_FAULT_NUMA | 0x0003 | NUMA内存故障通知 | ubs_mem_numa_fault_register |
 
 ## 3. 序列化规则 (SerializeRequestMessage)
 
