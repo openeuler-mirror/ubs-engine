@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <limits>
 
+#include "ubse_node_controller_util.h"
 #include "ubse_node_mgr.h"
 
 namespace ubse::mem::controller {
@@ -167,5 +168,12 @@ NodeMemDebtInfo FilterDebtInfoByPeerNodeIds(const NodeMemDebtInfo& src, const st
     ProjectObjMap(src.addrImportObjMap, filtered.addrImportObjMap, peerNodeIds, mode);
     ProjectObjMap(src.addrExportObjMap, filtered.addrExportObjMap, peerNodeIds, mode);
     return filtered;
+}
+
+bool IsServingMasterRole()
+{
+    // GLOBAL_MASTER 必然兼任其管理组的组内主, 但 DetectClosRole 角色互斥使其不再命中
+    // CABINET_MASTER/PD_MASTER, 需单独纳入, 否则发往全局主所在柜的跨柜请求被误拒
+    return nodeController::IsCabinetMaster() || nodeController::IsPdMaster() || nodeController::IsGlobalMaster();
 }
 } // namespace ubse::mem::controller
