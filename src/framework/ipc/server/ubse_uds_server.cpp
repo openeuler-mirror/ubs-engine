@@ -523,9 +523,23 @@ void UbseUDSServer::SubmitRequestTask(int fd, const UbseRequestHeader& header, s
             this->HandleRequest(fd, header, data, context);
         })) {
         UBSE_LOG_ERROR << "Failed to submit task to thread pool.";
+        // 请求未能进入处理流程且无法回包: 显式通知上层按失败收口, 保证该请求仍留下审计记录
+        NotifyRequestFinished(context.requestId, UBSE_ERR_DAEMON_UNREACHABLE);
         RemoveClientRequestId(context.requestId);
         CloseSession(fd);
     }
+}
+
+void UbseUDSServer::NotifyRequestFinished(uint64_t requestId, uint32_t statusCode)
+{
+    if (requestObserver_.onFinished) {
+        requestObserver_.onFinished(requestId, statusCode);
+    }
+}
+
+void UbseUDSServer::RegisterRequestObserver(UbseRequestObserver observer)
+{
+    requestObserver_ = std::move(observer);
 }
 
 void UbseUDSServer::ProcessRequest(int fd, const UbseRequestHeader& header, std::vector<uint8_t>&& bodyData)
@@ -544,11 +558,23 @@ void UbseUDSServer::ProcessRequest(int fd, const UbseRequestHeader& header, std:
     auto requestId = GenerateAndRegisterRequestId(fd);
     if (requestId == 0) {
         UBSE_LOG_ERROR << "Failed to generate request ID.";
+        if (requestObserver_.onRejected) {
+            requestObserver_.onRejected(header, clientInfo, UBSE_ERR_DAEMON_UNREACHABLE);
+        }
         CloseSession(fd);
         return;
     }
     // 记录请求的clientId，通过长连接回复客户端消息时，客户端映射对应的请求
     RecordClientRequestId(requestId, header.clientRequestId);
+    // 创建请求上下文, 并在权限校验之前通知上层受理: 被拒绝的请求同样要留下审计记录
+    UbseRequestContext context{clientInfo, requestId,
+                               static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                         std::chrono::steady_clock::now().time_since_epoch())
+                                                         .count()),
+                               header.moduleCode, header.opCode};
+    if (requestObserver_.onAccepted) {
+        requestObserver_.onAccepted(header, context);
+    }
     // 权限校验
     if (!CheckRequestPermission(clientInfo, header, requestId)) {
         return;
@@ -568,12 +594,6 @@ void UbseUDSServer::ProcessRequest(int fd, const UbseRequestHeader& header, std:
         }
         return;
     }
-    // 创建请求上下文
-    UbseRequestContext context{clientInfo, requestId,
-                               static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                                         std::chrono::steady_clock::now().time_since_epoch())
-                                                         .count()),
-                               header.moduleCode, header.opCode};
 
     bool sessionAlive = false;
     {
@@ -590,6 +610,8 @@ void UbseUDSServer::ProcessRequest(int fd, const UbseRequestHeader& header, std:
             requestIdToFd_.erase(requestId);
         }
         RemoveClientRequestId(requestId);
+        // 连接已断无法回包: 显式通知上层按失败收口
+        NotifyRequestFinished(requestId, UBSE_ERR_IPC_CONNECTION_FAILED);
         return;
     }
 
@@ -618,6 +640,12 @@ void UbseUDSServer::HandleRequest(int fd)
     // 检查最大消息大小
     if (header.bodyLen > UBSE_MESSAGE_SIZE) { // 10MB
         UBSE_LOG_ERROR << "Request body size " << header.bodyLen << " exceeds maximum allowed size.";
+        // 请求头已解析但报文非法, 未生成requestId: 通知上层直接落一条拒绝审计
+        if (requestObserver_.onRejected) {
+            UbseClientInfo clientInfo{};
+            (void)GetClientInfoByFd(fd, clientInfo);
+            requestObserver_.onRejected(header, clientInfo, UBSE_ERROR_INVAL);
+        }
         CloseSession(fd);
         return;
     }
@@ -826,20 +854,6 @@ void UbseUDSServer::RegisterHandler(UbseRequestHandler handler)
 
 uint32_t UbseUDSServer::SendResponse(uint64_t requestId, const UbseResponseMessage& response)
 {
-    int targetFd = -1;
-
-    // 查找请求对应的文件描述符
-    {
-        std::lock_guard<std::mutex> lock(requestMapMutex_);
-        auto it = requestIdToFd_.find(requestId);
-        if (it == requestIdToFd_.end()) {
-            UBSE_LOG_WARN << "Request ID " << requestId << " not found, response discarded";
-            return UBSE_ERR_IPC_CONNECTION_FAILED;
-        }
-        targetFd = it->second;
-        requestIdToFd_.erase(it); // 清理映射
-    }
-
     auto finalResponse = response;
     // 获取请求ID，同时清理映射，避免clientReqId_无界增长导致内存耗尽
     {
@@ -855,6 +869,24 @@ uint32_t UbseUDSServer::SendResponse(uint64_t requestId, const UbseResponseMessa
     if (finalResponse.header.bodyLen > UBSE_MESSAGE_SIZE) {
         UBSE_LOG_WARN << "Response size " << finalResponse.header.bodyLen << " exceeds limit.";
         finalResponse = {{UBSE_ERROR_INVAL, 0}, nullptr};
+    }
+
+    // 所有响应(含权限拒绝/内部错误/超限改写)的统一收口点: 先按最终状态码通知上层落审计, 再实际发送;
+    // 无论连接是否仍在, daemon已对该请求作出决定, 审计不依赖客户端是否收到响应
+    NotifyRequestFinished(requestId, finalResponse.header.statusCode);
+
+    int targetFd = -1;
+
+    // 查找请求对应的文件描述符
+    {
+        std::lock_guard<std::mutex> lock(requestMapMutex_);
+        auto it = requestIdToFd_.find(requestId);
+        if (it == requestIdToFd_.end()) {
+            UBSE_LOG_WARN << "Request ID " << requestId << " not found, response discarded";
+            return UBSE_ERR_IPC_CONNECTION_FAILED;
+        }
+        targetFd = it->second;
+        requestIdToFd_.erase(it); // 清理映射
     }
 
     int fdToClose = -1;
@@ -1061,6 +1093,16 @@ bool UbseUDSServer::UpgradeSession(int fd, bool isPersistent)
     }
 
     auto& session = it->second;
+    const SessionType targetType = isPersistent ? SessionType::PERSISTENT : SessionType::TRANSIENT;
+    if (session.connType == targetType) {
+        return true;
+    }
+    if (session.connType != SessionType::PENDING) {
+        UBSE_LOG_ERROR << "Invalid session upgrade: fd=" << fd << ", currentType=" << static_cast<int>(session.connType)
+                       << ", targetType=" << static_cast<int>(targetType);
+        return false;
+    }
+
     uid_t uid = session.clientInfo.uid;
 
     if (isPersistent) {

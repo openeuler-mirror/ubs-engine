@@ -767,9 +767,10 @@ std::shared_ptr<UbseCliResultEcho> HandleTimeoutRetry(const std::string& name)
                 return UbseCliRegModule::UbseCliStringPromptReply(
                     FormatMemoryInfoReply(parsed.name, parsed.numaId, parsed.importNode, parsed.exportNode));
             case UbseMemStage::UBSE_ERR_ONLY_IMPORT:
-                return UbseCliRegModule::UbseCliStringPromptReply(
+                return UbseCliRegModule::UbseCliErrorPromptReply(
                     FormatMemoryInfoReply(parsed.name, parsed.numaId, parsed.importNode, parsed.exportNode) +
-                    "\nbut export node is fault");
+                        "\nbut export node is fault",
+                    static_cast<int>(UbseMemStage::UBSE_ERR_ONLY_IMPORT));
             case UbseMemStage::UBSE_CREATING:
             case UbseMemStage::UBSE_DELETING:
                 sleep(RETRY_WAIT_TIME);

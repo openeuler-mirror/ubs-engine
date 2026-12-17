@@ -232,7 +232,8 @@ void RuntimeLoggerEntry::Sendlog(AuditLoggerEntry& auditLoggerEntry)
 void SecurityLoggerEntry::Sendlog(AuditLoggerEntry& auditLoggerEntry)
 {
     std::ostringstream oss;
-    oss << " [type: " << RecordToString(type_) << "]";
+    oss << "[" << interface_ << "]"
+        << "[type: " << RecordToString(type_) << "]";
     AppendResult(oss);
     oss << " " << auditLoggerEntry.Str();
     oss << std::endl;

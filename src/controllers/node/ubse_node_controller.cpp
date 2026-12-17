@@ -845,8 +845,10 @@ uint32_t UbseNodeController::UpdateNodeInfoClusterState(const std::string& nodeI
         return UBSE_OK;
     }
     auto nodeInfoCopy = nodeInfos[nodeId];
+    // 锁内拷贝 handler 列表, 锁外遍历: 注册可运行期持写锁 push_back 触发 vector 重分配, 引用遍历有 UAF 窗口
+    auto clusterHandlers = clusterNotifyHandlers;
     sLock.unlock();
-    ret = ExecClusterStateHandler(nodeInfoCopy, clusterNotifyHandlers);
+    ret = ExecClusterStateHandler(nodeInfoCopy, clusterHandlers);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "nodeId=" << nodeId << " update state=" << static_cast<uint32_t>(state)
                        << " exec handler failed, " << FormatRetCode(ret);

@@ -526,19 +526,8 @@ uint32_t ProcessMemPidBridge::RegisterConfigIpcHandlers()
 
 uint32_t ProcessMemPidBridge::Init()
 {
-    auto ret = RegisterConfigIpcHandlers();
-    if (ret != UBSE_OK) {
-        return ret;
-    }
-
-    auto returnEndpoint = GetProcessMemReturnEndpoint(
-        static_cast<uint16_t>(ubse::com::UbseMemFaultOpCode::UBSE_PROCESS_MEM_RETURN_REQUEST), "");
-    auto rpcRet = ubse::com::UbseRegRpcService(returnEndpoint, ProcessMemPidBridge::ProcessMemReturnRequestHandler);
-    if (rpcRet != UBSE_OK) {
-        UBSE_LOG_ERROR << "Register ProcessMemReturnRequest RPC handler failed, " << ubse::log::FormatRetCode(rpcRet);
-        return rpcRet;
-    }
-
+    // IPC/RPC 注册动作后置: 所有可失败步骤(加载库/manager/decision)全部成功后, 才注册回调。
+    // 任一前置步骤失败时零注册, 框架 dlclose 卸载插件 so 不会残留指向已卸载代码的 IPC/RPC 回调
     if (!LoadMemPoolingLibrary()) {
         UBSE_LOG_ERROR << "Failed to load libmempooling.so, process_mem init aborted";
         return UBSE_ERROR;
@@ -556,6 +545,19 @@ uint32_t ProcessMemPidBridge::Init()
         // 回滚已启动的 collect 执行器/定时器, 避免 Init 失败路径泄漏
         process_mem::manager::ProcessMemPidInfoManager::GetInstance().UnInit();
         return decisionRet;
+    }
+
+    auto ret = RegisterConfigIpcHandlers();
+    if (ret != UBSE_OK) {
+        return ret;
+    }
+
+    auto returnEndpoint = GetProcessMemReturnEndpoint(
+        static_cast<uint16_t>(ubse::com::UbseMemFaultOpCode::UBSE_PROCESS_MEM_RETURN_REQUEST), "");
+    auto rpcRet = ubse::com::UbseRegRpcService(returnEndpoint, ProcessMemPidBridge::ProcessMemReturnRequestHandler);
+    if (rpcRet != UBSE_OK) {
+        UBSE_LOG_ERROR << "Register ProcessMemReturnRequest RPC handler failed, " << ubse::log::FormatRetCode(rpcRet);
+        return rpcRet;
     }
 
     return UBSE_OK;

@@ -202,11 +202,16 @@ srw-rw---- ubse ubse /var/run/ubse/ubse.sock
 - TLS握手阶段的自定义校验（`CertVerifyCallback`，证书链+CRL校验由mTLS基线保障）：
   - 本端身份自校验：解析本端身份证书（/var/lib/ubse/cert/server.pem）SAN扩展字段的otherName（OID 1.3.6.1.4.1.2011.999.1），与本节点nodeId比对，不一致则拒绝握手。
   - 对端证书链与CRL校验：证书链验证失败或证书已吊销则拒绝握手，实现双向身份确认防仿冒。
+  - 对端身份采集：握手成功时记录对端证书的otherName（按对端 ip:port 登记），供建链阶段校验。
+- 建链期对端身份绑定（cert.use=true时默认强制，无需额外配置）：
+  - 建链报文 connect payload 中携带的是对端**自称**的nodeId；要求它等于该连接的对端证书otherName，否则拒绝建链（服务端`NewChannel`、客户端`GetRemoteNodeId`两处校验），避免使用合法证书冒用他人nodeId。
+  - 审计日志前缀为`PEER_CERT_*`（`PEER_CERT_MISMATCH`/`PEER_CERT_NO_OTHERNAME`/`PEER_CERT_NO_RECORD`/`PEER_CERT_NO_ADDRESS`），IP地址按脱敏规则输出，可直接用于定位证书与nodeId不一致的节点。
 - 证书相关文件位于/var/lib/ubse/cert/：server.pem（身份证书）、server_key.pem（私钥，0600）、trust.pem（信任CA）、ca.crl（CRL，可选）、key_pwd.txt（私钥口令，0600）。
 
 **用户侧的安全配置**
 
 - 用户在UBSE的配置文件中，通过cluster.ipList切换UB和TCP通信，通过cert.use开关TLS。
+- 建链期对端身份绑定随cert.use自动生效：开启TLS后，节点的证书otherName必须与其nodeId一致，否则无法与其它节点建链。升级或更换证书时请确认证书otherName已按本节点nodeId签发。
 - 在使用安全证书的情况下，用户需要额外导入身份证书，作为TLS协议的证书凭据。
 - UBSE提供证书导入工具（ubsectl import cert），方便系统管理员将证书导入UBSE可访问的目录，导入后文件属主ubse、权限0600。
 - UBSE只是证书的使用者，并不提供证书的管理能力（过期检查、更新等），需要由系统的Owner自行构建证书管理系统。

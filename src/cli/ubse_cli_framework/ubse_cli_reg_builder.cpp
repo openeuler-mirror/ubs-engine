@@ -11,6 +11,8 @@
  */
 #include "ubse_cli_reg_builder.h"
 
+#include "ubse_ipc_common.h"
+
 namespace ubse::cli::framework {
 UbseCliRegBuilder::UbseCliRegBuilder()
 {
@@ -29,6 +31,12 @@ UbseCliRegBuilder& UbseCliRegBuilder::UbseCliSetCommand(const std::string& comma
 UbseCliRegBuilder& UbseCliRegBuilder::UbseCliSetType(const std::string& type)
 {
     this->commandInfo_.type = type;
+    return *this;
+}
+
+UbseCliRegBuilder& UbseCliRegBuilder::UbseCliSetSecurityAudit()
+{
+    this->commandInfo_.auditType = UBSE_AUDIT_TYPE_SECURITY;
     return *this;
 }
 

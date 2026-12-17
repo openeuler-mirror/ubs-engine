@@ -289,6 +289,21 @@ uint32_t ReplyDeleteErrorMsg(const UbseRequestContext& context, const std::strin
     return ret;
 }
 
+// 审计只输出daemon侧映射后的操作类型名, 不回显客户端原始字符串, 防止向审计记录注入换行/伪造字段
+static const char* OperationTypeName(MemOperationType type)
+{
+    switch (type) {
+        case MemOperationType::FD_RETURN:
+            return "fd";
+        case MemOperationType::ADDR_RETURN:
+            return "addr";
+        case MemOperationType::SHARED_RETURN:
+            return "share";
+        default:
+            return "numa";
+    }
+}
+
 void SwitchType(MemOperationType& operationType, const std::string& type)
 {
     if (type == "fd") {
@@ -318,7 +333,6 @@ uint32_t DeleteMemoryHandler(const UbseIpcMessage& request, const UbseRequestCon
         UBSE_LOG_ERROR << "Invalid name. length is " << req.name.length() << " or includes invalid characters.";
         return ReplyDeleteErrorMsg(context, errorMsg, DELETE_REQUEST_CHECK_FAILED);
     }
-    UBSE_AUDIT_OPERATE("DeleteMemoryHandler") << "Start to delete memory, name is " << req.name << "type is " << type;
     UbseRoleInfo currentNodeInfo;
     if (auto ret = UbseGetCurrentNodeInfo(currentNodeInfo); ret != UBSE_OK) {
         errorMsg = "Failed to get server node info.";
@@ -333,6 +347,10 @@ uint32_t DeleteMemoryHandler(const UbseIpcMessage& request, const UbseRequestCon
     MemOperationType operationType{};
     SwitchType(operationType, type);
     auto ret = UbseMemReturn(req, operationType, resp);
+    // 审计按真实删除结果记录(业务错误码在resp.errorCode中, 不在删除前预记成功)
+    uint32_t auditCode = (ret == UBSE_OK) ? resp.errorCode : ret;
+    UBSE_AUDIT_OPERATE_RESULT("DeleteMemoryHandler", auditCode == UBSE_OK, static_cast<int>(auditCode))
+        << "Delete memory, name is " << req.name << ", type is " << OperationTypeName(operationType);
     if (ret != UBSE_OK) {
         return ret;
     }

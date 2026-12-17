@@ -97,35 +97,30 @@ static void ReapFinishedPreOnlineThreads()
 
 bool IsClusterPreOnLineReady()
 {
-    preOnLineMutexMap.lock_shared();
+    std::shared_lock lock(preOnLineMutexMap);
     int onlineCount = 0;
     for (const auto& pair : nodePreOnLine) {
         if (pair.second == PreOnLineState::ONLINE &&
             ++onlineCount >= 2) { // 当集群>=2节点处于Online状态，即可进行numa借用；但不保证一定能成功。
-            preOnLineMutexMap.unlock_shared();
             return true;
         }
     }
-    preOnLineMutexMap.unlock_shared();
     return false;
 }
 
 void SetNodePreOnLine(const std::string& nodeId, PreOnLineState state)
 {
-    preOnLineMutexMap.lock();
+    std::lock_guard mapGuard(preOnLineMutexMap);
     nodePreOnLine[nodeId] = state;
-    preOnLineMutexMap.unlock();
 }
 
 bool IsNodeOnLine(const std::string& nodeId)
 {
-    preOnLineMutexMap.lock_shared();
+    std::shared_lock lock(preOnLineMutexMap);
     if (nodePreOnLine.find(nodeId) != nodePreOnLine.end() && nodePreOnLine[nodeId] == PreOnLineState::ONLINE) {
         UBSE_LOG_INFO << "nodeId=" << nodeId << " already onLine";
-        preOnLineMutexMap.unlock_shared();
         return true;
     }
-    preOnLineMutexMap.unlock_shared();
     return false;
 }
 
@@ -152,7 +147,9 @@ void PreOnlineThread(const ubse::nodeController::UbseNodeInfo& ubseNode, bool is
             }
         });
         std::lock_guard<std::mutex> lock(preOnLineThreadMutex);
-        preOnLineThreads.emplace_back(PreOnlineThreadEntry{std::move(t), doneFlag});
+        preOnLineThreads.emplace_back();
+        preOnLineThreads.back().done = doneFlag;
+        preOnLineThreads.back().thread = std::move(t);
     } catch (const std::exception& e) {
         UBSE_LOG_ERROR << "nodeId=" << ubseNode.nodeId << " create thread failed, " << e.what();
         if (t.joinable()) {
@@ -632,11 +629,10 @@ void handlePreOnLineTask(PreOnLineResp reply)
     UBSE_LOG_INFO << "task=" << reply.taskName << ", operate node=" << reply.operateNode
                   << " pre online ret=" << reply.ret;
     std::unique_lock<std::shared_mutex> lock(preOnLineTaskMutexMap);
-    preOnLineMutexMap.lock();
+    std::lock_guard mapGuard(preOnLineMutexMap);
     auto iter = preOnLineTask.find(reply.taskName);
     if (iter == preOnLineTask.end()) {
         UBSE_LOG_WARN << "task=" << reply.taskName << " not found.";
-        preOnLineMutexMap.unlock();
         return;
     }
     if (reply.ret != UBSE_OK) {
@@ -656,7 +652,6 @@ void handlePreOnLineTask(PreOnLineResp reply)
                            << " all task done, already offline";
             preOnLineTask.erase(reply.taskName);
         }
-        preOnLineMutexMap.unlock();
         return;
     }
     UBSE_LOG_INFO << "task=" << reply.taskName << ", pre online node=" << reply.operateNode << " success";
@@ -668,7 +663,6 @@ void handlePreOnLineTask(PreOnLineResp reply)
         nodePreOnLine[task.nodeId] = PreOnLineState::ONLINE;
         preOnLineTask.erase(reply.taskName);
     }
-    preOnLineMutexMap.unlock();
 }
 
 void StopPreOnlineTask()
@@ -798,11 +792,10 @@ void ClearOnLineMap()
         return;
     }
     // 主备倒换后 重新预上线
-    preOnLineMutexMap.lock();
+    std::lock_guard mapGuard(preOnLineMutexMap);
     if (!nodePreOnLine.empty()) {
         nodePreOnLine.clear();
     }
-    preOnLineMutexMap.unlock();
 }
 
 bool IsPreOnLineEnable()

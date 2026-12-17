@@ -114,6 +114,7 @@ UbseCliCommandInfo UbseCliRegCertModule::UbseCliCreateCert()
     UbseCliRegBuilder builder;
     builder.UbseCliSetCommand("import")
         .UbseCliSetType("cert")
+        .UbseCliSetSecurityAudit()
         .UbseCliAddOption("s", SERVER_CERT_PATH, SERVER_CERT_DES)
         .UbseCliAddOption("c", CA_CERT_PATH, CA_CERT_DES)
         .UbseCliAddOption("k", SERVER_KEY_PATH, SERVER_KEY_DES)
@@ -125,7 +126,8 @@ UbseCliCommandInfo UbseCliRegCertModule::UbseCliCreateCert()
 UbseCliCommandInfo UbseCliRegCertModule::UbseCliRemoveCert()
 {
     UbseCliRegBuilder builder;
-    builder.UbseCliSetCommand("remove").UbseCliSetType("cert").UbseCliSetFunc(UbseCliCertDeleteFunc);
+    builder.UbseCliSetCommand("remove").UbseCliSetType("cert").UbseCliSetSecurityAudit().UbseCliSetFunc(
+        UbseCliCertDeleteFunc);
     return builder.UbseCliBuild();
 }
 
@@ -134,6 +136,7 @@ UbseCliCommandInfo UbseCliRegCertModule::UbseCliChangeCaCrl()
     UbseCliRegBuilder builder;
     builder.UbseCliSetCommand("change")
         .UbseCliSetType("cert")
+        .UbseCliSetSecurityAudit()
         .UbseCliAddOption("l", CA_CRL_PATH, CA_CRL_DES)
         .UbseCliSetFunc(UbseCliCaCrlImportFunc);
     return builder.UbseCliBuild();

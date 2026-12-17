@@ -172,7 +172,7 @@ int main(void)
         .containerParam = {{12345, 25}},
         .containerParamSize = 1
     };
-    ret = ubs_virt_agent_waterline_mem_migrate(&memBorrowRequest);
+    ret = ubs_virt_agent_waterline_mem_migrate(&memMigrateRequest);
     if (ret != 0) {
         perror("ubs_virt_agent_waterline_mem_migrate failed.\n");
         return -1;
@@ -481,7 +481,7 @@ int main(void)
             .containerId = {"123", "456"},
             .containerIdSize = 2
     };
-    container_pid_info *param = null;
+    container_pid_info *param = NULL;
     uint32_t InfoSize;
     ret = ubs_container_get_container_pids(&containerIdList, &param, &InfoSize);
     if (ret != 0) {

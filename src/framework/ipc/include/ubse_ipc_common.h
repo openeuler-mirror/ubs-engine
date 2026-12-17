@@ -27,24 +27,41 @@ typedef enum
     UBSE_LONG_LINK_REGISTER = 0x0004, // moduleCode 为向服务端注册监听长连接事件
     UBSE_URMA = 0x0005,
     UBSE_NPU = 0x0006,
-    UBSE_AUDIT = 0x0007, // moduleCode 为客户端入口层(CLI/SDK)审计上报
+    UBSE_AUDIT = 0x0007, // moduleCode 为客户端入口层(CLI)命令级审计上报
 } ubse_ipc_module_code_t;
 
-/* clientRequestId 最高位标记：该请求已由客户端入口层(CLI/SDK)完成审计，daemon分发层不再重复记录 */
-#define UBSE_IPC_CLIENT_AUDITED_FLAG 0x8000000000000000ULL
+/* 审计去重权归daemon: clientRequestId不承载任何"已审计"语义, daemon对每个业务请求都在分发层落审计,
+ * 不采信客户端自报的任何标记(被审计方不得关闭审计) */
 
 #define UBSE_AUDIT_INTERFACE_MAX_LEN 64
 #define UBSE_AUDIT_CONTENT_MAX_LEN 512
+/* 允许上报命令级审计的入口层工具名(daemon侧白名单): 上报方不能自选接口名伪装成daemon侧接口的审计记录 */
+#define UBSE_AUDIT_REPORTER_CLI "ubsectl"
 
-/* 客户端入口层审计上报消息体：一次操作(一条CLI命令/一次SDK调用)对应一条上报 */
+/* 客户端入口层审计上报消息体：一条CLI命令级审计对应一条上报 */
+typedef enum
+{
+    UBSE_AUDIT_TYPE_OPERATE = 0,  /* 操作审计 */
+    UBSE_AUDIT_TYPE_SECURITY = 1, /* 安全审计: 证书/密钥等安全配置变更 */
+} ubse_audit_type_t;
+
 typedef struct {
-    uint16_t moduleCode;                              /* 业务请求模块号，命令级审计填0 */
-    uint16_t opCode;                                  /* 业务请求操作码，命令级审计填0 */
-    int32_t errCode;                                  /* 操作结果码，成功为0 */
-    uint8_t success;                                  /* 1：成功，0：失败 */
-    uint8_t reserved[3];                              /* 对齐保留 */
-    char interfaceName[UBSE_AUDIT_INTERFACE_MAX_LEN]; /* 审计接口名 */
-    char content[UBSE_AUDIT_CONTENT_MAX_LEN];         /* 审计内容 */
+    // 业务请求模块号，命令级审计填0
+    uint16_t moduleCode;
+    // 业务请求操作码，命令级审计填0
+    uint16_t opCode;
+    // 操作结果码，成功为0
+    int32_t errCode;
+    // 1：成功，0：失败
+    uint8_t success;
+    // ubse_audit_type_t, daemon按此选择审计日志类型
+    uint8_t auditType;
+    // 对齐保留
+    uint8_t reserved[2];
+    // 审计接口名, 须为daemon允许的上报来源(如UBSE_AUDIT_REPORTER_CLI)
+    char interfaceName[UBSE_AUDIT_INTERFACE_MAX_LEN];
+    // 审计内容
+    char content[UBSE_AUDIT_CONTENT_MAX_LEN];
 } ubse_audit_report_t;
 
 typedef enum

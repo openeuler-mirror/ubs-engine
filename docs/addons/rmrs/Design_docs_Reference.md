@@ -10,8 +10,8 @@ UBS RMRS是一款面向虚拟化场景的节点内资源管理服务插件，作
 
 # Usage Example
 
-- [API文档](ubs-engine/docs/zh/addons/rmrs/rmrs_api_reference.md)
-- [用户指南](ubs-engine/docs/zh/addons/rmrs/rmrs_user_guide.md)
+- [API文档](../../zh/addons/rmrs/rmrs_api_reference.md)
+- [用户指南](../../zh/addons/rmrs/rmrs_user_guide.md)
 
 # Motivation
 

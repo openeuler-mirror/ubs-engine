@@ -70,7 +70,7 @@ Go 程序（cgo）
    }
    ```
 
-2. 前置条件：目标场景已配置（见[部署说明](../../build_install/部署说明.md)第 4 章）、ubse 服务运行且 virt_agent 插件已加载。
+2. 前置条件：目标场景已配置（见[部署说明](../../virt_agent_installation.md)第 4 章）、ubse 服务运行且 virt_agent 插件已加载。
 
 ### 1.4 接口清单
 
@@ -1852,7 +1852,7 @@ func main() {
 > [!NOTE] 说明
 > Go SDK 暂未封装冷热页流动使能接口（`page_swap_enable`）。大规格虚机创建后如需按配额使能冷热页流动，请使用 C 接口 `ubs_virt_agent_page_swap_enable`（Python 侧为 `ubs_page_swap_enable`）。
 
-详见[大规格虚机最佳实践](../../example/base_case_for_big_vm/best_case_for_big_vm.md)。
+详见[大规格虚机最佳实践](../../../../../addons/virt_agent/example/base_case_for_big_vm/best_case_for_big_vm.md)。
 
 ### 6.3 容器·超分逃生
 

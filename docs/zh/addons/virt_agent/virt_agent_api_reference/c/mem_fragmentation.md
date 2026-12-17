@@ -842,6 +842,7 @@ int main(void)
     for (int i = 0; i < param -> numa_len; ++i) {
         numa_meta_infos[i].numa_id = i;
     }
+    param -> numa_meta_infos = numa_meta_infos;
     mem_borrow_result_s result;
     const virt_agent_ret_t ret = ubs_virt_agent_mem_borrow(param, true, &result);
     if (ret != 0) {
@@ -933,33 +934,35 @@ typedef struct {
 int main(void)
 {
     const pid_t pid = 123; // 虚拟机实际进程号
-    page_swap_enable_s *page_swap_enable = (page_swap_enable_s *)malloc(sizeof(page_swap_enable) * page_swap_pairs_len);
+    page_swap_enable_s *page_swap_enable = (page_swap_enable_s *)malloc(sizeof(page_swap_enable_s));
     page_swap_enable -> page_swap_pairs_len = 2;
     page_swap_enable -> page_swap_pairs = (page_swap_pair_s *)malloc(sizeof(page_swap_pair_s) * page_swap_enable -> page_swap_pairs_len);
-    page_swap_enable -> page_swap_pairs[0] -> local_numa_len = 2;
-    page_swap_enable -> page_swap_pairs[0] -> local_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> local_numa_len);
-    page_swap_enable -> page_swap_pairs[0] -> local_numas[0].numa_id = 0;
-    page_swap_enable -> page_swap_pairs[0] -> local_numas[0].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[0] -> local_numas[1].numa_id = 1;
-    page_swap_enable -> page_swap_pairs[0] -> local_numas[1].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[0] -> remote_numa_len = 2;
-    page_swap_enable -> page_swap_pairs[0] -> remote_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> remote_numa_len);
-    page_swap_enable -> page_swap_pairs[0] -> remote_numas[0].numa_id = 4;
-    page_swap_enable -> page_swap_pairs[0] -> remote_numas[0].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[0] -> remote_numas[1].numa_id = 5;
-    page_swap_enable -> page_swap_pairs[0] -> remote_numas[1].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[1] -> local_numa_len = 2;
-    page_swap_enable -> page_swap_pairs[1] -> local_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> local_numa_len);
-    page_swap_enable -> page_swap_pairs[1] -> local_numas[0].numa_id = 2;
-    page_swap_enable -> page_swap_pairs[1] -> local_numas[0].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[1] -> local_numas[1].numa_id = 3;
-    page_swap_enable -> page_swap_pairs[1] -> local_numas[1].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[1] -> remote_numa_len = 2;
-    page_swap_enable -> page_swap_pairs[1] -> remote_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> remote_numa_len);
-    page_swap_enable -> page_swap_pairs[1] -> remote_numas[0].numa_id = 7;
-    page_swap_enable -> page_swap_pairs[1] -> remote_numas[0].numa_id = 786432;
-    page_swap_enable -> page_swap_pairs[1] -> remote_numas[1].numa_id = 8;
-    page_swap_enable -> page_swap_pairs[1] -> remote_numas[1].numa_id = 786432;
+    /* 第 1 组映射：本地 NUMA 0、1 -> 远端 NUMA 4、5 */
+    page_swap_enable -> page_swap_pairs[0].local_numa_len = 2;
+    page_swap_enable -> page_swap_pairs[0].local_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> page_swap_pairs[0].local_numa_len);
+    page_swap_enable -> page_swap_pairs[0].local_numas[0].numa_id = 0;
+    page_swap_enable -> page_swap_pairs[0].local_numas[0].quota = 786432;
+    page_swap_enable -> page_swap_pairs[0].local_numas[1].numa_id = 1;
+    page_swap_enable -> page_swap_pairs[0].local_numas[1].quota = 786432;
+    page_swap_enable -> page_swap_pairs[0].remote_numa_len = 2;
+    page_swap_enable -> page_swap_pairs[0].remote_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> page_swap_pairs[0].remote_numa_len);
+    page_swap_enable -> page_swap_pairs[0].remote_numas[0].numa_id = 4;
+    page_swap_enable -> page_swap_pairs[0].remote_numas[0].quota = 786432;
+    page_swap_enable -> page_swap_pairs[0].remote_numas[1].numa_id = 5;
+    page_swap_enable -> page_swap_pairs[0].remote_numas[1].quota = 786432;
+    /* 第 2 组映射：本地 NUMA 2、3 -> 远端 NUMA 7、8 */
+    page_swap_enable -> page_swap_pairs[1].local_numa_len = 2;
+    page_swap_enable -> page_swap_pairs[1].local_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> page_swap_pairs[1].local_numa_len);
+    page_swap_enable -> page_swap_pairs[1].local_numas[0].numa_id = 2;
+    page_swap_enable -> page_swap_pairs[1].local_numas[0].quota = 786432;
+    page_swap_enable -> page_swap_pairs[1].local_numas[1].numa_id = 3;
+    page_swap_enable -> page_swap_pairs[1].local_numas[1].quota = 786432;
+    page_swap_enable -> page_swap_pairs[1].remote_numa_len = 2;
+    page_swap_enable -> page_swap_pairs[1].remote_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> page_swap_pairs[1].remote_numa_len);
+    page_swap_enable -> page_swap_pairs[1].remote_numas[0].numa_id = 7;
+    page_swap_enable -> page_swap_pairs[1].remote_numas[0].quota = 786432;
+    page_swap_enable -> page_swap_pairs[1].remote_numas[1].numa_id = 8;
+    page_swap_enable -> page_swap_pairs[1].remote_numas[1].quota = 786432;
     virt_agent_ret_t ret = ubs_virt_agent_page_swap_enable(pid, page_swap_enable);
     if (ret != 0) {
         return ret;

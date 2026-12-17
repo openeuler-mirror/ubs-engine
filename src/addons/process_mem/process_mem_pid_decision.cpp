@@ -1581,12 +1581,22 @@ uint64_t ProcessMemPidDecision::FillNumaShortage(BorrowRoundCtx& ctx, NumaShorta
         }
 
         std::string traceId = TraceContext::GetTraceId();
-        borrowExecutor_->Execute([this, debtId, pid = candidate.pid, amount, srcNumaId = shortage.srcNumaId,
-                                  roundNum = ctx.roundNum, traceId]() {
-            TraceContext::SetTraceId(traceId);
-            AsyncBorrowAndMigrate(debtId, pid, amount, srcNumaId, roundNum);
-            TraceContext::Clear();
-        });
+        if (!borrowExecutor_->Execute([this, debtId, pid = candidate.pid, amount, srcNumaId = shortage.srcNumaId,
+                                       roundNum = ctx.roundNum, traceId]() {
+                TraceContext::SetTraceId(traceId);
+                AsyncBorrowAndMigrate(debtId, pid, amount, srcNumaId, roundNum);
+                TraceContext::Clear();
+            })) {
+            // 投递失败: 槽已落账但不会被执行, 移除槽并回退本轮已借额度, 余量留待下一轮决策重借
+            UBSE_LOG_ERROR << "[process_mem] borrow round=" << ctx.roundNum << " pid=" << candidate.pid
+                           << " step=execute enqueue failed, remove debt_id=" << debtId;
+            RemoveSlotFinalize(candidate.pid, debtId);
+            auto decIt = ctx.borrowedThisRound.find(candidate.pid);
+            if (decIt != ctx.borrowedThisRound.end()) {
+                decIt->second = (decIt->second >= amount) ? (decIt->second - amount) : 0;
+            }
+            continue;
+        }
 
         shortage.bytes = (amount >= shortage.bytes) ? 0 : (shortage.bytes - amount);
         filled += amount;
@@ -2058,8 +2068,8 @@ void ProcessMemPidDecision::CheckTimeouts(uint64_t roundNum)
 {
     auto& infoMgr = ProcessMemPidInfoManager::GetInstance();
     auto snapshot = infoMgr.GetManagedPidCacheSnapshot();
-    // 兜底归还 RPC 移出缓存写锁: 锁内仅收集投递失败的债务, 锁外统一执行归还
-    std::vector<std::string> fallbackDebts;
+    // 兜底归还 RPC 移出缓存写锁: 锁内仅收集投递失败的债务(含 pid), 锁外按 pid 持锁统一执行归还
+    std::vector<std::pair<pid_t, std::string>> fallbackDebts;
 
     for (const auto& snapshotItem : snapshot) {
         pid_t pid = snapshotItem.first;
@@ -2088,7 +2098,9 @@ void ProcessMemPidDecision::CheckTimeouts(uint64_t roundNum)
             "borrow_timeout");
     }
 
-    for (const auto& debtId : fallbackDebts) {
+    for (const auto& [pid, debtId] : fallbackDebts) {
+        // 与同 pid 的借出/归还/再平衡串行, 与其余持锁归还路径保持一致, 防并发删除同一债务
+        std::lock_guard<std::mutex> pidLock(pid::bridge::ProcessMemPidBridge::GetPidOpMutex(pid));
         auto delRet = pid::bridge::ProcessMemPidBridge::MemoryReturn(debtId);
         UBSE_LOG_WARN << "[process_mem] borrow timeout enqueue failed, direct ubse return debt_id=" << debtId
                       << " ubse_ret=" << delRet;
@@ -2096,7 +2108,7 @@ void ProcessMemPidDecision::CheckTimeouts(uint64_t roundNum)
 }
 
 bool ProcessMemPidDecision::CheckPidTimeoutSlots(pid_t pid, def::BorrowState& borrow, uint64_t roundNum,
-                                                 std::vector<std::string>& fallbackDebts)
+                                                 std::vector<std::pair<pid_t, std::string>>& fallbackDebts)
 {
     bool hasChanges = false;
     for (auto& slot : borrow.slots) {
@@ -2122,8 +2134,8 @@ bool ProcessMemPidDecision::CheckPidTimeoutSlots(pid_t pid, def::BorrowState& bo
         hasChanges = true;
 
         if (!EnqueueReturnDebt(pid, def::ReturnRequestItem{slot.debtId, slot.migratedBytes}, ReturnScene::TIMEOUT)) {
-            // 不在此持锁执行兜底归还 RPC, 交由 CheckTimeouts 锁外统一处理
-            fallbackDebts.emplace_back(slot.debtId);
+            // 不在此持锁执行兜底归还 RPC, 交由 CheckTimeouts 锁外按 pid 持锁统一处理
+            fallbackDebts.emplace_back(pid, slot.debtId);
         }
     }
     return hasChanges;
@@ -3172,15 +3184,15 @@ void ProcessMemPidDecision::ReconcileApplyChanges(const std::vector<pid_t>& affe
 
     auto& infoMgr = ProcessMemPidInfoManager::GetInstance();
     for (pid_t pid : affectedPids) {
-        // 与同 pid 的借出/归还/再平衡迁出串行, 恢复账本后按最新账本重发迁出
+        // 与同 pid 的借出/归还/再平衡迁出串行, 持锁期间按 pid 重取最新账本, 避免基于陈旧快照重发迁出
         std::lock_guard<std::mutex> pidLock(pid::bridge::ProcessMemPidBridge::GetPidOpMutex(pid));
-        auto snapshot = infoMgr.GetManagedPidCacheSnapshot();
-        auto it = snapshot.find(pid);
-        if (it == snapshot.end()) {
+        auto entryOpt = infoMgr.GetManagedPidEntry(pid);
+        if (!entryOpt.has_value()) {
             continue;
         }
+        const auto& entry = *entryOpt;
         bool hasInFlightSlot = false;
-        for (const auto& s : it->second.borrow.slots) {
+        for (const auto& s : entry.borrow.slots) {
             if (s.status != def::BorrowSlotStatus::COMPLETED) {
                 hasInFlightSlot = true;
                 break;
@@ -3192,7 +3204,7 @@ void ProcessMemPidDecision::ReconcileApplyChanges(const std::vector<pid_t>& affe
         }
         RecoverPidMigratedBytes(pid, *failedNumas);
         def::MigrateOutGroups groups;
-        BuildMigrateTargets(it->second.borrow, {}, -1, groups, pid, "");
+        BuildMigrateTargets(entry.borrow, {}, -1, groups, pid, "");
         // 查询失败 numa 的 dest 视为账本不可信: 从所在组剔除(组内其余 dest 仍全量声明),
         // 全组剔空则整组不下发, 其 smap 配置保持不动
         size_t skippedTargets = 0;

@@ -3,6 +3,7 @@ find_package(OpenSSL REQUIRED)
 # UbseCom
 add_library(UbseCom STATIC
         engine/ubse_com_engine.cpp
+        ubse_com_cert_peer_identity.cpp
         ubse_com_cert_verify.cpp
         ubse_com_def.cpp
         ubse_com_base.cpp

@@ -962,7 +962,7 @@ MpResult MempoolBorrowModule::MemBorrowStrategyMultipleUB(const SrcMemoryBorrowP
     param.byNodeFault = borrowStrategyResult.byNodeFault;
     param.need = borrowSizes;
     sort(param.need.begin(), param.need.end(), std::greater<uint64_t>());
-    param.recordList.reserve(borrowSizes.size());
+    param.recordList.resize(borrowSizes.size());
     GetMemBorrowStrategyMultipleParam(srcParam, param, destPreNid, socketId, nodeMemMap);
     MultiBorrowDfs(param, 0, borrowStrategyResult);
     return MEM_POOLING_OK;

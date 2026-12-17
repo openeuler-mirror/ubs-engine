@@ -24,8 +24,8 @@
 **注意:** 环境实际大页内存可以通过接口`ubs_virt_agent_mem_fragmentation_node_info_list`获取
 
 ```c++
-node_info_list_s *node_info_list = null;
-const virt_agent_ret_t ret = ubs_virt_agent_mem_fragmentation_node_info_list(node_info_list);
+node_info_list_s node_info_list{};
+const virt_agent_ret_t ret = ubs_virt_agent_mem_fragmentation_node_info_list(&node_info_list);
 if (ret != 0) {
     return ret;
 }
@@ -90,6 +90,7 @@ numa_meta_info_s *numa_meta_infos = (numa_meta_info_s *)malloc(sizeof(numa_meta_
 for (int i = 0; i < param -> numa_len; ++i) {
     numa_meta_infos[i].numa_id = i;
 }
+param -> numa_meta_infos = numa_meta_infos;
 mem_borrow_result_s result;
 const virt_agent_ret_t ret = ubs_virt_agent_mem_borrow(param, true, &result);
 if (ret != 0) {
@@ -120,10 +121,9 @@ if (ret != 0) {
 ```c++
 // 根据借用请求可知, node0包含4个numa, 一共会有四个借用任务
 //下面, 将以一个任务举例 "mem_fragmentation_borrow_1"
-char *task_id = "mem_fragmentation_borrow_1";
-uint32_t task_id_len;
+char task_id[] = "mem_fragmentation_borrow_1";
 async_task_info_c result;
-const virt_agent_ret_t ret = ubs_virt_agent_sync_task_query(task_id, 26, &result);
+const virt_agent_ret_t ret = ubs_virt_agent_sync_task_query(task_id, sizeof(task_id) - 1, &result);
 if (ret != 0) {
     return ret;
 }
@@ -175,33 +175,35 @@ NUMA3 -- NUMA7; NUMA3 本地内存 0.75TB; NUMA7 借用内存 0.75T
 
 ```c++
 const pid_t pid = 123; // 虚拟机实际进程号
-page_swap_enable_s *page_swap_enable = (page_swap_enable_s *)malloc(sizeof(page_swap_enable) * page_swap_pairs_len);
+page_swap_enable_s *page_swap_enable = (page_swap_enable_s *)malloc(sizeof(page_swap_enable_s));
 page_swap_enable -> page_swap_pairs_len = 2;
 page_swap_enable -> page_swap_pairs = (page_swap_pair_s *)malloc(sizeof(page_swap_pair_s) * page_swap_enable -> page_swap_pairs_len);
-page_swap_enable -> page_swap_pairs[0] -> local_numa_len = 4;
-page_swap_enable -> page_swap_pairs[0] -> local_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> local_numa_len);
-page_swap_enable -> page_swap_pairs[0] -> local_numas[0].numa_id = 0;
-page_swap_enable -> page_swap_pairs[0] -> local_numas[0].numa_id = 786432;
-page_swap_enable -> page_swap_pairs[0] -> local_numas[1].numa_id = 1;
-page_swap_enable -> page_swap_pairs[0] -> local_numas[1].numa_id = 786432;
-page_swap_enable -> page_swap_pairs[1] -> local_numas[2].numa_id = 2;
-page_swap_enable -> page_swap_pairs[1] -> local_numas[2].numa_id = 786432;
-page_swap_enable -> page_swap_pairs[1] -> local_numas[3].numa_id = 3;
-page_swap_enable -> page_swap_pairs[1] -> local_numas[3].numa_id = 786432;
-page_swap_enable -> page_swap_pairs[0] -> remote_numa_len = 0;
-page_swap_enable -> page_swap_pairs[0] -> remote_numas = nullptr;
-page_swap_enable -> page_swap_pairs[1] -> local_numa_len = 0;
-page_swap_enable -> page_swap_pairs[1] -> local_numas = nullptr;
-page_swap_enable -> page_swap_pairs[1] -> remote_numa_len = 4;
-page_swap_enable -> page_swap_pairs[1] -> remote_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> remote_numa_len);
-page_swap_enable -> page_swap_pairs[0] -> remote_numas[0].numa_id = 4;
-page_swap_enable -> page_swap_pairs[0] -> remote_numas[0].numa_id = 786432;
-page_swap_enable -> page_swap_pairs[0] -> remote_numas[1].numa_id = 5;
-page_swap_enable -> page_swap_pairs[0] -> remote_numas[1].numa_id = 786432;
-page_swap_enable -> page_swap_pairs[1] -> remote_numas[2].numa_id = 6;
-page_swap_enable -> page_swap_pairs[1] -> remote_numas[2].numa_id = 786432;
-page_swap_enable -> page_swap_pairs[1] -> remote_numas[3].numa_id = 7;
-page_swap_enable -> page_swap_pairs[1] -> remote_numas[3].numa_id = 786432;
+// 第 1 组映射: guest 本地 NUMA 0~3, 无远端 NUMA
+page_swap_enable -> page_swap_pairs[0].local_numa_len = 4;
+page_swap_enable -> page_swap_pairs[0].local_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> page_swap_pairs[0].local_numa_len);
+page_swap_enable -> page_swap_pairs[0].local_numas[0].numa_id = 0;
+page_swap_enable -> page_swap_pairs[0].local_numas[0].quota = 786432;
+page_swap_enable -> page_swap_pairs[0].local_numas[1].numa_id = 1;
+page_swap_enable -> page_swap_pairs[0].local_numas[1].quota = 786432;
+page_swap_enable -> page_swap_pairs[0].local_numas[2].numa_id = 2;
+page_swap_enable -> page_swap_pairs[0].local_numas[2].quota = 786432;
+page_swap_enable -> page_swap_pairs[0].local_numas[3].numa_id = 3;
+page_swap_enable -> page_swap_pairs[0].local_numas[3].quota = 786432;
+page_swap_enable -> page_swap_pairs[0].remote_numa_len = 0;
+page_swap_enable -> page_swap_pairs[0].remote_numas = nullptr;
+// 第 2 组映射: guest 本地 NUMA 4~7 的冷页允许流动至远端 NUMA 4~7
+page_swap_enable -> page_swap_pairs[1].local_numa_len = 0;
+page_swap_enable -> page_swap_pairs[1].local_numas = nullptr;
+page_swap_enable -> page_swap_pairs[1].remote_numa_len = 4;
+page_swap_enable -> page_swap_pairs[1].remote_numas = (numa_quota_s *)malloc(sizeof(numa_quota_s) * page_swap_enable -> page_swap_pairs[1].remote_numa_len);
+page_swap_enable -> page_swap_pairs[1].remote_numas[0].numa_id = 4;
+page_swap_enable -> page_swap_pairs[1].remote_numas[0].quota = 786432;
+page_swap_enable -> page_swap_pairs[1].remote_numas[1].numa_id = 5;
+page_swap_enable -> page_swap_pairs[1].remote_numas[1].quota = 786432;
+page_swap_enable -> page_swap_pairs[1].remote_numas[2].numa_id = 6;
+page_swap_enable -> page_swap_pairs[1].remote_numas[2].quota = 786432;
+page_swap_enable -> page_swap_pairs[1].remote_numas[3].numa_id = 7;
+page_swap_enable -> page_swap_pairs[1].remote_numas[3].quota = 786432;
 // 以json格式表示, 入参如下
 //page_swap_enable {
 //    "page_swap_enable": [
@@ -224,7 +226,7 @@ page_swap_enable -> page_swap_pairs[1] -> remote_numas[3].numa_id = 786432;
 //                    "quota": 786432,
 //                },
 //            ],
-//            "local_numa_len": 2,
+//            "local_numa_len": 4,
 //            "remote_numas": [],
 //            "remote_numa_len": 0,
 //        },
@@ -249,10 +251,10 @@ page_swap_enable -> page_swap_pairs[1] -> remote_numas[3].numa_id = 786432;
 //                    "quota": 786432,
 //                },
 //            ],
-//            "remote_numa_len": 2,
+//            "remote_numa_len": 4,
 //        }
 //    ],
-//    "page_swap_pairs_len" = 2,
+//    "page_swap_pairs_len": 2,
 //}
 virt_agent_ret_t ret = ubs_virt_agent_page_swap_enable(pid, page_swap_enable);
 if (ret != 0) {
