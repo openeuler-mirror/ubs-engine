@@ -20,6 +20,7 @@
 #include <fstream>
 #include <iostream>
 
+#include "ubse_com_cert_peer_identity.h"
 #include "ubse_com_cert_verify.h"
 #include "ubse_com_def.h"
 #include "ubse_com_op_code.h"
@@ -346,6 +347,9 @@ UbseResult UbseComEngine::DoConnect(UbseComChannelConnectInfo& info, ubs_hcom_se
                                     ubs_hcom_channel& channel)
 {
     std::string url = "tcp://" + info.GetIp() + ":" + std::to_string(info.GetPort());
+    // 出向握手时 hcom 还未记录对端地址（CACallback 只能拿到空串），由这里登记对端 ip:port，
+    // 供证书校验回调采集对端身份；依赖 ubs_hcom_service_connect 在调用线程内同步完成握手。
+    cert::HandshakePeerScope handshakePeer(cert::BuildPeerAddress(info.GetIp(), info.GetPort()));
     return ubs_hcom_service_connect(hcomNetService_, url.c_str(), &channel, options);
 }
 
@@ -434,6 +438,15 @@ UbseResult UbseComEngine::GetRemoteNodeId(UbseComChannelConnectInfo& info, UbseC
         UBSE_LOG_ERROR << "Get remote node id for nodeId=" << info.GetCurNodeId()
                        << ", ip=" << UbseNetUtil::MaskIp(info.GetIp()) << " fail, destroy current channel:" << chId;
         return UBSE_ERROR;
+    }
+    // 对端应答的 nodeId 必须等于本次 TLS 握手采集到的证书 otherName，否则拒绝建链
+    if (!cert::IsPeerNodeIdMatchCert("connect", cert::BuildPeerAddress(info.GetIp(), info.GetPort()), remoteNodeId)) {
+        auto chId = ubs_hcom_channel_get_id(channel);
+        DestroyChannel(channel);
+        RemoveConnectingNode(info.GetIp(), chType);
+        UBSE_LOG_ERROR << "PEER_CERT_REJECT phase=connect ip=" << UbseNetUtil::MaskIp(info.GetIp())
+                       << " claimed=" << remoteNodeId << ", destroy current channel:" << chId;
+        return UBSE_COM_ERROR_PEER_ID_MISMATCH;
     }
     info.SetRemoteNodeId(remoteNodeId);
 
@@ -832,7 +845,10 @@ int PrivateKeyCallback(const char* name, char** priKeyPath, char** keyPass, int*
 int CACallback(const char* name, char** caPath, char** crlPath, ubs_hcom_peer_cert_verify_type* verifyType,
                ubs_hcom_tls_cert_verify* verify)
 {
-    (void)name;
+    // 入向握手的对端地址；出向 hcom 传空串，此时保留 DoConnect 登记的地址，不能覆盖
+    if (name != nullptr && name[0] != '\0') {
+        cert::SetHandshakePeer(name);
+    }
     *caPath = const_cast<char*>(TRUST_CERT_FILENAME);
     *crlPath = nullptr;
     if (access(CA_CRL_FILENAME, F_OK | R_OK) == 0) {
@@ -1008,6 +1024,13 @@ UbseResult UbseComEngine::NewChannel(const std::string& ipPort, ubs_hcom_channel
         UBSE_LOG_ERROR << "reject self connecting channel, payload =" << payload;
         ubs_hcom_channel_derefer(ch);
         return UBSE_ERROR;
+    }
+    // 对端自称的 nodeId 必须等于本次 TLS 握手采集到的证书 otherName，否则拒绝建链
+    if (!cert::IsPeerNodeIdMatchCert("new", ipPort, payLoadPair.first)) {
+        UBSE_LOG_ERROR << "PEER_CERT_REJECT phase=new channel=" << ubs_hcom_channel_get_id(ch)
+                       << " claimed=" << payLoadPair.first;
+        ubs_hcom_channel_derefer(ch);
+        return UBSE_COM_ERROR_PEER_ID_MISMATCH;
     }
     UbseComChannelConnectInfo connectInfo;
     if (!ResolvePeerConnectInfo(ipPort, payLoadPair, connectInfo)) {

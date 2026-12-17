@@ -14,6 +14,7 @@
 
 namespace ubse::ut::com {
 ubs_hcom_channel g_mockContextChannel = 0;
+std::string g_mockCallAnswer;
 } // namespace ubse::ut::com
 
 /*
@@ -22,7 +23,6 @@ ubs_hcom_channel g_mockContextChannel = 0;
  * 不在此覆盖，仍走libhcom.so真实实现（SetUp/TearDown真实创建/销毁service）。
  */
 extern "C" {
-static char g_mockRspData[] = "";
 
 void ubs_hcom_channel_refer(ubs_hcom_channel channel)
 {
@@ -49,8 +49,8 @@ int ubs_hcom_channel_call(ubs_hcom_channel channel, ubs_hcom_channel_request req
     (void)req;
     (void)cb;
     if (rsp != nullptr) {
-        rsp->address = g_mockRspData;
-        rsp->size = 0;
+        rsp->address = ubse::ut::com::g_mockCallAnswer.data();
+        rsp->size = ubse::ut::com::g_mockCallAnswer.size();
         rsp->errorCode = 0;
     }
     return 0;

@@ -13,6 +13,8 @@
 #ifndef UBS_ENGINE_TEST_UBSE_COM_MOCK_H
 #define UBS_ENGINE_TEST_UBSE_COM_MOCK_H
 
+#include <string>
+
 #include "hcom/capi/hcom_c.h"
 #include "hcom/capi/hcom_service_c.h"
 
@@ -24,5 +26,8 @@ constexpr ubs_hcom_channel TEST_CHANNEL_HANDLE = 0x1234;
 /* 模拟原UBSHcomServiceContext::mCh成员：置为TEST_CHANNEL_HANDLE后
  * ubs_hcom_context_get_channel可查出该channel，默认为0表示context无channel */
 extern ubs_hcom_channel g_mockContextChannel;
+
+/* ubs_hcom_channel_call 的应答内容（对端 GET_REMOTE_ID 的返回值） */
+extern std::string g_mockCallAnswer;
 } // namespace ubse::ut::com
 #endif // UBS_ENGINE_TEST_UBSE_COM_MOCK_H
