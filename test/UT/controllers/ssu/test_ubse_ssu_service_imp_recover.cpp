@@ -191,7 +191,7 @@ protected:
         }
 
         UbseSsuNameSpaceInfo ns{};
-        ns.tgtEid = "eid_recover_0001"; // EID_SIZE=16，长度不足会被BuildNamespaceInfoForBasic拒绝
+        ns.tgtEid = "dddd:dddd:dddd:dddd:dddd:dddd:dddd:dddd"; // 冒号格式，满足BuildNamespaceInfoForBasic长度校验
         ns.tgtNqn = "nqn.tgt.recover";
         ns.nsUuid = "uuid-recover";
         ns.namespaceId = 1;
@@ -1463,7 +1463,8 @@ TEST_F(TestUbseSsuServiceImpRecover, MountReconcileSelfBackfillsRecordFromLedger
 {
     const std::string devPath = "/tmp/ubse_ssut_reconcile_backfill_dev";
     unlink(devPath.c_str());
-    auto cacheNs = MakeNsForCache("eid_backfill_001", "nqn.backfill", 1); // EID必须16字符，否则被adapter拒绝
+    auto cacheNs =
+        MakeNsForCache("eeee:eeee:eeee:eeee:eeee:eeee:eeee:eeee", "nqn.backfill", 1); // 冒号格式，满足adapter校验
     AddNsToCollectorCache(cacheNs);
     auto entry = MakeAttachedEntry("sp_backfill", UbseSsuAllocStrategy::NORMAL, {"master_node_1"});
     entry.allocResult.nameSpaceList.push_back(MakeNameSpaceInfo(cacheNs));
@@ -1556,7 +1557,7 @@ namespace {
 UbseSsuNameSpaceInfo MakeGuardNsInfo(const std::string& eid, uint32_t nsId)
 {
     UbseSsuNameSpaceInfo ns{};
-    ns.tgtEid = eid; // 16字符，满足BuildNamespaceInfoForBasic长度校验
+    ns.tgtEid = eid; // 冒号格式，满足BuildNamespaceInfoForBasic长度校验
     ns.tgtNqn = "nqn.tgt.guard";
     ns.nsUuid = "uuid_guard_" + std::to_string(nsId);
     ns.namespaceId = nsId;
@@ -1575,7 +1576,8 @@ void PutGuardEntry(const std::string& name, UbseSsuAllocStrategy strategy, UbseS
     entry.state = state;
     entry.restoredFromHardware = restoredFromHardware;
     for (uint32_t i = 1; i <= static_cast<uint32_t>(nsCount); ++i) {
-        auto eid = "eid_grd_" + std::to_string(10000000 + i); // "eid_grd_10000001"恰16字符
+        auto eid = UbseSsuServiceImpTestBase::EidTextFromHex(std::string(24, 'D') +
+                                                             std::to_string(10000000 + i)); // 冒号格式（末段随i变化）
         if (syncNsToCache) {
             // attach入口身份预校验先于守卫判断且需从缓存读取NS customData：
             // 缓存与账本NS须同源构造（uuid经StrToUuid规范格式才能与缓存比对命中），

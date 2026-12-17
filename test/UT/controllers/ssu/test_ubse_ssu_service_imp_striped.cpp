@@ -76,7 +76,7 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Master_RecordNotFound)
  */
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_NotCreated)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     // 身份预校验需从collector缓存读取NS customData
     AddNsToCollectorCache(ns1);
     SetupLedgerForAttach("test_striped_not_created", UbseSsuNsState::IDLE, {ns1}, UbseSsuAllocStrategy::STRIPED);
@@ -96,8 +96,8 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_NotCreated)
  */
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_AlreadyAttached)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     // 身份预校验需从collector缓存读取NS customData，幂等路径同样要求NS可见
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
@@ -121,7 +121,7 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_AlreadyAttached)
  */
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_AlreadyAttached_IdentityMismatch)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
     SetupLedgerForAttach("test_striped_idem_mismatch", UbseSsuNsState::ATTACHED, {ns1}, UbseSsuAllocStrategy::STRIPED);
 
@@ -161,8 +161,8 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_EmptyNsList)
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_RAID0_CreateBlockDevFail)
 {
     // nsSize must be multiple of chunkSize (4KB chunk = 4096 bytes)
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 8192);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1, 8192);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 8192);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1, 8192);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
 
@@ -193,8 +193,8 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_RAID0_CreateBlockDevFail)
  */
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_RAID5_LessThan3Ns)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 8192);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1, 8192);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 8192);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1, 8192);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
 
@@ -219,8 +219,8 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_RAID5_LessThan3Ns)
  */
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_NsSizeNotMultipleOfChunk)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 5000);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1, 5000);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 5000);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1, 5000);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
 
@@ -244,8 +244,8 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_NsSizeNotMultipleOfChunk)
  */
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_NsSizesNotEqual)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 8192);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1, 4096);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 8192);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1, 4096);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
 
@@ -269,9 +269,9 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_NsSizesNotEqual)
  */
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_RAID5_CreateBlockDevFail)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 8192);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1, 8192);
-    auto ns3 = MakeNsForCache(std::string(16, 'C'), "nqn.test.3", 1, 8192);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 8192);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1, 8192);
+    auto ns3 = MakeNsForCache("cccc:cccc:cccc:cccc:cccc:cccc:cccc:cccc", "nqn.test.3", 1, 8192);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
     AddNsToCollectorCache(ns3);
@@ -337,7 +337,7 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_RecordNotFound)
  */
 TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_NotAttached_Created)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     // 身份预校验需从collector缓存读取NS customData，幂等路径同样要求NS可见
     AddNsToCollectorCache(ns1);
     SetupLedgerForAttach("test_detach_striped_created", UbseSsuNsState::CREATED, {ns1}, UbseSsuAllocStrategy::STRIPED);
@@ -354,7 +354,7 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_NotAttached_Created)
  */
 TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_InvalidState)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     // 身份预校验需从collector缓存读取NS customData，state校验路径同样要求NS可见
     AddNsToCollectorCache(ns1);
     SetupLedgerForAttach("test_detach_striped_idle", UbseSsuNsState::IDLE, {ns1}, UbseSsuAllocStrategy::STRIPED);
@@ -371,8 +371,8 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_InvalidState)
  */
 TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_DeleteBlockDevIdempotent)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
     SetupLedgerForAttach("test_detach_striped_blockdev_ok", UbseSsuNsState::ATTACHED, {ns1, ns2},
@@ -396,7 +396,7 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_DeleteBlockDevIdempote
  */
 TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_DevNameMismatch)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     // 身份预校验需从collector缓存读取NS customData，devName校验路径同样要求NS可见
     AddNsToCollectorCache(ns1);
     UbseSsuAllocResult result;
@@ -431,7 +431,7 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_DevNameMismatch)
  */
 TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_IdentityMismatch)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
     SetupLedgerForAttach("test_detach_striped_identity_mismatch", UbseSsuNsState::ATTACHED, {ns1},
                          UbseSsuAllocStrategy::STRIPED);
@@ -451,8 +451,8 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_IdentityMismatch)
  */
 TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_PartialDetachFail)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
     SetupLedgerForAttach("test_detach_striped_partial_fail", UbseSsuNsState::ATTACHED, {ns1, ns2});
@@ -499,8 +499,8 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Agent_VerifyFailed)
  */
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Agent_CreateBlockDevFail)
 {
-    auto nsInfo = MakeNsAgentInfo(std::string(16, 'S'), "nqn.test.1", 1, "/dev/nvme0n1");
-    auto verifyInfo = MakeNsVerifyInfo(std::string(16, 'S'));
+    auto nsInfo = MakeNsAgentInfo("eeee:eeee:eeee:eeee:eeee:eeee:eeee:eeee", "nqn.test.1", 1, "/dev/nvme0n1");
+    auto verifyInfo = MakeNsVerifyInfo("eeee:eeee:eeee:eeee:eeee:eeee:eeee:eeee");
     SetupAgentRoleAndRpcSuccess({nsInfo}, {verifyInfo});
 
     std::vector<std::string> nsDevPaths;
@@ -519,10 +519,10 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Agent_CreateBlockDevFail)
  */
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Agent_MultiNsCreateBlockDevFail)
 {
-    auto ns1 = MakeNsAgentInfo(std::string(16, 'A'), "nqn.1", 1, "/dev/nvme0n1");
-    auto ns2 = MakeNsAgentInfo(std::string(16, 'B'), "nqn.2", 2, "/dev/nvme0n2");
-    auto v1 = MakeNsVerifyInfo(std::string(16, 'A'));
-    auto v2 = MakeNsVerifyInfo(std::string(16, 'B'));
+    auto ns1 = MakeNsAgentInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, "/dev/nvme0n1");
+    auto ns2 = MakeNsAgentInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.2", 2, "/dev/nvme0n2");
+    auto v1 = MakeNsVerifyInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
+    auto v2 = MakeNsVerifyInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb");
     SetupAgentRoleAndRpcSuccess({ns1, ns2}, {v1, v2});
 
     std::vector<std::string> nsDevPaths;
@@ -544,8 +544,8 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Agent_MultiNsCreateBlockDevFa
  */
 TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Agent_DeleteBlockDevIdempotent)
 {
-    auto nsInfo = MakeNsAgentInfo(std::string(16, 'A'), "nqn.1", 1, "/dev/nvme0n1");
-    auto verifyInfo = MakeNsVerifyInfo(std::string(16, 'A'));
+    auto nsInfo = MakeNsAgentInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, "/dev/nvme0n1");
+    auto verifyInfo = MakeNsVerifyInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
     SetupAgentRoleAndRpcSuccess({nsInfo}, {verifyInfo});
 
     auto req = MakeStripedReq("test_detach_striped_agent_blockdev_ok", "md_striped", UbseSsuAggregationRaidLevel::RAID0,
@@ -563,8 +563,8 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Agent_DeleteBlockDevIdempoten
  */
 TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Agent_DevNameMismatch)
 {
-    auto nsInfo = MakeNsAgentInfo(std::string(16, 'A'), "nqn.1", 1, "/dev/nvme0n1");
-    auto verifyInfo = MakeNsVerifyInfo(std::string(16, 'A'));
+    auto nsInfo = MakeNsAgentInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, "/dev/nvme0n1");
+    auto verifyInfo = MakeNsVerifyInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
     SetupAgentRoleAndRpcSuccess({nsInfo}, {verifyInfo});
     g_mockVerifyDevName = "md_ledger";
 
@@ -579,10 +579,10 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Agent_DevNameMismatch)
  */
 TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Agent_MultiNsDeleteBlockDevIdempotent)
 {
-    auto ns1 = MakeNsAgentInfo(std::string(16, 'A'), "nqn.1", 1, "/dev/nvme0n1");
-    auto ns2 = MakeNsAgentInfo(std::string(16, 'B'), "nqn.2", 2, "/dev/nvme0n2");
-    auto v1 = MakeNsVerifyInfo(std::string(16, 'A'));
-    auto v2 = MakeNsVerifyInfo(std::string(16, 'B'));
+    auto ns1 = MakeNsAgentInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, "/dev/nvme0n1");
+    auto ns2 = MakeNsAgentInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.2", 2, "/dev/nvme0n2");
+    auto v1 = MakeNsVerifyInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
+    auto v2 = MakeNsVerifyInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb");
     SetupAgentRoleAndRpcSuccess({ns1, ns2}, {v1, v2});
 
     auto req = MakeStripedReq("test_detach_striped_agent_multi_blockdev_ok", "md_striped",
@@ -598,10 +598,10 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Agent_MultiNsDeleteBlockDevId
  */
 TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Agent_PartialDetachFail)
 {
-    auto ns1 = MakeNsAgentInfo(std::string(16, 'A'), "nqn.1", 1, "/dev/nvme0n1");
-    auto ns2 = MakeNsAgentInfo(std::string(16, 'B'), "nqn.2", 2, "/dev/nvme0n2");
-    auto v1 = MakeNsVerifyInfo(std::string(16, 'A'));
-    auto v2 = MakeNsVerifyInfo(std::string(16, 'B'));
+    auto ns1 = MakeNsAgentInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, "/dev/nvme0n1");
+    auto ns2 = MakeNsAgentInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.2", 2, "/dev/nvme0n2");
+    auto v1 = MakeNsVerifyInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
+    auto v2 = MakeNsVerifyInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb");
     SetupAgentRoleAndRpcSuccess({ns1, ns2}, {v1, v2});
 
     g_detachFailAfter.store(1);
@@ -629,8 +629,8 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Master_RAID0_MinNsSuccess)
 {
     auto identity = MakeIdentity();
     // RAID0 至少需要 2 个成员设备
-    auto ns1 = MakeNsForCache(std::string(16, 'S'), "nqn.test.1", 1, 8192);
-    auto ns2 = MakeNsForCache(std::string(16, 'T'), "nqn.test.2", 2, 8192);
+    auto ns1 = MakeNsForCache("eeee:eeee:eeee:eeee:eeee:eeee:eeee:eeee", "nqn.test.1", 1, 8192);
+    auto ns2 = MakeNsForCache("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", "nqn.test.2", 2, 8192);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
 
@@ -667,8 +667,8 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Master_RAID0_MinNsSuccess)
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Master_MultiNsSuccess)
 {
     auto identity = MakeIdentity();
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.1", 1, 8192);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.2", 2, 8192);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, 8192);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.2", 2, 8192);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
 
@@ -705,9 +705,9 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Master_MultiNsSuccess)
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Master_RAID5_Success)
 {
     auto identity = MakeIdentity();
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.1", 1, 8192);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.2", 2, 8192);
-    auto ns3 = MakeNsForCache(std::string(16, 'C'), "nqn.3", 3, 8192);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, 8192);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.2", 2, 8192);
+    auto ns3 = MakeNsForCache("cccc:cccc:cccc:cccc:cccc:cccc:cccc:cccc", "nqn.3", 3, 8192);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
     AddNsToCollectorCache(ns3);
@@ -744,8 +744,8 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Master_RAID5_Success)
 TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_Success)
 {
     auto identity = MakeIdentity();
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.1", 1, 8192);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.2", 2, 8192);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, 8192);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.2", 2, 8192);
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
     SetupLedgerForAttach("test_detach_striped_master_success", UbseSsuNsState::ATTACHED, {ns1, ns2},
@@ -775,13 +775,13 @@ TEST_F(TestUbseSsuServiceImpStriped, DetachStriped_Master_Success)
  */
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Agent_SingleNsSuccess)
 {
-    auto nsInfo = MakeNsAgentInfo(std::string(16, 'S'), "nqn.test.1", 1, "/dev/nvme0n1");
-    auto verifyInfo = MakeNsVerifyInfo(std::string(16, 'S'));
+    auto nsInfo = MakeNsAgentInfo("eeee:eeee:eeee:eeee:eeee:eeee:eeee:eeee", "nqn.test.1", 1, "/dev/nvme0n1");
+    auto verifyInfo = MakeNsVerifyInfo("eeee:eeee:eeee:eeee:eeee:eeee:eeee:eeee");
     SetupAgentRoleAndRpcSuccess({nsInfo}, {verifyInfo});
     MockCreateBlockDeviceSuccess();
 
     // AttachStripedSpace 需要 ledger entry 通过参数校验
-    auto ns = MakeNsForCache(std::string(16, 'S'), "nqn.test.1", 1, 8192);
+    auto ns = MakeNsForCache("eeee:eeee:eeee:eeee:eeee:eeee:eeee:eeee", "nqn.test.1", 1, 8192);
     UbseSsuAllocResult result;
     result.name = "test_striped_agent_single_success";
     result.strategy = UbseSsuAllocStrategy::STRIPED;
@@ -805,16 +805,16 @@ TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Agent_SingleNsSuccess)
  */
 TEST_F(TestUbseSsuServiceImpStriped, AttachStriped_Agent_MultiNsSuccess)
 {
-    auto ns1 = MakeNsAgentInfo(std::string(16, 'A'), "nqn.1", 1, "/dev/nvme0n1");
-    auto ns2 = MakeNsAgentInfo(std::string(16, 'B'), "nqn.2", 2, "/dev/nvme0n2");
-    auto v1 = MakeNsVerifyInfo(std::string(16, 'A'));
-    auto v2 = MakeNsVerifyInfo(std::string(16, 'B'));
+    auto ns1 = MakeNsAgentInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, "/dev/nvme0n1");
+    auto ns2 = MakeNsAgentInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.2", 2, "/dev/nvme0n2");
+    auto v1 = MakeNsVerifyInfo("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
+    auto v2 = MakeNsVerifyInfo("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb");
     SetupAgentRoleAndRpcSuccess({ns1, ns2}, {v1, v2});
     MockCreateBlockDeviceSuccess();
 
     // AttachStripedSpace 需要 ledger entry 通过参数校验
-    auto nsA = MakeNsForCache(std::string(16, 'A'), "nqn.1", 1, 8192);
-    auto nsB = MakeNsForCache(std::string(16, 'B'), "nqn.2", 2, 8192);
+    auto nsA = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.1", 1, 8192);
+    auto nsB = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.2", 2, 8192);
     UbseSsuAllocResult result;
     result.name = "test_striped_agent_multi_success";
     result.strategy = UbseSsuAllocStrategy::STRIPED;

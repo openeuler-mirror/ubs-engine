@@ -20,9 +20,6 @@ list(FILTER TEST_SOURCES EXCLUDE REGEX ".*/exclusive_executable/.*")
 # bandbridge目录下的为内核模块UT，需要自定义include路径（-I mock），不能由glob拾取编入大ut，
 # 通过OBJECT库单独编译后链接到主UT中
 list(FILTER TEST_SOURCES EXCLUDE REGEX ".*/adapter_plugins/bandbridge/.*")
-# EID格式变更期间临时跳过，测试适配随独立测试提交恢复
-list(FILTER TEST_SOURCES EXCLUDE REGEX ".*/adapter_plugins/ssu/.*")
-list(FILTER TEST_SOURCES EXCLUDE REGEX ".*/controllers/ssu/.*")
 
 add_executable(${UT_BINARY} EXCLUDE_FROM_ALL ${TEST_SOURCES})
 # 打破控制权限

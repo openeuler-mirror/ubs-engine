@@ -299,13 +299,13 @@ class UbseSsuTestPython(cmd.Cmd):
     def do_ssu_attach_space(self, arg):
         """ssu_attach_space <name> <nqn> <src_eid>
         挂载已分配的存储空间，使其可被主机访问。返回命名空间设备路径列表。
-        Example: ssu_attach_space test-space nqn.2024-01.example:host-a 0000000000000001
+        Example: ssu_attach_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001
         """
         try:
             parts = shlex.split(arg)
             if len(parts) != 3:
                 logger.error("Usage: ssu_attach_space <name> <nqn> <src_eid>")
-                logger.error("  Example: ssu_attach_space test-space nqn.2024-01.example:host-a 0000000000000001")
+                logger.error("  Example: ssu_attach_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001")
                 return
             name, nqn, src_eid = parts[0], parts[1], parts[2]
             req = UbsSsuSpaceReq(name=name, nqn=nqn, src_eid=src_eid)
@@ -320,14 +320,14 @@ class UbseSsuTestPython(cmd.Cmd):
         卸载已分配的存储空间，释放设备占用。卸载前需确保没有进程正在使用该存储空间。
         可选resource_uuid用于脑裂合并后同名多份分配场景: 精确卸载其中一次分配，
         可先通过ssu_list_alloc_info查询各次分配的resource_uuid；不传时按name解析(同名多份时拒绝)。
-        Example: ssu_detach_space test-space nqn.2024-01.example:host-a 0000000000000001
-        Example: ssu_detach_space test-space nqn.2024-01.example:host-a 0000000000000001 0123456789abcdef0123456789abcdef012
+        Example: ssu_detach_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001
+        Example: ssu_detach_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 0123456789abcdef0123456789abcdef012
         """
         try:
             parts = shlex.split(arg)
             if len(parts) not in (3, 4):
                 logger.error("Usage: ssu_detach_space <name> <nqn> <src_eid> [resource_uuid]")
-                logger.error("  Example: ssu_detach_space test-space nqn.2024-01.example:host-a 0000000000000001")
+                logger.error("  Example: ssu_detach_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001")
                 return
             name, nqn, src_eid = parts[0], parts[1], parts[2]
             resource_uuid = parts[3] if len(parts) == 4 else None
@@ -342,13 +342,13 @@ class UbseSsuTestPython(cmd.Cmd):
         """ssu_attach_linear_space <name> <nqn> <src_eid> <dev_name>
         挂载线性编址存储空间，将多个命名空间设备以线性拼接方式聚合为一个逻辑块设备。
         返回(ns_dev_paths, dev_path)。
-        Example: ssu_attach_linear_space test-space nqn.2024-01.example:host-a 0000000000000001 test-linear
+        Example: ssu_attach_linear_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-linear
         """
         try:
             parts = shlex.split(arg)
             if len(parts) != 4:
                 logger.error("Usage: ssu_attach_linear_space <name> <nqn> <src_eid> <dev_name>")
-                logger.error("  Example: ssu_attach_linear_space test-space nqn.2024-01.example:host-a 0000000000000001 test-linear")
+                logger.error("  Example: ssu_attach_linear_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-linear")
                 return
             name, nqn, src_eid, dev_name = parts[0], parts[1], parts[2], parts[3]
             req = UbsSsuLinearSpaceReq(name=name, nqn=nqn, src_eid=src_eid, dev_name=dev_name)
@@ -363,14 +363,14 @@ class UbseSsuTestPython(cmd.Cmd):
         卸载线性编址存储空间，释放线性聚合的块设备。
         可选resource_uuid用于脑裂合并后同名多份分配场景: 精确卸载其中一次分配；
         不传时按name解析(同名多份时拒绝)。
-        Example: ssu_detach_linear_space test-space nqn.2024-01.example:host-a 0000000000000001 test-linear
-        Example: ssu_detach_linear_space test-space nqn.2024-01.example:host-a 0000000000000001 test-linear 0123456789abcdef0123456789abcdef012
+        Example: ssu_detach_linear_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-linear
+        Example: ssu_detach_linear_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-linear 0123456789abcdef0123456789abcdef012
         """
         try:
             parts = shlex.split(arg)
             if len(parts) not in (4, 5):
                 logger.error("Usage: ssu_detach_linear_space <name> <nqn> <src_eid> <dev_name> [resource_uuid]")
-                logger.error("  Example: ssu_detach_linear_space test-space nqn.2024-01.example:host-a 0000000000000001 test-linear")
+                logger.error("  Example: ssu_detach_linear_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-linear")
                 return
             name, nqn, src_eid, dev_name = parts[0], parts[1], parts[2], parts[3]
             resource_uuid = parts[4] if len(parts) == 5 else None
@@ -388,7 +388,7 @@ class UbseSsuTestPython(cmd.Cmd):
         挂载条带化编址存储空间，支持RAID0(level=0)和RAID5(level=5)。
         chunk_size单位KB，需为LBA格式的整数倍(4/16/32/64/128/256/512)。RAID5至少需要3个成员设备。
         返回(ns_dev_paths, dev_path)。
-        Example: ssu_attach_striped_space test-space nqn.2024-01.example:host-a 0000000000000001 test-striped 0 64
+        Example: ssu_attach_striped_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-striped 0 64
         """
         try:
             parts = shlex.split(arg)
@@ -396,7 +396,7 @@ class UbseSsuTestPython(cmd.Cmd):
                 logger.error("Usage: ssu_attach_striped_space <name> <nqn> <src_eid> <dev_name> <level> <chunk_size>")
                 logger.error("  level: 0(RAID0) or 5(RAID5)")
                 logger.error("  chunk_size(KB): 4/16/32/64/128/256/512")
-                logger.error("  Example: ssu_attach_striped_space test-space nqn.xxx host-a 0000000000000001 test-striped 0 64")
+                logger.error("  Example: ssu_attach_striped_space test-space nqn.xxx host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-striped 0 64")
                 return
             name, nqn, src_eid, dev_name = parts[0], parts[1], parts[2], parts[3]
             level = UbsSsuRaidLevel(int(parts[4]))
@@ -415,8 +415,8 @@ class UbseSsuTestPython(cmd.Cmd):
         卸载条带化编址存储空间。
         可选resource_uuid用于脑裂合并后同名多份分配场景: 精确卸载其中一次分配；
         不传时按name解析(同名多份时拒绝)。
-        Example: ssu_detach_striped_space test-space nqn.2024-01.example:host-a 0000000000000001 test-striped 0 64
-        Example: ssu_detach_striped_space test-space nqn.2024-01.example:host-a 0000000000000001 test-striped 0 64 0123456789abcdef0123456789abcdef012
+        Example: ssu_detach_striped_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-striped 0 64
+        Example: ssu_detach_striped_space test-space nqn.2024-01.example:host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-striped 0 64 0123456789abcdef0123456789abcdef012
         """
         try:
             parts = shlex.split(arg)
@@ -425,7 +425,7 @@ class UbseSsuTestPython(cmd.Cmd):
                              "<chunk_size> [resource_uuid]")
                 logger.error("  level: 0(RAID0) or 5(RAID5)")
                 logger.error("  chunk_size(KB): 4/16/32/64/128/256/512")
-                logger.error("  Example: ssu_detach_striped_space test-space nqn.xxx host-a 0000000000000001 test-striped 0 64")
+                logger.error("  Example: ssu_detach_striped_space test-space nqn.xxx host-a 0000:0000:0000:0001:0000:0000:0000:0001 test-striped 0 64")
                 return
             name, nqn, src_eid, dev_name = parts[0], parts[1], parts[2], parts[3]
             level = UbsSsuRaidLevel(int(parts[4]))

@@ -204,8 +204,8 @@ void TestUbseSsuServiceImpFree::SetupFreeEnv(const std::vector<UbseSsuDevNameSpa
  */
 TEST_F(TestUbseSsuServiceImpFree, FreeSpace_Master_Success)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     SetupFreeEnv({ns1, ns2}, UbseSsuNsState::CREATED, "free_master_direct");
 
     auto ret = service_.FreeSpace("free_master_direct", "", MakeIdentity());
@@ -362,8 +362,8 @@ TEST_F(TestUbseSsuServiceImpFree, FreeSpace_GetRoleFailed)
  */
 TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_Normal)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     SetupFreeEnv({ns1, ns2}, UbseSsuNsState::CREATED, "exec_free_normal");
 
     auto ret = service_.FreeSpace("exec_free_normal", "", MakeIdentity());
@@ -384,7 +384,7 @@ TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_Normal)
  */
 TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_StateNotCreated)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     SetupFreeEnv({ns1}, UbseSsuNsState::ATTACHED, "exec_free_state_invalid");
 
     auto ret = service_.FreeSpace("exec_free_state_invalid", "", MakeIdentity());
@@ -412,7 +412,7 @@ TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_NsAlreadyDeleted)
     result.name = "exec_free_ns_missing";
     result.strategy = UbseSsuAllocStrategy::LINEAR;
     UbseSsuNameSpaceInfo nsInfo;
-    nsInfo.tgtEid = std::string(16, 'A');
+    nsInfo.tgtEid = "aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa";
     nsInfo.tgtNqn = "nqn.test.1";
     nsInfo.namespaceId = 1;
     nsInfo.nsSize = 4096;
@@ -442,11 +442,11 @@ TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_AllNsAlreadyDeleted)
     result.strategy = UbseSsuAllocStrategy::LINEAR;
 
     UbseSsuNameSpaceInfo ns1, ns2;
-    ns1.tgtEid = std::string(16, 'A');
+    ns1.tgtEid = "aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa";
     ns1.tgtNqn = "nqn.test.1";
     ns1.namespaceId = 1;
     ns1.nsSize = 4096;
-    ns2.tgtEid = std::string(16, 'B');
+    ns2.tgtEid = "bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb";
     ns2.tgtNqn = "nqn.test.2";
     ns2.namespaceId = 2;
     ns2.nsSize = 4096;
@@ -474,8 +474,8 @@ TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_AllNsAlreadyDeleted)
 TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_IdentityNotMatch)
 {
     // NS in cache has uid=200
-    auto ns = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 4096, std::string(GUID_SIZE, '\xAB'),
-                             std::string(UUID_SIZE, '\xAB'), 200, "other_user");
+    auto ns = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096,
+                             std::string(GUID_SIZE, '\xAB'), std::string(UUID_SIZE, '\xAB'), 200, "other_user");
     AddNsToBothCaches(ns);
 
     UbseSsuAllocResult result = MakeAllocResultForFree("exec_free_id_mismatch", {ns});
@@ -501,7 +501,7 @@ TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_IdentityNotMatch)
  */
 TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_IdentityCheckBeforeStateProbe)
 {
-    auto ns = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     SetupFreeEnv({ns}, UbseSsuNsState::ATTACHED, "exec_free_state_probe");
 
     auto ret = service_.FreeSpace("exec_free_state_probe", "", MakeIdentity("intruder", 200));
@@ -525,8 +525,8 @@ TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_IdentityCheckBeforeStateProbe)
  */
 TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_PartialSuccess)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     SetupFreeEnv({ns1, ns2}, UbseSsuNsState::CREATED, "exec_free_partial");
 
     // Make the 2nd delete fail (callIndex >= 1 → fail)
@@ -538,7 +538,7 @@ TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_PartialSuccess)
     auto entry = UbseSsuDebtLedger::GetInstance().Get("exec_free_partial");
     ASSERT_NE(entry, nullptr);
     EXPECT_EQ(entry->allocResult.nameSpaceList.size(), 1u);
-    EXPECT_EQ(entry->allocResult.nameSpaceList[0].tgtEid, std::string(16, 'B'));
+    EXPECT_EQ(entry->allocResult.nameSpaceList[0].tgtEid, "bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb");
 }
 
 /*
@@ -555,9 +555,9 @@ TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_PartialSuccess)
  */
 TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_PartialSuccess_VerifyLedgerContent)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
-    auto ns3 = MakeNsForCache(std::string(16, 'C'), "nqn.test.3", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
+    auto ns3 = MakeNsForCache("cccc:cccc:cccc:cccc:cccc:cccc:cccc:cccc", "nqn.test.3", 1);
     SetupFreeEnv({ns1, ns2, ns3}, UbseSsuNsState::CREATED, "exec_free_partial_verify");
 
     // 1st call succeeds, 2nd and 3rd fail
@@ -570,8 +570,8 @@ TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_PartialSuccess_VerifyLedgerContent
     ASSERT_NE(entry, nullptr);
     // ns1 succeeded, ns2 and ns3 remain
     EXPECT_EQ(entry->allocResult.nameSpaceList.size(), 2u);
-    EXPECT_EQ(entry->allocResult.nameSpaceList[0].tgtEid, std::string(16, 'B'));
-    EXPECT_EQ(entry->allocResult.nameSpaceList[1].tgtEid, std::string(16, 'C'));
+    EXPECT_EQ(entry->allocResult.nameSpaceList[0].tgtEid, "bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb");
+    EXPECT_EQ(entry->allocResult.nameSpaceList[1].tgtEid, "cccc:cccc:cccc:cccc:cccc:cccc:cccc:cccc");
 }
 
 // --------------------------------------------------------------------------
@@ -590,8 +590,8 @@ TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_PartialSuccess_VerifyLedgerContent
  */
 TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_Concurrent)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     SetupFreeEnv({ns1}, UbseSsuNsState::CREATED, "exec_free_concurrent_1");
     // Add a second separate entry
     AddNsToBothCaches(ns2);
@@ -626,7 +626,7 @@ TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_Concurrent)
  */
 TEST_F(TestUbseSsuServiceImpFree, ExecuteFree_DeviceReleasedToOtherTenantImmediately)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     std::strncpy(ns1.customData.tenant, "tenant-a", sizeof(ns1.customData.tenant) - 1);
     SetupFreeEnv({ns1}, UbseSsuNsState::CREATED, "free_tenant_release");
 
@@ -665,8 +665,8 @@ TEST_F(TestUbseSsuServiceImpFree, SplitBrainMultiUuid_PreciseDetachThenFree_Clos
     const std::string uuidA = "11111111-1111-1111-1111-111111111111";
     const std::string uuidB = "22222222-2222-2222-2222-222222222222";
 
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 1);
     AddNsToBothCaches(ns1);
     AddNsToBothCaches(ns2);
 

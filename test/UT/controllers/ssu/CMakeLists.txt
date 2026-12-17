@@ -1,5 +1,3 @@
-# TODO: EID格式变更期间临时跳过，测试适配随独立测试提交恢复
-if(FALSE)
 set(MODULE_NAME ssu_plugin)
 
 file(GLOB TEST_SOURCES "*.cpp" "*.h")
@@ -22,6 +20,7 @@ target_link_libraries(${CMAKE_PROJECT_NAME}_${MODULE_NAME}_ut PRIVATE
         ubse_timer
         ssu_plugin
         ubse_ssu
+        ubse_node_mgr
         ubse_config
         ubse_vsock_server
         GTest::gmock_main
@@ -34,4 +33,3 @@ target_compile_options(${CMAKE_PROJECT_NAME}_${MODULE_NAME}_ut PRIVATE -fno-acce
 
 include(GoogleTest)
 gtest_add_tests(TARGET ${CMAKE_PROJECT_NAME}_${MODULE_NAME}_ut)
-endif()

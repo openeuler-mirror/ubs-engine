@@ -54,6 +54,10 @@ public:
     void SetUp() override;
     void TearDown() override;
 
+    // 32位hex字符（大小写均可）→ URMA EID同款冒号格式文本（8段4位小写hex冒号分隔，39字符），
+    // 与适配器 eid 边界转换语义一致，供动态构造 eid 的用例/自由函数使用
+    static std::string EidTextFromHex(const std::string& hex32);
+
 protected:
     UbseSsuServiceImp& service_ = UbseSsuServiceImp::GetInstance();
 

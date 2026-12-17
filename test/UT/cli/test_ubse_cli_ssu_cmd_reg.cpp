@@ -52,7 +52,8 @@ const std::string ERR_INVALID_SIZE =
 const std::string ERR_INVALID_LBA = "ERROR: Invalid lba. The value must be 512B or 4K.";
 const std::string ERR_INVALID_STRATEGY = "ERROR: Invalid strategy. The value must be Linear or Striped.";
 const std::string ERR_INVALID_HOST_NQN = "ERROR: Invalid host_nqn. The value must be 1-68 characters.";
-const std::string ERR_INVALID_SRC_EID = "ERROR: Invalid src_eid. The value must be 1-16 characters.";
+const std::string ERR_INVALID_SRC_EID =
+    "ERROR: Invalid src_eid. The value must be 1-" + std::to_string(SSU_CLI_MAX_SRC_EID_LENGTH) + " characters.";
 const std::string ERR_INVALID_ATTACH_TYPE = "ERROR: Invalid type. The value must be Linear or Striped.";
 const std::string ERR_ATTACH_AGGREGATION_REQUIRES_TYPE =
     "ERROR: The option --dev_name, --level or --chunk_size requires --type Linear or Striped.";
@@ -1338,14 +1339,13 @@ TEST_F(TestUbseCliSsuCmdReg, AttachRejectsEmptyOrTooLongHostNqnWhenExplicit)
     ExpectRenderedContains(UbseCliRegSsuModule::UbseCliAttachSsuFunc(params), ERR_INVALID_HOST_NQN);
 }
 
-// src_eid 显式空值或超过 16 字符均应返回格式错误；未传入时才允许置空上线。
-// TODO: EID格式变更期间临时跳过，用例适配随独立测试提交恢复
-TEST_F(TestUbseCliSsuCmdReg, DISABLED_AttachRejectsEmptyOrTooLongSrcEidWhenExplicit)
+// src_eid 显式空值或超过 SSU_CLI_MAX_SRC_EID_LENGTH 字符均应返回格式错误；未传入时才允许置空上线。
+TEST_F(TestUbseCliSsuCmdReg, AttachRejectsEmptyOrTooLongSrcEidWhenExplicit)
 {
     auto params = AttachParams();
     params["src_eid"] = "";
     ExpectRenderedContains(UbseCliRegSsuModule::UbseCliAttachSsuFunc(params), ERR_INVALID_SRC_EID);
-    params["src_eid"] = std::string(17, 'a');
+    params["src_eid"] = std::string(SSU_CLI_MAX_SRC_EID_LENGTH + 1, 'a');
     ExpectRenderedContains(UbseCliRegSsuModule::UbseCliAttachSsuFunc(params), ERR_INVALID_SRC_EID);
 }
 

@@ -13,16 +13,48 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <map>
 #include <string>
 #include <unordered_set>
 #include <vector>
 
+#include "ubse_node_mgr.h"
+#include "adapter_plugins/mti/ubse_mti_interface.h"
 #include "config/ubse_conf.h"
 #include "test_ubse_ssu_service_imp_query.h"
 
 namespace ubse::ssu::service::ut {
 
 using namespace ubse::adapter_plugins::ssu::def;
+
+// SetSrcEidInfo 经 mti GetMtiComEid 自动获取本节点urma com primaryEid：
+// 打桩返回两条表项，slotId="1"（与预置当前节点nodeId一致）且ubpuId/iouId均为"1"的为命中项
+uint32_t MockGetMtiComEid(
+    ubse::adapter_plugins::mti::UbseMtiInterface* _mockClass,
+    std::map<ubse::adapter_plugins::mti::UbseMtiIouInfo, ubse::adapter_plugins::mti::UbseMtiEidGroup>& comUrmaInfoMap)
+{
+    (void)_mockClass;
+    comUrmaInfoMap.emplace(
+        ubse::adapter_plugins::mti::UbseMtiIouInfo("2", "1", "1"),
+        ubse::adapter_plugins::mti::UbseMtiEidGroup{"entity_2", "2222:2222:2222:2222:2222:2222:2222:2222", {}});
+    comUrmaInfoMap.emplace(
+        ubse::adapter_plugins::mti::UbseMtiIouInfo("1", "1", "1"),
+        ubse::adapter_plugins::mti::UbseMtiEidGroup{"entity_1", "1111:1111:1111:1111:1111:1111:1111:1111", {}});
+    return UBSE_OK;
+}
+
+// SetSrcEidInfo 依赖节点静态信息与mti com eid：打桩 GetCurrentNode 返回 nodeId="1" 并打桩 GetMtiComEid。
+// 注意不能写 UbseNodeStaticInfoMgr 单例：SetNodes/SetCurrentNode 只增不清，会残留节点污染其他测试套件。
+static void MockSrcEidEnv()
+{
+    ubse::nodeMgr::UbseNodeStaticInfo currentNode{};
+    currentNode.nodeId = "1";
+    MOCKER(&ubse::nodeMgr::GetCurrentNode).stubs().will(returnValue(currentNode));
+    auto& mtiInterface = ubse::adapter_plugins::mti::UbseMtiInterface::GetInstance();
+    MOCKER_CPP_VIRTUAL(mtiInterface, &ubse::adapter_plugins::mti::UbseMtiInterface::GetMtiComEid)
+        .stubs()
+        .will(invoke(MockGetMtiComEid));
+}
 
 // ============================================================================
 // TestUbseSsuServiceImpQuery implementation
@@ -70,10 +102,12 @@ void TestUbseSsuServiceImpQuery::SetupQueryLedger(const std::string& name,
  */
 TEST_F(TestUbseSsuServiceImpQuery, ListAllocInfo_Master_Success)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 4096, std::string(GUID_SIZE, '\xAA'),
-                              std::string(UUID_SIZE, '\xAB'), 100, "test_user", "nqn.default.1");
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 2, 4096, std::string(GUID_SIZE, '\xBB'),
-                              std::string(UUID_SIZE, '\xBC'), 100, "test_user", "nqn.default.2");
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096,
+                              std::string(GUID_SIZE, '\xAA'), std::string(UUID_SIZE, '\xAB'), 100, "test_user",
+                              "nqn.default.1");
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 2, 4096,
+                              std::string(GUID_SIZE, '\xBB'), std::string(UUID_SIZE, '\xBC'), 100, "test_user",
+                              "nqn.default.2");
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
 
@@ -102,14 +136,16 @@ TEST_F(TestUbseSsuServiceImpQuery, ListAllocInfo_Master_Success)
 TEST_F(TestUbseSsuServiceImpQuery, ListAllocInfo_Master_IdentityFilter)
 {
     // 用户 test_user 的条目
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 4096, std::string(GUID_SIZE, '\xAA'),
-                              std::string(UUID_SIZE, '\xAB'), 100, "test_user", "nqn.default.1");
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096,
+                              std::string(GUID_SIZE, '\xAA'), std::string(UUID_SIZE, '\xAB'), 100, "test_user",
+                              "nqn.default.1");
     AddNsToCollectorCache(ns1);
     SetupQueryLedger("test_filter_match", {ns1});
 
     // 用户 other_user 的条目
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 2, 4096, std::string(GUID_SIZE, '\xBB'),
-                              std::string(UUID_SIZE, '\xBC'), 999, "other_user", "nqn.default.2");
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 2, 4096,
+                              std::string(GUID_SIZE, '\xBB'), std::string(UUID_SIZE, '\xBC'), 999, "other_user",
+                              "nqn.default.2");
     AddNsToCollectorCache(ns2);
     SetupQueryLedger("test_filter_other", {ns2});
 
@@ -150,7 +186,7 @@ TEST_F(TestUbseSsuServiceImpQuery, ListAllocInfo_AgentViaRpc)
  */
 TEST_F(TestUbseSsuServiceImpQuery, GetAllocInfoByName_Master_Success)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
     SetupQueryLedger("test_get_by_name", {ns1});
 
@@ -202,25 +238,59 @@ TEST_F(TestUbseSsuServiceImpQuery, GetAllocInfoByName_AgentViaRpc)
  */
 TEST_F(TestUbseSsuServiceImpQuery, GetConnectInfo_Master_Success)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 4096, std::string(GUID_SIZE, '\xAA'),
-                              std::string(UUID_SIZE, '\xAB'), 100, "test_user", "nqn.default.1");
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 2, 4096, std::string(GUID_SIZE, '\xBB'),
-                              std::string(UUID_SIZE, '\xBC'), 100, "test_user", "nqn.default.2");
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096,
+                              std::string(GUID_SIZE, '\xAA'), std::string(UUID_SIZE, '\xAB'), 100, "test_user",
+                              "nqn.default.1");
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 2, 4096,
+                              std::string(GUID_SIZE, '\xBB'), std::string(UUID_SIZE, '\xBC'), 100, "test_user",
+                              "nqn.default.2");
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
     SetupQueryLedger("test_connect_info", {ns1, ns2});
+    MockSrcEidEnv();
 
     std::vector<UbseSsuConnectInfo> connectInfoList;
     auto ret = service_.GetConnectInfo("test_connect_info", nullptr, connectInfoList, MakeIdentity());
 
     EXPECT_EQ(ret, UBSE_OK);
     ASSERT_EQ(connectInfoList.size(), 2u);
-    EXPECT_EQ(connectInfoList[0].tgtEid, std::string(16, 'A'));
+    EXPECT_EQ(connectInfoList[0].tgtEid, "aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
     EXPECT_EQ(connectInfoList[0].hostNqn, "nqn.default.1");
     EXPECT_EQ(connectInfoList[0].nsId, 1u);
-    EXPECT_EQ(connectInfoList[1].tgtEid, std::string(16, 'B'));
+    // srcEid来自GetMtiComEid命中项（slotId="1"、ubpuId="1"、iouId="1"）的primaryEid
+    EXPECT_EQ(connectInfoList[0].srcEid, "1111:1111:1111:1111:1111:1111:1111:1111");
+    EXPECT_EQ(connectInfoList[1].tgtEid, "bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb");
     EXPECT_EQ(connectInfoList[1].hostNqn, "nqn.default.2");
     EXPECT_EQ(connectInfoList[1].nsId, 2u);
+    EXPECT_EQ(connectInfoList[1].srcEid, "1111:1111:1111:1111:1111:1111:1111:1111");
+}
+
+/*
+ * 用例：GetConnectInfo_Master_SrcEidDegradeOnMtiFailure
+ * GetMtiComEid失败：srcEid获取降级为告警，主查询仍返回UBSE_OK且保留已获取的connectInfoList。
+ */
+TEST_F(TestUbseSsuServiceImpQuery, GetConnectInfo_Master_SrcEidDegradeOnMtiFailure)
+{
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096,
+                              std::string(GUID_SIZE, '\xAA'), std::string(UUID_SIZE, '\xAB'), 100, "test_user",
+                              "nqn.default.1");
+    AddNsToCollectorCache(ns1);
+    SetupQueryLedger("test_connect_eid_degrade", {ns1});
+    MockSrcEidEnv();
+    // 重打桩：GetMtiComEid返回失败
+    auto& mtiInterface = ubse::adapter_plugins::mti::UbseMtiInterface::GetInstance();
+    MOCKER_CPP_VIRTUAL(mtiInterface, &ubse::adapter_plugins::mti::UbseMtiInterface::GetMtiComEid).reset();
+    MOCKER_CPP_VIRTUAL(mtiInterface, &ubse::adapter_plugins::mti::UbseMtiInterface::GetMtiComEid)
+        .stubs()
+        .will(returnValue(static_cast<uint32_t>(UBSE_ERROR)));
+
+    std::vector<UbseSsuConnectInfo> connectInfoList;
+    auto ret = service_.GetConnectInfo("test_connect_eid_degrade", nullptr, connectInfoList, MakeIdentity());
+
+    // srcEid获取失败不阻断主查询，connectInfoList保留且srcEid为空
+    EXPECT_EQ(ret, UBSE_OK);
+    ASSERT_EQ(connectInfoList.size(), 1u);
+    EXPECT_TRUE(connectInfoList[0].srcEid.empty());
 }
 
 /*
@@ -240,7 +310,7 @@ TEST_F(TestUbseSsuServiceImpQuery, GetConnectInfo_Master_RecordNotFound)
  */
 TEST_F(TestUbseSsuServiceImpQuery, GetConnectInfo_Master_IdentityNotMatch)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     AddNsToCollectorCache(ns1);
     SetupQueryLedger("test_connect_identity", {ns1});
 
@@ -256,8 +326,9 @@ TEST_F(TestUbseSsuServiceImpQuery, GetConnectInfo_Master_IdentityNotMatch)
  */
 TEST_F(TestUbseSsuServiceImpQuery, GetConnectInfo_Master_CacheMissRefreshSuccess)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 4096, std::string(GUID_SIZE, '\xAA'),
-                              std::string(UUID_SIZE, '\xAB'), 100, "test_user", "nqn.default.1");
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096,
+                              std::string(GUID_SIZE, '\xAA'), std::string(UUID_SIZE, '\xAB'), 100, "test_user",
+                              "nqn.default.1");
     // Deliberately NOT adding ns1 to collector cache; will be refreshed via acquireDevInfo_
 
     // Configure controllable acquireDevInfo_ to return the namespace on refresh
@@ -265,15 +336,17 @@ TEST_F(TestUbseSsuServiceImpQuery, GetConnectInfo_Master_CacheMissRefreshSuccess
     UbseSsuAdapterImpl::GetInstance().acquireDevInfo_ = ControllableAcquireDevInfo;
 
     SetupQueryLedger("test_connect_cache_miss_success", {ns1});
+    MockSrcEidEnv();
 
     std::vector<UbseSsuConnectInfo> connectInfoList;
     auto ret = service_.GetConnectInfo("test_connect_cache_miss_success", nullptr, connectInfoList, MakeIdentity());
 
     EXPECT_EQ(ret, UBSE_OK);
     ASSERT_EQ(connectInfoList.size(), 1u);
-    EXPECT_EQ(connectInfoList[0].tgtEid, std::string(16, 'A'));
+    EXPECT_EQ(connectInfoList[0].tgtEid, "aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa");
     EXPECT_EQ(connectInfoList[0].hostNqn, "nqn.default.1");
     EXPECT_EQ(connectInfoList[0].nsId, 1u);
+    EXPECT_EQ(connectInfoList[0].srcEid, "1111:1111:1111:1111:1111:1111:1111:1111");
 }
 
 /*
@@ -282,7 +355,7 @@ TEST_F(TestUbseSsuServiceImpQuery, GetConnectInfo_Master_CacheMissRefreshSuccess
  */
 TEST_F(TestUbseSsuServiceImpQuery, GetConnectInfo_Master_CacheMissRefreshFailed)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1);
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1);
     // Deliberately NOT adding ns1 to collector cache
 
     // Configure controllable acquireDevInfo_ to fail on refresh
@@ -326,8 +399,9 @@ TEST_F(TestUbseSsuServiceImpQuery, GetConnectInfo_AgentViaRpc)
  */
 TEST_F(TestUbseSsuServiceImpQuery, GetAllocInfoByName_Master_FillAllowHostNqnList)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 4096, std::string(GUID_SIZE, '\xAA'),
-                              std::string(UUID_SIZE, '\xAB'), 100, "test_user", "nqn.default.1");
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096,
+                              std::string(GUID_SIZE, '\xAA'), std::string(UUID_SIZE, '\xAB'), 100, "test_user",
+                              "nqn.default.1");
     AddNsToCollectorCache(ns1);
     SetupQueryLedger("test_fill_allow", {ns1});
 
@@ -352,10 +426,12 @@ TEST_F(TestUbseSsuServiceImpQuery, GetAllocInfoByName_Master_FillAllowHostNqnLis
  */
 TEST_F(TestUbseSsuServiceImpQuery, ListAllocInfo_Master_FillAllowHostNqnList_MultiNs)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 4096, std::string(GUID_SIZE, '\xAA'),
-                              std::string(UUID_SIZE, '\xAB'), 100, "test_user", "nqn.default.1");
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 2, 4096, std::string(GUID_SIZE, '\xBB'),
-                              std::string(UUID_SIZE, '\xBC'), 100, "test_user", "nqn.default.2");
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096,
+                              std::string(GUID_SIZE, '\xAA'), std::string(UUID_SIZE, '\xAB'), 100, "test_user",
+                              "nqn.default.1");
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 2, 4096,
+                              std::string(GUID_SIZE, '\xBB'), std::string(UUID_SIZE, '\xBC'), 100, "test_user",
+                              "nqn.default.2");
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
     SetupQueryLedger("test_fill_multi_1", {ns1});
@@ -391,10 +467,12 @@ TEST_F(TestUbseSsuServiceImpQuery, ListAllocInfo_Master_FillAllowHostNqnList_Mul
  */
 TEST_F(TestUbseSsuServiceImpQuery, FillAllowHostNqnList_GetFailed_SkipNs)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 4096, std::string(GUID_SIZE, '\xAA'),
-                              std::string(UUID_SIZE, '\xAB'), 100, "test_user", "nqn.default.1");
-    auto ns2 = MakeNsForCache(std::string(16, 'B'), "nqn.test.2", 2, 4096, std::string(GUID_SIZE, '\xBB'),
-                              std::string(UUID_SIZE, '\xBC'), 100, "test_user", "nqn.default.2");
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096,
+                              std::string(GUID_SIZE, '\xAA'), std::string(UUID_SIZE, '\xAB'), 100, "test_user",
+                              "nqn.default.1");
+    auto ns2 = MakeNsForCache("bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb:bbbb", "nqn.test.2", 2, 4096,
+                              std::string(GUID_SIZE, '\xBB'), std::string(UUID_SIZE, '\xBC'), 100, "test_user",
+                              "nqn.default.2");
     AddNsToCollectorCache(ns1);
     AddNsToCollectorCache(ns2);
     SetupQueryLedger("test_fill_partial_fail", {ns1, ns2});
@@ -445,8 +523,9 @@ TEST_F(TestUbseSsuServiceImpQuery, FillAllowHostNqnList_GetFailed_SkipNs)
  */
 TEST_F(TestUbseSsuServiceImpQuery, FillAllowHostNqnList_CacheMissRefreshSuccess)
 {
-    auto ns1 = MakeNsForCache(std::string(16, 'A'), "nqn.test.1", 1, 4096, std::string(GUID_SIZE, '\xAA'),
-                              std::string(UUID_SIZE, '\xAB'), 100, "test_user", "nqn.default.1");
+    auto ns1 = MakeNsForCache("aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa:aaaa", "nqn.test.1", 1, 4096,
+                              std::string(GUID_SIZE, '\xAA'), std::string(UUID_SIZE, '\xAB'), 100, "test_user",
+                              "nqn.default.1");
     // 故意不加入 collector 缓存，触发 RefreshDevCache
     g_acquireDevInfoNsList.push_back(ns1);
     UbseSsuAdapterImpl::GetInstance().acquireDevInfo_ = ControllableAcquireDevInfo;
