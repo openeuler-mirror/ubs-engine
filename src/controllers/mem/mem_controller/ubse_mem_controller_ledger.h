@@ -70,14 +70,14 @@ UbseResult MasterDiffShareExportHandler(const std::string& nodeId, std::vector<U
 
 UbseResult MasterDiffShareImportHandler(const std::string& nodeId, std::vector<UbseMemShareBorrowImportObj> objs);
 
-bool IsMasterExitsRunningFdImportObj(const NodeMemDebtInfoMap& nodeMemDebtInfoMap, const std::string& importNodeId,
-                                     const std::string& name);
+bool MasterHasRunningOrSuccessfulFdImport(const NodeMemDebtInfoMap& nodeMemDebtInfoMap, const std::string& importNodeId,
+                                          const std::string& name);
 
-bool IsMasterExitsRunningNumaImportObj(const NodeMemDebtInfoMap& nodeMemDebtInfoMap, const std::string& importNodeId,
-                                       const std::string& name);
+bool MasterHasRunningOrSuccessfulNumaImport(const NodeMemDebtInfoMap& nodeMemDebtInfoMap,
+                                            const std::string& importNodeId, const std::string& name);
 
-bool IsMasterExitsRunningAddrImportObj(const NodeMemDebtInfoMap& nodeMemDebtInfoMap, const std::string& importNodeId,
-                                       const std::string& name);
+bool MasterHasRunningOrSuccessfulAddrImport(const NodeMemDebtInfoMap& nodeMemDebtInfoMap,
+                                            const std::string& importNodeId, const std::string& name);
 
 UbseResult BothFdExportHandler(const std::string& nodeId, std::vector<UbseMemFdBorrowExportObj> objs,
                                const std::unordered_map<std::string, NodeMemDebtInfo>& allDebtInfoMap);
