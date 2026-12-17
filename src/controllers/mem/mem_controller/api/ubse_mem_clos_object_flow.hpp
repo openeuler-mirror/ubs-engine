@@ -23,6 +23,8 @@
 #include "traits/ubse_obj_traits.hpp"
 #include "ubse_mem_controller_common_api.hpp"
 
+#define MODULE_LOG_NAME "ubse"
+
 namespace ubse::mem::controller {
 
 template <typename Obj>
@@ -74,7 +76,7 @@ uint32_t CascadeMasterHandleGlobalObjDelete(const Obj& obj)
         return rejectDelete(obj, UBSE_ERR_CREATING);
     }
     if (!MatchesClosDeleteMemIds(obj, *existingObj)) {
-        UBSE_LOGGER_WARN("ubse", 0) << "Delete memId mismatch for " << Traits::OBJ_NAME << ", name=" << obj.req.name
+        UBSE_LOG_WARN << "Delete memId mismatch for " << Traits::OBJ_NAME << ", name=" << obj.req.name
                                     << ", nodeId=" << nodeId << ", requestId=" << obj.req.requestId;
         return rejectDelete(obj, UBSE_ERR_NOT_EXIST);
     }
@@ -127,7 +129,7 @@ uint32_t CascadeMasterHandleGlobalObjBorrow(const Obj& obj)
     }
     if (existingObj && existingObj->status.state != Traits::SUCCESS_STATE &&
         existingObj->req.requestId != obj.req.requestId) {
-        UBSE_LOGGER_WARN("ubse", 0) << "Conflicting " << Traits::OBJ_NAME << ", name=" << obj.req.name
+        UBSE_LOG_WARN << "Conflicting " << Traits::OBJ_NAME << ", name=" << obj.req.name
                                     << ", importNodeId=" << obj.req.importNodeId
                                     << ", storedRequestId=" << existingObj->req.requestId
                                     << ", requestId=" << obj.req.requestId;
@@ -158,7 +160,7 @@ uint32_t CascadeMasterHandlerGlobalObj(const Obj& obj)
     using Traits = traits::ObjTraits<Obj>;
     auto lock = LoggingLockGuard(Traits::GetLockKey(obj));
     if (Traits::GetNodeId(obj).empty()) {
-        UBSE_LOGGER_ERROR("ubse", 0) << "Empty nodeId in cascade global " << Traits::OBJ_NAME
+        UBSE_LOG_ERROR << "Empty nodeId in cascade global " << Traits::OBJ_NAME
                                      << " handler, name=" << obj.req.name << ", requestId=" << obj.req.requestId;
         Obj failObj = obj;
         const bool isDelete = (obj.status.expectState == Traits::DESTROYED_STATE);
@@ -174,5 +176,7 @@ uint32_t CascadeMasterHandlerGlobalObj(const Obj& obj)
 }
 
 } // namespace ubse::mem::controller
+
+#undef MODULE_LOG_NAME
 
 #endif // UBSE_MEM_CLOS_OBJECT_FLOW_HPP

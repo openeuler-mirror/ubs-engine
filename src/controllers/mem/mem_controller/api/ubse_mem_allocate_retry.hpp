@@ -21,6 +21,8 @@
 #include "ubse_logger.h"
 #include "ubse_mem_controller_api_common.h"
 
+#define MODULE_LOG_NAME "ubse"
+
 namespace ubse::mem::controller {
 
 // Each attempt owns its node locks and releases them before returning, so retries sleep without holding a lock.
@@ -36,11 +38,13 @@ UbseResult AllocateWithRetry(Allocate&& allocate)
         if (attempt < ALLOCATE_RETRY_TIME) {
             std::this_thread::sleep_for(std::chrono::milliseconds(SLEEP_TIME));
         }
-        UBSE_LOGGER_WARN("ubse", 0) << "retry time is " << attempt << ", no node can be lend";
+        UBSE_LOG_WARN << "retry time is " << attempt << ", no node can be lend";
     }
     return ret;
 }
 
 } // namespace ubse::mem::controller
+
+#undef MODULE_LOG_NAME
 
 #endif // UBSE_MEM_ALLOCATE_RETRY_HPP

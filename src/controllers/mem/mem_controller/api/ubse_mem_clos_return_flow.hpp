@@ -19,6 +19,8 @@
 #include "ubse_mem_scheduler_impl.h"
 #include "ubse_mem_clos_obj_build.hpp"
 
+#define MODULE_LOG_NAME "ubse"
+
 namespace ubse::mem::controller {
 
 inline bool IsClosReturnObjectValid(const UbseMemAlgoResult& algo)
@@ -65,14 +67,14 @@ bool QueryClosReturnFullObjOrRespond(const UbseMemReturnReq& req, const std::str
     }
     const char* kind = IsExport ? "export" : "import";
     if (result == ClosFullQueryResult::QUERY_FAILED) {
-        UBSE_LOGGER_ERROR("ubse", 0) << "Failed to query full " << kind << " obj from Cascade Master, name=" << req.name
+        UBSE_LOG_ERROR << "Failed to query full " << kind << " obj from Cascade Master, name=" << req.name
                                      << ", nodeId=" << nodeId << ", requestId=" << req.requestId;
         BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, std::string("Failed to query ") + kind + " obj.",
                                    UBSE_ERR_NOT_EXIST, operation);
         return false;
     }
     const auto& algo = obj.algoResult;
-    UBSE_LOGGER_ERROR("ubse", 0) << "Full " << kind << " obj is invalid, name=" << req.name
+    UBSE_LOG_ERROR << "Full " << kind << " obj is invalid, name=" << req.name
                                  << ", exportNumaInfos=" << algo.exportNumaInfos.size()
                                  << ", importNumaInfos=" << algo.importNumaInfos.size()
                                  << ", requestId=" << req.requestId;
@@ -102,7 +104,7 @@ uint32_t HandleClosExportDestroy(const ExportObj& exportObj, const std::string& 
     const auto& requestNodeId = req.requestNodeId;
     UbseMemOperationResp resp{.name = name, .requestNodeId = requestNodeId, .requestId = req.requestId};
     if (exportObj.status.state == UBSE_MEM_EXPORT_DESTROYED) {
-        UBSE_LOGGER_INFO("ubse", 0) << modeName << " export return is successful, name=" << name
+        UBSE_LOG_INFO << modeName << " export return is successful, name=" << name
                                     << ", requestId=" << exportObj.req.requestId;
         (store.*RemoveExport)(exportNodeId, name, importNodeId);
         auto notifyObj = exportObj;
@@ -117,7 +119,7 @@ uint32_t HandleClosExportDestroy(const ExportObj& exportObj, const std::string& 
         }
         return ret;
     }
-    UBSE_LOGGER_ERROR("ubse", 0) << modeName << " export return is unsuccessful, name=" << name
+    UBSE_LOG_ERROR << modeName << " export return is unsuccessful, name=" << name
                                  << ", requestId=" << exportObj.req.requestId;
     updateExport(store, exportNodeId, name, importNodeId, UBSE_MEM_EXPORT_SUCCESS);
     if (requestNodeId.empty()) {
@@ -142,7 +144,7 @@ uint32_t HandleClosImportDestroyed(const ImportObj& importObj, const std::string
     const auto& req = importObj.returnReq;
     UbseMemOperationResp resp{.name = name, .requestNodeId = req.requestNodeId, .requestId = req.requestId};
     if (importObj.status.state != UBSE_MEM_IMPORT_DESTROYED) {
-        UBSE_LOGGER_ERROR("ubse", 0) << "Failed to unimport " << modeName << ", name=" << name
+        UBSE_LOG_ERROR << "Failed to unimport " << modeName << ", name=" << name
                                      << ", requestId=" << importObj.req.requestId;
         updateImport(store, importNodeId, name, importNodeId, UBSE_MEM_IMPORT_SUCCESS);
         if (req.requestNodeId.empty()) {
@@ -162,7 +164,7 @@ uint32_t HandleClosImportDestroyed(const ImportObj& importObj, const std::string
     UbseGlobalLedgerSummaryItem exportItem{};
     if ((store.*GetExport)(name, importNodeId, exportItem) != UBSE_OK ||
         exportItem.state == UBSE_MEM_EXPORT_DESTROYED) {
-        UBSE_LOGGER_INFO("ubse", 0) << "Success to delete single import, name=" << name
+        UBSE_LOG_INFO << "Success to delete single import, name=" << name
                                     << ", requestId=" << req.requestId;
         if (req.requestNodeId.empty()) {
             return UBSE_OK;
@@ -295,5 +297,7 @@ uint32_t StartClosReturnSingleExport(const UbseMemReturnReq& req, const ClosRetu
 }
 
 } // namespace ubse::mem::controller
+
+#undef MODULE_LOG_NAME
 
 #endif // UBSE_MEM_CLOS_RETURN_FLOW_HPP

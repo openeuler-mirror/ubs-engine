@@ -23,9 +23,10 @@
 #include "traits/ubse_obj_traits.hpp"
 #include "ubse_mem_controller_common_api.hpp"
 
+#define MODULE_LOG_NAME "ubse"
+
 // 借用对象回调上下文：统一 agent 侧/中心侧分流、幂等判断、账本维护与回告。
 // 类型差异通过 ObjTraits（opCode/执行器/key）与 CallbackPolicy（账本策略钩子、中心侧处理）注入。
-// 本头文件不使用 UBSE_LOG（无 MODULE_LOG_NAME 依赖）。
 namespace ubse::mem::controller {
 
 template <class Obj>
@@ -42,7 +43,7 @@ public:
     common::def::UbseResult ObjCallBack()
     {
         if (execNodeId_.empty()) {
-            UBSE_LOGGER_ERROR("ubse", 0) << "Empty execNodeId in ObjCallBack, name=" << name_;
+            UBSE_LOG_ERROR << "Empty execNodeId in ObjCallBack, name=" << name_;
             return UBSE_ERROR_INVAL;
         }
         using Policy = traits::CallbackPolicy<Obj>;
@@ -181,5 +182,7 @@ common::def::UbseResult ObjCallBack(const Obj& obj)
 }
 
 } // namespace ubse::mem::controller
+
+#undef MODULE_LOG_NAME
 
 #endif // UBSE_MEM_OBJ_CALL_BACK_HPP

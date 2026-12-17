@@ -27,6 +27,8 @@
 #include "ubse_mem_controller_helper.h"
 #include "../ubse_mem_rpc_processor.h"
 
+#define MODULE_LOG_NAME "ubse"
+
 namespace ubse::mem::controller {
 
 using ubse::com::SendParam;
@@ -43,19 +45,19 @@ UbseResult SendWithRetry(const std::string& remoteNodeId, uint16_t opCode, const
 {
     auto comModule = UbseContext::GetInstance().GetModule<UbseComModule>();
     if (comModule == nullptr) {
-        UBSE_LOGGER_ERROR("ubse", 0) << "Failed to get comModule, tag=" << logTag;
+        UBSE_LOG_ERROR << "Failed to get comModule, tag=" << logTag;
         return UBSE_ERROR_NULLPTR;
     }
     SendParam sendParam(remoteNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_BORROW), opCode);
     Ref<TSimpo> ptr = new (std::nothrow) TSimpo();
     if (ptr == nullptr) {
-        UBSE_LOGGER_ERROR("ubse", 0) << "Failed to new simpo, tag=" << logTag;
+        UBSE_LOG_ERROR << "Failed to new simpo, tag=" << logTag;
         return UBSE_ERROR_NULLPTR;
     }
     std::forward<TSetter>(setter)(ptr.Get(), payload);
     UbseMemCallbackMessagePtr callbackRsp = new (std::nothrow) UbseMemCallbackMessage();
     if (callbackRsp == nullptr) {
-        UBSE_LOGGER_ERROR("ubse", 0) << "Failed to new response, tag=" << logTag;
+        UBSE_LOG_ERROR << "Failed to new response, tag=" << logTag;
         return UBSE_ERROR_NULLPTR;
     }
     auto rspPtr = UbseBaseMessage::Convert<UbseMemCallbackMessage>(callbackRsp);
@@ -64,15 +66,15 @@ UbseResult SendWithRetry(const std::string& remoteNodeId, uint16_t opCode, const
         callbackRsp->data.clear();
         ret = comModule->RpcSend(sendParam, ptr, rspPtr);
         if (ret == UBSE_OK && callbackRsp->data == SYNC_SUCCESS) {
-            UBSE_LOGGER_INFO("ubse", 0) << "Success to send " << logTag << ", remoteNodeId=" << sendParam.GetRemoteId();
+            UBSE_LOG_INFO << "Success to send " << logTag << ", remoteNodeId=" << sendParam.GetRemoteId();
             return UBSE_OK;
         }
         if (ret == UBSE_OK) {
-            UBSE_LOGGER_ERROR("ubse", 0) << "Rejected " << logTag << ", remoteNodeId=" << sendParam.GetRemoteId()
+            UBSE_LOG_ERROR << "Rejected " << logTag << ", remoteNodeId=" << sendParam.GetRemoteId()
                                          << ", respData=" << callbackRsp->data;
             ret = UBSE_ERROR;
         } else {
-            UBSE_LOGGER_ERROR("ubse", 0) << "Failed to send " << logTag << ", " << FormatRetCode(ret);
+            UBSE_LOG_ERROR << "Failed to send " << logTag << ", " << FormatRetCode(ret);
         }
         if (i + 1 < SEND_RETRY_TIMES) {
             std::this_thread::sleep_for(std::chrono::seconds(SEND_RETRY_DURATION));
@@ -82,10 +84,9 @@ UbseResult SendWithRetry(const std::string& remoteNodeId, uint16_t opCode, const
 }
 
 // 级联主向全局主转发：先解析目标节点，再复用定点发送与重试策略。
-// Keep the trailing flag for existing callers. SendWithRetry already logs each failure.
 template <typename TSimpo, typename TPayload, typename TSetter>
 UbseResult SendToGlobalMasterWithRetry(uint16_t opCode, const TPayload& payload, TSetter&& setter,
-                                       const std::string& logTag, bool /*logSendFailure*/ = false)
+                                       const std::string& logTag)
 {
     std::string globalMasterNodeId;
     if (auto ret = UbseGetGlobalMasterNodeId(globalMasterNodeId); ret != UBSE_OK) {
@@ -100,7 +101,7 @@ UbseResult SendToCascadeMasterWithRetry(const std::string& agentNodeId, uint16_t
 {
     std::string cascadeMasterNodeId;
     if (auto ret = UbseGetCascadeMasterNodeIdByAgentNodeId(agentNodeId, cascadeMasterNodeId); ret != UBSE_OK) {
-        UBSE_LOGGER_ERROR("ubse", 0) << "Failed to get cascade master for "
+        UBSE_LOG_ERROR << "Failed to get cascade master for "
                                      << (nodeKind != nullptr ? nodeKind : "agent") << " node=" << agentNodeId << ", "
                                      << FormatRetCode(ret);
         return ret;
@@ -131,5 +132,7 @@ std::string BuildLogTag(const std::string& action, const TObj& obj)
 }
 
 } // namespace ubse::mem::controller
+
+#undef MODULE_LOG_NAME
 
 #endif // UBSE_MEM_FORWARD_BASE_H

@@ -24,6 +24,8 @@
 #include "traits/ubse_obj_traits.hpp"
 #include "ubse_mem_clos_obj_build.hpp"
 
+#define MODULE_LOG_NAME "ubse"
+
 namespace ubse::mem::controller {
 
 template <class ExportObj>
@@ -115,12 +117,12 @@ uint32_t StartClosImportAfterExport(const ExportObj& exportObj, const std::strin
     // Fault cleanup already answered the requester if the import placeholder disappeared.
     UbseGlobalLedgerSummaryItem importSummary{};
     if ((store.*getImport)(name, importNodeId, importSummary) != UBSE_OK) {
-        UBSE_LOGGER_WARN("ubse", 0) << "Import removed, rolling back export only, name=" << name
+        UBSE_LOG_WARN << "Import removed, rolling back export only, name=" << name
                                     << ", importNodeId=" << importNodeId << ", requestId=" << exportObj.req.requestId;
         return rollbackExportOnly(importObj, exportNodeId);
     }
     if (type == MemType::ADDR && exportObj.status.exportObmmInfo.empty()) {
-        UBSE_LOGGER_ERROR("ubse", 0) << "Invalid ADDR export result, name=" << name;
+        UBSE_LOG_ERROR << "Invalid ADDR export result, name=" << name;
         importObj.errorCode = UBSE_ERR_INTERNAL;
         return rollback(importObj, exportNodeId);
     }
@@ -206,5 +208,7 @@ uint32_t StartClosBorrowExport(const ClosBorrowMode<ExportObj>& mode, const Req&
 }
 
 } // namespace ubse::mem::controller
+
+#undef MODULE_LOG_NAME
 
 #endif // UBSE_MEM_CLOS_BORROW_FLOW_H

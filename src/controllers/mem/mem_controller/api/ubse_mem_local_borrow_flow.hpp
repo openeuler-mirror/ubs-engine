@@ -27,6 +27,8 @@
 #include "traits/ubse_obj_traits.hpp"
 #include "ubse_mem_controller_common_api.hpp"
 
+#define MODULE_LOG_NAME "ubse"
+
 namespace ubse::mem::controller {
 
 enum class LocalReport
@@ -124,7 +126,7 @@ uint32_t RollbackOrphanLocalExport(ExportObj& exportObj, const std::string& expo
     const auto exportKey = Traits::GetKey(exportObj);
     auto existingExport = exportMap.GetResource(exportNodeId, exportKey);
     if (exportNodeId.empty() || !existingExport) {
-        UBSE_LOGGER_ERROR("ubse", 0) << "Failed to find local export after import removal, name=" << exportObj.req.name
+        UBSE_LOG_ERROR << "Failed to find local export after import removal, name=" << exportObj.req.name
                                      << ", requestId=" << exportObj.req.requestId;
         return UBSE_ERROR;
     }
@@ -147,11 +149,11 @@ uint32_t RollbackOrphanLocalExport(ExportObj& exportObj, const std::string& expo
         destroyObj.status.state = Traits::SUCCESS_STATE;
         destroyObj.status.expectState = Traits::SUCCESS_STATE;
         exportMap.PutResource(exportNodeId, exportKey, destroyObj);
-        UBSE_LOGGER_ERROR("ubse", 0) << "Failed to roll back orphan local export, name=" << exportObj.req.name
+        UBSE_LOG_ERROR << "Failed to roll back orphan local export, name=" << exportObj.req.name
                                      << ", exportNodeId=" << exportNodeId << ", " << ubse::log::FormatRetCode(ret);
         return UBSE_ERROR;
     }
-    UBSE_LOGGER_WARN("ubse", 0) << "Import removed, rolling back orphan local export, name=" << exportObj.req.name
+    UBSE_LOG_WARN << "Import removed, rolling back orphan local export, name=" << exportObj.req.name
                                 << ", exportNodeId=" << exportNodeId << ", requestId=" << exportObj.req.requestId;
     return UBSE_OK;
 }
@@ -241,19 +243,19 @@ uint32_t CompleteLocalBorrowExport(ExportObj& exportObj, ImportObj& importObj, U
     const auto& name = exportObj.req.name;
     const auto& exportNodeId = traits::ObjTraits<ExportObj>::GetNodeId(exportObj);
     if (exportNodeId.empty()) {
-        UBSE_LOGGER_ERROR("ubse", 0) << "Empty exportNodeId in CompleteLocalBorrowExport, name=" << name
+        UBSE_LOG_ERROR << "Empty exportNodeId in CompleteLocalBorrowExport, name=" << name
                                      << ", requestId=" << exportObj.req.requestId;
         return UBSE_ERROR_INVAL;
     }
     const auto& importNodeId = exportObj.req.importNodeId;
     const auto size = Ops::GetSize(exportObj, importObj);
     if (!AcceptLocalReport<LocalReport::CREATED>(exportObj)) {
-        UBSE_LOGGER_INFO("ubse", 0) << "Ignore duplicate export created callback, name=" << name
+        UBSE_LOG_INFO << "Ignore duplicate export created callback, name=" << name
                                     << ", requestId=" << exportObj.req.requestId;
         return UBSE_OK;
     }
     if (exportObj.status.state != adapter_plugins::mmi::UBSE_MEM_EXPORT_SUCCESS) {
-        UBSE_LOGGER_ERROR("ubse", 0) << "Failed to export, start to rollback. name=" << name
+        UBSE_LOG_ERROR << "Failed to export, start to rollback. name=" << name
                                      << ", requestId=" << exportObj.req.requestId
                                      << ", state=" << exportObj.status.state << ", "
                                      << ubse::log::FormatRetCode(exportObj.errorCode);
@@ -288,7 +290,7 @@ uint32_t CompleteLocalBorrowExport(ExportObj& exportObj, ImportObj& importObj, U
             return UBSE_OK;
         }
     }
-    UBSE_LOGGER_ERROR("ubse", 0) << "Failed to " << (prepared ? "send" : "prepare") << " import, name=" << name
+    UBSE_LOG_ERROR << "Failed to " << (prepared ? "send" : "prepare") << " import, name=" << name
                                  << ", requestId=" << exportObj.req.requestId << ", " << ubse::log::FormatRetCode(ret);
     const auto fault = prepared ? MemFault::BORROW_MASTER_TO_IM_SEND_FAILED : Ops::PREPARE_FAULT;
     BorrowFailedAdvice({fault, name, Ops::MEM_TYPE, size, exportNodeId, importNodeId,
@@ -349,5 +351,7 @@ uint32_t SendLocalUnimport(ImportObj& importObj, const ReturnReq& req, UpdateImp
 }
 
 } // namespace ubse::mem::controller
+
+#undef MODULE_LOG_NAME
 
 #endif // UBSE_MEM_LOCAL_BORROW_FLOW_HPP

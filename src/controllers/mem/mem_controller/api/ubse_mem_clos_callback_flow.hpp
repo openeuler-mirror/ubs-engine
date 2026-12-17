@@ -21,6 +21,8 @@
 #include "../logging_lock_guard.h"
 #include "traits/ubse_obj_traits.hpp"
 
+#define MODULE_LOG_NAME "ubse"
+
 namespace ubse::mem::controller {
 
 template <class Req, class Ops>
@@ -39,7 +41,7 @@ void ReportForwardFailure(const Obj& obj, uint32_t result, bool localObjectMissi
 {
     using ObjTrait = traits::ObjTraits<Obj>;
     const bool returning = obj.status.expectState == ObjTrait::DESTROYED_STATE;
-    UBSE_LOGGER_ERROR("ubse", 0) << "Failed to forward " << ObjTrait::OBJ_NAME << " callback, name=" << obj.req.name
+    UBSE_LOG_ERROR << "Failed to forward " << ObjTrait::OBJ_NAME << " callback, name=" << obj.req.name
                                  << ", requestId=" << obj.req.requestId << ", result=" << result;
     const auto fault = ObjTrait::IS_IMPORT ?
                            (returning ? MemFault::RETURN_IMPORT_SEND_FAILED : MemFault::BORROW_IMPORT_SEND_FAILED) :
@@ -64,7 +66,7 @@ bool IsValidClosCallbackState(const Obj& obj)
                              obj.status.expectState == Traits::SUCCESS_STATE;
     const bool validState = obj.status.state == Traits::SUCCESS_STATE || obj.status.state == Traits::DESTROYED_STATE;
     if (!validExpect || !validState) {
-        UBSE_LOGGER_INFO("ubse", 0) << "Ignoring invalid " << Traits::OBJ_NAME << " callback, name=" << obj.req.name
+        UBSE_LOG_INFO << "Ignoring invalid " << Traits::OBJ_NAME << " callback, name=" << obj.req.name
                                     << ", requestId=" << obj.req.requestId << ", state=" << obj.status.state
                                     << ", expectState=" << obj.status.expectState;
         return false;
@@ -99,7 +101,7 @@ uint32_t ForwardClosCallback(const Obj& obj)
             }
             return ret;
         }
-        UBSE_LOGGER_INFO("ubse", 0) << "Ignoring " << Traits::OBJ_NAME
+        UBSE_LOG_INFO << "Ignoring " << Traits::OBJ_NAME
                                     << " callback: no local object, name=" << obj.req.name
                                     << ", requestId=" << obj.req.requestId << ", state=" << obj.status.state
                                     << ", expectState=" << obj.status.expectState;
@@ -117,7 +119,7 @@ uint32_t ForwardClosCallback(const Obj& obj)
     const auto pendingState = returning ? Traits::DESTROYING_STATE : Traits::RUNNING_STATE;
     if (existing->req.requestId != obj.req.requestId || existing->status.expectState != obj.status.expectState ||
         existing->status.state != pendingState) {
-        UBSE_LOGGER_INFO("ubse", 0) << "Ignoring mismatched " << Traits::OBJ_NAME << " callback, name=" << obj.req.name
+        UBSE_LOG_INFO << "Ignoring mismatched " << Traits::OBJ_NAME << " callback, name=" << obj.req.name
                                     << ", stored requestId=" << existing->req.requestId
                                     << ", stored state=" << existing->status.state
                                     << ", stored expectState=" << existing->status.expectState
@@ -148,5 +150,7 @@ uint32_t ForwardClosCallback(const Obj& obj)
 }
 
 } // namespace ubse::mem::controller
+
+#undef MODULE_LOG_NAME
 
 #endif // UBSE_MEM_CLOS_CALLBACK_FLOW_HPP
