@@ -134,13 +134,20 @@ uint32_t LocalMasterRollbackOrphanExport(ExportObj& exportObj, const std::string
                        << ", requestId=" << exportObj.req.requestId;
         return UBSE_ERROR;
     }
+    // A stale/replayed callback (requestId mismatch) or an entry that has already left RUNNING
+    // (e.g. SUCCESS/DESTROYING) must not drop a valid export from the ledger.
+    if (existingExport->req.requestId != exportObj.req.requestId ||
+        existingExport->status.state != Traits::RUNNING_STATE) {
+        UBSE_LOG_INFO << "Ignoring mismatched export callback after import removal, name=" << exportObj.req.name
+                                     << ", storedRequestId=" << existingExport->req.requestId
+                                     << ", storedState=" << existingExport->status.state
+                                     << ", incomingRequestId=" << exportObj.req.requestId;
+        return UBSE_OK;
+    }
     if (exportObj.status.state != Traits::SUCCESS_STATE) {
         exportMap.RemoveResource(exportNodeId, exportKey);
         exportObj.status.state = Traits::DESTROYED_STATE;
         scheduler::SchedulerImpl::GetInstance().MemoryObjChangeHandler(exportObj);
-        return UBSE_OK;
-    }
-    if (existingExport->status.state != Traits::RUNNING_STATE) {
         return UBSE_OK;
     }
     auto destroyObj = exportObj;

@@ -792,10 +792,6 @@ namespace {
 static uint32_t GlobalMasterAddrExportSuccessHandle(const UbseMemAddrBorrowExportObj& exportObj,
                                                     const std::string& exportNodeId)
 {
-    auto updateExport = [](auto& store, const auto& obj, const auto& nodeId) {
-        store.UpdateNodeAddrExportSuccess(nodeId, obj.req.name, obj.req.importNodeId,
-                                          ClosMemIdsOf(obj.status.exportObmmInfo));
-    };
     auto prepareImport = [](const auto& obj, auto& importObj, const auto& nodeId, const auto&) {
         FillAddrImportObjAfterExportSuccess(obj, importObj);
         auto ret = GetCnaInfoWhenImportClos(nodeId, obj.req.importNodeId, importObj, UINT32_MAX);
@@ -814,9 +810,7 @@ static uint32_t GlobalMasterAddrExportSuccessHandle(const UbseMemAddrBorrowExpor
         return ret;
     };
     return GlobalMasterStartImportAfterExport<UbseMemAddrBorrowImportObj>(
-        exportObj, exportNodeId, MemType::ADDR, GetAddrReqSize(exportObj.req), MemFault::BORROW_FAULT_INTERNAL,
-        updateExport, prepareImport, GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeAddrImportItem>,
-        forwardImport, GlobalMasterRespondAndRollbackAddrBorrow, &UbseGlobalLedgerSummaryStore::GetAddrImportItem,
+        exportObj, exportNodeId, prepareImport, forwardImport, GlobalMasterRespondAndRollbackAddrBorrow,
         GlobalMasterAddrRollbackExport);
 }
 

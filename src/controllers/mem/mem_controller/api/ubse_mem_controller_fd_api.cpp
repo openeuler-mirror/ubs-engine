@@ -945,10 +945,6 @@ uint32_t UbseMemFdBorrowClos(const UbseMemFdBorrowReq& req, UbseMemOperationResp
 static uint32_t GlobalMasterFdExportSuccessHandle(const UbseMemFdBorrowExportObj& exportObj,
                                                   const std::string& exportNodeId)
 {
-    auto updateExport = [](auto& store, const auto& obj, const auto& nodeId) {
-        store.UpdateNodeFdExportSuccess(nodeId, obj.req.name, obj.req.importNodeId,
-                                        ClosMemIdsOf(obj.status.exportObmmInfo));
-    };
     auto prepareImport = [](const auto& obj, auto& importObj, const auto& nodeId, const auto&) {
         auto ret = GetCnaInfoWhenImportClos(nodeId, obj.req.importNodeId, importObj, UINT32_MAX);
         if (ret != UBSE_OK) {
@@ -966,9 +962,7 @@ static uint32_t GlobalMasterFdExportSuccessHandle(const UbseMemFdBorrowExportObj
         return ret;
     };
     return GlobalMasterStartImportAfterExport<UbseMemFdBorrowImportObj>(
-        exportObj, exportNodeId, MemType::FD, exportObj.req.size, MemFault::BORROW_FAULT_IMPORT_INTERNAL, updateExport,
-        prepareImport, GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeFdImportItem>, forwardImport,
-        GlobalMasterRespondAndRollbackFdBorrow, &UbseGlobalLedgerSummaryStore::GetFdImportItem,
+        exportObj, exportNodeId, prepareImport, forwardImport, GlobalMasterRespondAndRollbackFdBorrow,
         GlobalMasterFdRollbackExport);
 }
 

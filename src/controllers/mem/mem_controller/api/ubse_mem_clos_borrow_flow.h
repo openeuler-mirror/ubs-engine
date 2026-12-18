@@ -16,6 +16,7 @@
 #include <type_traits>
 
 #include "ubse_mem_advice.h"
+#include "ubse_mem_clos_result.hpp"
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_global_ledger_summary_store.h"
 #include "ubse_mem_scheduler_impl.h"
@@ -102,18 +103,86 @@ uint32_t GlobalMasterRespondAndRollbackBorrow(const ImportObj& importObj, const 
     return ret;
 }
 
+// 账本摘要访问按 MemType 收敛，调用点不再各自组合 updateExport/updateImport/getImport 三件套。
+template <MemType Type>
+struct ClosSummaryAccess;
+
+template <>
+struct ClosSummaryAccess<MemType::FD> {
+    static common::def::UbseResult GetImport(UbseGlobalLedgerSummaryStore& store, const std::string& name,
+                                             const std::string& importNodeId, UbseGlobalLedgerSummaryItem& item)
+    {
+        return store.GetFdImportItem(name, importNodeId, item);
+    }
+    static bool UpdateExport(UbseGlobalLedgerSummaryStore& store,
+                             const adapter_plugins::mmi::UbseMemFdBorrowExportObj& obj, const std::string& nodeId)
+    {
+        return store.UpdateNodeFdExportSuccess(nodeId, obj.req.name, obj.req.importNodeId,
+                                               ClosMemIdsOf(obj.status.exportObmmInfo));
+    }
+    static bool UpdateImport(UbseGlobalLedgerSummaryStore& store, const std::string& nodeId, const std::string& name,
+                             const std::string& importNodeId, UbseMemState state)
+    {
+        return store.UpdateNodeFdImportItem(nodeId, name, importNodeId, state);
+    }
+};
+
+template <>
+struct ClosSummaryAccess<MemType::NUMA> {
+    static common::def::UbseResult GetImport(UbseGlobalLedgerSummaryStore& store, const std::string& name,
+                                             const std::string& importNodeId, UbseGlobalLedgerSummaryItem& item)
+    {
+        return store.GetNumaImportItem(name, importNodeId, item);
+    }
+    static bool UpdateExport(UbseGlobalLedgerSummaryStore& store,
+                             const adapter_plugins::mmi::UbseMemNumaBorrowExportObj& obj, const std::string& nodeId)
+    {
+        return store.UpdateNodeNumaExportSuccess(nodeId, obj.req.name, obj.req.importNodeId,
+                                                 ClosMemIdsOf(obj.status.exportObmmInfo));
+    }
+    static bool UpdateImport(UbseGlobalLedgerSummaryStore& store, const std::string& nodeId, const std::string& name,
+                             const std::string& importNodeId, UbseMemState state)
+    {
+        return store.UpdateNodeNumaImportItem(nodeId, name, importNodeId, state);
+    }
+};
+
+template <>
+struct ClosSummaryAccess<MemType::ADDR> {
+    static common::def::UbseResult GetImport(UbseGlobalLedgerSummaryStore& store, const std::string& name,
+                                             const std::string& importNodeId, UbseGlobalLedgerSummaryItem& item)
+    {
+        return store.GetAddrImportItem(name, importNodeId, item);
+    }
+    static bool UpdateExport(UbseGlobalLedgerSummaryStore& store,
+                             const adapter_plugins::mmi::UbseMemAddrBorrowExportObj& obj, const std::string& nodeId)
+    {
+        return store.UpdateNodeAddrExportSuccess(nodeId, obj.req.name, obj.req.importNodeId,
+                                                 ClosMemIdsOf(obj.status.exportObmmInfo));
+    }
+    static bool UpdateImport(UbseGlobalLedgerSummaryStore& store, const std::string& nodeId, const std::string& name,
+                             const std::string& importNodeId, UbseMemState state)
+    {
+        return store.UpdateNodeAddrImportItem(nodeId, name, importNodeId, state);
+    }
+};
+
 // 导出完成后的共同顺序：回填导出摘要、取得导入连接信息、启动导入并处理发送失败。
-// PrepareImport 和 UpdateExport 由各类型提供，保留端口选择、结果字段等差异。
-template <class ImportObj, class ExportObj, class UpdateExport, class PrepareImport, class UpdateImport,
-          class ForwardImport, class Rollback, class GetImport, class RollbackExportOnly>
-uint32_t GlobalMasterStartImportAfterExport(const ExportObj& exportObj, const std::string& exportNodeId, MemType type,
-                                            size_t size, MemFault prepareFault, UpdateExport updateExport,
-                                            PrepareImport prepareImport, UpdateImport updateImport,
-                                            ForwardImport forwardImport, Rollback rollback, GetImport getImport,
+// PrepareImport 等回调由各类型提供；类型、大小、故障码由 ObjTraits 推导，账本访问经 ClosSummaryAccess 收敛。
+template <class ImportObj, class ExportObj, class PrepareImport, class ForwardImport, class Rollback,
+          class RollbackExportOnly>
+uint32_t GlobalMasterStartImportAfterExport(const ExportObj& exportObj, const std::string& exportNodeId,
+                                            PrepareImport prepareImport, ForwardImport forwardImport, Rollback rollback,
                                             RollbackExportOnly rollbackExportOnly)
 {
     const auto& name = exportObj.req.name;
     const auto& importNodeId = exportObj.req.importNodeId;
+    using Traits = traits::ObjTraits<ExportObj>;
+    using SummaryAccess = ClosSummaryAccess<Traits::MEM_TYPE>;
+    constexpr MemType type = Traits::MEM_TYPE;
+    constexpr MemFault prepareFault = (type == MemType::ADDR) ? MemFault::BORROW_FAULT_INTERNAL
+                                                              : MemFault::BORROW_FAULT_IMPORT_INTERNAL;
+    const size_t size = Traits::GetSize(exportObj);
     auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
     ImportObj importObj{};
     importObj.req = exportObj.req;
@@ -121,17 +190,19 @@ uint32_t GlobalMasterStartImportAfterExport(const ExportObj& exportObj, const st
     importObj.exportObmmInfo = exportObj.status.exportObmmInfo;
     // Fault cleanup already answered the requester if the import placeholder disappeared.
     UbseGlobalLedgerSummaryItem importSummary{};
-    if ((store.*getImport)(name, importNodeId, importSummary) != UBSE_OK) {
-        UBSE_LOG_WARN << "Import removed, rolling back export only, name=" << name << ", importNodeId=" << importNodeId
-                      << ", requestId=" << exportObj.req.requestId;
+    if (SummaryAccess::GetImport(store, name, importNodeId, importSummary) != UBSE_OK) {
+        UBSE_LOG_WARN << "Import removed, rolling back export only, name=" << name
+                      << ", importNodeId=" << importNodeId << ", requestId=" << exportObj.req.requestId;
         return rollbackExportOnly(importObj, exportNodeId);
     }
-    if (type == MemType::ADDR && exportObj.status.exportObmmInfo.empty()) {
-        UBSE_LOG_ERROR << "Invalid ADDR export result, name=" << name;
-        importObj.errorCode = UBSE_ERR_INTERNAL;
-        return rollback(importObj, exportNodeId);
+    if constexpr (type == MemType::ADDR) {
+        if (exportObj.status.exportObmmInfo.empty()) {
+            UBSE_LOG_ERROR << "Invalid ADDR export result, name=" << name;
+            importObj.errorCode = UBSE_ERR_INTERNAL;
+            return rollback(importObj, exportNodeId);
+        }
     }
-    updateExport(store, exportObj, exportNodeId);
+    SummaryAccess::UpdateExport(store, exportObj, exportNodeId);
     if (prepareImport(exportObj, importObj, exportNodeId, importSummary) != UBSE_OK) {
         BorrowFailedAdvice({prepareFault, name, type, size, exportNodeId, importNodeId, exportObj.req.requestNodeId});
         return rollback(importObj, exportNodeId);
@@ -141,7 +212,7 @@ uint32_t GlobalMasterStartImportAfterExport(const ExportObj& exportObj, const st
     importObj.req.trustRingData.lendSignedDatas = exportObj.req.trustRingData.lendSignedDatas;
     auto notifyObj = exportObj;
     scheduler::SchedulerImpl::GetInstance().MemoryObjChangeHandler(notifyObj);
-    updateImport(store, importNodeId, name, importNodeId, UBSE_MEM_IMPORT_RUNNING);
+    SummaryAccess::UpdateImport(store, importNodeId, name, importNodeId, UBSE_MEM_IMPORT_RUNNING);
     if (forwardImport(importObj) != UBSE_OK) {
         BorrowFailedAdvice({MemFault::BORROW_MASTER_TO_IM_SEND_FAILED, name, type, size, exportNodeId, importNodeId,
                             exportObj.req.requestNodeId});

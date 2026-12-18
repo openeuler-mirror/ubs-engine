@@ -967,13 +967,7 @@ static uint32_t GlobalMasterNumaExportSuccessHandle(const UbseMemNumaBorrowExpor
         return ret;
     };
     return GlobalMasterStartImportAfterExport<UbseMemNumaBorrowImportObj>(
-        exportObj, exportNodeId, MemType::NUMA, exportObj.req.size, MemFault::BORROW_FAULT_IMPORT_INTERNAL,
-        [](auto& store, const auto& obj, const auto& nodeId) {
-            store.UpdateNodeNumaExportSuccess(nodeId, obj.req.name, obj.req.importNodeId,
-                                              ClosMemIdsOf(obj.status.exportObmmInfo));
-        },
-        prepareImport, GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeNumaImportItem, -1>,
-        forwardImport, GlobalMasterRespondAndRollbackNumaBorrow, &UbseGlobalLedgerSummaryStore::GetNumaImportItem,
+        exportObj, exportNodeId, prepareImport, forwardImport, GlobalMasterRespondAndRollbackNumaBorrow,
         GlobalMasterNumaRollbackExport);
 }
 

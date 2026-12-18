@@ -179,6 +179,12 @@ uint32_t UbseTimerHandlerRegister(const std::string& name, UbseTimerHandler hand
     // 3) 注销方持handlers锁时不等待本互斥(try_lock), 此处阻塞获取不构成环
     {
         std::lock_guard<std::mutex> teardownLock(g_frameworkTeardownMutex);
+        // 先join回收上一轮stopper, 保证旧worker_已join; 必须在取g_handlersMtx之前:
+        // stopper内的Stop会join timer池线程, 而池线程上的handler闭包注销需要g_handlersMtx写锁,
+        // 持锁join会形成ABBA死锁
+        if (g_frameworkStopperThread.joinable()) {
+            g_frameworkStopperThread.join();
+        }
         std::unique_lock<std::shared_mutex> lock(g_handlersMtx);
         g_handlers[name] = std::make_pair(interval, handler);
         UBSE_LOG_INFO << "Register handler=" << name;

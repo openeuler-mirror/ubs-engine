@@ -158,6 +158,10 @@ struct ObjTraits<UbseMemFdBorrowExportObj> {
         static const std::string EMPTY_NODE_ID;
         return obj.algoResult.exportNumaInfos.empty() ? EMPTY_NODE_ID : obj.algoResult.exportNumaInfos[0].nodeId;
     }
+    static size_t GetSize(const UbseMemFdBorrowExportObj& obj)
+    {
+        return obj.req.size;
+    }
     static std::string GetLockKey(const UbseMemFdBorrowExportObj& obj)
     {
         return obj.req.name + "_" + obj.req.importNodeId;
@@ -246,6 +250,10 @@ struct ObjTraits<UbseMemNumaBorrowExportObj> {
         static const std::string EMPTY_NODE_ID;
         return obj.algoResult.exportNumaInfos.empty() ? EMPTY_NODE_ID : obj.algoResult.exportNumaInfos[0].nodeId;
     }
+    static size_t GetSize(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return obj.req.size;
+    }
     static constexpr auto* CLOS_FORWARD_CALLBACK = &controller::CascadeMasterForwardNumaExportCallback;
     static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemNumaBorrowExportObjCallback;
     static common::def::UbseResult Validate(const UbseMemNumaBorrowExportObj& obj)
@@ -331,6 +339,10 @@ struct ObjTraits<UbseMemAddrBorrowExportObj> {
     static const std::string& GetNodeId(const UbseMemAddrBorrowExportObj& obj)
     {
         return obj.req.exportNodeId;
+    }
+    static size_t GetSize(const UbseMemAddrBorrowExportObj& obj)
+    {
+        return util::GetAddrSize(obj.req);
     }
     static constexpr auto* CLOS_FORWARD_CALLBACK = &controller::CascadeMasterForwardAddrExportCallback;
     static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemAddrBorrowExportObjCallback;
