@@ -2369,6 +2369,13 @@ bool ProcessMemPidDecision::ResolveReturnDebtOrFree(const def::ReturnRequestItem
     // 归还前只解析一次债务信息(pid/R2R 字段), 不再预查拦截: 债务不存在时直接调 ubse 归还接口,
     // no_exist 按成功处理(幂等); usrInfo 无 pid 时统一归还接口收尾(rmrsFree 负责数据搬迁)
     auto resRet = ResolveLocalDebt(item.name, resolved);
+    // 被动归还必须携带真实借出节点: 空借出字段会绕过下方账本核对(两者全空时核对条件不成立),
+    // 桥层已对消息级 lenderNodeId 做非空校验, 此处兜底防其他构造路径以空字段绕过
+    if (scene == ReturnScene::PASSIVE && item.lenderNodeId.empty()) {
+        UBSE_LOG_INFO << "[process_mem] return passive debt_id=" << item.name
+                      << " skip: empty lenderNodeId";
+        return false;
+    }
     // 借入方账本核对: 被动归还请求, 须以自身账本记录核对 (借出 id, 借出 numa) 两键都对得上
     // 才归还; 无对应/账本不可得即跳过, 等 lender 下轮重播(不重试、不直调归还接口)
     if (scene == ReturnScene::PASSIVE && (!item.ledgerNumaIds.empty() || !item.lenderNodeId.empty()) &&
