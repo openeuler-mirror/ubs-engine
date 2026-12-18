@@ -32,12 +32,18 @@
 #include "ubse_node_controller.h"
 #include "ubse_node_controller_util.h"
 #include "ubse_pointer_process.h"
-#include "message/ubse_mem_borrow_simpo.h"
 #include "message/ubse_mem_cabinet_ledger_serial.h"
 #include "message/ubse_mem_controller_def_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
+using ubse::adapter_plugins::mmi::UbseMemAddrBorrowExportObj;
+using ubse::adapter_plugins::mmi::UbseMemAddrBorrowImportObj;
+using ubse::adapter_plugins::mmi::UbseMemFdBorrowExportObj;
+using ubse::adapter_plugins::mmi::UbseMemFdBorrowImportObj;
+using ubse::adapter_plugins::mmi::UbseMemNumaBorrowExportObj;
+using ubse::adapter_plugins::mmi::UbseMemNumaBorrowImportObj;
 using namespace ubse::com;
 using namespace ubse::common::def;
 using namespace ubse::context;
