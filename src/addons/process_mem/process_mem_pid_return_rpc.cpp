@@ -38,8 +38,9 @@ ubse::common::def::UbseResult WriteReturnAck(const ubse::message::UbseBaseMessag
     }
     if (respData.data == nullptr || respData.len == 0) {
         std::string tmpData = ubse::com::UbseReplyResultToString(ubse::com::UbseReplyResult::ERR_NO_REPLY);
-        respPtr->SetInputRawData(reinterpret_cast<uint8_t*>(tmpData.data()),
-                                 static_cast<uint32_t>(tmpData.size())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        respPtr->SetInputRawData(
+            reinterpret_cast<uint8_t*>(tmpData.data()),
+            static_cast<uint32_t>(tmpData.size())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
     } else {
         respPtr->SetInputRawData(respData.data, static_cast<uint32_t>(respData.len));
     }
