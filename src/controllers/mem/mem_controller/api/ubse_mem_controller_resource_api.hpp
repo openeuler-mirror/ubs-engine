@@ -19,6 +19,9 @@
 #include "ubse_mem_global_ledger_summary_store.h"
 #include "traits/ubse_obj_traits.hpp"
 
+// 运行层级：多层共用（GlobalMaster 专用 GlobalMasterCheckBorrowState，LocalMaster 专用 CheckResourceState）
+// 职责与流向：LocalMaster 与账本对账流程共用资源状态更新和删除接口。
+
 namespace ubse::mem::controller {
 
 // RequireExportNumaInfo=true (FD/NUMA): an export object without exportNumaInfos is not stored.
@@ -66,7 +69,7 @@ uint32_t CheckResourceState(const std::string& name, const std::string& importNo
 }
 
 template <auto GetExport, auto GetImport>
-uint32_t CheckClosBorrowState(const std::string& name, const std::string& importNodeId)
+uint32_t GlobalMasterCheckBorrowState(const std::string& name, const std::string& importNodeId)
 {
     auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
     UbseGlobalLedgerSummaryItem exportItem{};

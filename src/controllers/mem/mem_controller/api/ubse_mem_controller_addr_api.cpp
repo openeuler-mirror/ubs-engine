@@ -131,7 +131,7 @@ uint32_t DoUbseMemAddrBorrow(const std::string& exportKey, const UbseMemAddrBorr
     UBSE_LOG_INFO << "[MMC] send  export obj, exportId=" << req.exportNodeId << ", importNodeId=" << req.importNodeId
                   << ", requestId=" << req.requestId;
 
-    return StartLocalBorrowExport(
+    return LocalMasterStartBorrowExport(
         importObj, exportObj, req.exportNodeId, exportKey, MemType::ADDR, GetAddrReqSize(req),
         [](const auto& nodeId, const auto& obj) { return SendAddrExportObj(obj, true, nodeId); },
         [&](uint32_t, const auto&) {
@@ -251,7 +251,7 @@ void FillAddrImportObjAfterExportSuccess(const UbseMemAddrBorrowExportObj& expor
 }
 
 namespace {
-struct AddrLocalBorrowOps : LocalBorrowExportOps {
+struct LocalMasterAddrBorrowOps : LocalMasterBorrowOps {
     static constexpr auto MEM_TYPE = MemType::ADDR;
     static constexpr auto OPERATION = MemOperationType::ADDR_BORROW;
     static constexpr bool STORE_EXPORT_BEFORE_PREPARE = true;
@@ -285,26 +285,26 @@ struct AddrLocalBorrowOps : LocalBorrowExportOps {
 uint32_t AddrExportExpectSuccessCallback(UbseMemOperationResp& resp, UbseMemAddrBorrowExportObj& exportObj,
                                          UbseMemAddrBorrowImportObj& importObj)
 {
-    return CompleteLocalBorrowExport<AddrLocalBorrowOps>(exportObj, importObj, resp);
+    return LocalMasterCompleteBorrowExport<LocalMasterAddrBorrowOps>(exportObj, importObj, resp);
 }
 
 uint32_t AddrExportExpectDestroyMasterCallback(UbseMemAddrBorrowExportObj& exportObj, UbseMemOperationResp& resp,
                                                const std::string& name)
 {
-    auto logEvent = [&](LocalExportDestroyEvent event) {
+    auto logEvent = [&](LocalMasterExportDestroyEvent event) {
         switch (event) {
-            case LocalExportDestroyEvent::DUPLICATE:
+            case LocalMasterExportDestroyEvent::DUPLICATE:
                 UBSE_LOG_INFO << "No need to callback for export destroyed, name=" << name
                               << ", requestId=" << exportObj.req.requestId;
                 break;
-            case LocalExportDestroyEvent::FAILED:
+            case LocalMasterExportDestroyEvent::FAILED:
                 break;
-            case LocalExportDestroyEvent::SUCCEEDED:
+            case LocalMasterExportDestroyEvent::SUCCEEDED:
                 UBSE_LOG_INFO << "[MMC] return success , requestId=" << exportObj.returnReq.requestId;
                 break;
         }
     };
-    return CompleteLocalExportDestroy(
+    return LocalMasterCompleteExportDestroy(
         exportObj, exportObj.req.exportNodeId, resp, AddrExportUpdateState, EraseAddrExport, logEvent,
         [&](const std::string& requestNodeId) {
             auto ret = BuildOperationRespWhenFail(resp, name, requestNodeId, "Failed to unexport.",
@@ -340,7 +340,7 @@ static uint32_t DispatchAddrExportMasterCallback(const std::string&, UbseMemAddr
         UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowImportObj>().GetResource(importNodeId, name);
     if (!importObjPtr) {
         if (exportObj.status.expectState == UBSE_MEM_EXPORT_SUCCESS) {
-            return RollbackOrphanLocalExport(exportObj, exportObj.req.exportNodeId);
+            return LocalMasterRollbackOrphanExport(exportObj, exportObj.req.exportNodeId);
         }
         UBSE_LOG_ERROR << "Failed to find import obj, name=" << name;
         return UBSE_ERROR;
@@ -374,7 +374,7 @@ uint32_t AddrRollbackAfterImportFailed(UbseMemOperationResp& resp, UbseMemAddrBo
     UBSE_LOG_INFO << "[MMC] import failed, start rollback";
     auto exportKey = GenerateExportObjKey(name, importNodeId);
     EraseAddrImport(importObj);
-    RollbackLocalExportAfterImportFailure<UbseMemAddrBorrowExportObj>(
+    LocalMasterRollbackExportAfterImportFailure<UbseMemAddrBorrowExportObj>(
         exportNodeId, exportKey, [](auto&) {},
         [](const auto& nodeId, const auto& obj) { return SendAddrExportObj(obj, true, nodeId); },
         [&](auto& exportObj) {
@@ -396,7 +396,7 @@ uint32_t AddrImportExpectSuccessMasterCallBack(UbseMemOperationResp& resp, const
     if (importObj.status.state == UBSE_MEM_IMPORT_SUCCESS && importObj.status.importResults.empty()) {
         return invalidResult();
     }
-    if (!AcceptLocalReport<LocalReport::CREATED>(importObj)) {
+    if (!LocalMasterAcceptAgentReport<AgentReport::CREATED>(importObj)) {
         UBSE_LOG_INFO << "No need to callback for export created, name=" << name
                       << ", requestId=" << importObj.req.requestId;
         return UBSE_OK;
@@ -404,8 +404,8 @@ uint32_t AddrImportExpectSuccessMasterCallBack(UbseMemOperationResp& resp, const
     if (importObj.status.state == UBSE_MEM_IMPORT_SUCCESS) { // 导入成功
         UBSE_LOG_INFO << "[MMC] addr import successful" << importObj.status.state
                       << ", requestId=" << importObj.req.requestId;
-        return CompleteLocalImportSuccess<true>(
-            importObj, [&] { return FillClosImportResponse(resp, importObj); }, AddrImportUpdateState,
+        return LocalMasterCompleteImportSuccess<true>(
+            importObj, [&] { return FillImportResponse(resp, importObj); }, AddrImportUpdateState,
             [&] { return BuildOperationRespWhenSuccess(resp, UBSE_OK, MemOperationType::ADDR_BORROW); }, invalidResult,
             [&](uint32_t) {
                 BorrowFailedAdvice({MemFault::BORROW_MASTER_TO_REQ_SEND_FAILED, name, MemType::ADDR,
@@ -423,7 +423,7 @@ uint32_t AddrImportExpectDestroyedMasterCallBack(UbseMemOperationResp& resp, con
                                                  UbseMemAddrBorrowImportObj& importObj)
 {
     auto req = importObj.returnReq;
-    if (!AcceptLocalReport<LocalReport::DESTROYED>(importObj)) {
+    if (!LocalMasterAcceptAgentReport<AgentReport::DESTROYED>(importObj)) {
         UBSE_LOG_INFO << "No need to callback for export destroyed, name=" << name
                       << ", requestId=" << importObj.req.requestId;
         return UBSE_OK;
@@ -437,7 +437,7 @@ uint32_t AddrImportExpectDestroyedMasterCallBack(UbseMemOperationResp& resp, con
             return BuildOperationRespWhenFail(resp, name, req.requestNodeId, "exportNode is not working.",
                                               UBSE_ERR_UNIMPORT_SUCCESS, MemOperationType::ADDR_RETURN);
         }
-        auto result = ForwardLocalExportDestroyAfterImport<UbseMemAddrBorrowExportObj>(
+        auto result = LocalMasterSendExportDestroyAfterImport<UbseMemAddrBorrowExportObj>(
             exportNodeId, exportKey, req, [](auto&) {},
             [](const auto& nodeId, const auto& obj) { return SendAddrExportObj(obj, true, nodeId); },
             [&](auto& exportObj) {
@@ -489,15 +489,15 @@ uint32_t UbseMemAddrBorrowImportObjCallback(const UbseMemAddrBorrowImportObj& im
 uint32_t DealSendAddrUnImportObjFailed(UbseMemAddrBorrowImportObj& importObj, const UbseMemReturnReq& req,
                                        UbseMemOperationResp& resp, const std::string& name)
 {
-    return RestoreLocalReturnAfterSendFailure(importObj, req, resp, name, UBSE_MEM_IMPORT_SUCCESS,
-                                              AddrImportUpdateState, "Failed to send importObj.",
-                                              UBSE_MEMCONTROLLER_ERROR_UNIMPORT_FAILED, MemOperationType::ADDR_RETURN);
+    return LocalMasterRestoreReturnAfterSendFailure(
+        importObj, req, resp, name, UBSE_MEM_IMPORT_SUCCESS, AddrImportUpdateState, "Failed to send importObj.",
+        UBSE_MEMCONTROLLER_ERROR_UNIMPORT_FAILED, MemOperationType::ADDR_RETURN);
 }
 
 uint32_t HandlerDestroyExport(UbseMemAddrBorrowExportObj& exportObj, const UbseMemReturnReq& req,
                               UbseMemOperationResp& resp)
 {
-    return StartLocalSingleExportReturn<ExportInfoCheck::BEFORE_STATE, true>(
+    return LocalMasterStartSingleExportReturn<ExportInfoCheck::BEFORE_STATE, true>(
         req, exportObj, AddrExportUpdateState,
         [](const auto& nodeId, const auto& obj) { return SendAddrExportObj(obj, true, nodeId); },
         [&] {
@@ -536,7 +536,7 @@ uint32_t AddrReturnExistImport(UbseMemAddrBorrowImportObj& importObj, UbseMemAdd
         }
         return HandlerDestroyExport(exportObj, req, resp);
     }
-    return SendLocalUnimport<false>(
+    return LocalMasterSendUnimport<false>(
         importObj, req, AddrImportUpdateState,
         [](const auto& obj) { return SendAddrImportObj(obj, true, obj.req.importNodeId); },
         [&] {
@@ -570,7 +570,7 @@ uint32_t UbseMemAddrReturn(const UbseMemReturnReq& req, UbseMemOperationResp& re
     UbseMemAddrBorrowImportObj importObj{};
     UbseMemAddrBorrowExportObj exportObj{};
     UbseMemBorrowStatus status{};
-    auto loadResult = LoadLocalReturnObjects<false>(
+    auto loadResult = LocalMasterLoadReturnObjects<false>(
         req, status, importObj, exportObj, [](uint32_t ret) { return ret; },
         [&] {
             BorrowFailedAdvice({MemFault::RETURN_NAME_NOT_EXIST, req.name, MemType::ADDR, 0, "", req.requestNodeId,
@@ -692,18 +692,18 @@ uint32_t AddAddrExport(const UbseMemAddrBorrowExportObj& exportObj)
 namespace {
 // Pre-borrow state check by (name, importNodeId), same semantics as the non-CLOS local ledger
 // (NOT_EXIST means borrowable).
-static uint32_t CheckClosAddrBorrowState(const std::string& name, const std::string& importNodeId)
+static uint32_t GlobalMasterCheckAddrBorrowState(const std::string& name, const std::string& importNodeId)
 {
-    return CheckClosBorrowState<&UbseGlobalLedgerSummaryStore::GetAddrExportItem,
-                                &UbseGlobalLedgerSummaryStore::GetAddrImportItem>(name, importNodeId);
+    return GlobalMasterCheckBorrowState<&UbseGlobalLedgerSummaryStore::GetAddrExportItem,
+                                        &UbseGlobalLedgerSummaryStore::GetAddrImportItem>(name, importNodeId);
 }
 
 // 借用路径回滚：导入失败/导出发送失败后，通知全局主账本并触发导出卸载
 uint32_t GlobalMasterAddrRollbackExport(const UbseMemAddrBorrowImportObj& importObj, const std::string& exportNodeId)
 {
-    return RollbackClosBorrowExport<UbseMemAddrBorrowExportObj,
-                                    &UbseGlobalLedgerSummaryStore::RemoveNodeAddrImportItem>(
-        importObj, exportNodeId, UpdateClosSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeAddrExportItem>,
+    return GlobalMasterRollbackExport<UbseMemAddrBorrowExportObj,
+                                      &UbseGlobalLedgerSummaryStore::RemoveNodeAddrImportItem>(
+        importObj, exportNodeId, GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeAddrExportItem>,
         [&](const auto& exportObj) {
             auto ret = ForwardAddrExportObjToCascade(exportObj);
             if (ret != UBSE_OK) {
@@ -715,11 +715,12 @@ uint32_t GlobalMasterAddrRollbackExport(const UbseMemAddrBorrowImportObj& import
         [](auto& failedObj) { SchedulerImpl::GetInstance().MemoryObjChangeHandler(failedObj); });
 }
 
-// 借用失败：先响应请求端，再回滚导出（对齐非 CLOS 的 RollbackLocalBorrowAfterExport）
-static uint32_t RollbackAddrClosBorrow(const UbseMemAddrBorrowImportObj& importObj, const std::string& exportNodeId)
+// 借用失败：先响应请求端，再回滚导出（对齐非 CLOS 的 LocalMasterRollbackBorrowAfterExport）
+static uint32_t GlobalMasterRespondAndRollbackAddrBorrow(const UbseMemAddrBorrowImportObj& importObj,
+                                                         const std::string& exportNodeId)
 {
-    return RespondAndRollbackClosBorrow(importObj, exportNodeId, MemOperationType::ADDR_BORROW,
-                                        GlobalMasterAddrRollbackExport);
+    return GlobalMasterRespondAndRollbackBorrow(importObj, exportNodeId, MemOperationType::ADDR_BORROW,
+                                                GlobalMasterAddrRollbackExport);
 }
 } // namespace
 
@@ -735,7 +736,7 @@ uint32_t UbseMemAddrBorrowClos(const UbseMemAddrBorrowReq& req, UbseMemOperation
         [](const auto&, auto&) { return UBSE_OK; },
         [&lock](const auto& name, const auto& importNodeId) {
             lock.emplace(GenerateExportObjKey(name, importNodeId));
-            auto errCode = CheckClosAddrBorrowState(name, importNodeId);
+            auto errCode = GlobalMasterCheckAddrBorrowState(name, importNodeId);
             if (errCode != UBSE_ERR_NOT_EXIST) {
                 UBSE_LOG_INFO << "[MMC] Clos addr borrow rejected by state check, name=" << name
                               << ", importNodeId=" << importNodeId << ", errCode=" << errCode;
@@ -773,14 +774,15 @@ uint32_t UbseMemAddrBorrowClos(const UbseMemAddrBorrowReq& req, UbseMemOperation
     UbseMemAddrBorrowExportObj exportObj{};
     ConstructBorrowObjs(importObj, exportObj, req);
     auto exportNodeId = req.exportNodeId;
-    constexpr ClosBorrowMode<UbseMemAddrBorrowExportObj> mode{&UbseGlobalLedgerSummaryStore::PutNodeAddrExportItem,
-                                                              &UbseGlobalLedgerSummaryStore::PutNodeAddrImportItem,
-                                                              &UbseGlobalLedgerSummaryStore::RemoveNodeAddrExportItem,
-                                                              &UbseGlobalLedgerSummaryStore::RemoveNodeAddrImportItem,
-                                                              ForwardAddrExportObjToCascade,
-                                                              MemType::ADDR,
-                                                              MemOperationType::ADDR_BORROW};
-    return StartClosBorrowExport(mode, req, exportNodeId, GetAddrReqSize(req), exportObj, importObj, resp);
+    constexpr GlobalMasterBorrowOps<UbseMemAddrBorrowExportObj> mode{
+        &UbseGlobalLedgerSummaryStore::PutNodeAddrExportItem,
+        &UbseGlobalLedgerSummaryStore::PutNodeAddrImportItem,
+        &UbseGlobalLedgerSummaryStore::RemoveNodeAddrExportItem,
+        &UbseGlobalLedgerSummaryStore::RemoveNodeAddrImportItem,
+        ForwardAddrExportObjToCascade,
+        MemType::ADDR,
+        MemOperationType::ADDR_BORROW};
+    return GlobalMasterStartBorrowExport(mode, req, exportNodeId, GetAddrReqSize(req), exportObj, importObj, resp);
 }
 
 // ==================== 全局主 ADDR 导出/导入回调 + 级联主落账转发 ====================
@@ -811,10 +813,10 @@ static uint32_t GlobalMasterAddrExportSuccessHandle(const UbseMemAddrBorrowExpor
         }
         return ret;
     };
-    return StartClosImportAfterExport<UbseMemAddrBorrowImportObj>(
+    return GlobalMasterStartImportAfterExport<UbseMemAddrBorrowImportObj>(
         exportObj, exportNodeId, MemType::ADDR, GetAddrReqSize(exportObj.req), MemFault::BORROW_FAULT_INTERNAL,
-        updateExport, prepareImport, UpdateClosSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeAddrImportItem>,
-        forwardImport, RollbackAddrClosBorrow, &UbseGlobalLedgerSummaryStore::GetAddrImportItem,
+        updateExport, prepareImport, GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeAddrImportItem>,
+        forwardImport, GlobalMasterRespondAndRollbackAddrBorrow, &UbseGlobalLedgerSummaryStore::GetAddrImportItem,
         GlobalMasterAddrRollbackExport);
 }
 
@@ -822,16 +824,17 @@ static uint32_t GlobalMasterAddrExportSuccessHandle(const UbseMemAddrBorrowExpor
 static uint32_t GlobalMasterAddrExportDestroyHandle(const UbseMemAddrBorrowExportObj& exportObj,
                                                     const std::string& exportNodeId)
 {
-    return HandleClosExportDestroy<&UbseGlobalLedgerSummaryStore::RemoveNodeAddrExportItem>(
+    return GlobalMasterHandleExportDestroy<&UbseGlobalLedgerSummaryStore::RemoveNodeAddrExportItem>(
         exportObj, exportNodeId, MemType::ADDR, MemOperationType::ADDR_RETURN, "Addr",
-        UpdateClosSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeAddrExportItem>);
+        GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeAddrExportItem>);
 }
 
 // 导入卸载完成后，从全量导入对象构造包含完整导出信息的导出卸载对象。
 // agent 直接按收到的对象执行导出卸载。
-static uint32_t ForwardUnimportedAddrExportDestroy(const UbseMemAddrBorrowImportObj& importObj,
-                                                   const std::string& exportNodeId, const std::string& importNodeId,
-                                                   UbseMemOperationResp& resp)
+static uint32_t GlobalMasterForwardAddrExportDestroyAfterImport(const UbseMemAddrBorrowImportObj& importObj,
+                                                                const std::string& exportNodeId,
+                                                                const std::string& importNodeId,
+                                                                UbseMemOperationResp& resp)
 {
     auto forward = [&](const auto& exportObj) {
         auto ret = ForwardAddrExportObjToCascade(exportObj);
@@ -841,19 +844,20 @@ static uint32_t ForwardUnimportedAddrExportDestroy(const UbseMemAddrBorrowImport
         }
         return ret;
     };
-    return ForwardClosExportDestroyAfterImport<UbseMemAddrBorrowExportObj>(importObj, exportNodeId, importNodeId, resp,
-                                                                           MemType::ADDR, MemOperationType::ADDR_RETURN,
-                                                                           "Failed to send unexport.", forward);
+    return GlobalMasterForwardExportDestroyAfterImport<UbseMemAddrBorrowExportObj>(
+        importObj, exportNodeId, importNodeId, resp, MemType::ADDR, MemOperationType::ADDR_RETURN,
+        "Failed to send unexport.", forward);
 }
 
 // 全局主处理导入卸载结果（归还路径）：成功后触发导出卸载
 static uint32_t GlobalMasterAddrImportDestroyedHandle(const UbseMemAddrBorrowImportObj& importObj,
                                                       const std::string& importNodeId, const std::string& exportNodeId)
 {
-    return HandleClosImportDestroyed<&UbseGlobalLedgerSummaryStore::GetAddrExportItem,
-                                     &UbseGlobalLedgerSummaryStore::RemoveNodeAddrImportItem>(
+    return GlobalMasterHandleImportDestroyed<&UbseGlobalLedgerSummaryStore::GetAddrExportItem,
+                                             &UbseGlobalLedgerSummaryStore::RemoveNodeAddrImportItem>(
         importObj, importNodeId, exportNodeId, MemType::ADDR, MemOperationType::ADDR_RETURN, "addr",
-        UpdateClosSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeAddrImportItem>, ForwardUnimportedAddrExportDestroy);
+        GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeAddrImportItem>,
+        GlobalMasterForwardAddrExportDestroyAfterImport);
 }
 } // namespace
 
@@ -866,12 +870,12 @@ uint32_t GlobalMasterHandlerAddrBorrowExportCallback(const UbseMemAddrBorrowExpo
         UBSE_LOG_ERROR << "Empty nodeId in addr export callback, requestId=" << exportObj.req.requestId;
         return UBSE_ERR_INVALID_ARG;
     }
-    return DispatchGlobalClosCallback<UbseMemAddrBorrowExportObj, &UbseGlobalLedgerSummaryStore::GetAddrExportItem>(
+    return GlobalMasterDispatchCallback<UbseMemAddrBorrowExportObj, &UbseGlobalLedgerSummaryStore::GetAddrExportItem>(
         exportObj, [&] { return GlobalMasterAddrExportDestroyHandle(exportObj, exportNodeId); },
         [&] { return GlobalMasterAddrExportSuccessHandle(exportObj, exportNodeId); },
         [&] {
-            return HandleClosExportFailure<&UbseGlobalLedgerSummaryStore::RemoveNodeAddrExportItem,
-                                           &UbseGlobalLedgerSummaryStore::RemoveNodeAddrImportItem>(
+            return GlobalMasterHandleExportFailure<&UbseGlobalLedgerSummaryStore::RemoveNodeAddrExportItem,
+                                                   &UbseGlobalLedgerSummaryStore::RemoveNodeAddrImportItem>(
                 exportObj, exportNodeId, MemOperationType::ADDR_BORROW,
                 [](auto& failedObj) { SchedulerImpl::GetInstance().MemoryObjChangeHandler(failedObj); });
         });
@@ -887,13 +891,13 @@ uint32_t GlobalMasterHandlerAddrBorrowImportCallback(const UbseMemAddrBorrowImpo
         UBSE_LOG_ERROR << "Empty nodeId in addr import callback, requestId=" << importObj.req.requestId;
         return UBSE_ERR_INVALID_ARG;
     }
-    return DispatchGlobalClosCallback<UbseMemAddrBorrowImportObj, &UbseGlobalLedgerSummaryStore::GetAddrImportItem>(
+    return GlobalMasterDispatchCallback<UbseMemAddrBorrowImportObj, &UbseGlobalLedgerSummaryStore::GetAddrImportItem>(
         importObj, [&] { return GlobalMasterAddrImportDestroyedHandle(importObj, importNodeId, exportNodeId); },
         [&] {
-            return CompleteClosImportSuccess(
+            return GlobalMasterCompleteImportSuccess(
                 importObj, importNodeId, exportNodeId, MemType::ADDR, GetAddrReqSize(importObj.req),
                 [](auto& resp, const auto& obj) -> ClosImportSuccessPreparation {
-                    if (!FillClosImportResponse(resp, obj)) {
+                    if (!FillImportResponse(resp, obj)) {
                         return {false, BuildOperationRespWhenFail(resp, obj.req.name, obj.req.requestNodeId,
                                                                   "Invalid addr import result.", UBSE_ERR_INTERNAL,
                                                                   MemOperationType::ADDR_BORROW)};
@@ -909,8 +913,8 @@ uint32_t GlobalMasterHandlerAddrBorrowImportCallback(const UbseMemAddrBorrowImpo
                 [](auto& resp) { return BuildOperationRespWhenSuccess(resp, UBSE_OK, MemOperationType::ADDR_BORROW); });
         },
         [&] {
-            return HandleClosImportFailure(importObj, exportNodeId, MemOperationType::ADDR_BORROW,
-                                           GlobalMasterAddrRollbackExport);
+            return GlobalMasterHandleImportFailure(importObj, exportNodeId, MemOperationType::ADDR_BORROW,
+                                                   GlobalMasterAddrRollbackExport);
         });
 }
 
@@ -930,52 +934,54 @@ uint32_t CascadeMasterForwardAddrExportCallback(const UbseMemAddrBorrowExportObj
 {
     UBSE_LOG_INFO << "Cascade master forward addr export callback to global, name=" << exportObj.req.name
                   << ", state=" << exportObj.status.state << ", requestId=" << exportObj.req.requestId;
-    return ForwardClosCallback<UbseMemAddrBorrowExportObj, ForwardAddrExportCallbackToGlobal>(exportObj);
+    return CascadeMasterForwardCallback<UbseMemAddrBorrowExportObj, ForwardAddrExportCallbackToGlobal>(exportObj);
 }
 
 uint32_t CascadeMasterForwardAddrImportCallback(const UbseMemAddrBorrowImportObj& importObj)
 {
     UBSE_LOG_INFO << "Cascade master forward addr import callback to global, name=" << importObj.req.name
                   << ", state=" << importObj.status.state << ", requestId=" << importObj.req.requestId;
-    return ForwardClosCallback<UbseMemAddrBorrowImportObj, ForwardAddrImportCallbackToGlobal>(importObj);
+    return CascadeMasterForwardCallback<UbseMemAddrBorrowImportObj, ForwardAddrImportCallbackToGlobal>(importObj);
 }
 
 // ==================== 全局主 ADDR 归还 ====================
 
 // 从导入级联主拉取全量导入对象：级联主持有全量副本，最小对象缺 exportNumaInfos 会被接收侧校验拒绝
-static uint32_t QueryClosAddrReturnFullImport(const UbseMemReturnReq& req, const std::string& importNodeId,
-                                              UbseMemAddrBorrowImportObj& fullImportObj, UbseMemOperationResp& resp)
+static uint32_t GlobalMasterQueryAddrReturnFullImport(const UbseMemReturnReq& req, const std::string& importNodeId,
+                                                      UbseMemAddrBorrowImportObj& fullImportObj,
+                                                      UbseMemOperationResp& resp)
 {
-    return QueryClosReturnFullObjOrRespond<false>(req, importNodeId, fullImportObj, resp, MemOperationType::ADDR_RETURN,
-                                                  QueryAddrImport) ?
+    return GlobalMasterQueryReturnFullObjOrRespond<false>(req, importNodeId, fullImportObj, resp,
+                                                          MemOperationType::ADDR_RETURN, QueryAddrImport) ?
                UBSE_OK :
                UBSE_ERR_NOT_EXIST;
 }
 
 // 从导出级联主拉取全量导出对象：摘要缺 importNumaInfos，无法直接构造卸载载荷
-static bool QueryClosAddrReturnFullExport(const UbseMemReturnReq& req, const std::string& exportNodeId,
-                                          UbseMemAddrBorrowExportObj& fullExportObj, UbseMemOperationResp& resp)
+static bool GlobalMasterQueryAddrReturnFullExport(const UbseMemReturnReq& req, const std::string& exportNodeId,
+                                                  UbseMemAddrBorrowExportObj& fullExportObj, UbseMemOperationResp& resp)
 {
-    return QueryClosReturnFullObjOrRespond<true>(req, exportNodeId, fullExportObj, resp, MemOperationType::ADDR_RETURN,
-                                                 QueryAddrExport);
+    return GlobalMasterQueryReturnFullObjOrRespond<true>(req, exportNodeId, fullExportObj, resp,
+                                                         MemOperationType::ADDR_RETURN, QueryAddrExport);
 }
 
 // 有导入账本：先卸载导入，由导入卸载回调再触发导出卸载
-static uint32_t ClosAddrReturnWithImport(const UbseMemReturnReq& req, const ClosReturnContext& ctx,
-                                         UbseMemOperationResp& resp)
+static uint32_t GlobalMasterStartAddrReturnExistImport(const UbseMemReturnReq& req,
+                                                       const GlobalMasterReturnContext& ctx, UbseMemOperationResp& resp)
 {
-    return StartClosReturnWithImport<UbseMemAddrBorrowImportObj>(
-        req, ctx, resp, MemType::ADDR, MemOperationType::ADDR_RETURN, QueryClosAddrReturnFullImport,
+    return GlobalMasterStartReturnExistImport<UbseMemAddrBorrowImportObj>(
+        req, ctx, resp, MemType::ADDR, MemOperationType::ADDR_RETURN, GlobalMasterQueryAddrReturnFullImport,
         ForwardAddrImportObjToCascade);
 }
 
 // 只有导出账本：直接下发导出卸载
-static uint32_t ClosAddrReturnSingleExport(const UbseMemReturnReq& req, const ClosReturnContext& ctx,
-                                           UbseMemOperationResp& resp)
+static uint32_t GlobalMasterStartAddrReturnSingleExport(const UbseMemReturnReq& req,
+                                                        const GlobalMasterReturnContext& ctx,
+                                                        UbseMemOperationResp& resp)
 {
-    return StartClosReturnSingleExport<UbseMemAddrBorrowExportObj>(
-        req, ctx, resp, MemType::ADDR, MemOperationType::ADDR_RETURN, req.importNodeId, QueryClosAddrReturnFullExport,
-        ForwardAddrExportObjToCascade);
+    return GlobalMasterStartReturnSingleExport<UbseMemAddrBorrowExportObj>(
+        req, ctx, resp, MemType::ADDR, MemOperationType::ADDR_RETURN, req.importNodeId,
+        GlobalMasterQueryAddrReturnFullExport, ForwardAddrExportObjToCascade);
 }
 
 uint32_t UbseMemAddrReturnClos(const UbseMemReturnReq& req, UbseMemOperationResp& resp,
@@ -984,11 +990,11 @@ uint32_t UbseMemAddrReturnClos(const UbseMemReturnReq& req, UbseMemOperationResp
     UBSE_LOG_INFO << "Start to clos addr return, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", requestId=" << req.requestId << ", realRequestNodeId=" << realRequestNodeId;
     auto lock = LoggingLockGuard(GenerateExportObjKey(req.name, req.importNodeId));
-    ClosReturnContext ctx{};
-    auto admission = CheckClosReturnAdmissionWithAuth(
+    GlobalMasterReturnContext ctx{};
+    auto admission = GlobalMasterCheckReturnAdmissionWithAuth(
         req, ctx, resp, MemType::ADDR, MemOperationType::ADDR_RETURN, &UbseGlobalLedgerSummaryStore::GetAddrExportItem,
         &UbseGlobalLedgerSummaryStore::GetAddrImportItem,
-        [&](const UbseUdsInfo&, const ClosReturnContext& returnCtx) {
+        [&](const UbseUdsInfo&, const GlobalMasterReturnContext& returnCtx) {
             return CheckReturnNodeValid(returnCtx.importNodeId, returnCtx.exportNodeId, realRequestNodeId);
         },
         [&](const UbseUdsInfo&) {
@@ -999,9 +1005,9 @@ uint32_t UbseMemAddrReturnClos(const UbseMemReturnReq& req, UbseMemOperationResp
         return admission.result;
     }
     if (!ctx.hasImport) {
-        return ClosAddrReturnSingleExport(req, ctx, resp);
+        return GlobalMasterStartAddrReturnSingleExport(req, ctx, resp);
     }
-    return ClosAddrReturnWithImport(req, ctx, resp);
+    return GlobalMasterStartAddrReturnExistImport(req, ctx, resp);
 }
 } // namespace ubse::mem::controller
 

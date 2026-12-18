@@ -16,6 +16,9 @@
 #include "ubse_mem_advice.h"
 #include "ubse_mem_controller_api_common.h"
 
+// 运行层级：多层共用（LocalMaster / GlobalMaster）
+// 职责与流向：共用 CheckBorrowAdmission 校验借用准入；FD 和 NUMA 还共用 ScheduleBorrowImport 调度导入。
+
 namespace ubse::mem::controller {
 
 struct BorrowAdmission {

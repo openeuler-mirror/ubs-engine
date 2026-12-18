@@ -18,6 +18,9 @@
 
 #include "ubse_mmi_interface.h"
 
+// 运行层级：多拓扑共用（LocalMaster / GlobalMaster）
+// 职责与流向：共用 FillImportResponse 填充导入响应；仅 GlobalMaster 用 ClosMemIdsOf 汇总摘要中的 memId。
+
 namespace ubse::mem::controller {
 
 template <class Results>
@@ -32,7 +35,7 @@ std::vector<uint16_t> ClosMemIdsOf(const Results& results)
 }
 
 template <class ImportObj>
-bool FillClosImportResponse(adapter_plugins::mmi::UbseMemOperationResp& resp, const ImportObj& importObj)
+bool FillImportResponse(adapter_plugins::mmi::UbseMemOperationResp& resp, const ImportObj& importObj)
 {
     const auto& results = importObj.status.importResults;
     if (results.empty()) {

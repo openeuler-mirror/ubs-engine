@@ -23,10 +23,13 @@
 
 #define MODULE_LOG_NAME "ubse"
 
+// 运行层级：CascadeMaster（双层 CLOS），与 GlobalMaster 共用 IsValidClosCallbackState
+// 职责与流向：向全局主转发请求；收到 Agent 回告后更新本域账本，再向全局主转发。
+
 namespace ubse::mem::controller {
 
 template <class Req, class Ops>
-void ForwardClosRequest(const Req& req, UbseMemOperationResp& resp)
+void CascadeMasterSendReqToGlobalMaster(const Req& req, UbseMemOperationResp& resp)
 {
     resp.requestId = req.requestId;
     resp.name = req.name;
@@ -42,7 +45,7 @@ void ReportForwardFailure(const Obj& obj, uint32_t result, bool localObjectMissi
     using ObjTrait = traits::ObjTraits<Obj>;
     const bool returning = obj.status.expectState == ObjTrait::DESTROYED_STATE;
     UBSE_LOG_ERROR << "Failed to forward " << ObjTrait::OBJ_NAME << " callback, name=" << obj.req.name
-                                 << ", requestId=" << obj.req.requestId << ", result=" << result;
+                   << ", requestId=" << obj.req.requestId << ", result=" << result;
     const auto fault = ObjTrait::IS_IMPORT ?
                            (returning ? MemFault::RETURN_IMPORT_SEND_FAILED : MemFault::BORROW_IMPORT_SEND_FAILED) :
                            (returning ? MemFault::RETURN_EXPORT_SEND_FAILED : MemFault::BORROW_EXPORT_SEND_FAILED);
@@ -67,8 +70,8 @@ bool IsValidClosCallbackState(const Obj& obj)
     const bool validState = obj.status.state == Traits::SUCCESS_STATE || obj.status.state == Traits::DESTROYED_STATE;
     if (!validExpect || !validState) {
         UBSE_LOG_INFO << "Ignoring invalid " << Traits::OBJ_NAME << " callback, name=" << obj.req.name
-                                    << ", requestId=" << obj.req.requestId << ", state=" << obj.status.state
-                                    << ", expectState=" << obj.status.expectState;
+                      << ", requestId=" << obj.req.requestId << ", state=" << obj.status.state
+                      << ", expectState=" << obj.status.expectState;
         return false;
     }
     return true;
@@ -77,7 +80,7 @@ bool IsValidClosCallbackState(const Obj& obj)
 // 远端执行时按待处理状态落账，销毁成功可在删账后重试转发。
 // 级联主兼任执行节点时，共享账本可能已由执行侧更新或删账，此时直接转发匹配的回调。
 template <class Obj, auto ForwardToGlobal>
-uint32_t ForwardClosCallback(const Obj& obj)
+uint32_t CascadeMasterForwardCallback(const Obj& obj)
 {
     using Traits = traits::ObjTraits<Obj>;
     auto lock = LoggingLockGuard(GenerateExportObjKey(obj.req.name, obj.req.importNodeId));
@@ -101,10 +104,9 @@ uint32_t ForwardClosCallback(const Obj& obj)
             }
             return ret;
         }
-        UBSE_LOG_INFO << "Ignoring " << Traits::OBJ_NAME
-                                    << " callback: no local object, name=" << obj.req.name
-                                    << ", requestId=" << obj.req.requestId << ", state=" << obj.status.state
-                                    << ", expectState=" << obj.status.expectState;
+        UBSE_LOG_INFO << "Ignoring " << Traits::OBJ_NAME << " callback: no local object, name=" << obj.req.name
+                      << ", requestId=" << obj.req.requestId << ", state=" << obj.status.state
+                      << ", expectState=" << obj.status.expectState;
         return UBSE_OK;
     }
     if (isLocalExecNode && existing->req.requestId == obj.req.requestId &&
@@ -120,12 +122,10 @@ uint32_t ForwardClosCallback(const Obj& obj)
     if (existing->req.requestId != obj.req.requestId || existing->status.expectState != obj.status.expectState ||
         existing->status.state != pendingState) {
         UBSE_LOG_INFO << "Ignoring mismatched " << Traits::OBJ_NAME << " callback, name=" << obj.req.name
-                                    << ", stored requestId=" << existing->req.requestId
-                                    << ", stored state=" << existing->status.state
-                                    << ", stored expectState=" << existing->status.expectState
-                                    << ", incoming requestId=" << obj.req.requestId
-                                    << ", incoming state=" << obj.status.state
-                                    << ", incoming expectState=" << obj.status.expectState;
+                      << ", stored requestId=" << existing->req.requestId << ", stored state=" << existing->status.state
+                      << ", stored expectState=" << existing->status.expectState
+                      << ", incoming requestId=" << obj.req.requestId << ", incoming state=" << obj.status.state
+                      << ", incoming expectState=" << obj.status.expectState;
         return UBSE_OK;
     }
     // Restore the pending object on failure so a matching callback can be retried.

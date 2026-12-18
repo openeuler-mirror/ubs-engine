@@ -29,18 +29,21 @@
 
 #define MODULE_LOG_NAME "ubse"
 
+// 运行层级：LocalMaster（单层 CLOS / 电组网）
+// 职责与流向：向 Agent 下发导出，根据回告推进导入、完成借用或回滚。
+
 namespace ubse::mem::controller {
 
-enum class LocalReport
+enum class AgentReport
 {
     CREATED,
     DESTROYED
 };
 
-template <LocalReport Report, class Obj>
-bool AcceptLocalReport(Obj& obj)
+template <AgentReport Report, class Obj>
+bool LocalMasterAcceptAgentReport(Obj& obj)
 {
-    constexpr auto flag = Report == LocalReport::CREATED ? &Obj::isCreateReportReceived :
+    constexpr auto flag = Report == AgentReport::CREATED ? &Obj::isCreateReportReceived :
                                                            &Obj::isDestroyedReportReceived;
     using Traits = traits::ObjTraits<Obj>;
     if (!HasAgentAlreadyReported<Obj>(Traits::GetKey(obj), Traits::GetNodeId(obj), flag)) {
@@ -53,8 +56,8 @@ bool AcceptLocalReport(Obj& obj)
 // Called after the mode has obtained import connection information. FD and NUMA
 // use this order; mode-specific send failure and rollback stay with the caller.
 template <class ExportObj, class ImportObj, class UpdateExport, class UpdateImport>
-void AdvanceLocalImportAfterExport(ExportObj& exportObj, ImportObj& importObj, UpdateExport updateExport,
-                                   UpdateImport updateImport)
+void LocalMasterAdvanceImportAfterExport(ExportObj& exportObj, ImportObj& importObj, UpdateExport updateExport,
+                                         UpdateImport updateImport)
 {
     updateExport(exportObj, exportObj.status.state);
     importObj.status.expectState = adapter_plugins::mmi::UBSE_MEM_IMPORT_SUCCESS;
@@ -69,9 +72,9 @@ void AdvanceLocalImportAfterExport(ExportObj& exportObj, ImportObj& importObj, U
 // ledger entries and releases the scheduler allocation. The mode supplies its
 // send operation and response semantics.
 template <class ImportObj, class ExportObj, class SendExport, class OnSendFailure>
-uint32_t StartLocalBorrowExport(const ImportObj& importObj, ExportObj& exportObj, const std::string& exportNodeId,
-                                const std::string& exportKey, MemType type, size_t size, SendExport sendExport,
-                                OnSendFailure onSendFailure)
+uint32_t LocalMasterStartBorrowExport(const ImportObj& importObj, ExportObj& exportObj, const std::string& exportNodeId,
+                                      const std::string& exportKey, MemType type, size_t size, SendExport sendExport,
+                                      OnSendFailure onSendFailure)
 {
     const auto& req = importObj.req;
     auto& ledger = debt::UbseMemDebtLedger::GetInstance();
@@ -95,8 +98,9 @@ uint32_t StartLocalBorrowExport(const ImportObj& importObj, ExportObj& exportObj
 // caller owns the mode-specific response and failure advice.
 template <bool FillBeforeUpdate, class ImportObj, class FillResponse, class UpdateImport, class SendResponse,
           class OnFillFailure, class OnSendFailure>
-uint32_t CompleteLocalImportSuccess(ImportObj& importObj, FillResponse fillResponse, UpdateImport updateImport,
-                                    SendResponse sendResponse, OnFillFailure onFillFailure, OnSendFailure onSendFailure)
+uint32_t LocalMasterCompleteImportSuccess(ImportObj& importObj, FillResponse fillResponse, UpdateImport updateImport,
+                                          SendResponse sendResponse, OnFillFailure onFillFailure,
+                                          OnSendFailure onSendFailure)
 {
     if constexpr (FillBeforeUpdate) {
         if (!fillResponse()) {
@@ -119,7 +123,7 @@ uint32_t CompleteLocalImportSuccess(ImportObj& importObj, FillResponse fillRespo
 
 // Fault cleanup can remove the import placeholder before the local export reports back.
 template <class ExportObj>
-uint32_t RollbackOrphanLocalExport(ExportObj& exportObj, const std::string& exportNodeId)
+uint32_t LocalMasterRollbackOrphanExport(ExportObj& exportObj, const std::string& exportNodeId)
 {
     using Traits = traits::ObjTraits<ExportObj>;
     auto& exportMap = debt::UbseMemDebtLedger::GetInstance().GetDebtMap<ExportObj>();
@@ -127,7 +131,7 @@ uint32_t RollbackOrphanLocalExport(ExportObj& exportObj, const std::string& expo
     auto existingExport = exportMap.GetResource(exportNodeId, exportKey);
     if (exportNodeId.empty() || !existingExport) {
         UBSE_LOG_ERROR << "Failed to find local export after import removal, name=" << exportObj.req.name
-                                     << ", requestId=" << exportObj.req.requestId;
+                       << ", requestId=" << exportObj.req.requestId;
         return UBSE_ERROR;
     }
     if (exportObj.status.state != Traits::SUCCESS_STATE) {
@@ -150,21 +154,22 @@ uint32_t RollbackOrphanLocalExport(ExportObj& exportObj, const std::string& expo
         destroyObj.status.expectState = Traits::SUCCESS_STATE;
         exportMap.PutResource(exportNodeId, exportKey, destroyObj);
         UBSE_LOG_ERROR << "Failed to roll back orphan local export, name=" << exportObj.req.name
-                                     << ", exportNodeId=" << exportNodeId << ", " << ubse::log::FormatRetCode(ret);
+                       << ", exportNodeId=" << exportNodeId << ", " << ubse::log::FormatRetCode(ret);
         return UBSE_ERROR;
     }
     UBSE_LOG_WARN << "Import removed, rolling back orphan local export, name=" << exportObj.req.name
-                                << ", exportNodeId=" << exportNodeId << ", requestId=" << exportObj.req.requestId;
+                  << ", exportNodeId=" << exportNodeId << ", requestId=" << exportObj.req.requestId;
     return UBSE_OK;
 }
 
 // The caller decides when to notify the scheduler and how to respond after a
 // failed import. Only the export ledger transition and rollback send are shared.
 template <class ExportObj, class PrepareExport, class SendExport, class OnSendFailure, class OnStored = std::nullptr_t>
-std::optional<ExportObj> RollbackLocalExportAfterImportFailure(const std::string& exportNodeId,
-                                                               const std::string& exportKey,
-                                                               PrepareExport prepareExport, SendExport sendExport,
-                                                               OnSendFailure onSendFailure, OnStored onStored = nullptr)
+std::optional<ExportObj> LocalMasterRollbackExportAfterImportFailure(const std::string& exportNodeId,
+                                                                     const std::string& exportKey,
+                                                                     PrepareExport prepareExport, SendExport sendExport,
+                                                                     OnSendFailure onSendFailure,
+                                                                     OnStored onStored = nullptr)
 {
     auto& exportMap = debt::UbseMemDebtLedger::GetInstance().GetDebtMap<ExportObj>();
     auto existing = exportMap.GetResource(exportNodeId, exportKey);
@@ -188,9 +193,9 @@ std::optional<ExportObj> RollbackLocalExportAfterImportFailure(const std::string
 // Connection setup or forwarding failed after export completed. The response
 // and transport remain mode-specific, while the rollback order is shared.
 template <class ExportObj, class ImportObj, class UpdateExport, class EraseImport, class Respond, class SendExport>
-uint32_t RollbackLocalBorrowAfterExport(ExportObj& exportObj, ImportObj& importObj, const std::string& exportNodeId,
-                                        UpdateExport updateExport, EraseImport eraseImport, Respond respond,
-                                        SendExport sendExport)
+uint32_t LocalMasterRollbackBorrowAfterExport(ExportObj& exportObj, ImportObj& importObj,
+                                              const std::string& exportNodeId, UpdateExport updateExport,
+                                              EraseImport eraseImport, Respond respond, SendExport sendExport)
 {
     exportObj.status.expectState = adapter_plugins::mmi::UBSE_MEM_EXPORT_DESTROYED;
     updateExport(exportObj, adapter_plugins::mmi::UBSE_MEM_EXPORT_DESTROYING);
@@ -203,7 +208,7 @@ uint32_t RollbackLocalBorrowAfterExport(ExportObj& exportObj, ImportObj& importO
 
 // Shared defaults for FD/NUMA; each API supplies its state helpers, metadata
 // and connection setup. ADDR overrides the ordering and failure notification.
-struct LocalBorrowExportOps {
+struct LocalMasterBorrowOps {
     static constexpr bool STORE_EXPORT_BEFORE_PREPARE = false;
     static constexpr bool NOTIFY_AFTER_IMPORT_UPDATE = false;
     static constexpr bool NOTIFY_IMPORT_ON_EXPORT_FAILURE = false;
@@ -238,27 +243,26 @@ struct LocalBorrowExportOps {
 // FD/NUMA notify the scheduler before storing the running import. ADDR stores
 // the export before preparing the import, and notifies after storing the import.
 template <class Ops, class ExportObj, class ImportObj>
-uint32_t CompleteLocalBorrowExport(ExportObj& exportObj, ImportObj& importObj, UbseMemOperationResp& resp)
+uint32_t LocalMasterCompleteBorrowExport(ExportObj& exportObj, ImportObj& importObj, UbseMemOperationResp& resp)
 {
     const auto& name = exportObj.req.name;
     const auto& exportNodeId = traits::ObjTraits<ExportObj>::GetNodeId(exportObj);
     if (exportNodeId.empty()) {
         UBSE_LOG_ERROR << "Empty exportNodeId in CompleteLocalBorrowExport, name=" << name
-                                     << ", requestId=" << exportObj.req.requestId;
+                       << ", requestId=" << exportObj.req.requestId;
         return UBSE_ERROR_INVAL;
     }
     const auto& importNodeId = exportObj.req.importNodeId;
     const auto size = Ops::GetSize(exportObj, importObj);
-    if (!AcceptLocalReport<LocalReport::CREATED>(exportObj)) {
+    if (!LocalMasterAcceptAgentReport<AgentReport::CREATED>(exportObj)) {
         UBSE_LOG_INFO << "Ignore duplicate export created callback, name=" << name
-                                    << ", requestId=" << exportObj.req.requestId;
+                      << ", requestId=" << exportObj.req.requestId;
         return UBSE_OK;
     }
     if (exportObj.status.state != adapter_plugins::mmi::UBSE_MEM_EXPORT_SUCCESS) {
         UBSE_LOG_ERROR << "Failed to export, start to rollback. name=" << name
-                                     << ", requestId=" << exportObj.req.requestId
-                                     << ", state=" << exportObj.status.state << ", "
-                                     << ubse::log::FormatRetCode(exportObj.errorCode);
+                       << ", requestId=" << exportObj.req.requestId << ", state=" << exportObj.status.state << ", "
+                       << ubse::log::FormatRetCode(exportObj.errorCode);
         Ops::EraseExport(exportObj);
         Ops::EraseImport(importObj);
         if constexpr (Ops::NOTIFY_IMPORT_ON_EXPORT_FAILURE) {
@@ -283,7 +287,7 @@ uint32_t CompleteLocalBorrowExport(ExportObj& exportObj, ImportObj& importObj, U
             Ops::UpdateImport(importObj, adapter_plugins::mmi::UBSE_MEM_IMPORT_RUNNING);
             scheduler::SchedulerImpl::GetInstance().MemoryObjChangeHandler(exportObj);
         } else {
-            AdvanceLocalImportAfterExport(exportObj, importObj, Ops::UpdateExport, Ops::UpdateImport);
+            LocalMasterAdvanceImportAfterExport(exportObj, importObj, Ops::UpdateExport, Ops::UpdateImport);
         }
         ret = Ops::SendImport(importObj, true, importNodeId);
         if (ret == UBSE_OK) {
@@ -291,11 +295,11 @@ uint32_t CompleteLocalBorrowExport(ExportObj& exportObj, ImportObj& importObj, U
         }
     }
     UBSE_LOG_ERROR << "Failed to " << (prepared ? "send" : "prepare") << " import, name=" << name
-                                 << ", requestId=" << exportObj.req.requestId << ", " << ubse::log::FormatRetCode(ret);
+                   << ", requestId=" << exportObj.req.requestId << ", " << ubse::log::FormatRetCode(ret);
     const auto fault = prepared ? MemFault::BORROW_MASTER_TO_IM_SEND_FAILED : Ops::PREPARE_FAULT;
     BorrowFailedAdvice({fault, name, Ops::MEM_TYPE, size, exportNodeId, importNodeId,
                         Ops::GetAdviceRequestNodeId(exportObj, importObj)});
-    return RollbackLocalBorrowAfterExport(
+    return LocalMasterRollbackBorrowAfterExport(
         exportObj, importObj, exportNodeId, Ops::UpdateExport, Ops::EraseImport,
         [&] {
             BuildOperationRespWhenFail(resp, name, exportObj.req.requestNodeId, "Failed to import", UBSE_ERR_INTERNAL,
@@ -307,10 +311,10 @@ uint32_t CompleteLocalBorrowExport(ExportObj& exportObj, ImportObj& importObj, U
 // Called after the import ledger entry has been removed and the export node
 // has passed its maintenance check. An empty result means a single import.
 template <class ExportObj, class ReturnReq, class PrepareExport, class SendExport, class OnSendFailure>
-std::optional<uint32_t> ForwardLocalExportDestroyAfterImport(const std::string& exportNodeId,
-                                                             const std::string& exportKey, const ReturnReq& req,
-                                                             PrepareExport prepareExport, SendExport sendExport,
-                                                             OnSendFailure onSendFailure)
+std::optional<uint32_t> LocalMasterSendExportDestroyAfterImport(const std::string& exportNodeId,
+                                                                const std::string& exportKey, const ReturnReq& req,
+                                                                PrepareExport prepareExport, SendExport sendExport,
+                                                                OnSendFailure onSendFailure)
 {
     auto& exportMap = debt::UbseMemDebtLedger::GetInstance().GetDebtMap<ExportObj>();
     auto existing = exportMap.GetResource(exportNodeId, exportKey);
@@ -334,8 +338,8 @@ std::optional<uint32_t> ForwardLocalExportDestroyAfterImport(const std::string& 
 // for that mode.
 template <bool SetRequestId = true, class ImportObj, class ReturnReq, class UpdateImport, class SendImport,
           class OnSendFailure>
-uint32_t SendLocalUnimport(ImportObj& importObj, const ReturnReq& req, UpdateImport updateImport, SendImport sendImport,
-                           OnSendFailure onSendFailure)
+uint32_t LocalMasterSendUnimport(ImportObj& importObj, const ReturnReq& req, UpdateImport updateImport,
+                                 SendImport sendImport, OnSendFailure onSendFailure)
 {
     importObj.status.expectState = adapter_plugins::mmi::UBSE_MEM_IMPORT_DESTROYED;
     importObj.status.state = adapter_plugins::mmi::UBSE_MEM_IMPORT_DESTROYING;

@@ -110,10 +110,10 @@ UbseResult ForwardAddrReturnReqToGlobal(const UbseMemReturnReq& req)
 
 namespace {
 template <class Req>
-struct AddrCascadeForwardTraits;
+struct CascadeMasterAddrForwardTraits;
 
 template <>
-struct AddrCascadeForwardTraits<UbseMemAddrBorrowReq> {
+struct CascadeMasterAddrForwardTraits<UbseMemAddrBorrowReq> {
     static constexpr MemOperationType OPERATION_TYPE = MemOperationType::ADDR_BORROW;
     static constexpr const char* FAIL_MSG = "Failed to send addr borrow req to Global Master";
     static UbseResult Forward(const UbseMemAddrBorrowReq& req)
@@ -123,7 +123,7 @@ struct AddrCascadeForwardTraits<UbseMemAddrBorrowReq> {
 };
 
 template <>
-struct AddrCascadeForwardTraits<UbseMemReturnReq> {
+struct CascadeMasterAddrForwardTraits<UbseMemReturnReq> {
     static constexpr MemOperationType OPERATION_TYPE = MemOperationType::ADDR_RETURN;
     static constexpr const char* FAIL_MSG = "Failed to send addr return req to Global Master";
     static UbseResult Forward(const UbseMemReturnReq& req)
@@ -161,12 +161,13 @@ void CascadeMasterSendAddrBorrowReqToGlobalMaster(const UbseMemAddrBorrowReq& re
     auto copyReq = req;
     copyReq.dstNuma = dstNuma;
     copyReq.dstSocket = dstSocket;
-    ForwardClosRequest<UbseMemAddrBorrowReq, AddrCascadeForwardTraits<UbseMemAddrBorrowReq>>(copyReq, resp);
+    CascadeMasterSendReqToGlobalMaster<UbseMemAddrBorrowReq, CascadeMasterAddrForwardTraits<UbseMemAddrBorrowReq>>(
+        copyReq, resp);
 }
 
 void CascadeMasterSendAddrReturnReqToGlobalMaster(const UbseMemReturnReq& req, UbseMemOperationResp& resp)
 {
-    ForwardClosRequest<UbseMemReturnReq, AddrCascadeForwardTraits<UbseMemReturnReq>>(req, resp);
+    CascadeMasterSendReqToGlobalMaster<UbseMemReturnReq, CascadeMasterAddrForwardTraits<UbseMemReturnReq>>(req, resp);
 }
 
 // ==================== 全局主下发对象到级联主 ====================

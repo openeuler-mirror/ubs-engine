@@ -640,7 +640,7 @@ UbseResult UbseMemBorrowResultNotifyForwardMessageHandler::Handle(const UbseBase
     std::string traceId = TraceContext::GetTraceId();
     const bool submitted = resourceExecutor->Execute([request, traceId = std::move(traceId), forwardOpCode]() {
         TraceContext::SetTraceId(traceId);
-        ForwardBorrowResultNotifyToAgent(forwardOpCode, request->GetUbseMemOperationResp());
+        CascadeMasterForwardBorrowResultNotifyToAgent(forwardOpCode, request->GetUbseMemOperationResp());
         TraceContext::Clear();
     });
     if (!submitted) {

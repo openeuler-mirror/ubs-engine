@@ -24,6 +24,9 @@
 #include "ubse_smbios.h"
 #include "traits/ubse_obj_traits.hpp"
 
+// 运行层级：多层共用（LocalMaster / CascadeMaster 与 Agent）
+// 职责与流向：SendObj 按 isMaster 分流：MasterSendObj 向 Agent 下发对象，AgentSendObj 向主节点回告。
+
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::utils;

@@ -26,10 +26,13 @@
 
 #define MODULE_LOG_NAME "ubse"
 
+// 运行层级：GlobalMaster（双层 CLOS）
+// 职责与流向：向级联主下发导出，导出成功后推进导入，处理借用成功与失败回滚。
+
 namespace ubse::mem::controller {
 
 template <class ExportObj>
-struct ClosBorrowMode {
+struct GlobalMasterBorrowOps {
     using Store = UbseGlobalLedgerSummaryStore;
     using Item = UbseGlobalLedgerSummaryItem;
     void (Store::*putExport)(const std::string&, const Item&);
@@ -42,7 +45,8 @@ struct ClosBorrowMode {
 };
 
 template <class Req>
-UbseGlobalLedgerSummaryItem BuildClosBorrowSummary(const Req& req, const UbseMemAlgoResult& algo, UbseMemState state)
+UbseGlobalLedgerSummaryItem GlobalMasterBuildBorrowSummary(const Req& req, const UbseMemAlgoResult& algo,
+                                                           UbseMemState state)
 {
     UbseGlobalLedgerSummaryItem item{};
     item.name = req.name;
@@ -63,8 +67,8 @@ UbseGlobalLedgerSummaryItem BuildClosBorrowSummary(const Req& req, const UbseMem
 
 template <class ExportObj, auto RemoveImport, class ImportObj, class UpdateExport, class ForwardExport,
           class NotifyFailed>
-uint32_t RollbackClosBorrowExport(const ImportObj& importObj, const std::string& exportNodeId,
-                                  UpdateExport updateExport, ForwardExport forwardExport, NotifyFailed notifyFailed)
+uint32_t GlobalMasterRollbackExport(const ImportObj& importObj, const std::string& exportNodeId,
+                                    UpdateExport updateExport, ForwardExport forwardExport, NotifyFailed notifyFailed)
 {
     auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
     const auto& importNodeId = importObj.req.importNodeId;
@@ -85,8 +89,8 @@ uint32_t RollbackClosBorrowExport(const ImportObj& importObj, const std::string&
 }
 
 template <class ImportObj, class Rollback>
-uint32_t RespondAndRollbackClosBorrow(const ImportObj& importObj, const std::string& exportNodeId,
-                                      MemOperationType operation, Rollback rollback)
+uint32_t GlobalMasterRespondAndRollbackBorrow(const ImportObj& importObj, const std::string& exportNodeId,
+                                              MemOperationType operation, Rollback rollback)
 {
     UbseMemOperationResp resp{};
     resp.name = importObj.req.name;
@@ -102,10 +106,11 @@ uint32_t RespondAndRollbackClosBorrow(const ImportObj& importObj, const std::str
 // PrepareImport 和 UpdateExport 由各类型提供，保留端口选择、结果字段等差异。
 template <class ImportObj, class ExportObj, class UpdateExport, class PrepareImport, class UpdateImport,
           class ForwardImport, class Rollback, class GetImport, class RollbackExportOnly>
-uint32_t StartClosImportAfterExport(const ExportObj& exportObj, const std::string& exportNodeId, MemType type,
-                                    size_t size, MemFault prepareFault, UpdateExport updateExport,
-                                    PrepareImport prepareImport, UpdateImport updateImport, ForwardImport forwardImport,
-                                    Rollback rollback, GetImport getImport, RollbackExportOnly rollbackExportOnly)
+uint32_t GlobalMasterStartImportAfterExport(const ExportObj& exportObj, const std::string& exportNodeId, MemType type,
+                                            size_t size, MemFault prepareFault, UpdateExport updateExport,
+                                            PrepareImport prepareImport, UpdateImport updateImport,
+                                            ForwardImport forwardImport, Rollback rollback, GetImport getImport,
+                                            RollbackExportOnly rollbackExportOnly)
 {
     const auto& name = exportObj.req.name;
     const auto& importNodeId = exportObj.req.importNodeId;
@@ -117,8 +122,8 @@ uint32_t StartClosImportAfterExport(const ExportObj& exportObj, const std::strin
     // Fault cleanup already answered the requester if the import placeholder disappeared.
     UbseGlobalLedgerSummaryItem importSummary{};
     if ((store.*getImport)(name, importNodeId, importSummary) != UBSE_OK) {
-        UBSE_LOG_WARN << "Import removed, rolling back export only, name=" << name
-                                    << ", importNodeId=" << importNodeId << ", requestId=" << exportObj.req.requestId;
+        UBSE_LOG_WARN << "Import removed, rolling back export only, name=" << name << ", importNodeId=" << importNodeId
+                      << ", requestId=" << exportObj.req.requestId;
         return rollbackExportOnly(importObj, exportNodeId);
     }
     if (type == MemType::ADDR && exportObj.status.exportObmmInfo.empty()) {
@@ -152,10 +157,10 @@ struct ClosImportSuccessPreparation {
 
 // Preserve each mode's result validation and response fields before changing the summary to success.
 template <class ImportObj, class PrepareResponse, class UpdateSummary, class SendResponse>
-uint32_t CompleteClosImportSuccess(const ImportObj& importObj, const std::string& importNodeId,
-                                   const std::string& exportNodeId, MemType type, size_t size,
-                                   PrepareResponse prepareResponse, UpdateSummary updateSummary,
-                                   SendResponse sendResponse)
+uint32_t GlobalMasterCompleteImportSuccess(const ImportObj& importObj, const std::string& importNodeId,
+                                           const std::string& exportNodeId, MemType type, size_t size,
+                                           PrepareResponse prepareResponse, UpdateSummary updateSummary,
+                                           SendResponse sendResponse)
 {
     const auto& name = importObj.req.name;
     UbseMemOperationResp resp{
@@ -179,16 +184,16 @@ uint32_t CompleteClosImportSuccess(const ImportObj& importObj, const std::string
 // All three modes persist both summaries before forwarding the export. A send failure
 // must remove both entries and release the scheduler's allocation.
 template <class Req, class ExportObj, class ImportObj>
-uint32_t StartClosBorrowExport(const ClosBorrowMode<ExportObj>& mode, const Req& req, const std::string& exportNodeId,
-                               size_t size, ExportObj& exportObj, const ImportObj& importObj,
-                               UbseMemOperationResp& resp)
+uint32_t GlobalMasterStartBorrowExport(const GlobalMasterBorrowOps<ExportObj>& mode, const Req& req,
+                                       const std::string& exportNodeId, size_t size, ExportObj& exportObj,
+                                       const ImportObj& importObj, UbseMemOperationResp& resp)
 {
     auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
     // ConstructBorrowObjs gives both objects the same algoResult and initial state.
-    auto summary = BuildClosBorrowSummary(req, exportObj.algoResult, exportObj.status.state);
+    auto summary = GlobalMasterBuildBorrowSummary(req, exportObj.algoResult, exportObj.status.state);
     (store.*mode.putExport)(exportNodeId, summary);
     if (importObj.status.state != exportObj.status.state) {
-        summary = BuildClosBorrowSummary(req, importObj.algoResult, importObj.status.state);
+        summary = GlobalMasterBuildBorrowSummary(req, importObj.algoResult, importObj.status.state);
     }
     (store.*mode.putImport)(req.importNodeId, summary);
     auto ret = mode.forwardExport(exportObj);

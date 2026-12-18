@@ -904,9 +904,9 @@ TEST_F(TestUbseMemControllerCommonHelper, LoadClosReturnContextSingleSidedTest)
         exportItem.state = UBSE_MEM_EXPORT_SUCCESS;
         exportItem.exportNumaInfos.emplace_back().nodeId = "export-node";
         (store.*ops.putExport)("export-node", exportItem);
-        ClosReturnContext ctx{};
+        GlobalMasterReturnContext ctx{};
         ASSERT_EQ(UBSE_OK,
-                  LoadClosReturnContext(req, ctx, resp, ops.getExport, ops.getImport, ops.type, ops.operation));
+                  GlobalMasterLoadReturnContext(req, ctx, resp, ops.getExport, ops.getImport, ops.type, ops.operation));
         EXPECT_TRUE(ctx.hasExport);
         EXPECT_FALSE(ctx.hasImport);
         EXPECT_EQ("export-node", ctx.exportNodeId);
@@ -919,7 +919,7 @@ TEST_F(TestUbseMemControllerCommonHelper, LoadClosReturnContextSingleSidedTest)
         (store.*ops.putImport)(req.importNodeId, importItem);
         ctx = {};
         ASSERT_EQ(UBSE_OK,
-                  LoadClosReturnContext(req, ctx, resp, ops.getExport, ops.getImport, ops.type, ops.operation));
+                  GlobalMasterLoadReturnContext(req, ctx, resp, ops.getExport, ops.getImport, ops.type, ops.operation));
         EXPECT_FALSE(ctx.hasExport);
         EXPECT_TRUE(ctx.hasImport);
         EXPECT_TRUE(ctx.exportNodeId.empty());
@@ -929,7 +929,7 @@ TEST_F(TestUbseMemControllerCommonHelper, LoadClosReturnContextSingleSidedTest)
         (store.*ops.putImport)(req.importNodeId, importItem);
         ctx = {};
         ASSERT_EQ(UBSE_OK,
-                  LoadClosReturnContext(req, ctx, resp, ops.getExport, ops.getImport, ops.type, ops.operation));
+                  GlobalMasterLoadReturnContext(req, ctx, resp, ops.getExport, ops.getImport, ops.type, ops.operation));
         EXPECT_FALSE(ctx.hasExport);
         EXPECT_TRUE(ctx.hasImport);
         EXPECT_EQ("export-from-import-item", ctx.exportNodeId);
@@ -941,7 +941,7 @@ TEST_F(TestUbseMemControllerCommonHelper, LoadClosReturnContextSingleSidedTest)
         (store.*ops.putImport)(req.importNodeId, importItem);
         ctx = {};
         ASSERT_EQ(UBSE_OK,
-                  LoadClosReturnContext(req, ctx, resp, ops.getExport, ops.getImport, ops.type, ops.operation));
+                  GlobalMasterLoadReturnContext(req, ctx, resp, ops.getExport, ops.getImport, ops.type, ops.operation));
         EXPECT_TRUE(ctx.hasExport);
         EXPECT_FALSE(ctx.hasImport);
         EXPECT_EQ("export-node", ctx.exportNodeId);
@@ -985,16 +985,16 @@ TEST_F(TestUbseMemControllerCommonHelper, LoadClosReturnContext_TransientStatesR
         item.state = row.exportState;
         (store.*ops.putExport)("export-node", item);
 
-        ClosReturnContext ctx{};
+        GlobalMasterReturnContext ctx{};
         UbseMemOperationResp resp{};
         EXPECT_EQ(row.error,
-                  LoadClosReturnContext(req, ctx, resp, ops.getExport, ops.getImport, ops.type, ops.operation));
+                  GlobalMasterLoadReturnContext(req, ctx, resp, ops.getExport, ops.getImport, ops.type, ops.operation));
         EXPECT_EQ(row.error, g_hop1.fail.errorCode);
 
         g_hop1.fail = {};
-        auto admission = CheckClosReturnAdmissionWithAuth(
+        auto admission = GlobalMasterCheckReturnAdmissionWithAuth(
             req, ctx, resp, ops.type, ops.operation, ops.getExport, ops.getImport,
-            [](const UbseUdsInfo&, const ClosReturnContext&) { return true; }, [](const UbseUdsInfo&) {});
+            [](const UbseUdsInfo&, const GlobalMasterReturnContext&) { return true; }, [](const UbseUdsInfo&) {});
         EXPECT_FALSE(admission.ready);
         EXPECT_EQ(row.error, admission.result);
         EXPECT_EQ(row.error, g_hop1.fail.errorCode);
@@ -1005,7 +1005,7 @@ TEST_F(TestUbseMemControllerCommonHelper, LoadClosReturnContext_TransientStatesR
         g_hop1.fail = {};
         ctx = {};
         EXPECT_EQ(row.error,
-                  LoadClosReturnContext(req, ctx, resp, ops.getExport, ops.getImport, ops.type, ops.operation));
+                  GlobalMasterLoadReturnContext(req, ctx, resp, ops.getExport, ops.getImport, ops.type, ops.operation));
         EXPECT_EQ(row.error, g_hop1.fail.errorCode);
     }
 }
@@ -1051,7 +1051,7 @@ TEST_F(TestUbseMemControllerCommonHelper, StartClosBorrowExportSendFailureClears
     MOCKER_CPP(&mem::scheduler::SchedulerImpl::MemoryObjChangeHandler<UbseMemFdBorrowExportObj>)
         .stubs()
         .will(returnValue(UBSE_OK));
-    ClosBorrowMode<UbseMemFdBorrowExportObj> mode{};
+    GlobalMasterBorrowOps<UbseMemFdBorrowExportObj> mode{};
     mode.putExport = &Store::PutNodeFdExportItem;
     mode.putImport = &Store::PutNodeFdImportItem;
     mode.removeExport = &Store::RemoveNodeFdExportItem;
@@ -1059,7 +1059,8 @@ TEST_F(TestUbseMemControllerCommonHelper, StartClosBorrowExportSendFailureClears
     mode.forwardExport = FailClosExport;
     mode.type = MemType::FD;
     mode.operation = MemOperationType::FD_BORROW;
-    EXPECT_EQ(UBSE_ERROR, StartClosBorrowExport(mode, req, "export-node", req.size, exportObj, importObj, resp));
+    EXPECT_EQ(UBSE_ERROR,
+              GlobalMasterStartBorrowExport(mode, req, "export-node", req.size, exportObj, importObj, resp));
     UbseGlobalLedgerSummaryItem item{};
     EXPECT_NE(UBSE_OK, store.GetFdExportItem(req.name, req.importNodeId, item));
     EXPECT_NE(UBSE_OK, store.GetFdImportItem(req.name, req.importNodeId, item));
@@ -1092,7 +1093,7 @@ TEST_F(TestUbseMemControllerCommonHelper, DispatchClosReturnSendFailureRestoresS
     item.state = UBSE_MEM_EXPORT_SUCCESS;
     store.PutNodeFdExportItem("export-node", item);
 
-    ClosReturnContext ctx{};
+    GlobalMasterReturnContext ctx{};
     ctx.importNodeId = req.importNodeId;
     ctx.exportNodeId = "export-node";
     UbseMemFdBorrowImportObj importObj{};
@@ -1115,8 +1116,8 @@ TEST_F(TestUbseMemControllerCommonHelper, DispatchClosReturnSendFailureRestoresS
         EXPECT_EQ(3, item.importNumaId);
         return UBSE_ERROR;
     };
-    EXPECT_EQ(UBSE_OK,
-              DispatchClosUnimport(req, ctx, importObj, resp, MemType::FD, MemOperationType::FD_RETURN, failUnimport));
+    EXPECT_EQ(UBSE_OK, GlobalMasterDispatchUnimport(req, ctx, importObj, resp, MemType::FD, MemOperationType::FD_RETURN,
+                                                    failUnimport));
     EXPECT_EQ(UBSE_MEMCONTROLLER_ERROR_UNIMPORT_FAILED, resp.errorCode);
     EXPECT_EQ(UBSE_MEM_IMPORT_DESTROYING, importObj.status.state);
     EXPECT_EQ(UBSE_OK, store.GetFdImportItem(req.name, req.importNodeId, item));
@@ -1136,8 +1137,8 @@ TEST_F(TestUbseMemControllerCommonHelper, DispatchClosReturnSendFailureRestoresS
         EXPECT_EQ("return-request-node", item.requestNodeId);
         return UBSE_ERROR;
     };
-    EXPECT_EQ(UBSE_OK, DispatchClosUnexport(req, ctx, exportObj, resp, MemType::FD, MemOperationType::FD_RETURN,
-                                            req.requestNodeId, failUnexport));
+    EXPECT_EQ(UBSE_OK, GlobalMasterDispatchUnexport(req, ctx, exportObj, resp, MemType::FD, MemOperationType::FD_RETURN,
+                                                    req.requestNodeId, failUnexport));
     EXPECT_EQ(UBSE_ERR_UNIMPORT_SUCCESS, resp.errorCode);
     EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, exportObj.status.state);
     EXPECT_EQ(UBSE_OK, store.GetFdExportItem(req.name, req.importNodeId, item));
@@ -1839,7 +1840,7 @@ TEST_F(TestUbseMemControllerCommonHelper, DispatchGlobalClosCallback_IgnoresInte
     auto importObj =
         MakeDestroyedImportObj(SeedFdImportDestroying("clos-destroying-import", 701), UBSE_MEM_IMPORT_DESTROYING);
     check("import", [&](CallFlags& f) {
-        return DispatchGlobalClosCallback<UbseMemFdBorrowImportObj, &Store::GetFdImportItem>(
+        return GlobalMasterDispatchCallback<UbseMemFdBorrowImportObj, &Store::GetFdImportItem>(
             importObj, Flag(f.destroy), Flag(f.success), Flag(f.failure));
     });
     UbseGlobalLedgerSummaryItem exportItem{};
@@ -1855,7 +1856,7 @@ TEST_F(TestUbseMemControllerCommonHelper, DispatchGlobalClosCallback_IgnoresInte
     exportObj.status.state = UBSE_MEM_EXPORT_DESTROYING;
     exportObj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
     check("export", [&](CallFlags& f) {
-        return DispatchGlobalClosCallback<UbseMemFdBorrowExportObj, &Store::GetFdExportItem>(
+        return GlobalMasterDispatchCallback<UbseMemFdBorrowExportObj, &Store::GetFdExportItem>(
             exportObj, Flag(f.destroy), Flag(f.success), Flag(f.failure));
     });
 }
@@ -1883,9 +1884,9 @@ TEST_F(TestUbseMemControllerCommonHelper, HandleClosImportDestroyed_SingleImport
         forwardCalled = true;
         return UBSE_OK;
     };
-    EXPECT_EQ(UBSE_ERROR, (HandleClosImportDestroyed<&Store::GetFdExportItem, &Store::RemoveNodeFdImportItem>(
+    EXPECT_EQ(UBSE_ERROR, (GlobalMasterHandleImportDestroyed<&Store::GetFdExportItem, &Store::RemoveNodeFdImportItem>(
                               importObj, "import-node", "export-node", MemType::FD, MemOperationType::FD_RETURN, "fd",
-                              UpdateClosSummary<&Store::UpdateNodeFdImportItem>, forwardExport)));
+                              GlobalMasterUpdateSummary<&Store::UpdateNodeFdImportItem>, forwardExport)));
     EXPECT_FALSE(forwardCalled);
     EXPECT_EQ(1U, gClosReturnAdviceCalls);
     EXPECT_EQ(MemFault::RETURN_MASTER_TO_REQ_SEND_FAILED, gCapturedClosReturnAdvice.faultCode);
@@ -1920,9 +1921,9 @@ TEST_F(TestUbseMemControllerCommonHelper, HandleClosImportDestroyed_EmptyRequest
         MOCKER(&BuildOperationRespWhenFail).expects(never());
         MOCKER(&BuildOperationRespWhenSuccess).expects(never());
 
-        EXPECT_EQ(UBSE_OK, (HandleClosImportDestroyed<&Store::GetFdExportItem, &Store::RemoveNodeFdImportItem>(
+        EXPECT_EQ(UBSE_OK, (GlobalMasterHandleImportDestroyed<&Store::GetFdExportItem, &Store::RemoveNodeFdImportItem>(
                                importObj, "import-node", "export-node", MemType::FD, MemOperationType::FD_RETURN, "fd",
-                               UpdateClosSummary<&Store::UpdateNodeFdImportItem>, forwardExport)));
+                               GlobalMasterUpdateSummary<&Store::UpdateNodeFdImportItem>, forwardExport)));
         UbseGlobalLedgerSummaryItem out{};
         ASSERT_EQ(UBSE_OK, store.GetFdImportItem(importObj.req.name, "import-node", out));
         EXPECT_EQ(UBSE_MEM_IMPORT_SUCCESS, out.state);
@@ -1942,9 +1943,9 @@ TEST_F(TestUbseMemControllerCommonHelper, HandleClosImportDestroyed_EmptyRequest
         MOCKER(&BuildOperationRespWhenFail).expects(never());
         MOCKER(&BuildOperationRespWhenSuccess).expects(never());
 
-        EXPECT_EQ(UBSE_OK, (HandleClosImportDestroyed<&Store::GetFdExportItem, &Store::RemoveNodeFdImportItem>(
+        EXPECT_EQ(UBSE_OK, (GlobalMasterHandleImportDestroyed<&Store::GetFdExportItem, &Store::RemoveNodeFdImportItem>(
                                importObj, "import-node", "export-node", MemType::FD, MemOperationType::FD_RETURN, "fd",
-                               UpdateClosSummary<&Store::UpdateNodeFdImportItem>, forwardExport)));
+                               GlobalMasterUpdateSummary<&Store::UpdateNodeFdImportItem>, forwardExport)));
         UbseGlobalLedgerSummaryItem out{};
         EXPECT_EQ(UBSE_ERR_NOT_EXIST, store.GetFdImportItem(importObj.req.name, "import-node", out));
     }
@@ -1953,7 +1954,7 @@ TEST_F(TestUbseMemControllerCommonHelper, HandleClosImportDestroyed_EmptyRequest
 
 namespace {
 using Trace = std::vector<std::string>;
-using DestroyEvents = std::vector<LocalExportDestroyEvent>;
+using DestroyEvents = std::vector<LocalMasterExportDestroyEvent>;
 
 struct LocalReturnRecorder {
     Trace calls;
@@ -1988,7 +1989,7 @@ struct LocalReturnRecorder {
     uint32_t Load(const UbseMemReturnReq& req, UbseMemBorrowStatus& status, UbseMemFdBorrowImportObj& importObj,
                   UbseMemFdBorrowExportObj& exportObj, uint32_t waitRet = UBSE_OK)
     {
-        return LoadLocalReturnObjects<WaitForLedger>(
+        return LocalMasterLoadReturnObjects<WaitForLedger>(
             req, status, importObj, exportObj,
             [this, waitRet](uint32_t e) {
                 calls.emplace_back("wait");
@@ -2006,7 +2007,7 @@ struct LocalReturnRecorder {
     uint32_t Start(const UbseMemReturnReq& req, ExportObj& exportObj, uint32_t sendRet = UBSE_OK,
                    uint32_t destroyedRet = UBSE_OK, uint32_t failRet = UBSE_ERROR)
     {
-        return StartLocalSingleExportReturn<Check, PersistDestroying>(
+        return LocalMasterStartSingleExportReturn<Check, PersistDestroying>(
             req, exportObj, Update(),
             [this, sendRet](const std::string& n, const auto&) {
                 calls.emplace_back("send");
@@ -2018,9 +2019,9 @@ struct LocalReturnRecorder {
     uint32_t Complete(UbseMemFdBorrowExportObj& obj, const std::string& exportNodeId, UbseMemOperationResp& resp,
                       uint32_t failure = UBSE_ERROR, uint32_t success = UBSE_OK)
     {
-        return CompleteLocalExportDestroy(
+        return LocalMasterCompleteExportDestroy(
             obj, exportNodeId, resp, Update(), [this](const auto&) { calls.emplace_back("erase"); },
-            [this](LocalExportDestroyEvent e) { events.push_back(e); }, OnNode("failure", failure),
+            [this](LocalMasterExportDestroyEvent e) { events.push_back(e); }, OnNode("failure", failure),
             OnNode("success", success));
     }
 };
@@ -2210,7 +2211,7 @@ TEST_F(TestUbseMemControllerCommonHelper, CompleteLocalExportDestroy_DuplicateFa
     seed(dupObj);
     MOCKER_CPP(&mem::scheduler::SchedulerImpl::MemoryObjChangeHandler<ExportObj>).expects(never());
     EXPECT_EQ(UBSE_OK, rec.Complete(dupObj, exportNodeId, resp));
-    EXPECT_EQ((DestroyEvents{LocalExportDestroyEvent::DUPLICATE}), rec.events);
+    EXPECT_EQ((DestroyEvents{LocalMasterExportDestroyEvent::DUPLICATE}), rec.events);
     EXPECT_EQ((Trace{}), rec.calls);
     GlobalMockObject::verify();
 
@@ -2224,13 +2225,13 @@ TEST_F(TestUbseMemControllerCommonHelper, CompleteLocalExportDestroy_DuplicateFa
     EXPECT_TRUE(failObj.isDestroyedReportReceived);
     EXPECT_EQ("req-node", resp.requestNodeId);
     EXPECT_EQ(502U, resp.requestId);
-    EXPECT_EQ((DestroyEvents{LocalExportDestroyEvent::FAILED}), rec.events);
+    EXPECT_EQ((DestroyEvents{LocalMasterExportDestroyEvent::FAILED}), rec.events);
     EXPECT_EQ(UBSE_MEM_EXPORT_SUCCESS, rec.state);
     EXPECT_EQ((Trace{"update", "failure"}), rec.calls);
     EXPECT_EQ("req-node", rec.node);
     rec = {};
     EXPECT_EQ(UBSE_OK, rec.Complete(failObj, exportNodeId, resp));
-    EXPECT_EQ((DestroyEvents{LocalExportDestroyEvent::DUPLICATE}), rec.events);
+    EXPECT_EQ((DestroyEvents{LocalMasterExportDestroyEvent::DUPLICATE}), rec.events);
     EXPECT_EQ((Trace{}), rec.calls);
     GlobalMockObject::verify();
 
@@ -2250,7 +2251,7 @@ TEST_F(TestUbseMemControllerCommonHelper, CompleteLocalExportDestroy_DuplicateFa
     rec = {};
     resp = {};
     EXPECT_EQ(UBSE_OK, rec.Complete(okObj, exportNodeId, resp));
-    EXPECT_EQ((DestroyEvents{LocalExportDestroyEvent::SUCCEEDED}), rec.events);
+    EXPECT_EQ((DestroyEvents{LocalMasterExportDestroyEvent::SUCCEEDED}), rec.events);
     EXPECT_EQ((Trace{"erase", "success"}), rec.calls);
     EXPECT_EQ("req-node-ok", resp.requestNodeId);
     EXPECT_EQ(504U, resp.requestId);

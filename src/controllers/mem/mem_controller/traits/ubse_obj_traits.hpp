@@ -22,6 +22,9 @@
 #include "message/ubse_mem_share_borrow_importobj_simpo.h"
 #include "message/ubse_mem_simpo_types.h"
 
+// 运行层级：多层共用（Agent / LocalMaster / CascadeMaster）
+// 职责与流向：三者共用 ObjTraits；CallbackPolicy 提供 Agent 侧钩子和 LocalMaster 侧的 MasterCallback。
+
 // 借用对象类型清单：新增可模板化类型时在此追加一行；
 // 回调 handler 的 extern template/显式实例化/注册与 SendObj 实例化均由此清单展开。
 #define UBSE_MEM_OBJ_TYPES(X)                                   \
@@ -84,7 +87,7 @@ struct ObjTraits<UbseMemFdBorrowImportObj> {
         UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_IMPORT_OBJ_CALLBACK;
     using SimpoType = UbseMemFdBorrowImportobjSimpo;
     using RefSimpoType = UbseMemFdBorrowImportobjSimpoPtr;
-    using ExecutorType = obj::executor::FdImportExecutor;
+    using ExecutorType = obj::executor::AgentFdImportExecutor;
     static constexpr const char* OBJ_NAME = "fd importObj";
     static constexpr controller::MemType MEM_TYPE = controller::MemType::FD;
     static constexpr bool IS_IMPORT = true;
@@ -129,7 +132,7 @@ struct ObjTraits<UbseMemFdBorrowExportObj> {
         UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_EXPORT_OBJ_CALLBACK;
     using SimpoType = UbseMemFdBorrowExportobjSimpo;
     using RefSimpoType = UbseMemFdBorrowExportobjSimpoPtr;
-    using ExecutorType = obj::executor::FdExportExecutor;
+    using ExecutorType = obj::executor::AgentFdExportExecutor;
     static constexpr const char* OBJ_NAME = "fd exportObj";
     static constexpr controller::MemType MEM_TYPE = controller::MemType::FD;
     static constexpr bool IS_IMPORT = false;
@@ -175,7 +178,7 @@ struct ObjTraits<UbseMemNumaBorrowImportObj> {
         UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_IMPORT_OBJ_CALLBACK;
     using SimpoType = UbseMemNumaBorrowImportobjSimpo;
     using RefSimpoType = UbseMemNumaBorrowImportobjSimpoPtr;
-    using ExecutorType = obj::executor::NumaImportExecutor;
+    using ExecutorType = obj::executor::AgentNumaImportExecutor;
     static constexpr const char* OBJ_NAME = "numa importObj";
     static constexpr controller::MemType MEM_TYPE = controller::MemType::NUMA;
     static constexpr bool IS_IMPORT = true;
@@ -218,7 +221,7 @@ struct ObjTraits<UbseMemNumaBorrowExportObj> {
         UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_EXPORT_OBJ_CALLBACK;
     using SimpoType = UbseMemNumaBorrowExportobjSimpo;
     using RefSimpoType = UbseMemNumaBorrowExportobjSimpoPtr;
-    using ExecutorType = obj::executor::NumaExportExecutor;
+    using ExecutorType = obj::executor::AgentNumaExportExecutor;
     static constexpr const char* OBJ_NAME = "numa exportObj";
     static constexpr controller::MemType MEM_TYPE = controller::MemType::NUMA;
     static constexpr bool IS_IMPORT = false;
@@ -262,7 +265,7 @@ struct ObjTraits<UbseMemAddrBorrowImportObj> {
         UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_IMPORT_OBJ_CALLBACK;
     using SimpoType = UbseMemAddrBorrowImportobjSimpo;
     using RefSimpoType = UbseMemAddrBorrowImportobjSimpoPtr;
-    using ExecutorType = obj::executor::AddrImportExecutor;
+    using ExecutorType = obj::executor::AgentAddrImportExecutor;
     static constexpr const char* OBJ_NAME = "addr importObj";
     static constexpr controller::MemType MEM_TYPE = controller::MemType::ADDR;
     static constexpr bool IS_IMPORT = true;
@@ -305,7 +308,7 @@ struct ObjTraits<UbseMemAddrBorrowExportObj> {
         UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_EXPORT_OBJ_CALLBACK;
     using SimpoType = UbseMemAddrBorrowExportobjSimpo;
     using RefSimpoType = UbseMemAddrBorrowExportobjSimpoPtr;
-    using ExecutorType = obj::executor::AddrExportExecutor;
+    using ExecutorType = obj::executor::AgentAddrExportExecutor;
     static constexpr const char* OBJ_NAME = "addr exportObj";
     static constexpr controller::MemType MEM_TYPE = controller::MemType::ADDR;
     static constexpr bool IS_IMPORT = false;

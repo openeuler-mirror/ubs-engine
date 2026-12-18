@@ -507,7 +507,7 @@ TEST_F(TestUbseMemOperationRespForward, CascadeForwardHandler_DisallowedOpCodeRe
 
         EXPECT_EQ(handler.Handle(req, rsp, nullptr), UBSE_ERROR);
         EXPECT_EQ(rspMsg->data, SYNC_FAILED);
-        EXPECT_EQ(ForwardBorrowResultNotifyToAgent(opCode, resp), UBSE_ERROR);
+        EXPECT_EQ(CascadeMasterForwardBorrowResultNotifyToAgent(opCode, resp), UBSE_ERROR);
     }
 }
 
@@ -551,7 +551,7 @@ TEST_F(TestUbseMemOperationRespForward, ForwardBorrowResultNotifyToAgent_Retries
     resp.name = "test_retry";
     resp.requestId = 11U;
     resp.requestNodeId = "node8";
-    auto ret = ForwardBorrowResultNotifyToAgent(
+    auto ret = CascadeMasterForwardBorrowResultNotifyToAgent(
         static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_COMMON_RETURN_RESP), resp);
     EXPECT_EQ(ret, UBSE_OK);
     EXPECT_EQ(gRpcSendCallCount, 2U);

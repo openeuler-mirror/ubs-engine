@@ -17,14 +17,18 @@
 #include "ubse_mem_debt_info_query.h"
 #include "ubse_mem_scheduler_impl.h"
 
+// 运行层级：LocalMaster（单层 CLOS / 电组网）
+// 职责与流向：加载归还对象，向 Agent 下发卸载请求并处理销毁回调。
+
 namespace ubse::mem::controller {
 
 // FD and NUMA wait for import reconciliation here. ADDR performs no wait and
 // sets WaitForLedger to false.
 template <bool WaitForLedger, class ImportObj, class ExportObj, class Req, class OnWaitFailure, class OnMissing,
           class OnConflict>
-uint32_t LoadLocalReturnObjects(const Req& req, UbseMemBorrowStatus& status, ImportObj& importObj, ExportObj& exportObj,
-                                OnWaitFailure onWaitFailure, OnMissing onMissing, OnConflict onConflict)
+uint32_t LocalMasterLoadReturnObjects(const Req& req, UbseMemBorrowStatus& status, ImportObj& importObj,
+                                      ExportObj& exportObj, OnWaitFailure onWaitFailure, OnMissing onMissing,
+                                      OnConflict onConflict)
 {
     if constexpr (WaitForLedger) {
         if (auto ret = WaitInitLedgerSuccess(req.importNodeId); ret != UBSE_OK) {
@@ -59,9 +63,9 @@ enum class ExportInfoCheck
 // ADDR also persists the destroy state before send.
 template <ExportInfoCheck CheckInfo, bool PersistDestroying, class ExportObj, class Req, class UpdateExport,
           class SendExport, class OnDestroyed, class OnSendFailure, class OnMissingInfo>
-uint32_t StartLocalSingleExportReturn(const Req& req, ExportObj& exportObj, UpdateExport updateExport,
-                                      SendExport sendExport, OnDestroyed onDestroyed, OnSendFailure onSendFailure,
-                                      OnMissingInfo onMissingInfo)
+uint32_t LocalMasterStartSingleExportReturn(const Req& req, ExportObj& exportObj, UpdateExport updateExport,
+                                            SendExport sendExport, OnDestroyed onDestroyed, OnSendFailure onSendFailure,
+                                            OnMissingInfo onMissingInfo)
 {
     if (exportObj.status.state == adapter_plugins::mmi::UBSE_MEM_EXPORT_DESTROYED) {
         return onDestroyed();
@@ -90,7 +94,7 @@ uint32_t StartLocalSingleExportReturn(const Req& req, ExportObj& exportObj, Upda
     return UBSE_OK;
 }
 
-enum class LocalExportDestroyEvent
+enum class LocalMasterExportDestroyEvent
 {
     DUPLICATE,
     FAILED,
@@ -98,14 +102,15 @@ enum class LocalExportDestroyEvent
 };
 
 template <class ExportObj, class UpdateExport, class EraseExport, class LogEvent, class OnFailure, class OnSuccess>
-uint32_t CompleteLocalExportDestroy(ExportObj& exportObj, const std::string& exportNodeId, UbseMemOperationResp& resp,
-                                    UpdateExport updateExport, EraseExport eraseExport, LogEvent logEvent,
-                                    OnFailure onFailure, OnSuccess onSuccess)
+uint32_t LocalMasterCompleteExportDestroy(ExportObj& exportObj, const std::string& exportNodeId,
+                                          UbseMemOperationResp& resp, UpdateExport updateExport,
+                                          EraseExport eraseExport, LogEvent logEvent, OnFailure onFailure,
+                                          OnSuccess onSuccess)
 {
     const auto& name = exportObj.req.name;
     if (!HasAgentAlreadyReported<ExportObj>(GenerateExportObjKey(name, exportObj.req.importNodeId), exportNodeId,
                                             &ExportObj::isDestroyedReportReceived)) {
-        logEvent(LocalExportDestroyEvent::DUPLICATE);
+        logEvent(LocalMasterExportDestroyEvent::DUPLICATE);
         return UBSE_OK;
     }
     exportObj.isDestroyedReportReceived = true;
@@ -113,11 +118,11 @@ uint32_t CompleteLocalExportDestroy(ExportObj& exportObj, const std::string& exp
     resp.requestNodeId = requestNodeId;
     resp.requestId = exportObj.returnReq.requestId;
     if (exportObj.status.state == adapter_plugins::mmi::UBSE_MEM_EXPORT_SUCCESS) {
-        logEvent(LocalExportDestroyEvent::FAILED);
+        logEvent(LocalMasterExportDestroyEvent::FAILED);
         updateExport(exportObj, adapter_plugins::mmi::UBSE_MEM_EXPORT_SUCCESS);
         return requestNodeId.empty() ? UBSE_OK : onFailure(requestNodeId);
     }
-    logEvent(LocalExportDestroyEvent::SUCCEEDED);
+    logEvent(LocalMasterExportDestroyEvent::SUCCEEDED);
     eraseExport(exportObj);
     scheduler::SchedulerImpl::GetInstance().MemoryObjChangeHandler(exportObj);
     return requestNodeId.empty() ? UBSE_OK : onSuccess(requestNodeId);
@@ -126,10 +131,11 @@ uint32_t CompleteLocalExportDestroy(ExportObj& exportObj, const std::string& exp
 // A send failure restores the previous success state before reporting it.
 // NUMA also copies requestId to the response; FD and ADDR leave it unchanged.
 template <bool SetResponseRequestId = false, class Obj, class Req, class Update>
-uint32_t RestoreLocalReturnAfterSendFailure(Obj& obj, const Req& req, UbseMemOperationResp& resp,
-                                            const std::string& name, adapter_plugins::mmi::UbseMemState successState,
-                                            Update update, const std::string& message, uint32_t errorCode,
-                                            adapter_plugins::mmi::MemOperationType operation)
+uint32_t LocalMasterRestoreReturnAfterSendFailure(Obj& obj, const Req& req, UbseMemOperationResp& resp,
+                                                  const std::string& name,
+                                                  adapter_plugins::mmi::UbseMemState successState, Update update,
+                                                  const std::string& message, uint32_t errorCode,
+                                                  adapter_plugins::mmi::MemOperationType operation)
 {
     resp.name = name;
     resp.requestNodeId = req.requestNodeId;

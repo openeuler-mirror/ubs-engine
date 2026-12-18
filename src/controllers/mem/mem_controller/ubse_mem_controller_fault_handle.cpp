@@ -1712,8 +1712,8 @@ bool ReclaimOrphanExport(const OrphanExportKey& key, uint64_t requestId, Query q
     obj.returnReq.requestNodeId.clear();
     obj.status.state = UBSE_MEM_EXPORT_DESTROYING;
     obj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
-    return ForwardClosDestroyTransition(obj, true, key.exportNodeId, key.name, key.importNodeId, key.type, reclaimId,
-                                        forward);
+    return GlobalMasterForwardDestroyTransition(obj, true, key.exportNodeId, key.name, key.importNodeId, key.type,
+                                                reclaimId, forward);
 }
 
 bool HasLedgerItems(const UbseGlobalNodeLedgerSummary& node)

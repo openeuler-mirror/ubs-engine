@@ -16,6 +16,9 @@
 #include "ubse_com_base.h"
 #include "traits/ubse_clos_flow_traits.hpp"
 
+// 运行层级：多层共用（跨主节点 CLOS RPC）
+// 职责与流向：*GlobalToCascade* 流程在 CascadeMaster 执行，其余请求和回调在 GlobalMaster 执行。
+
 // 模板化 CLOS 回调 handler：反序列化/校验/异步执行/opCode/模块码均取自 Flow traits
 // （同一 payload 可对应多个方向，故按流程而非 payload 索引）。
 // 新增流程：在 UBSE_CLOS_FLOWS 中追加一行即可，实例化/注册随清单展开。

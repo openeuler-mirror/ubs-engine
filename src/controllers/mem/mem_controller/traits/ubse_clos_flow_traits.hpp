@@ -24,6 +24,9 @@
 #include "message/ubse_mem_return_req_simpo.h"
 #include "message/ubse_mem_simpo_types.h"
 
+// 运行层级：多层共用（跨主节点 CLOS RPC）
+// 职责与流向：*GlobalToCascade* 流程在 CascadeMaster 执行，其余请求和回调在 GlobalMaster 执行。
+
 // CLOS 回调流程 traits：同一 payload 类型会挂在多个操作码上（如导出对象同时用于
 // GlobalToCascade / CascadeToGlobal 两个方向），因此按“流程”而非 payload 类型索引。
 // 通用流程用 ClosFlow<Payload, OpCode, InvokeFn> 描述；新增流程在对应类型清单中追加一行，

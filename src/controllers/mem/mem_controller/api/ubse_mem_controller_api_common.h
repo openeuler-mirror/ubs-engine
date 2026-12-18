@@ -79,7 +79,7 @@ uint32_t BuildOperationRespWhenSuccess(UbseMemOperationResp& resp, UbseResult er
 bool IsAllowedBorrowResultNotifyForwardOpCode(uint32_t forwardOpCode);
 
 // The cascade master forwards a borrow/return result notification to the requesting agent with the original opcode.
-UbseResult ForwardBorrowResultNotifyToAgent(uint32_t forwardOpCode, const UbseMemOperationResp& memResp);
+UbseResult CascadeMasterForwardBorrowResultNotifyToAgent(uint32_t forwardOpCode, const UbseMemOperationResp& memResp);
 
 std::shared_mutex& GetDecoderImportMutex();
 

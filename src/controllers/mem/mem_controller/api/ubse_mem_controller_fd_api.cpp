@@ -92,7 +92,7 @@ UbseResult DoSendFdExportObj(const UbseMemFdBorrowReq& req, UbseMemOperationResp
                                    UBSE_ERR_INTERNAL, MemOperationType::FD_BORROW);
         return ret;
     };
-    return StartLocalBorrowExport(
+    return LocalMasterStartBorrowExport(
         importObj, exportObj, exportNodeId, exportObjKey, MemType::FD, req.size,
         [](const std::string& nodeId, const auto& obj) { return SendObj<UbseMemFdBorrowExportObj>(nodeId, obj, true); },
         onSendFailure);
@@ -286,22 +286,22 @@ void EraseFdImport(const UbseMemFdBorrowImportObj& importObj)
 uint32_t DealSendFdUnImportObjFailed(UbseMemFdBorrowImportObj& importObj, const UbseMemReturnReq& req,
                                      UbseMemOperationResp& resp, const std::string& name)
 {
-    return RestoreLocalReturnAfterSendFailure(importObj, req, resp, name, UBSE_MEM_IMPORT_SUCCESS, FdImportUpdateState,
-                                              "Failed to send importObj.", UBSE_MEMCONTROLLER_ERROR_UNIMPORT_FAILED,
-                                              MemOperationType::FD_RETURN);
+    return LocalMasterRestoreReturnAfterSendFailure(
+        importObj, req, resp, name, UBSE_MEM_IMPORT_SUCCESS, FdImportUpdateState, "Failed to send importObj.",
+        UBSE_MEMCONTROLLER_ERROR_UNIMPORT_FAILED, MemOperationType::FD_RETURN);
 }
 
 uint32_t DealSendFdUnExportObjFailed(UbseMemOperationResp& resp, const UbseMemReturnReq& req, const std::string& name,
                                      UbseMemFdBorrowExportObj& exportObj)
 {
-    return RestoreLocalReturnAfterSendFailure(exportObj, req, resp, name, UBSE_MEM_EXPORT_SUCCESS, FdExportUpdateState,
-                                              "Failed to send unimport.", UBSE_ERR_UNIMPORT_SUCCESS,
-                                              MemOperationType::FD_RETURN);
+    return LocalMasterRestoreReturnAfterSendFailure(exportObj, req, resp, name, UBSE_MEM_EXPORT_SUCCESS,
+                                                    FdExportUpdateState, "Failed to send unimport.",
+                                                    UBSE_ERR_UNIMPORT_SUCCESS, MemOperationType::FD_RETURN);
 }
 
 bool FdImportFillResp(UbseMemOperationResp& resp, const UbseMemFdBorrowImportObj& importObj)
 {
-    if (!FillClosImportResponse(resp, importObj)) {
+    if (!FillImportResponse(resp, importObj)) {
         UBSE_LOG_ERROR << "Fd import success has no import results, name=" << importObj.req.name
                        << ", requestId=" << importObj.req.requestId;
         return false;
@@ -317,7 +317,7 @@ bool FdImportFillResp(UbseMemOperationResp& resp, const UbseMemFdBorrowImportObj
 // ==================== 中心侧回调：接入 CallbackPolicy ====================
 
 namespace fd_policy {
-struct FdLocalBorrowOps : LocalBorrowExportOps {
+struct LocalMasterFdBorrowOps : LocalMasterBorrowOps {
     static constexpr auto MEM_TYPE = MemType::FD;
     static constexpr auto OPERATION = MemOperationType::FD_BORROW;
     static constexpr const char* EXPORT_FAILURE_MSG = "Failed to export";
@@ -352,24 +352,24 @@ struct FdLocalBorrowOps : LocalBorrowExportOps {
 uint32_t FdExportExpectSuccessHandle(UbseMemOperationResp& resp, UbseMemFdBorrowExportObj& exportObj,
                                      UbseMemFdBorrowImportObj& importObj)
 {
-    return CompleteLocalBorrowExport<FdLocalBorrowOps>(exportObj, importObj, resp);
+    return LocalMasterCompleteBorrowExport<LocalMasterFdBorrowOps>(exportObj, importObj, resp);
 }
 
 // 导出卸载结果（归还/回滚路径）
 uint32_t FdExportExpectDestroyHandle(UbseMemOperationResp& resp, UbseMemFdBorrowExportObj& exportObj,
                                      const std::string& exportNodeId, const std::string& name)
 {
-    auto logEvent = [&](LocalExportDestroyEvent event) {
+    auto logEvent = [&](LocalMasterExportDestroyEvent event) {
         switch (event) {
-            case LocalExportDestroyEvent::DUPLICATE:
+            case LocalMasterExportDestroyEvent::DUPLICATE:
                 UBSE_LOG_INFO << "No need to callback for export destroyed, name=" << name
                               << ", requestId=" << exportObj.req.requestId;
                 break;
-            case LocalExportDestroyEvent::FAILED:
+            case LocalMasterExportDestroyEvent::FAILED:
                 UBSE_LOG_INFO << "Export return is unsuccessful, wait to ledger, name=" << name
                               << ", requestId=" << exportObj.req.requestId;
                 break;
-            case LocalExportDestroyEvent::SUCCEEDED:
+            case LocalMasterExportDestroyEvent::SUCCEEDED:
                 UBSE_LOG_INFO << "Export return is successful, name=" << name
                               << ", requestId=" << exportObj.req.requestId;
                 break;
@@ -392,8 +392,8 @@ uint32_t FdExportExpectDestroyHandle(UbseMemOperationResp& resp, UbseMemFdBorrow
         }
         return ret;
     };
-    return CompleteLocalExportDestroy(exportObj, exportNodeId, resp, FdExportUpdateState, EraseFdExport, logEvent,
-                                      onFailure, onSuccess);
+    return LocalMasterCompleteExportDestroy(exportObj, exportNodeId, resp, FdExportUpdateState, EraseFdExport, logEvent,
+                                            onFailure, onSuccess);
 }
 
 // 导入成功（借用路径）
@@ -402,13 +402,13 @@ uint32_t FdImportExpectSuccessHandle(UbseMemOperationResp& resp, UbseMemFdBorrow
                                      const std::string& exportNodeId)
 {
     UBSE_LOG_INFO << "Fd import expect success callback, name=" << name << ", requestId=" << importObj.req.requestId;
-    if (!AcceptLocalReport<LocalReport::CREATED>(importObj)) {
+    if (!LocalMasterAcceptAgentReport<AgentReport::CREATED>(importObj)) {
         UBSE_LOG_INFO << "No need to callback for import created, name=" << name
                       << ", requestId=" << importObj.req.requestId;
         return UBSE_OK;
     }
     if (importObj.status.state == UBSE_MEM_IMPORT_SUCCESS) { // 导入成功
-        return CompleteLocalImportSuccess<true>(
+        return LocalMasterCompleteImportSuccess<true>(
             importObj, [&] { return FdImportFillResp(resp, importObj); }, FdImportUpdateState,
             [&] { return BuildOperationRespWhenSuccess(resp, UBSE_OK); },
             [&] {
@@ -426,7 +426,7 @@ uint32_t FdImportExpectSuccessHandle(UbseMemOperationResp& resp, UbseMemFdBorrow
     auto copy = importObj;
     copy.status.state = UbseMemState::UBSE_MEM_STATE_FAILED; // 通知算法
     SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
-    auto exportObj = RollbackLocalExportAfterImportFailure<UbseMemFdBorrowExportObj>(
+    auto exportObj = LocalMasterRollbackExportAfterImportFailure<UbseMemFdBorrowExportObj>(
         exportNodeId, GenerateExportObjKey(name, importNodeId),
         [&](auto& obj) { obj.req.requestId = importObj.req.requestId; },
         [](const auto& nodeId, const auto& obj) { return SendObj<UbseMemFdBorrowExportObj>(nodeId, obj, true); },
@@ -459,7 +459,7 @@ uint32_t FdImportExpectDestroySuccessPath(UbseMemOperationResp& resp, UbseMemFdB
         return BuildOperationRespWhenFail(resp, name, req.requestNodeId, "exportNode is not working.",
                                           UBSE_ERR_UNIMPORT_SUCCESS, MemOperationType::FD_RETURN);
     }
-    auto result = ForwardLocalExportDestroyAfterImport<UbseMemFdBorrowExportObj>(
+    auto result = LocalMasterSendExportDestroyAfterImport<UbseMemFdBorrowExportObj>(
         exportNodeId, exportKey, req, [&](auto& obj) { obj.req.requestId = importObj.req.requestId; },
         [](const auto& nodeId, const auto& obj) { return SendObj<UbseMemFdBorrowExportObj>(nodeId, obj, true); },
         [&](auto& obj) {
@@ -510,7 +510,7 @@ uint32_t FdImportExpectDestroyHandle(UbseMemOperationResp& resp, UbseMemFdBorrow
 {
     UBSE_LOG_INFO << "Fd import expect destroy callback, name=" << name
                   << ", requestId=" << importObj.returnReq.requestId;
-    if (!AcceptLocalReport<LocalReport::DESTROYED>(importObj)) {
+    if (!LocalMasterAcceptAgentReport<AgentReport::DESTROYED>(importObj)) {
         UBSE_LOG_INFO << "No need to callback for import destroyed, name=" << name
                       << ", requestId=" << importObj.req.requestId;
         return UBSE_OK;
@@ -540,7 +540,7 @@ common::def::UbseResult CallbackPolicy<UbseMemFdBorrowExportObj>::ExportExpectSu
     auto importObjPtr =
         UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemFdBorrowImportObj>().GetResource(importNodeId, name);
     if (!importObjPtr) {
-        return RollbackOrphanLocalExport(exportObj, execNodeId);
+        return LocalMasterRollbackOrphanExport(exportObj, execNodeId);
     }
     importObj = *importObjPtr;
     return fd_policy::FdExportExpectSuccessHandle(resp, exportObj, importObj);
@@ -634,7 +634,7 @@ uint32_t UbseMemFdBorrowImportObjCallback(const UbseMemFdBorrowImportObj& import
 uint32_t HandleSingleExportReturn(const UbseMemReturnReq& req, UbseMemOperationResp& resp,
                                   UbseMemFdBorrowExportObj& exportObj)
 {
-    return StartLocalSingleExportReturn<ExportInfoCheck::BEFORE_STATE, false>(
+    return LocalMasterStartSingleExportReturn<ExportInfoCheck::BEFORE_STATE, false>(
         req, exportObj, FdExportUpdateState,
         [](const auto& nodeId, const auto& obj) { return SendObj<UbseMemFdBorrowExportObj>(nodeId, obj, true); },
         [&] {
@@ -687,7 +687,7 @@ uint32_t FdReturnExistImport(UbseMemFdBorrowImportObj& importObj, UbseMemFdBorro
         }
         return UBSE_OK;
     }
-    return SendLocalUnimport(
+    return LocalMasterSendUnimport(
         importObj, req, FdImportUpdateState,
         [](const auto& obj) { return SendObj<UbseMemFdBorrowImportObj>(obj.req.importNodeId, obj, true); },
         [&] {
@@ -712,7 +712,7 @@ static uint32_t ReturnFailed(const UbseMemReturnReq& req, UbseMemOperationResp& 
 uint32_t CheckFdReturn(const UbseMemReturnReq& req, UbseMemBorrowStatus& status, std::string& errMsg,
                        UbseMemFdBorrowExportObj& exportObj, UbseMemFdBorrowImportObj& importObj)
 {
-    return LoadLocalReturnObjects<true>(
+    return LocalMasterLoadReturnObjects<true>(
         req, status, importObj, exportObj,
         [&](uint32_t ret) {
             BorrowFailedAdvice({MemFault::RETURN_IMPORT_IN_MAINTENANCE, req.name, MemType::FD, 0, "", req.importNodeId,
@@ -870,18 +870,18 @@ uint32_t AddFdExport(const UbseMemFdBorrowExportObj& exportObj)
 namespace {
 // Pre-borrow state check by (name, importNodeId), same semantics as the non-CLOS local ledger
 // (NOT_EXIST means borrowable).
-static uint32_t CheckClosFdBorrowState(const std::string& name, const std::string& importNodeId)
+static uint32_t GlobalMasterCheckFdBorrowState(const std::string& name, const std::string& importNodeId)
 {
-    return CheckClosBorrowState<&UbseGlobalLedgerSummaryStore::GetFdExportItem,
-                                &UbseGlobalLedgerSummaryStore::GetFdImportItem>(name, importNodeId);
+    return GlobalMasterCheckBorrowState<&UbseGlobalLedgerSummaryStore::GetFdExportItem,
+                                        &UbseGlobalLedgerSummaryStore::GetFdImportItem>(name, importNodeId);
 }
 
 // 借用路径回滚：导入失败/导出发送失败后，通知全局主账本并触发导出卸载
 uint32_t GlobalMasterFdRollbackExport(const UbseMemFdBorrowImportObj& importObj, const std::string& exportNodeId)
 {
     auto ret =
-        RollbackClosBorrowExport<UbseMemFdBorrowExportObj, &UbseGlobalLedgerSummaryStore::RemoveNodeFdImportItem>(
-            importObj, exportNodeId, UpdateClosSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeFdExportItem>,
+        GlobalMasterRollbackExport<UbseMemFdBorrowExportObj, &UbseGlobalLedgerSummaryStore::RemoveNodeFdImportItem>(
+            importObj, exportNodeId, GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeFdExportItem>,
             ForwardFdExportObjToCascade,
             [](auto& failedObj) { return SchedulerImpl::GetInstance().MemoryObjChangeHandler(failedObj); });
     if (ret != UBSE_OK) {
@@ -890,11 +890,12 @@ uint32_t GlobalMasterFdRollbackExport(const UbseMemFdBorrowImportObj& importObj,
     return ret;
 }
 
-// 借用失败：先响应请求端，再回滚导出（对齐非 CLOS 的 RollbackLocalBorrowAfterExport）
-static uint32_t RollbackFdClosBorrow(const UbseMemFdBorrowImportObj& importObj, const std::string& exportNodeId)
+// 借用失败：先响应请求端，再回滚导出（对齐非 CLOS 的 LocalMasterRollbackBorrowAfterExport）
+static uint32_t GlobalMasterRespondAndRollbackFdBorrow(const UbseMemFdBorrowImportObj& importObj,
+                                                       const std::string& exportNodeId)
 {
-    return RespondAndRollbackClosBorrow(importObj, exportNodeId, MemOperationType::FD_BORROW,
-                                        GlobalMasterFdRollbackExport);
+    return GlobalMasterRespondAndRollbackBorrow(importObj, exportNodeId, MemOperationType::FD_BORROW,
+                                                GlobalMasterFdRollbackExport);
 }
 } // namespace
 
@@ -905,7 +906,7 @@ uint32_t UbseMemFdBorrowClos(const UbseMemFdBorrowReq& req, UbseMemOperationResp
     std::optional<LoggingLockGuard> lock;
     auto checkResource = [&lock](const auto& name, const auto& importNodeId) {
         lock.emplace(GenerateExportObjKey(name, importNodeId));
-        return CheckClosFdBorrowState(name, importNodeId);
+        return GlobalMasterCheckFdBorrowState(name, importNodeId);
     };
     auto admission = CheckBorrowAdmission(
         req, resp, MemType::FD, MemOperationType::FD_BORROW, req.size, "", [](const auto&, auto&) { return UBSE_OK; },
@@ -929,14 +930,15 @@ uint32_t UbseMemFdBorrowClos(const UbseMemFdBorrowReq& req, UbseMemOperationResp
     UbseMemFdBorrowExportObj exportObj{};
     ConstructFdObjs(importObj, exportObj, req);
     const auto& exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
-    constexpr ClosBorrowMode<UbseMemFdBorrowExportObj> mode{&UbseGlobalLedgerSummaryStore::PutNodeFdExportItem,
-                                                            &UbseGlobalLedgerSummaryStore::PutNodeFdImportItem,
-                                                            &UbseGlobalLedgerSummaryStore::RemoveNodeFdExportItem,
-                                                            &UbseGlobalLedgerSummaryStore::RemoveNodeFdImportItem,
-                                                            ForwardFdExportObjToCascade,
-                                                            MemType::FD,
-                                                            MemOperationType::FD_BORROW};
-    return StartClosBorrowExport(mode, req, exportNodeId, req.size, exportObj, importObj, resp);
+    constexpr GlobalMasterBorrowOps<UbseMemFdBorrowExportObj> mode{
+        &UbseGlobalLedgerSummaryStore::PutNodeFdExportItem,
+        &UbseGlobalLedgerSummaryStore::PutNodeFdImportItem,
+        &UbseGlobalLedgerSummaryStore::RemoveNodeFdExportItem,
+        &UbseGlobalLedgerSummaryStore::RemoveNodeFdImportItem,
+        ForwardFdExportObjToCascade,
+        MemType::FD,
+        MemOperationType::FD_BORROW};
+    return GlobalMasterStartBorrowExport(mode, req, exportNodeId, req.size, exportObj, importObj, resp);
 }
 
 // 全局主处理导出结果（借用路径）：成功后构造导入对象下发导入级联主
@@ -963,19 +965,20 @@ static uint32_t GlobalMasterFdExportSuccessHandle(const UbseMemFdBorrowExportObj
         }
         return ret;
     };
-    return StartClosImportAfterExport<UbseMemFdBorrowImportObj>(
+    return GlobalMasterStartImportAfterExport<UbseMemFdBorrowImportObj>(
         exportObj, exportNodeId, MemType::FD, exportObj.req.size, MemFault::BORROW_FAULT_IMPORT_INTERNAL, updateExport,
-        prepareImport, UpdateClosSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeFdImportItem>, forwardImport,
-        RollbackFdClosBorrow, &UbseGlobalLedgerSummaryStore::GetFdImportItem, GlobalMasterFdRollbackExport);
+        prepareImport, GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeFdImportItem>, forwardImport,
+        GlobalMasterRespondAndRollbackFdBorrow, &UbseGlobalLedgerSummaryStore::GetFdImportItem,
+        GlobalMasterFdRollbackExport);
 }
 
 // 全局主处理导出卸载结果（归还/回滚路径）
 static uint32_t GlobalMasterFdExportDestroyHandle(const UbseMemFdBorrowExportObj& exportObj,
                                                   const std::string& exportNodeId)
 {
-    return HandleClosExportDestroy<&UbseGlobalLedgerSummaryStore::RemoveNodeFdExportItem>(
+    return GlobalMasterHandleExportDestroy<&UbseGlobalLedgerSummaryStore::RemoveNodeFdExportItem>(
         exportObj, exportNodeId, MemType::FD, MemOperationType::FD_RETURN, "Fd",
-        UpdateClosSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeFdExportItem>);
+        GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeFdExportItem>);
 }
 
 static uint32_t GlobalMasterFdExportFailureHandle(const UbseMemFdBorrowExportObj& exportObj,
@@ -983,8 +986,8 @@ static uint32_t GlobalMasterFdExportFailureHandle(const UbseMemFdBorrowExportObj
 {
     UBSE_LOG_ERROR << "Fd export is unsuccessful, name=" << exportObj.req.name
                    << ", requestId=" << exportObj.req.requestId;
-    return HandleClosExportFailure<&UbseGlobalLedgerSummaryStore::RemoveNodeFdExportItem,
-                                   &UbseGlobalLedgerSummaryStore::RemoveNodeFdImportItem>(
+    return GlobalMasterHandleExportFailure<&UbseGlobalLedgerSummaryStore::RemoveNodeFdExportItem,
+                                           &UbseGlobalLedgerSummaryStore::RemoveNodeFdImportItem>(
         exportObj, exportNodeId, MemOperationType::FD_BORROW,
         [](auto& failedObj) { SchedulerImpl::GetInstance().MemoryObjChangeHandler(failedObj); });
 }
@@ -1002,7 +1005,7 @@ uint32_t GlobalMasterHandlerFdBorrowExportCallback(const UbseMemFdBorrowExportOb
         UBSE_LOG_ERROR << "Empty nodeId in fd export callback, requestId=" << exportObj.req.requestId;
         return UBSE_ERR_INVALID_ARG;
     }
-    return DispatchGlobalClosCallback<UbseMemFdBorrowExportObj, &UbseGlobalLedgerSummaryStore::GetFdExportItem>(
+    return GlobalMasterDispatchCallback<UbseMemFdBorrowExportObj, &UbseGlobalLedgerSummaryStore::GetFdExportItem>(
         exportObj, [&] { return GlobalMasterFdExportDestroyHandle(exportObj, exportNodeId); },
         [&] { return GlobalMasterFdExportSuccessHandle(exportObj, exportNodeId); },
         [&] { return GlobalMasterFdExportFailureHandle(exportObj, exportNodeId); });
@@ -1010,9 +1013,10 @@ uint32_t GlobalMasterHandlerFdBorrowExportCallback(const UbseMemFdBorrowExportOb
 
 // 导入卸载完成后，从全量导入对象构造包含完整导出信息的导出卸载对象。
 // agent 直接按收到的对象执行导出卸载。
-static uint32_t ForwardUnimportedExportDestroy(const UbseMemFdBorrowImportObj& importObj,
-                                               const std::string& exportNodeId, const std::string& importNodeId,
-                                               UbseMemOperationResp& resp)
+static uint32_t GlobalMasterForwardFdExportDestroyAfterImport(const UbseMemFdBorrowImportObj& importObj,
+                                                              const std::string& exportNodeId,
+                                                              const std::string& importNodeId,
+                                                              UbseMemOperationResp& resp)
 {
     auto forward = [&](const UbseMemFdBorrowExportObj& exportObj) {
         auto ret = ForwardFdExportObjToCascade(exportObj);
@@ -1022,19 +1026,20 @@ static uint32_t ForwardUnimportedExportDestroy(const UbseMemFdBorrowImportObj& i
         }
         return ret;
     };
-    return ForwardClosExportDestroyAfterImport<UbseMemFdBorrowExportObj>(importObj, exportNodeId, importNodeId, resp,
-                                                                         MemType::FD, MemOperationType::FD_RETURN,
-                                                                         "Failed to send unexport.", forward);
+    return GlobalMasterForwardExportDestroyAfterImport<UbseMemFdBorrowExportObj>(
+        importObj, exportNodeId, importNodeId, resp, MemType::FD, MemOperationType::FD_RETURN,
+        "Failed to send unexport.", forward);
 }
 
 // 全局主处理导入卸载结果（归还路径）：成功后触发导出卸载
 static uint32_t GlobalMasterFdImportDestroyedHandle(const UbseMemFdBorrowImportObj& importObj,
                                                     const std::string& importNodeId, const std::string& exportNodeId)
 {
-    return HandleClosImportDestroyed<&UbseGlobalLedgerSummaryStore::GetFdExportItem,
-                                     &UbseGlobalLedgerSummaryStore::RemoveNodeFdImportItem>(
+    return GlobalMasterHandleImportDestroyed<&UbseGlobalLedgerSummaryStore::GetFdExportItem,
+                                             &UbseGlobalLedgerSummaryStore::RemoveNodeFdImportItem>(
         importObj, importNodeId, exportNodeId, MemType::FD, MemOperationType::FD_RETURN, "fd",
-        UpdateClosSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeFdImportItem>, ForwardUnimportedExportDestroy);
+        GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeFdImportItem>,
+        GlobalMasterForwardFdExportDestroyAfterImport);
 }
 
 static uint32_t GlobalMasterFdImportSuccessHandle(const UbseMemFdBorrowImportObj& importObj,
@@ -1052,9 +1057,9 @@ static uint32_t GlobalMasterFdImportSuccessHandle(const UbseMemFdBorrowImportObj
     auto updateSummary = [](auto& store, const auto& obj, const auto& nodeId) {
         store.UpdateNodeFdImportSuccess(nodeId, obj.req.name, nodeId, ClosMemIdsOf(obj.status.importResults));
     };
-    return CompleteClosImportSuccess(importObj, importNodeId, exportNodeId, MemType::FD, importObj.req.size,
-                                     prepareResponse, updateSummary,
-                                     [](auto& resp) { return BuildOperationRespWhenSuccess(resp, UBSE_OK); });
+    return GlobalMasterCompleteImportSuccess(importObj, importNodeId, exportNodeId, MemType::FD, importObj.req.size,
+                                             prepareResponse, updateSummary,
+                                             [](auto& resp) { return BuildOperationRespWhenSuccess(resp, UBSE_OK); });
 }
 
 static uint32_t GlobalMasterFdImportFailureHandle(const UbseMemFdBorrowImportObj& importObj,
@@ -1062,7 +1067,8 @@ static uint32_t GlobalMasterFdImportFailureHandle(const UbseMemFdBorrowImportObj
 {
     UBSE_LOG_ERROR << "Fd import is unsuccessful, begin to rollback, name=" << importObj.req.name
                    << ", requestId=" << importObj.req.requestId;
-    return HandleClosImportFailure(importObj, exportNodeId, MemOperationType::FD_BORROW, GlobalMasterFdRollbackExport);
+    return GlobalMasterHandleImportFailure(importObj, exportNodeId, MemOperationType::FD_BORROW,
+                                           GlobalMasterFdRollbackExport);
 }
 
 uint32_t GlobalMasterHandlerFdBorrowImportCallback(const UbseMemFdBorrowImportObj& importObj)
@@ -1077,44 +1083,45 @@ uint32_t GlobalMasterHandlerFdBorrowImportCallback(const UbseMemFdBorrowImportOb
     static const std::string EMPTY_NODE_ID;
     const auto& exportNodeId =
         importObj.algoResult.exportNumaInfos.empty() ? EMPTY_NODE_ID : importObj.algoResult.exportNumaInfos[0].nodeId;
-    return DispatchGlobalClosCallback<UbseMemFdBorrowImportObj, &UbseGlobalLedgerSummaryStore::GetFdImportItem>(
+    return GlobalMasterDispatchCallback<UbseMemFdBorrowImportObj, &UbseGlobalLedgerSummaryStore::GetFdImportItem>(
         importObj, [&] { return GlobalMasterFdImportDestroyedHandle(importObj, importNodeId, exportNodeId); },
         [&] { return GlobalMasterFdImportSuccessHandle(importObj, importNodeId, exportNodeId); },
         [&] { return GlobalMasterFdImportFailureHandle(importObj, exportNodeId); });
 }
 
 // 从导入级联主拉取全量导入对象：级联主持有全量副本，最小对象缺 importNumaInfos 会被接收侧校验拒绝
-static uint32_t QueryClosReturnFullImport(const UbseMemReturnReq& req, const std::string& importNodeId,
-                                          UbseMemFdBorrowImportObj& fullImportObj, UbseMemOperationResp& resp)
+static uint32_t GlobalMasterQueryFdReturnFullImport(const UbseMemReturnReq& req, const std::string& importNodeId,
+                                                    UbseMemFdBorrowImportObj& fullImportObj, UbseMemOperationResp& resp)
 {
-    return QueryClosReturnFullObjOrRespond<false>(req, importNodeId, fullImportObj, resp, MemOperationType::FD_RETURN,
-                                                  QueryFdImport) ?
+    return GlobalMasterQueryReturnFullObjOrRespond<false>(req, importNodeId, fullImportObj, resp,
+                                                          MemOperationType::FD_RETURN, QueryFdImport) ?
                UBSE_OK :
                UBSE_ERR_NOT_EXIST;
 }
 
 // 从导出级联主拉取全量导出对象：摘要缺 importNumaInfos，无法直接构造卸载载荷
-static bool QueryClosReturnFullExport(const UbseMemReturnReq& req, const std::string& exportNodeId,
-                                      UbseMemFdBorrowExportObj& fullExportObj, UbseMemOperationResp& resp)
+static bool GlobalMasterQueryFdReturnFullExport(const UbseMemReturnReq& req, const std::string& exportNodeId,
+                                                UbseMemFdBorrowExportObj& fullExportObj, UbseMemOperationResp& resp)
 {
-    return QueryClosReturnFullObjOrRespond<true>(req, exportNodeId, fullExportObj, resp, MemOperationType::FD_RETURN,
-                                                 QueryFdExport);
+    return GlobalMasterQueryReturnFullObjOrRespond<true>(req, exportNodeId, fullExportObj, resp,
+                                                         MemOperationType::FD_RETURN, QueryFdExport);
 }
 
 // 有导入账本：先卸载导入，由导入卸载回调再触发导出卸载
-static uint32_t ClosReturnWithImport(const UbseMemReturnReq& req, const ClosReturnContext& ctx,
-                                     UbseMemOperationResp& resp)
+static uint32_t GlobalMasterStartFdReturnExistImport(const UbseMemReturnReq& req, const GlobalMasterReturnContext& ctx,
+                                                     UbseMemOperationResp& resp)
 {
-    return StartClosReturnWithImport<UbseMemFdBorrowImportObj>(req, ctx, resp, MemType::FD, MemOperationType::FD_RETURN,
-                                                               QueryClosReturnFullImport, ForwardFdImportObjToCascade);
+    return GlobalMasterStartReturnExistImport<UbseMemFdBorrowImportObj>(
+        req, ctx, resp, MemType::FD, MemOperationType::FD_RETURN, GlobalMasterQueryFdReturnFullImport,
+        ForwardFdImportObjToCascade);
 }
 
 // 只有导出账本：直接下发导出卸载
-static uint32_t ClosReturnSingleExport(const UbseMemReturnReq& req, const ClosReturnContext& ctx,
-                                       UbseMemOperationResp& resp)
+static uint32_t GlobalMasterStartFdReturnSingleExport(const UbseMemReturnReq& req, const GlobalMasterReturnContext& ctx,
+                                                      UbseMemOperationResp& resp)
 {
-    return StartClosReturnSingleExport<UbseMemFdBorrowExportObj>(
-        req, ctx, resp, MemType::FD, MemOperationType::FD_RETURN, req.importNodeId, QueryClosReturnFullExport,
+    return GlobalMasterStartReturnSingleExport<UbseMemFdBorrowExportObj>(
+        req, ctx, resp, MemType::FD, MemOperationType::FD_RETURN, req.importNodeId, GlobalMasterQueryFdReturnFullExport,
         ForwardFdExportObjToCascade);
 }
 
@@ -1124,8 +1131,8 @@ uint32_t UbseMemFdReturnClos(const UbseMemReturnReq& req, UbseMemOperationResp& 
     UBSE_LOG_INFO << "Start to clos fd return, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", requestId=" << req.requestId << ", realRequestNodeId=" << realRequestNodeId;
     auto lock = LoggingLockGuard(GenerateExportObjKey(req.name, req.importNodeId));
-    ClosReturnContext ctx{};
-    auto admission = CheckClosReturnAdmission(
+    GlobalMasterReturnContext ctx{};
+    auto admission = GlobalMasterCheckReturnAdmission(
         req, realRequestNodeId, ctx, resp, MemType::FD, MemOperationType::FD_RETURN,
         &UbseGlobalLedgerSummaryStore::GetFdExportItem, &UbseGlobalLedgerSummaryStore::GetFdImportItem,
         [&](const auto& udsInfo) {
@@ -1138,18 +1145,18 @@ uint32_t UbseMemFdReturnClos(const UbseMemReturnReq& req, UbseMemOperationResp& 
         return admission.result;
     }
     if (!ctx.hasImport) {
-        return ClosReturnSingleExport(req, ctx, resp);
+        return GlobalMasterStartFdReturnSingleExport(req, ctx, resp);
     }
-    return ClosReturnWithImport(req, ctx, resp);
+    return GlobalMasterStartFdReturnExistImport(req, ctx, resp);
 }
 
 namespace {
 // 级联主转发请求到全局主的类型差异：转发函数/操作类型/失败文案
 template <typename Req>
-struct FdCascadeForwardTraits;
+struct CascadeMasterFdForwardTraits;
 
 template <>
-struct FdCascadeForwardTraits<UbseMemFdBorrowReq> {
+struct CascadeMasterFdForwardTraits<UbseMemFdBorrowReq> {
     static constexpr MemOperationType OPERATION_TYPE = MemOperationType::FD_BORROW;
     static constexpr const char* FAIL_MSG = "Failed to send fd borrow req to Global Master";
     static UbseResult Forward(const UbseMemFdBorrowReq& req)
@@ -1159,7 +1166,7 @@ struct FdCascadeForwardTraits<UbseMemFdBorrowReq> {
 };
 
 template <>
-struct FdCascadeForwardTraits<UbseMemReturnReq> {
+struct CascadeMasterFdForwardTraits<UbseMemReturnReq> {
     static constexpr MemOperationType OPERATION_TYPE = MemOperationType::FD_RETURN;
     static constexpr const char* FAIL_MSG = "Failed to send fd return req to Global Master";
     static UbseResult Forward(const UbseMemReturnReq& req)
@@ -1172,12 +1179,12 @@ struct FdCascadeForwardTraits<UbseMemReturnReq> {
 
 void CascadeMasterSendFdBorrowReqToGlobalMaster(const UbseMemFdBorrowReq& req, UbseMemOperationResp& resp)
 {
-    ForwardClosRequest<UbseMemFdBorrowReq, FdCascadeForwardTraits<UbseMemFdBorrowReq>>(req, resp);
+    CascadeMasterSendReqToGlobalMaster<UbseMemFdBorrowReq, CascadeMasterFdForwardTraits<UbseMemFdBorrowReq>>(req, resp);
 }
 
 void CascadeMasterSendFdReturnReqToGlobalMaster(const UbseMemReturnReq& req, UbseMemOperationResp& resp)
 {
-    ForwardClosRequest<UbseMemReturnReq, FdCascadeForwardTraits<UbseMemReturnReq>>(req, resp);
+    CascadeMasterSendReqToGlobalMaster<UbseMemReturnReq, CascadeMasterFdForwardTraits<UbseMemReturnReq>>(req, resp);
 }
 
 // ==================== 级联主处理全局主下发的对象 ====================
@@ -1204,14 +1211,14 @@ uint32_t CascadeMasterForwardFdExportCallback(const UbseMemFdBorrowExportObj& ex
         UBSE_LOG_ERROR << "The exportObj with no export numa info, name=" << exportObj.req.name;
         return UBSE_ERROR;
     }
-    return ForwardClosCallback<UbseMemFdBorrowExportObj, ForwardFdExportCallbackToGlobal>(exportObj);
+    return CascadeMasterForwardCallback<UbseMemFdBorrowExportObj, ForwardFdExportCallbackToGlobal>(exportObj);
 }
 
 uint32_t CascadeMasterForwardFdImportCallback(const UbseMemFdBorrowImportObj& importObj)
 {
     UBSE_LOG_INFO << "Cascade master forward fd import callback to global, name=" << importObj.req.name
                   << ", state=" << importObj.status.state << ", requestId=" << importObj.req.requestId;
-    return ForwardClosCallback<UbseMemFdBorrowImportObj, ForwardFdImportCallbackToGlobal>(importObj);
+    return CascadeMasterForwardCallback<UbseMemFdBorrowImportObj, ForwardFdImportCallbackToGlobal>(importObj);
 }
 
 } // namespace ubse::mem::controller

@@ -15,6 +15,9 @@
 
 #include "ubse_mmi_interface.h"
 
+// 运行层级：多拓扑共用（LocalMaster / GlobalMaster）
+// 职责与流向：共用 ConstructBorrowObjs 构造借用对象；仅 GlobalMaster 使用 BuildClosExportDestroyObj。
+
 namespace ubse::mem::controller {
 
 // Borrow starts with the import object waiting for export completion (FD/NUMA/ADDR).

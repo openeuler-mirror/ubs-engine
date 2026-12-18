@@ -19,12 +19,15 @@
 #include "traits/ubse_obj_traits.hpp"
 #include "ubse_mem_clos_callback_flow.hpp"
 
+// 运行层级：GlobalMaster（双层 CLOS）
+// 职责与流向：分发级联主上报的导入、导出回调，处理借用失败。
+
 namespace ubse::mem::controller {
 
 // 调用方负责对象校验；借用回调须匹配摘要的状态和请求 ID。
 // 三个处理函数分别处理销毁、借用成功和借用失败。
 template <class Obj, auto GetSummary, class OnDestroy, class OnSuccess, class OnFailure>
-uint32_t DispatchGlobalClosCallback(const Obj& obj, OnDestroy onDestroy, OnSuccess onSuccess, OnFailure onFailure)
+uint32_t GlobalMasterDispatchCallback(const Obj& obj, OnDestroy onDestroy, OnSuccess onSuccess, OnFailure onFailure)
 {
     using Traits = traits::ObjTraits<Obj>;
     if (!IsValidClosCallbackState(obj)) {
@@ -47,8 +50,8 @@ uint32_t DispatchGlobalClosCallback(const Obj& obj, OnDestroy onDestroy, OnSucce
 }
 
 template <auto RemoveExport, auto RemoveImport, class ExportObj, class Notify>
-uint32_t HandleClosExportFailure(const ExportObj& obj, const std::string& exportNodeId, MemOperationType operation,
-                                 Notify notify)
+uint32_t GlobalMasterHandleExportFailure(const ExportObj& obj, const std::string& exportNodeId,
+                                         MemOperationType operation, Notify notify)
 {
     const auto& name = obj.req.name;
     const auto& importNodeId = obj.req.importNodeId;
@@ -63,8 +66,8 @@ uint32_t HandleClosExportFailure(const ExportObj& obj, const std::string& export
 }
 
 template <class ImportObj, class Rollback>
-uint32_t HandleClosImportFailure(const ImportObj& obj, const std::string& exportNodeId, MemOperationType operation,
-                                 Rollback rollback)
+uint32_t GlobalMasterHandleImportFailure(const ImportObj& obj, const std::string& exportNodeId,
+                                         MemOperationType operation, Rollback rollback)
 {
     rollback(obj, exportNodeId);
     UbseMemOperationResp resp{

@@ -29,6 +29,9 @@
 
 #define MODULE_LOG_NAME "ubse"
 
+// 运行层级：多层共用（CascadeMaster、Manage Master 和 GlobalMaster），由 SendWithRetry 统一重试
+// 职责与流向：级联主和管理主用 SendToGlobalMasterWithRetry 上行，全局主用 SendToCascadeMasterWithRetry 下行。
+
 namespace ubse::mem::controller {
 
 using ubse::com::SendParam;
@@ -71,7 +74,7 @@ UbseResult SendWithRetry(const std::string& remoteNodeId, uint16_t opCode, const
         }
         if (ret == UBSE_OK) {
             UBSE_LOG_ERROR << "Rejected " << logTag << ", remoteNodeId=" << sendParam.GetRemoteId()
-                                         << ", respData=" << callbackRsp->data;
+                           << ", respData=" << callbackRsp->data;
             ret = UBSE_ERROR;
         } else {
             UBSE_LOG_ERROR << "Failed to send " << logTag << ", " << FormatRetCode(ret);
@@ -101,9 +104,8 @@ UbseResult SendToCascadeMasterWithRetry(const std::string& agentNodeId, uint16_t
 {
     std::string cascadeMasterNodeId;
     if (auto ret = UbseGetCascadeMasterNodeIdByAgentNodeId(agentNodeId, cascadeMasterNodeId); ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Failed to get cascade master for "
-                                     << (nodeKind != nullptr ? nodeKind : "agent") << " node=" << agentNodeId << ", "
-                                     << FormatRetCode(ret);
+        UBSE_LOG_ERROR << "Failed to get cascade master for " << (nodeKind != nullptr ? nodeKind : "agent")
+                       << " node=" << agentNodeId << ", " << FormatRetCode(ret);
         return ret;
     }
     return SendWithRetry<TSimpo, TPayload>(cascadeMasterNodeId, opCode, payload, std::forward<TSetter>(setter), logTag);

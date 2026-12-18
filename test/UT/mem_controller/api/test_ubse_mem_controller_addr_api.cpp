@@ -131,7 +131,7 @@ struct CoLocatedLoopBridge {
             return UBSE_OK;
         }
         ++agentSendCalls;
-        return ForwardClosCallback<Obj, ClosCallbackForwardProbe<Obj>::Forward>(obj);
+        return CascadeMasterForwardCallback<Obj, ClosCallbackForwardProbe<Obj>::Forward>(obj);
     }
 
     static common::def::UbseResult FailAfterRemovingLedger(Executor*, Obj& obj)
@@ -156,7 +156,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, ForwardFailureRestoresPendingStateAndSanit
         map.ClearAllNodeMaps();
         map.PutResource(nodeId, key, pending);
         Probe::Reset(UBSE_ERROR);
-        EXPECT_EQ(UBSE_ERROR, (ForwardClosCallback<TypeParam, Probe::Forward>(incoming)));
+        EXPECT_EQ(UBSE_ERROR, (CascadeMasterForwardCallback<TypeParam, Probe::Forward>(incoming)));
         EXPECT_EQ(1U, Probe::calls);
         auto restored = map.GetResource(nodeId, key);
         ASSERT_NE(nullptr, restored);
@@ -167,7 +167,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, ForwardFailureRestoresPendingStateAndSanit
         EXPECT_EQ(pending.errorCode, restored->errorCode);
 
         Probe::result = UBSE_OK;
-        EXPECT_EQ(UBSE_OK, (ForwardClosCallback<TypeParam, Probe::Forward>(incoming)));
+        EXPECT_EQ(UBSE_OK, (CascadeMasterForwardCallback<TypeParam, Probe::Forward>(incoming)));
         EXPECT_EQ(2U, Probe::calls);
     };
 
@@ -208,7 +208,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, ForwardFailureRestoresPendingStateAndSanit
     EXPECT_EQ(UBSE_OK, stored->errorCode);
 
     // Duplicate destroy failure after sanitize is ignored, and follow-up borrow hits the SUCCESS fast path.
-    EXPECT_EQ(UBSE_OK, (ForwardClosCallback<TypeParam, Probe::Forward>(destroyFailed)));
+    EXPECT_EQ(UBSE_OK, (CascadeMasterForwardCallback<TypeParam, Probe::Forward>(destroyFailed)));
     EXPECT_EQ(2U, Probe::calls);
 
     auto borrow = this->obj_;
@@ -367,7 +367,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, CoLocatedForwardCallbackRetriesOnForwardFa
         }
 
         Probe::Reset(UBSE_ERROR);
-        EXPECT_EQ(UBSE_ERROR, (ForwardClosCallback<TypeParam, Probe::Forward>(incoming)));
+        EXPECT_EQ(UBSE_ERROR, (CascadeMasterForwardCallback<TypeParam, Probe::Forward>(incoming)));
         EXPECT_EQ(1U, Probe::calls);
         auto stored = map.GetResource(nodeId, key);
         if (row.seed) {
@@ -383,7 +383,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, CoLocatedForwardCallbackRetriesOnForwardFa
         }
 
         Probe::result = UBSE_OK;
-        EXPECT_EQ(UBSE_OK, (ForwardClosCallback<TypeParam, Probe::Forward>(incoming)));
+        EXPECT_EQ(UBSE_OK, (CascadeMasterForwardCallback<TypeParam, Probe::Forward>(incoming)));
         EXPECT_EQ(2U, Probe::calls);
         EXPECT_EQ(row.incomingState, Probe::forwarded.status.state);
         EXPECT_EQ(row.incomingExpect, Probe::forwarded.status.expectState);
@@ -455,7 +455,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, CoLocatedForwardCallbackIgnoresStaleAndInv
         incoming.errorCode = UBSE_ERROR;
 
         Probe::Reset(UBSE_OK);
-        EXPECT_EQ(UBSE_OK, (ForwardClosCallback<TypeParam, Probe::Forward>(incoming)));
+        EXPECT_EQ(UBSE_OK, (CascadeMasterForwardCallback<TypeParam, Probe::Forward>(incoming)));
         EXPECT_EQ(0U, Probe::calls);
         auto stored = map.GetResource(nodeId, key);
         if (row.seedLive) {
@@ -757,17 +757,17 @@ TEST_F(TestUbseMemControllerAddrApi, ExecutorsRejectMissingExportNumaInfo)
     UbseMemNumaBorrowImportObj numaImport{};
     numaImport.req.name = "numa_missing_import_numa";
     numaImport.status.state = UBSE_MEM_IMPORT_RUNNING;
-    EXPECT_EQ(UBSE_ERR_INTERNAL, ubse::obj::executor::NumaImportExecutor{}.DoExecute(numaImport));
+    EXPECT_EQ(UBSE_ERR_INTERNAL, ubse::obj::executor::AgentNumaImportExecutor{}.DoExecute(numaImport));
 
     UbseMemAddrBorrowImportObj addrImport{};
     addrImport.req.name = "addr_missing_import_numa";
     addrImport.status.state = UBSE_MEM_IMPORT_RUNNING;
-    EXPECT_EQ(UBSE_ERR_INTERNAL, ubse::obj::executor::AddrImportExecutor{}.DoExecute(addrImport));
+    EXPECT_EQ(UBSE_ERR_INTERNAL, ubse::obj::executor::AgentAddrImportExecutor{}.DoExecute(addrImport));
 
     UbseMemNumaBorrowExportObj numaExport{};
     numaExport.req.name = "numa_missing_export_numa";
     numaExport.status.state = UBSE_MEM_EXPORT_RUNNING;
-    EXPECT_EQ(UBSE_ERR_INTERNAL, ubse::obj::executor::NumaExportExecutor{}.DoExecute(numaExport));
+    EXPECT_EQ(UBSE_ERR_INTERNAL, ubse::obj::executor::AgentNumaExportExecutor{}.DoExecute(numaExport));
 }
 
 void TestUbseMemControllerAddrApi::SetUp()
@@ -1109,7 +1109,7 @@ TEST_F(TestUbseMemControllerAddrApi, AddrExportSignFailureDoesNotUnexport)
     MOCKER(&mmi::UbseMmiModule::UbseMemAddrUnExportExecutor).expects(never());
 
     exportObj.status.state = UBSE_MEM_EXPORT_RUNNING;
-    ubse::obj::executor::AddrExportExecutor executor;
+    ubse::obj::executor::AgentAddrExportExecutor executor;
     EXPECT_EQ(UBSE_ERROR, executor.Execute(exportObj));
 }
 

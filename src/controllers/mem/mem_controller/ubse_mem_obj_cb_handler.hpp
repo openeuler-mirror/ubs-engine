@@ -17,6 +17,9 @@
 #include "ubse_mmi_interface.h"
 #include "traits/ubse_obj_traits.hpp"
 
+// 运行层级：多层共用（Agent / LocalMaster / CascadeMaster）
+// 职责与流向：对象 RPC 入口先按目标节点和状态判断是否由 Agent 履行，否则按拓扑路由至 LocalMaster 或 CascadeMaster。
+
 // 模板化借用对象回调 RPC handler：反序列化/校验/opCode/模块码均取自 ObjTraits；
 // 履行侧（本节点为目标节点且对象处于执行态）和非履行侧的本地路由（非 CLOS 或单层 CLOS）均调用 Traits::LOCAL_CALLBACK；
 // 其余 CLOS 回调调用 Traits::CLOS_FORWARD_CALLBACK，由级联主落账并转发至全局主。

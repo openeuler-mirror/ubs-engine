@@ -18,6 +18,9 @@
 #include "ubse_common_def.h"
 #include "ubse_mmi_def.h"
 
+// 运行层级：多层双向转发（CascadeMaster / GlobalMaster）
+// 职责与流向：CascadeMaster 向 GlobalMaster 转发请求和上报回调，GlobalMaster 向 CascadeMaster 下发对象。
+
 namespace ubse::mem::controller {
 using namespace ubse::common::def;
 using ubse::adapter_plugins::mmi::UbseMemAddrBorrowExportObj;

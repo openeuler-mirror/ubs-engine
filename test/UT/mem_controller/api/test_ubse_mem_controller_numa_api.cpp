@@ -164,7 +164,7 @@ TEST_F(TestUbseMemControllerNumaApi, LocalBorrowExportSendFailureRemovesBothObje
     UbseMemDebtNumaInfo numaInfo{"2", 36, 0};
     exportObj.algoResult.exportNumaInfos.push_back(numaInfo);
     const auto exportKey = GenerateExportObjKey("test", "1");
-    auto ret = StartLocalBorrowExport(
+    auto ret = LocalMasterStartBorrowExport(
         importObj, exportObj, "2", exportKey, MemType::NUMA, 0, [](const auto&, const auto&) { return UBSE_ERROR; },
         [](uint32_t, const auto&) { return UBSE_ERROR; });
     EXPECT_EQ(ret, UBSE_ERROR);
@@ -369,8 +369,8 @@ TEST_F(TestUbseMemControllerNumaApi, GlobalMasterNumaExportSuccessHandle_LenderP
 
         UbseMemAlgoResult algo{};
         algo.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "1", .socketId = 0, .numaId = 0, .size = 4096});
-        store.PutNodeNumaImportItem("2", BuildClosBorrowSummary(borrowReq, algo, UBSE_MEM_IMPORT_RUNNING));
-        store.PutNodeNumaExportItem("1", BuildClosBorrowSummary(borrowReq, algo, UBSE_MEM_EXPORT_RUNNING));
+        store.PutNodeNumaImportItem("2", GlobalMasterBuildBorrowSummary(borrowReq, algo, UBSE_MEM_IMPORT_RUNNING));
+        store.PutNodeNumaExportItem("1", GlobalMasterBuildBorrowSummary(borrowReq, algo, UBSE_MEM_EXPORT_RUNNING));
 
         UbseMemNumaBorrowExportObj exportObj{};
         exportObj.req = borrowReq;

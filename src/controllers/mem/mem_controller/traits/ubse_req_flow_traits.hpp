@@ -31,6 +31,9 @@
 #include "message/ubse_mem_share_detach_req_simpo.h"
 #include "message/ubse_mem_simpo_types.h"
 
+// 运行层级：多层共用（LocalMaster / CascadeMaster）
+// 职责与流向：客户端借用、归还 RPC 入口通过 DispatchMemRequest 将请求路由至 LocalMaster 或 CascadeMaster。
+
 // UBSE_MEM_REQ_FLOWS 仅展开 ReqCbHandler 的 extern template 声明和显式实例化。
 // MemScheduleHandler 在 RegisterShareBorrowHandlers 和 RegisterReturnHandler 中注册 handler。
 #define UBSE_MEM_REQ_FLOWS(X) \

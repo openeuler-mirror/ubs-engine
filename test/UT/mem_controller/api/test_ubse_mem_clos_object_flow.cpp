@@ -588,7 +588,7 @@ TYPED_TEST(TestClosExportObjectFlow, GlobalMasterExportCallbackMissingImportSumm
         if (memId != 0) {
             obj.status.exportObmmInfo.emplace_back().memId = memId;
         }
-        Case::PutSummary(lender, BuildClosBorrowSummary(obj.req, obj.algoResult, UBSE_MEM_EXPORT_RUNNING));
+        Case::PutSummary(lender, GlobalMasterBuildBorrowSummary(obj.req, obj.algoResult, UBSE_MEM_EXPORT_RUNNING));
         Captured<Import>::calls = 0;
         Captured<TypeParam>::calls = 0;
         MOCKER(GetCnaInfoWhenImportClos).expects(never());

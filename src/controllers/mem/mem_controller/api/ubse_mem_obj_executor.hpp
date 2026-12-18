@@ -16,11 +16,14 @@
 #include "ubse_common_def.h"
 #include "ubse_mmi_def.h"
 
+// 运行层级：Agent（逻辑履行角色）
+// 职责与流向：定义 FD、NUMA 和 ADDR 导入、导出执行器，供对象回调调用。
+
 // 对象执行器抽象（CRTP）：agent 侧收到履行对象后，由 Executor 完成真正的编解码/MMI 执行。
 // ObjCallBackContext 统一维护最终账本状态；Executor 保留解码器/MMI 阶段所需的中间落账。
 namespace ubse::obj::executor {
 template <class BorrowType, class ObjType>
-class ObjExecutor {
+class AgentObjExecutor {
 public:
     common::def::UbseResult Execute(ObjType& obj)
     {
@@ -31,22 +34,22 @@ public:
 /**
  * @brief 宏定义：生成一个 Executor 类
  *
- * @param ClassName   要生成的类名 (例如: FdImportExecutor)
+ * @param ClassName   要生成的类名 (例如: AgentFdImportExecutor)
  * @param ObjType     数据对象类型 (例如: adapter_plugins::mmi::UbseMemFdBorrowImportObj)
  */
-#define DEFINE_EXECUTOR(ClassName, ObjType)                                         \
-    class ClassName : public ubse::obj::executor::ObjExecutor<ClassName, ObjType> { \
-    public:                                                                         \
-        common::def::UbseResult DoExecute(ObjType& obj);                            \
+#define DEFINE_EXECUTOR(ClassName, ObjType)                                              \
+    class ClassName : public ubse::obj::executor::AgentObjExecutor<ClassName, ObjType> { \
+    public:                                                                              \
+        common::def::UbseResult DoExecute(ObjType& obj);                                 \
     };
 
-DEFINE_EXECUTOR(FdImportExecutor, adapter_plugins::mmi::UbseMemFdBorrowImportObj)
-DEFINE_EXECUTOR(FdExportExecutor, adapter_plugins::mmi::UbseMemFdBorrowExportObj)
+DEFINE_EXECUTOR(AgentFdImportExecutor, adapter_plugins::mmi::UbseMemFdBorrowImportObj)
+DEFINE_EXECUTOR(AgentFdExportExecutor, adapter_plugins::mmi::UbseMemFdBorrowExportObj)
 
-DEFINE_EXECUTOR(NumaImportExecutor, adapter_plugins::mmi::UbseMemNumaBorrowImportObj)
-DEFINE_EXECUTOR(NumaExportExecutor, adapter_plugins::mmi::UbseMemNumaBorrowExportObj)
-DEFINE_EXECUTOR(AddrImportExecutor, adapter_plugins::mmi::UbseMemAddrBorrowImportObj)
-DEFINE_EXECUTOR(AddrExportExecutor, adapter_plugins::mmi::UbseMemAddrBorrowExportObj)
+DEFINE_EXECUTOR(AgentNumaImportExecutor, adapter_plugins::mmi::UbseMemNumaBorrowImportObj)
+DEFINE_EXECUTOR(AgentNumaExportExecutor, adapter_plugins::mmi::UbseMemNumaBorrowExportObj)
+DEFINE_EXECUTOR(AgentAddrImportExecutor, adapter_plugins::mmi::UbseMemAddrBorrowImportObj)
+DEFINE_EXECUTOR(AgentAddrExportExecutor, adapter_plugins::mmi::UbseMemAddrBorrowExportObj)
 
 #undef DEFINE_EXECUTOR
 

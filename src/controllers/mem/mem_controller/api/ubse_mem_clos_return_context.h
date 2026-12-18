@@ -18,9 +18,12 @@
 #include "ubse_mem_controller_def.h"
 #include "ubse_mem_global_ledger_summary_store.h"
 
+// 运行层级：GlobalMaster（双层 CLOS）
+// 职责与流向：加载全局账本摘要，校验归还状态和请求权限，判断是否允许归还。
+
 namespace ubse::mem::controller {
 
-struct ClosReturnContext {
+struct GlobalMasterReturnContext {
     UbseGlobalLedgerSummaryItem exportItem{};
     UbseGlobalLedgerSummaryItem importItem{};
     std::string importNodeId{};
@@ -32,9 +35,9 @@ struct ClosReturnContext {
 using ClosSummaryGetter = UbseResult (UbseGlobalLedgerSummaryStore::*)(const std::string&, const std::string&,
                                                                        UbseGlobalLedgerSummaryItem&) const;
 
-inline uint32_t CheckClosReturnItemState(const UbseMemReturnReq& req, const UbseGlobalLedgerSummaryItem& item,
-                                         UbseMemState successState, UbseMemState destroyingState, MemType type,
-                                         MemOperationType operation, UbseMemOperationResp& resp)
+inline uint32_t GlobalMasterCheckReturnItemState(const UbseMemReturnReq& req, const UbseGlobalLedgerSummaryItem& item,
+                                                 UbseMemState successState, UbseMemState destroyingState, MemType type,
+                                                 MemOperationType operation, UbseMemOperationResp& resp)
 {
     if (item.state == successState) {
         return UBSE_OK;
@@ -53,9 +56,9 @@ inline uint32_t CheckClosReturnItemState(const UbseMemReturnReq& req, const Ubse
     return errCode;
 }
 
-inline uint32_t LoadClosReturnContext(const UbseMemReturnReq& req, ClosReturnContext& ctx, UbseMemOperationResp& resp,
-                                      ClosSummaryGetter getExport, ClosSummaryGetter getImport, MemType type,
-                                      MemOperationType operation)
+inline uint32_t GlobalMasterLoadReturnContext(const UbseMemReturnReq& req, GlobalMasterReturnContext& ctx,
+                                              UbseMemOperationResp& resp, ClosSummaryGetter getExport,
+                                              ClosSummaryGetter getImport, MemType type, MemOperationType operation)
 {
     auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
     ctx.importNodeId = req.importNodeId;
@@ -72,8 +75,8 @@ inline uint32_t LoadClosReturnContext(const UbseMemReturnReq& req, ClosReturnCon
     }
     if (ctx.hasExport) {
         ctx.exportNodeId = ctx.exportItem.exportNumaInfos.empty() ? "" : ctx.exportItem.exportNumaInfos[0].nodeId;
-        auto errCode = CheckClosReturnItemState(req, ctx.exportItem, UBSE_MEM_EXPORT_SUCCESS,
-                                                UBSE_MEM_EXPORT_DESTROYING, type, operation, resp);
+        auto errCode = GlobalMasterCheckReturnItemState(req, ctx.exportItem, UBSE_MEM_EXPORT_SUCCESS,
+                                                        UBSE_MEM_EXPORT_DESTROYING, type, operation, resp);
         if (errCode != UBSE_OK) {
             return errCode;
         }
@@ -82,8 +85,8 @@ inline uint32_t LoadClosReturnContext(const UbseMemReturnReq& req, ClosReturnCon
         ctx.exportNodeId = ctx.importItem.exportNumaInfos[0].nodeId;
     }
     if (ctx.hasImport) {
-        auto errCode = CheckClosReturnItemState(req, ctx.importItem, UBSE_MEM_IMPORT_SUCCESS,
-                                                UBSE_MEM_IMPORT_DESTROYING, type, operation, resp);
+        auto errCode = GlobalMasterCheckReturnItemState(req, ctx.importItem, UBSE_MEM_IMPORT_SUCCESS,
+                                                        UBSE_MEM_IMPORT_DESTROYING, type, operation, resp);
         if (errCode != UBSE_OK) {
             return errCode;
         }
@@ -97,11 +100,12 @@ struct ClosReturnAdmission {
 };
 
 template <class CheckPermission, class OnAuthFailure>
-ClosReturnAdmission CheckClosReturnAdmissionWithAuth(const UbseMemReturnReq& req, ClosReturnContext& ctx,
-                                                     UbseMemOperationResp& resp, MemType type,
-                                                     MemOperationType operation, ClosSummaryGetter getExport,
-                                                     ClosSummaryGetter getImport, CheckPermission checkPermission,
-                                                     OnAuthFailure onAuthFailure)
+ClosReturnAdmission GlobalMasterCheckReturnAdmissionWithAuth(const UbseMemReturnReq& req,
+                                                             GlobalMasterReturnContext& ctx, UbseMemOperationResp& resp,
+                                                             MemType type, MemOperationType operation,
+                                                             ClosSummaryGetter getExport, ClosSummaryGetter getImport,
+                                                             CheckPermission checkPermission,
+                                                             OnAuthFailure onAuthFailure)
 {
     InitializeResponse(req, resp);
     if (!IsMemBorrowFeatureSupported()) {
@@ -109,7 +113,7 @@ ClosReturnAdmission CheckClosReturnAdmissionWithAuth(const UbseMemReturnReq& req
             {MemFault::RETURN_CHIP_NOT_SUPPORTED, req.name, type, 0, "", req.requestNodeId, req.requestNodeId});
         return {false, BuildMemFeatureNotSupportedResp(resp, req.name, req.requestNodeId, operation)};
     }
-    if (auto errCode = LoadClosReturnContext(req, ctx, resp, getExport, getImport, type, operation);
+    if (auto errCode = GlobalMasterLoadReturnContext(req, ctx, resp, getExport, getImport, type, operation);
         errCode != UBSE_OK) {
         return {false, errCode};
     }
@@ -125,14 +129,15 @@ ClosReturnAdmission CheckClosReturnAdmissionWithAuth(const UbseMemReturnReq& req
 }
 
 template <class OnAuthFailure>
-ClosReturnAdmission CheckClosReturnAdmission(const UbseMemReturnReq& req, const std::string& realRequestNodeId,
-                                             ClosReturnContext& ctx, UbseMemOperationResp& resp, MemType type,
-                                             MemOperationType operation, ClosSummaryGetter getExport,
-                                             ClosSummaryGetter getImport, OnAuthFailure onAuthFailure)
+ClosReturnAdmission GlobalMasterCheckReturnAdmission(const UbseMemReturnReq& req, const std::string& realRequestNodeId,
+                                                     GlobalMasterReturnContext& ctx, UbseMemOperationResp& resp,
+                                                     MemType type, MemOperationType operation,
+                                                     ClosSummaryGetter getExport, ClosSummaryGetter getImport,
+                                                     OnAuthFailure onAuthFailure)
 {
-    return CheckClosReturnAdmissionWithAuth(
+    return GlobalMasterCheckReturnAdmissionWithAuth(
         req, ctx, resp, type, operation, getExport, getImport,
-        [&](const UbseUdsInfo& udsInfo, const ClosReturnContext& returnCtx) {
+        [&](const UbseUdsInfo& udsInfo, const GlobalMasterReturnContext& returnCtx) {
             return CheckCommonReturnPermission(udsInfo, req.udsInfo, realRequestNodeId, returnCtx.importNodeId,
                                                returnCtx.exportNodeId);
         },

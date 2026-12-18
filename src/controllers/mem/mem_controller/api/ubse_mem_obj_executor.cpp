@@ -24,6 +24,9 @@
 #include "ubse_mem_sign_verifier.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
 
+// 运行层级：Agent（逻辑履行角色），FD 的 AdviceSendFailed 见 ubse_mem_controller_fd_api.cpp
+// 职责与流向：执行编解码和 MMI 操作，实现 NUMA、ADDR 的 CallbackPolicy::AdviceSendFailed。
+
 namespace ubse::obj::executor {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::adapter_plugins::mmi;
@@ -268,32 +271,32 @@ UbseResult ExecuteExportObject(Obj& obj)
 }
 } // namespace
 
-common::def::UbseResult FdImportExecutor::DoExecute(UbseMemFdBorrowImportObj& obj)
+common::def::UbseResult AgentFdImportExecutor::DoExecute(UbseMemFdBorrowImportObj& obj)
 {
     return ExecuteImportObject(obj);
 }
 
-common::def::UbseResult FdExportExecutor::DoExecute(UbseMemFdBorrowExportObj& obj)
+common::def::UbseResult AgentFdExportExecutor::DoExecute(UbseMemFdBorrowExportObj& obj)
 {
     return ExecuteExportObject(obj);
 }
 
-common::def::UbseResult NumaImportExecutor::DoExecute(UbseMemNumaBorrowImportObj& obj)
+common::def::UbseResult AgentNumaImportExecutor::DoExecute(UbseMemNumaBorrowImportObj& obj)
 {
     return ExecuteImportObject(obj);
 }
 
-common::def::UbseResult NumaExportExecutor::DoExecute(UbseMemNumaBorrowExportObj& obj)
+common::def::UbseResult AgentNumaExportExecutor::DoExecute(UbseMemNumaBorrowExportObj& obj)
 {
     return ExecuteExportObject(obj);
 }
 
-common::def::UbseResult AddrImportExecutor::DoExecute(UbseMemAddrBorrowImportObj& obj)
+common::def::UbseResult AgentAddrImportExecutor::DoExecute(UbseMemAddrBorrowImportObj& obj)
 {
     return ExecuteImportObject(obj);
 }
 
-common::def::UbseResult AddrExportExecutor::DoExecute(UbseMemAddrBorrowExportObj& obj)
+common::def::UbseResult AgentAddrExportExecutor::DoExecute(UbseMemAddrBorrowExportObj& obj)
 {
     return ExecuteExportObject(obj);
 }

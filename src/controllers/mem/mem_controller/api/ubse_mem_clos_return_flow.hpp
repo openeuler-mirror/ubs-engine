@@ -21,6 +21,9 @@
 
 #define MODULE_LOG_NAME "ubse"
 
+// 运行层级：GlobalMaster（双层 CLOS）
+// 职责与流向：向级联主查询完整对象，下发卸载请求并处理销毁回调。
+
 namespace ubse::mem::controller {
 
 inline bool IsClosReturnObjectValid(const UbseMemAlgoResult& algo)
@@ -37,8 +40,8 @@ enum class ClosFullQueryResult
 };
 
 template <bool IsExport, class Obj, class Query>
-ClosFullQueryResult QueryClosReturnFullObj(const UbseMemReturnReq& req, const std::string& nodeId, Obj& obj,
-                                           Query query)
+ClosFullQueryResult GlobalMasterQueryReturnFullObj(const UbseMemReturnReq& req, const std::string& nodeId, Obj& obj,
+                                                   Query query)
 {
     def::UbseMemDebtQueryRequest queryReq{};
     queryReq.name = req.name;
@@ -58,26 +61,25 @@ ClosFullQueryResult QueryClosReturnFullObj(const UbseMemReturnReq& req, const st
 }
 
 template <bool IsExport, class Obj, class Query>
-bool QueryClosReturnFullObjOrRespond(const UbseMemReturnReq& req, const std::string& nodeId, Obj& obj,
-                                     UbseMemOperationResp& resp, MemOperationType operation, Query query)
+bool GlobalMasterQueryReturnFullObjOrRespond(const UbseMemReturnReq& req, const std::string& nodeId, Obj& obj,
+                                             UbseMemOperationResp& resp, MemOperationType operation, Query query)
 {
-    const auto result = QueryClosReturnFullObj<IsExport>(req, nodeId, obj, query);
+    const auto result = GlobalMasterQueryReturnFullObj<IsExport>(req, nodeId, obj, query);
     if (result == ClosFullQueryResult::SUCCESS) {
         return true;
     }
     const char* kind = IsExport ? "export" : "import";
     if (result == ClosFullQueryResult::QUERY_FAILED) {
         UBSE_LOG_ERROR << "Failed to query full " << kind << " obj from Cascade Master, name=" << req.name
-                                     << ", nodeId=" << nodeId << ", requestId=" << req.requestId;
+                       << ", nodeId=" << nodeId << ", requestId=" << req.requestId;
         BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, std::string("Failed to query ") + kind + " obj.",
                                    UBSE_ERR_NOT_EXIST, operation);
         return false;
     }
     const auto& algo = obj.algoResult;
     UBSE_LOG_ERROR << "Full " << kind << " obj is invalid, name=" << req.name
-                                 << ", exportNumaInfos=" << algo.exportNumaInfos.size()
-                                 << ", importNumaInfos=" << algo.importNumaInfos.size()
-                                 << ", requestId=" << req.requestId;
+                   << ", exportNumaInfos=" << algo.exportNumaInfos.size()
+                   << ", importNumaInfos=" << algo.importNumaInfos.size() << ", requestId=" << req.requestId;
     BuildOperationRespWhenFail(resp, req.name, req.requestNodeId,
                                std::string(IsExport ? "Export" : "Import") + " obj is invalid.", UBSE_ERR_NOT_EXIST,
                                operation);
@@ -85,17 +87,17 @@ bool QueryClosReturnFullObjOrRespond(const UbseMemReturnReq& req, const std::str
 }
 
 template <auto Update, int64_t... ExtraArgs>
-bool UpdateClosSummary(UbseGlobalLedgerSummaryStore& store, const std::string& nodeId, const std::string& name,
-                       const std::string& importNodeId, UbseMemState state)
+bool GlobalMasterUpdateSummary(UbseGlobalLedgerSummaryStore& store, const std::string& nodeId, const std::string& name,
+                               const std::string& importNodeId, UbseMemState state)
 {
     return (store.*Update)(nodeId, name, importNodeId, state, ExtraArgs...);
 }
 
-// The caller (DispatchGlobalClosCallback) holds the borrow key lock and has verified
+// The caller (GlobalMasterDispatchCallback) holds the borrow key lock and has verified
 // that the summary is DESTROYING with a matching requestId.
 template <auto RemoveExport, class ExportObj, class UpdateExport>
-uint32_t HandleClosExportDestroy(const ExportObj& exportObj, const std::string& exportNodeId, MemType type,
-                                 MemOperationType operation, const char* modeName, UpdateExport updateExport)
+uint32_t GlobalMasterHandleExportDestroy(const ExportObj& exportObj, const std::string& exportNodeId, MemType type,
+                                         MemOperationType operation, const char* modeName, UpdateExport updateExport)
 {
     auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
     const auto& name = exportObj.req.name;
@@ -105,7 +107,7 @@ uint32_t HandleClosExportDestroy(const ExportObj& exportObj, const std::string& 
     UbseMemOperationResp resp{.name = name, .requestNodeId = requestNodeId, .requestId = req.requestId};
     if (exportObj.status.state == UBSE_MEM_EXPORT_DESTROYED) {
         UBSE_LOG_INFO << modeName << " export return is successful, name=" << name
-                                    << ", requestId=" << exportObj.req.requestId;
+                      << ", requestId=" << exportObj.req.requestId;
         (store.*RemoveExport)(exportNodeId, name, importNodeId);
         auto notifyObj = exportObj;
         scheduler::SchedulerImpl::GetInstance().MemoryObjChangeHandler(notifyObj);
@@ -120,7 +122,7 @@ uint32_t HandleClosExportDestroy(const ExportObj& exportObj, const std::string& 
         return ret;
     }
     UBSE_LOG_ERROR << modeName << " export return is unsuccessful, name=" << name
-                                 << ", requestId=" << exportObj.req.requestId;
+                   << ", requestId=" << exportObj.req.requestId;
     updateExport(store, exportNodeId, name, importNodeId, UBSE_MEM_EXPORT_SUCCESS);
     if (requestNodeId.empty()) {
         return UBSE_OK;
@@ -135,9 +137,9 @@ uint32_t HandleClosExportDestroy(const ExportObj& exportObj, const std::string& 
 }
 
 template <auto GetExport, auto RemoveImport, class ImportObj, class UpdateImport, class ForwardExport>
-uint32_t HandleClosImportDestroyed(const ImportObj& importObj, const std::string& importNodeId,
-                                   const std::string& exportNodeId, MemType type, MemOperationType operation,
-                                   const char* modeName, UpdateImport updateImport, ForwardExport forwardExport)
+uint32_t GlobalMasterHandleImportDestroyed(const ImportObj& importObj, const std::string& importNodeId,
+                                           const std::string& exportNodeId, MemType type, MemOperationType operation,
+                                           const char* modeName, UpdateImport updateImport, ForwardExport forwardExport)
 {
     auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
     const auto& name = importObj.req.name;
@@ -145,7 +147,7 @@ uint32_t HandleClosImportDestroyed(const ImportObj& importObj, const std::string
     UbseMemOperationResp resp{.name = name, .requestNodeId = req.requestNodeId, .requestId = req.requestId};
     if (importObj.status.state != UBSE_MEM_IMPORT_DESTROYED) {
         UBSE_LOG_ERROR << "Failed to unimport " << modeName << ", name=" << name
-                                     << ", requestId=" << importObj.req.requestId;
+                       << ", requestId=" << importObj.req.requestId;
         updateImport(store, importNodeId, name, importNodeId, UBSE_MEM_IMPORT_SUCCESS);
         if (req.requestNodeId.empty()) {
             return UBSE_OK;
@@ -164,8 +166,7 @@ uint32_t HandleClosImportDestroyed(const ImportObj& importObj, const std::string
     UbseGlobalLedgerSummaryItem exportItem{};
     if ((store.*GetExport)(name, importNodeId, exportItem) != UBSE_OK ||
         exportItem.state == UBSE_MEM_EXPORT_DESTROYED) {
-        UBSE_LOG_INFO << "Success to delete single import, name=" << name
-                                    << ", requestId=" << req.requestId;
+        UBSE_LOG_INFO << "Success to delete single import, name=" << name << ", requestId=" << req.requestId;
         if (req.requestNodeId.empty()) {
             return UBSE_OK;
         }
@@ -181,8 +182,9 @@ uint32_t HandleClosImportDestroyed(const ImportObj& importObj, const std::string
 
 // 原子记录销毁状态和请求信息；转发失败时恢复原摘要。
 template <class Obj, class Forward>
-bool ForwardClosDestroyTransition(Obj& obj, bool isExport, const std::string& summaryNodeId, const std::string& name,
-                                  const std::string& importNodeId, MemType type, uint64_t requestId, Forward forward)
+bool GlobalMasterForwardDestroyTransition(Obj& obj, bool isExport, const std::string& summaryNodeId,
+                                          const std::string& name, const std::string& importNodeId, MemType type,
+                                          uint64_t requestId, Forward forward)
 {
     auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
     const auto destroyingState = isExport ? UBSE_MEM_EXPORT_DESTROYING : UBSE_MEM_IMPORT_DESTROYING;
@@ -200,17 +202,17 @@ bool ForwardClosDestroyTransition(Obj& obj, bool isExport, const std::string& su
 }
 
 template <class ExportObj, class ImportObj, class Forward>
-uint32_t ForwardClosExportDestroyAfterImport(const ImportObj& importObj, const std::string& exportNodeId,
-                                             const std::string& importNodeId, UbseMemOperationResp& resp, MemType type,
-                                             MemOperationType operation, const std::string& failureMessage,
-                                             Forward forward)
+uint32_t GlobalMasterForwardExportDestroyAfterImport(const ImportObj& importObj, const std::string& exportNodeId,
+                                                     const std::string& importNodeId, UbseMemOperationResp& resp,
+                                                     MemType type, MemOperationType operation,
+                                                     const std::string& failureMessage, Forward forward)
 {
     auto exportObj = BuildClosExportDestroyObj<ExportObj>(importObj);
     const auto& req = importObj.returnReq;
     exportObj.req.requestId = req.requestId;
     exportObj.returnReq = req;
-    if (ForwardClosDestroyTransition(exportObj, true, exportNodeId, importObj.req.name, importNodeId, type,
-                                     req.requestId, forward)) {
+    if (GlobalMasterForwardDestroyTransition(exportObj, true, exportNodeId, importObj.req.name, importNodeId, type,
+                                             req.requestId, forward)) {
         return UBSE_OK;
     }
     BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_EX_SEND_FAILED, importObj.req.name, type, 0, exportNodeId,
@@ -220,8 +222,9 @@ uint32_t ForwardClosExportDestroyAfterImport(const ImportObj& importObj, const s
 }
 
 template <class ImportObj, class Forward>
-uint32_t DispatchClosUnimport(const UbseMemReturnReq& req, const ClosReturnContext& ctx, ImportObj& importObj,
-                              UbseMemOperationResp& resp, MemType type, MemOperationType operation, Forward forward)
+uint32_t GlobalMasterDispatchUnimport(const UbseMemReturnReq& req, const GlobalMasterReturnContext& ctx,
+                                      ImportObj& importObj, UbseMemOperationResp& resp, MemType type,
+                                      MemOperationType operation, Forward forward)
 {
     importObj.req.name = req.name;
     importObj.req.importNodeId = ctx.importNodeId;
@@ -231,8 +234,8 @@ uint32_t DispatchClosUnimport(const UbseMemReturnReq& req, const ClosReturnConte
     importObj.status.state = UBSE_MEM_IMPORT_DESTROYING;
     importObj.status.expectState = UBSE_MEM_IMPORT_DESTROYED;
     importObj.returnReq = req;
-    if (ForwardClosDestroyTransition(importObj, false, ctx.importNodeId, req.name, ctx.importNodeId, type,
-                                     req.requestId, forward)) {
+    if (GlobalMasterForwardDestroyTransition(importObj, false, ctx.importNodeId, req.name, ctx.importNodeId, type,
+                                             req.requestId, forward)) {
         return UBSE_OK;
     }
     BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_IM_SEND_FAILED, req.name, type, 0, ctx.exportNodeId,
@@ -242,9 +245,10 @@ uint32_t DispatchClosUnimport(const UbseMemReturnReq& req, const ClosReturnConte
 }
 
 template <class ExportObj, class Forward>
-uint32_t DispatchClosUnexport(const UbseMemReturnReq& req, const ClosReturnContext& ctx, ExportObj& exportObj,
-                              UbseMemOperationResp& resp, MemType type, MemOperationType operation,
-                              const std::string& failureAdviceImportNode, Forward forward)
+uint32_t GlobalMasterDispatchUnexport(const UbseMemReturnReq& req, const GlobalMasterReturnContext& ctx,
+                                      ExportObj& exportObj, UbseMemOperationResp& resp, MemType type,
+                                      MemOperationType operation, const std::string& failureAdviceImportNode,
+                                      Forward forward)
 {
     exportObj.req.requestId = req.requestId;
     exportObj.req.requestNodeId = req.requestNodeId;
@@ -252,8 +256,8 @@ uint32_t DispatchClosUnexport(const UbseMemReturnReq& req, const ClosReturnConte
     exportObj.status.state = UBSE_MEM_EXPORT_DESTROYING;
     exportObj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
     exportObj.returnReq = req;
-    if (ForwardClosDestroyTransition(exportObj, true, ctx.exportNodeId, req.name, req.importNodeId, type, req.requestId,
-                                     forward)) {
+    if (GlobalMasterForwardDestroyTransition(exportObj, true, ctx.exportNodeId, req.name, req.importNodeId, type,
+                                             req.requestId, forward)) {
         return UBSE_OK;
     }
     BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_EX_SEND_FAILED, req.name, type, 0, ctx.exportNodeId,
@@ -263,9 +267,9 @@ uint32_t DispatchClosUnexport(const UbseMemReturnReq& req, const ClosReturnConte
 }
 
 template <class ImportObj, class QueryImport, class ForwardImport>
-uint32_t StartClosReturnWithImport(const UbseMemReturnReq& req, const ClosReturnContext& ctx,
-                                   UbseMemOperationResp& resp, MemType type, MemOperationType operation,
-                                   QueryImport queryImport, ForwardImport forwardImport)
+uint32_t GlobalMasterStartReturnExistImport(const UbseMemReturnReq& req, const GlobalMasterReturnContext& ctx,
+                                            UbseMemOperationResp& resp, MemType type, MemOperationType operation,
+                                            QueryImport queryImport, ForwardImport forwardImport)
 {
     if (auto ret = WaitInitLedgerSuccess(ctx.importNodeId); ret != UBSE_OK) {
         BorrowFailedAdvice({MemFault::RETURN_IMPORT_IN_MAINTENANCE, req.name, type, 0, ctx.exportNodeId,
@@ -278,14 +282,14 @@ uint32_t StartClosReturnWithImport(const UbseMemReturnReq& req, const ClosReturn
                             req.requestNodeId});
         return ret;
     }
-    return DispatchClosUnimport(req, ctx, importObj, resp, type, operation, forwardImport);
+    return GlobalMasterDispatchUnimport(req, ctx, importObj, resp, type, operation, forwardImport);
 }
 
 template <class ExportObj, class QueryExport, class ForwardExport>
-uint32_t StartClosReturnSingleExport(const UbseMemReturnReq& req, const ClosReturnContext& ctx,
-                                     UbseMemOperationResp& resp, MemType type, MemOperationType operation,
-                                     const std::string& failureAdviceImportNode, QueryExport queryExport,
-                                     ForwardExport forwardExport)
+uint32_t GlobalMasterStartReturnSingleExport(const UbseMemReturnReq& req, const GlobalMasterReturnContext& ctx,
+                                             UbseMemOperationResp& resp, MemType type, MemOperationType operation,
+                                             const std::string& failureAdviceImportNode, QueryExport queryExport,
+                                             ForwardExport forwardExport)
 {
     ExportObj exportObj{};
     if (!queryExport(req, ctx.exportNodeId, exportObj, resp)) {
@@ -293,7 +297,8 @@ uint32_t StartClosReturnSingleExport(const UbseMemReturnReq& req, const ClosRetu
                             req.requestNodeId});
         return UBSE_ERR_NOT_EXIST;
     }
-    return DispatchClosUnexport(req, ctx, exportObj, resp, type, operation, failureAdviceImportNode, forwardExport);
+    return GlobalMasterDispatchUnexport(req, ctx, exportObj, resp, type, operation, failureAdviceImportNode,
+                                        forwardExport);
 }
 
 } // namespace ubse::mem::controller

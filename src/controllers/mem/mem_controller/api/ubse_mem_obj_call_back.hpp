@@ -25,6 +25,9 @@
 
 #define MODULE_LOG_NAME "ubse"
 
+// 运行层级：多层共用（Agent / LocalMaster），双层 CLOS 中兼任履行节点的级联主也走 Agent 分支
+// 职责与流向：ObjCallBackContext::ObjCallBack 按目标节点和对象状态分流至 Agent 履行或 LocalMaster 回调。
+
 // 借用对象回调上下文：统一 agent 侧/中心侧分流、幂等判断、账本维护与回告。
 // 类型差异通过 ObjTraits（opCode/执行器/key）与 CallbackPolicy（账本策略钩子、中心侧处理）注入。
 namespace ubse::mem::controller {

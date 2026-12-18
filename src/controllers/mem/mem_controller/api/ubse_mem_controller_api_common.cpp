@@ -394,7 +394,7 @@ void InitializeResponse(const UbseMemReturnReq& req, UbseMemOperationResp& resp)
     resp.requestId = req.requestId;
 }
 
-UbseResult ForwardBorrowResultNotifyToAgent(uint32_t forwardOpCode, const UbseMemOperationResp& memResp)
+UbseResult CascadeMasterForwardBorrowResultNotifyToAgent(uint32_t forwardOpCode, const UbseMemOperationResp& memResp)
 {
     if (!IsAllowedBorrowResultNotifyForwardOpCode(forwardOpCode)) {
         UBSE_LOG_ERROR << "Disallowed borrow result notify forwardOpCode=" << forwardOpCode

@@ -25,6 +25,9 @@
 
 #define MODULE_LOG_NAME "ubse"
 
+// 运行层级：CascadeMaster（双层 CLOS）
+// 职责与流向：接收全局主下发的对象，记入本域账本后交给 Agent 履行。
+
 namespace ubse::mem::controller {
 
 template <typename Obj>
@@ -77,7 +80,7 @@ uint32_t CascadeMasterHandleGlobalObjDelete(const Obj& obj)
     }
     if (!MatchesClosDeleteMemIds(obj, *existingObj)) {
         UBSE_LOG_WARN << "Delete memId mismatch for " << Traits::OBJ_NAME << ", name=" << obj.req.name
-                                    << ", nodeId=" << nodeId << ", requestId=" << obj.req.requestId;
+                      << ", nodeId=" << nodeId << ", requestId=" << obj.req.requestId;
         return rejectDelete(obj, UBSE_ERR_NOT_EXIST);
     }
 
@@ -130,9 +133,8 @@ uint32_t CascadeMasterHandleGlobalObjBorrow(const Obj& obj)
     if (existingObj && existingObj->status.state != Traits::SUCCESS_STATE &&
         existingObj->req.requestId != obj.req.requestId) {
         UBSE_LOG_WARN << "Conflicting " << Traits::OBJ_NAME << ", name=" << obj.req.name
-                                    << ", importNodeId=" << obj.req.importNodeId
-                                    << ", storedRequestId=" << existingObj->req.requestId
-                                    << ", requestId=" << obj.req.requestId;
+                      << ", importNodeId=" << obj.req.importNodeId << ", storedRequestId=" << existingObj->req.requestId
+                      << ", requestId=" << obj.req.requestId;
         return rejectBorrow(UBSE_ERR_CREATING);
     }
     if (existingObj && existingObj->status.state == Traits::SUCCESS_STATE) {
@@ -160,8 +162,8 @@ uint32_t CascadeMasterHandlerGlobalObj(const Obj& obj)
     using Traits = traits::ObjTraits<Obj>;
     auto lock = LoggingLockGuard(Traits::GetLockKey(obj));
     if (Traits::GetNodeId(obj).empty()) {
-        UBSE_LOG_ERROR << "Empty nodeId in cascade global " << Traits::OBJ_NAME
-                                     << " handler, name=" << obj.req.name << ", requestId=" << obj.req.requestId;
+        UBSE_LOG_ERROR << "Empty nodeId in cascade global " << Traits::OBJ_NAME << " handler, name=" << obj.req.name
+                       << ", requestId=" << obj.req.requestId;
         Obj failObj = obj;
         const bool isDelete = (obj.status.expectState == Traits::DESTROYED_STATE);
         failObj.status.state = isDelete ? Traits::SUCCESS_STATE : Traits::DESTROYED_STATE;

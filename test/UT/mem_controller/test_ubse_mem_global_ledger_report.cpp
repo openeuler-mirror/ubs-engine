@@ -216,11 +216,11 @@ TEST_F(TestGlobalLedgerReport, BuildNumaAndAddrSummaryItems_PopulateMetadataMemI
     EXPECT_EQ(0, std::memcmp(numaExport.req.usrInfo, numaExpItem.usrInfo, UBSE_MAX_USR_INFO_LEN));
     EXPECT_EQ((std::vector<uint16_t>{21, 22}), numaExpItem.memids);
 
-    // BuildClosBorrowSummary(UbseMemNumaBorrowReq) copies usrInfo and requestNodeId.
+    // GlobalMasterBuildBorrowSummary(UbseMemNumaBorrowReq) copies usrInfo and requestNodeId.
     numaImport.req.requestNodeId = "req-numa";
     UbseMemAlgoResult algo{};
     algo.blockSize = 128;
-    const auto builtNuma = BuildClosBorrowSummary(numaImport.req, algo, UBSE_MEM_EXPORT_RUNNING);
+    const auto builtNuma = GlobalMasterBuildBorrowSummary(numaImport.req, algo, UBSE_MEM_EXPORT_RUNNING);
     EXPECT_EQ("req-numa", builtNuma.requestNodeId);
     EXPECT_EQ(0, std::memcmp(numaImport.req.usrInfo, builtNuma.usrInfo, UBSE_MAX_USR_INFO_LEN));
 
@@ -252,7 +252,7 @@ TEST_F(TestGlobalLedgerReport, BuildNumaAndAddrSummaryItems_PopulateMetadataMemI
     expectAddrMetadata(addrExpItem);
     EXPECT_EQ((std::vector<uint16_t>{21}), addrExpItem.memids);
 
-    const auto builtAddr = BuildClosBorrowSummary(addrImport.req, algo, UBSE_MEM_EXPORT_RUNNING);
+    const auto builtAddr = GlobalMasterBuildBorrowSummary(addrImport.req, algo, UBSE_MEM_EXPORT_RUNNING);
     EXPECT_EQ("req-addr", builtAddr.requestNodeId);
     EXPECT_EQ(UBSE_MEM_EXPORT_RUNNING, builtAddr.state);
     expectAddrMetadata(builtAddr);

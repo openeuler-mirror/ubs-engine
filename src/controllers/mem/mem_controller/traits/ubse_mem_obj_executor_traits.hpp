@@ -22,6 +22,9 @@
 #include "api/ubse_mem_controller_api_common.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
 
+// 运行层级：Agent（逻辑履行角色）
+// 职责与流向：通过 traits 封装各类对象在导入、导出及卸载时的 MMI 调用和审计差异。
+
 namespace ubse::obj::executor::traits {
 using ubse::adapter_plugins::mmi::UbseMemAddrBorrowExportObj;
 using ubse::adapter_plugins::mmi::UbseMemAddrBorrowImportObj;

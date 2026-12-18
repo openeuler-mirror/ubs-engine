@@ -411,12 +411,12 @@ TEST_F(TestUbseMemControllerFdApi, FdExecutorsRejectMissingExportNumaInfo)
     UbseMemFdBorrowImportObj importObj{};
     importObj.req.name = "fd_missing_import_numa";
     importObj.status.state = UBSE_MEM_IMPORT_RUNNING;
-    EXPECT_EQ(UBSE_ERR_INTERNAL, ubse::obj::executor::FdImportExecutor{}.DoExecute(importObj));
+    EXPECT_EQ(UBSE_ERR_INTERNAL, ubse::obj::executor::AgentFdImportExecutor{}.DoExecute(importObj));
 
     UbseMemFdBorrowExportObj exportObj{};
     exportObj.req.name = "fd_missing_export_numa";
     exportObj.status.state = UBSE_MEM_EXPORT_RUNNING;
-    EXPECT_EQ(UBSE_ERR_INTERNAL, ubse::obj::executor::FdExportExecutor{}.DoExecute(exportObj));
+    EXPECT_EQ(UBSE_ERR_INTERNAL, ubse::obj::executor::AgentFdExportExecutor{}.DoExecute(exportObj));
 }
 
 TEST_F(TestUbseMemControllerFdApi, FdExportSignFailureUnexports)
@@ -432,7 +432,7 @@ TEST_F(TestUbseMemControllerFdApi, FdExportSignFailureUnexports)
     MOCKER(&UbseMemSignVerifier::SignAndVerify).stubs().will(returnValue(UBSE_ERROR));
     MOCKER(&UbseMmiModule::UbseMemFdUnExportExecutor).expects(once()).will(returnValue(UBSE_OK));
 
-    EXPECT_EQ(UBSE_ERROR, ubse::obj::executor::FdExportExecutor{}.DoExecute(exportObj));
+    EXPECT_EQ(UBSE_ERROR, ubse::obj::executor::AgentFdExportExecutor{}.DoExecute(exportObj));
 }
 
 TEST_F(TestUbseMemControllerFdApi, AgentSendFdExportObjFailedTest)

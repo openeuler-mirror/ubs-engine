@@ -23,6 +23,9 @@
 
 #define MODULE_LOG_NAME "ubse"
 
+// 运行层级：多层共用（LocalMaster / GlobalMaster 及 SHM 调度）
+// 职责与流向：仅在节点对账导致调度分配失败时重试。
+
 namespace ubse::mem::controller {
 
 // Each attempt owns its node locks and releases them before returning, so retries sleep without holding a lock.
