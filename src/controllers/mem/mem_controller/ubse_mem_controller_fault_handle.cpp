@@ -1664,54 +1664,58 @@ bool IsReclaimable(const OrphanExportKey& key, uint64_t requestId)
 template <class Obj, class Query, class Forward>
 bool ReclaimOrphanExport(const OrphanExportKey& key, uint64_t requestId, Query query, Forward forward)
 {
-    LoggingLockGuard guard(GenerateExportObjKey(key.name, key.importNodeId));
-    if (!IsReclaimable(key, requestId)) {
-        return true;
-    }
-    def::UbseMemDebtQueryRequest req{};
-    req.name = key.name;
-    req.importNodeId = key.importNodeId;
-    req.exportNodeId = key.exportNodeId;
     Obj obj{};
-    auto ret = query(req, obj, true);
-    if (!IsReclaimable(key, requestId)) {
-        return true;
-    }
-    // The legacy query handlers serialize a default object on a ledger miss.
-    if (ret == UBSE_ERR_NOT_EXIST || (ret == UBSE_OK && obj.req.name.empty())) {
-        UbseGlobalLedgerSummaryItem removed{};
-        if (UbseGlobalLedgerSummaryStore::GetInstance().RemoveOrphanedExport(key, requestId, removed)) {
-            NotifySchedulerRemovedSummaryItem(key.type, true, removed);
+    uint64_t reclaimId{};
+    {
+        LoggingLockGuard guard(GenerateExportObjKey(key.name, key.importNodeId));
+        if (!IsReclaimable(key, requestId)) {
+            return true;
         }
-        return true;
-    }
-    if (ret != UBSE_OK || obj.req.name != key.name || obj.req.importNodeId != key.importNodeId ||
-        !IsClosReturnObjectValid(obj.algoResult) || obj.algoResult.exportNumaInfos.front().nodeId != key.exportNodeId) {
-        UBSE_LOG_WARN << "Cannot verify orphan export, name=" << key.name << ", node=" << key.exportNodeId;
-        return false;
-    }
-    if (obj.status.state != UBSE_MEM_EXPORT_SUCCESS || (requestId != 0 && obj.req.requestId != requestId)) {
-        UBSE_LOG_WARN << "Orphan export state or requestId mismatch, name=" << key.name << ", node=" << key.exportNodeId
-                      << ", state=" << static_cast<int>(obj.status.state) << ", requestId=" << requestId
-                      << ", storedRequestId=" << obj.req.requestId;
-        return false;
-    }
-    if constexpr (std::is_same_v<Obj, UbseMemAddrBorrowExportObj>) {
-        if (obj.req.exportNodeId != key.exportNodeId) {
-            UBSE_LOG_WARN << "Orphan export node mismatch, name=" << key.name << ", node=" << key.exportNodeId
-                          << ", req.exportNodeId=" << obj.req.exportNodeId;
+        def::UbseMemDebtQueryRequest req{};
+        req.name = key.name;
+        req.importNodeId = key.importNodeId;
+        req.exportNodeId = key.exportNodeId;
+        auto ret = query(req, obj, true);
+        if (!IsReclaimable(key, requestId)) {
+            return true;
+        }
+        // The legacy query handlers serialize a default object on a ledger miss.
+        if (ret == UBSE_ERR_NOT_EXIST || (ret == UBSE_OK && obj.req.name.empty())) {
+            UbseGlobalLedgerSummaryItem removed{};
+            if (UbseGlobalLedgerSummaryStore::GetInstance().RemoveOrphanedExport(key, requestId, removed)) {
+                NotifySchedulerRemovedSummaryItem(key.type, true, removed);
+            }
+            return true;
+        }
+        if (ret != UBSE_OK || obj.req.name != key.name || obj.req.importNodeId != key.importNodeId ||
+            !IsClosReturnObjectValid(obj.algoResult) || obj.algoResult.exportNumaInfos.front().nodeId != key.exportNodeId) {
+            UBSE_LOG_WARN << "Cannot verify orphan export, name=" << key.name << ", node=" << key.exportNodeId;
             return false;
         }
+        if (obj.status.state != UBSE_MEM_EXPORT_SUCCESS || (requestId != 0 && obj.req.requestId != requestId)) {
+            UBSE_LOG_WARN << "Orphan export state or requestId mismatch, name=" << key.name << ", node=" << key.exportNodeId
+                          << ", state=" << static_cast<int>(obj.status.state) << ", requestId=" << requestId
+                          << ", storedRequestId=" << obj.req.requestId;
+            return false;
+        }
+        if constexpr (std::is_same_v<Obj, UbseMemAddrBorrowExportObj>) {
+            if (obj.req.exportNodeId != key.exportNodeId) {
+                UBSE_LOG_WARN << "Orphan export node mismatch, name=" << key.name << ", node=" << key.exportNodeId
+                              << ", req.exportNodeId=" << obj.req.exportNodeId;
+                return false;
+            }
+        }
+        reclaimId = NextInternalReclaimRequestId();
+        obj.req.requestId = reclaimId;
+        obj.returnReq = {};
+        obj.returnReq.name = key.name;
+        obj.returnReq.importNodeId = key.importNodeId;
+        obj.returnReq.requestId = reclaimId;
+        obj.returnReq.requestNodeId.clear();
+        obj.status.state = UBSE_MEM_EXPORT_DESTROYING;
+        obj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
     }
-    const auto reclaimId = NextInternalReclaimRequestId();
-    obj.req.requestId = reclaimId;
-    obj.returnReq = {};
-    obj.returnReq.name = key.name;
-    obj.returnReq.importNodeId = key.importNodeId;
-    obj.returnReq.requestId = reclaimId;
-    obj.returnReq.requestNodeId.clear();
-    obj.status.state = UBSE_MEM_EXPORT_DESTROYING;
-    obj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
+    // 锁外执行跨节点转发：同步重试 RPC 不应阻塞同 key 前台流程
     return GlobalMasterForwardDestroyTransition(obj, true, key.exportNodeId, key.name, key.importNodeId, key.type,
                                                 reclaimId, forward);
 }

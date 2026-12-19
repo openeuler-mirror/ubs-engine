@@ -70,23 +70,26 @@ UbseResult ObjCbHandler<ObjType>::Handle(const UbseBaseMessagePtr& req, const Ub
         UBSE_LOG_ERROR << "Get ubseMemController fail";
         return UBSE_ERROR;
     }
-    response->data = SYNC_SUCCESS;
     // 使用线程池异步执行
     std::string traceId = TraceContext::GetTraceId();
     auto objPtr = std::make_shared<ObjType>(std::move(obj));
+    bool submitted = false;
     if (Traits::GetNodeId(*objPtr) == GetCurNodeId() &&
         (objPtr->status.state == Traits::RUNNING_STATE || objPtr->status.state == Traits::DESTROYING_STATE)) {
         // 履行侧
         auto taskId = UbseMemAgentTaskManager::GenerateTaskId();
         UbseMemAgentTaskManager::AddTaskObj(taskId, *objPtr);
-        resourceExecutor->Execute([traceId = std::move(traceId), objPtr = std::move(objPtr), taskId]() {
+        submitted = resourceExecutor->Execute([traceId = std::move(traceId), objPtr = std::move(objPtr), taskId]() {
             TraceContext::SetTraceId(traceId);
             Traits::LOCAL_CALLBACK(*objPtr);
             UbseMemAgentTaskManager::DeleteTaskObj(taskId);
             TraceContext::Clear();
         });
+        if (!submitted) {
+            UbseMemAgentTaskManager::DeleteTaskObj(taskId);
+        }
     } else {
-        resourceExecutor->Execute([traceId = std::move(traceId), objPtr = std::move(objPtr)]() {
+        submitted = resourceExecutor->Execute([traceId = std::move(traceId), objPtr = std::move(objPtr)]() {
             TraceContext::SetTraceId(traceId);
             if (SelectMemRequestRoute() == MemRequestRoute::LOCAL) {
                 Traits::LOCAL_CALLBACK(*objPtr);
@@ -97,6 +100,12 @@ UbseResult ObjCbHandler<ObjType>::Handle(const UbseBaseMessagePtr& req, const Ub
             TraceContext::Clear();
         });
     }
+    if (!submitted) {
+        UBSE_LOG_ERROR << "Failed to submit callback to ubseMemController executor, opCode=" << GetOpCode();
+        response->data = SYNC_FAILED;
+        return UBSE_ERROR;
+    }
+    response->data = SYNC_SUCCESS;
     return UBSE_OK;
 }
 
@@ -134,12 +143,17 @@ UbseResult ReqCbHandler<Flow>::Handle(const UbseBaseMessagePtr& req, const UbseB
     }
     // 使用线程池异步执行
     std::string traceId = TraceContext::GetTraceId();
-    resourceExecutor->Execute([request = std::move(request), traceId = std::move(traceId),
-                               realRequestNodeId = Flow::GetRealRequestNodeId(ctx)]() {
+    const bool submitted = resourceExecutor->Execute([request = std::move(request), traceId = std::move(traceId),
+                                                      realRequestNodeId = Flow::GetRealRequestNodeId(ctx)]() {
         TraceContext::SetTraceId(traceId);
         Flow::Dispatch(*request.Get(), realRequestNodeId);
         TraceContext::Clear();
     });
+    if (!submitted) {
+        UBSE_LOG_ERROR << "Failed to submit request callback to ubseMemController executor, opCode=" << GetOpCode();
+        response->data = SYNC_FAILED;
+        return UBSE_ERROR;
+    }
     response->data = SYNC_SUCCESS;
     return UBSE_OK;
 }

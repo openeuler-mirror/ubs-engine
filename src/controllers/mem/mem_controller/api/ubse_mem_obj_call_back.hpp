@@ -155,8 +155,8 @@ private:
         }
         driveObj_.status.state = (ret != UBSE_OK) ? FailedState(driveState_) : completedState;
 
-        const bool runFailed = ret != UBSE_OK && !isDestroying;
-        const bool destroyed = ret == UBSE_OK && isDestroying;
+        const bool runFailed = ret != UBSE_OK && !isDestroying; // 执行失败 且 不是销毁方向（借用/归还方向失败）
+        const bool destroyed = ret == UBSE_OK && isDestroying; // 执行成功 且 销毁方向（销毁真正完成）
         if (ret != UBSE_OK && isDestroying) {
             // 归还失败时本地恢复借用成功态，回告仍保留归还上下文。
             Obj storedObj = driveObj_;
