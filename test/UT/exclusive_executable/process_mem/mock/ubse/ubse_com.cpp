@@ -12,6 +12,7 @@
 
 #include "ubse_com.h"
 #include "mock_control.h"
+#include "process_mem_pid_bridge.h"
 
 namespace ubse::com {
 
@@ -49,4 +50,13 @@ uint32_t UbseRpcAsyncSend(const UbseComEndpoint& endpoint, const UbseByteBuffer&
 {
     return 0;
 }
+
 } // namespace ubse::com
+
+// 类式注册位于插件专属源文件(process_mem_pid_return_rpc.cpp), 不参与 UT 编译; 此处仅桩函数
+namespace process_mem::pid::bridge {
+uint32_t ProcessMemPidBridge::RegisterProcessMemReturnRpc()
+{
+    return 0;
+}
+} // namespace process_mem::pid::bridge

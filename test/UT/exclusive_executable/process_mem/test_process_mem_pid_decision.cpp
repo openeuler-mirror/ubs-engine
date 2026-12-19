@@ -439,6 +439,7 @@ TEST_F(TestProcessMemPidDecision, BorrowerDirectReturn)
     };
 
     ReturnRequestItem item{"debt-x", 1 * GB};
+    item.lenderNodeId = "NODE0"; // 桥层已校验消息级借出节点非空, 被动归还必须携带真实借出方
     EXPECT_EQ(ProcessMemPidDecision::GetInstance().HandleReturnRequest({item}), UBSE_OK);
 
     ASSERT_EQ(freedDebts.size(), 1u);
