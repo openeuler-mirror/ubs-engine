@@ -17,6 +17,7 @@
 #include <string>
 #include <utility>
 
+#include "traits/ubse_obj_traits.hpp"
 #include "ubse_election.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
@@ -666,8 +667,7 @@ uint32_t UbseMemShareBorrowExportObjCallback(const UbseMemShareBorrowExportObj& 
     auto name = exportObj.req.name;
     auto copy = exportObj;
 
-    if (exportNodeId == currentNodeInfo.nodeId &&
-        (exportObj.status.state == UBSE_MEM_EXPORT_RUNNING || exportObj.status.state == UBSE_MEM_EXPORT_DESTROYING)) {
+    if (traits::IsObjExecutionRequest(exportObj, currentNodeInfo.nodeId)) {
         return ShareExportAgentCallback(exportNodeId, copy, name);
     }
     return ShareExportMasterCallback(exportNodeId, copy);
@@ -959,8 +959,7 @@ uint32_t UbseMemShareBorrowImportObjCallback(const UbseMemShareBorrowImportObj& 
     auto importNodeId = importObj.importNodeId;
     auto name = importObj.req.name;
     auto copy = importObj;
-    if (importNodeId == currentNodeInfo.nodeId &&
-        (importObj.status.state == UBSE_MEM_IMPORT_RUNNING || importObj.status.state == UBSE_MEM_IMPORT_DESTROYING)) {
+    if (traits::IsObjExecutionRequest(importObj, currentNodeInfo.nodeId)) {
         return ShareImportAgentCallBack(copy, name, importNodeId);
     }
 

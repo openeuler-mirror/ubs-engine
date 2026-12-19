@@ -2841,7 +2841,7 @@ TEST_F(TestUbseMemControllerFaultHandle,
                                                            ubse::message::UbseBaseMessagePtr>;
     MOCKER_CPP(queryRpcSend).expects(once()).will(invoke(LoopbackFdQueryRpcSend));
     MOCKER(ForwardFdExportObjToCascade).expects(once()).will(invoke(CaptureLoopbackForwardFdExport));
-    MOCKER(SendObj<UbseMemFdBorrowExportObj>).expects(once()).will(returnValue(UBSE_OK));
+    MOCKER(SendObjToExecutor<UbseMemFdBorrowExportObj>).expects(once()).will(returnValue(UBSE_OK));
 
     // Sweep holds LoggingLockGuard across QueryFdExport loopback + async Forward handoff without deadlocking.
     UbseMemFaultManager::SweepOrphanedClosPeerExports();

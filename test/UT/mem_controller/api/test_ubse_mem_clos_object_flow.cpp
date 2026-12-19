@@ -285,7 +285,7 @@ TYPED_TEST_SUITE(TestClosObjectFlow, ClosObjects);
 TYPED_TEST_SUITE(TestClosExportObjectFlow, ClosExportObjects);
 TYPED_TEST_SUITE(TestClosNumaAddrObjectFlow, ClosNumaAddrObjects);
 
-TYPED_TEST(TestClosObjectFlow, SuccessRefreshUpdatesRequestFieldsWithoutSendObj)
+TYPED_TEST(TestClosObjectFlow, SuccessRefreshUpdatesRequestFieldsWithoutSendObjToExecutor)
 {
     using T = Traits<TypeParam>;
     using Case = ClosObjectCase<TypeParam>;
@@ -296,7 +296,7 @@ TYPED_TEST(TestClosObjectFlow, SuccessRefreshUpdatesRequestFieldsWithoutSendObj)
     Seed(stored);
     auto incoming = MakeObj<TypeParam>("refresh", std::string("new-") + Case::REQUEST, imp ? 203 : 202,
                                        UBSE_MEM_STATE_INIT, T::SUCCESS_STATE);
-    MOCKER(SendObj<TypeParam>).expects(never());
+    MOCKER(SendObjToExecutor<TypeParam>).expects(never());
     const auto& callback = ExpectForward(incoming, T::SUCCESS_STATE, T::SUCCESS_STATE);
     EXPECT_EQ(incoming.req.requestNodeId, callback.req.requestNodeId);
     ExpectResult(callback, Case::REFRESH_ID, Case::NUMA_ID);
@@ -315,7 +315,7 @@ TYPED_TEST(TestClosObjectFlow, DeleteSendFailureRestoresPreviousAndAlignsRequest
     auto destroy = MakeObj<TypeParam>("rollback", "", imp ? 506 : 505, UBSE_MEM_STATE_INIT, T::DESTROYED_STATE);
     destroy.returnReq.requestId = destroy.req.requestId;
     destroy.returnReq.requestNodeId = imp ? "caller-import" : "caller-export";
-    MOCKER(SendObj<TypeParam>).expects(once()).will(returnValue(UBSE_ERR_COM_FAILED));
+    MOCKER(SendObjToExecutor<TypeParam>).expects(once()).will(returnValue(UBSE_ERR_COM_FAILED));
     const auto& callback = ExpectForward(destroy, T::SUCCESS_STATE, T::DESTROYED_STATE);
     EXPECT_EQ(UBSE_ERR_COM_FAILED, callback.errorCode);
     EXPECT_EQ(destroy.req.requestId, callback.returnReq.requestId);
@@ -336,10 +336,10 @@ TYPED_TEST(TestClosObjectFlow, DeleteGuardsStateAndMemIds)
     using T = Traits<TypeParam>;
     using Case = ClosObjectCase<TypeParam>;
 
-    // 1. DESTROYING_STATE with same requestId is idempotent without SendObj or callback.
+    // 1. DESTROYING_STATE with same requestId is idempotent without SendObjToExecutor or callback.
     auto destroying = MakeObj<TypeParam>("del-guard", "", 100, T::DESTROYING_STATE, T::DESTROYED_STATE);
     Seed(destroying);
-    MOCKER(SendObj<TypeParam>).expects(never());
+    MOCKER(SendObjToExecutor<TypeParam>).expects(never());
     MOCKER(Case::ForwardToGlobalFn()).expects(never());
     EXPECT_EQ(UBSE_OK, Case::Handle(destroying));
 
@@ -347,7 +347,7 @@ TYPED_TEST(TestClosObjectFlow, DeleteGuardsStateAndMemIds)
     this->ResetRow();
     Seed(destroying);
     auto diffReqDelete = MakeObj<TypeParam>("del-guard", "", 101, UBSE_MEM_STATE_INIT, T::DESTROYED_STATE);
-    MOCKER(SendObj<TypeParam>).expects(never());
+    MOCKER(SendObjToExecutor<TypeParam>).expects(never());
     const auto& deletingCb = ExpectForward(diffReqDelete, T::SUCCESS_STATE, T::DESTROYED_STATE);
     EXPECT_EQ(UBSE_ERR_DELETING, deletingCb.errorCode);
     EXPECT_EQ(100U, Stored(destroying)->req.requestId);
@@ -357,7 +357,7 @@ TYPED_TEST(TestClosObjectFlow, DeleteGuardsStateAndMemIds)
     auto running = MakeObj<TypeParam>("del-guard", "", 102, T::RUNNING_STATE, T::SUCCESS_STATE);
     Seed(running);
     auto runningDelete = MakeObj<TypeParam>("del-guard", "", 103, UBSE_MEM_STATE_INIT, T::DESTROYED_STATE);
-    MOCKER(SendObj<TypeParam>).expects(never());
+    MOCKER(SendObjToExecutor<TypeParam>).expects(never());
     const auto& creatingCb = ExpectForward(runningDelete, T::SUCCESS_STATE, T::DESTROYED_STATE);
     EXPECT_EQ(UBSE_ERR_CREATING, creatingCb.errorCode);
     EXPECT_EQ(T::RUNNING_STATE, Stored(running)->status.state);
@@ -376,7 +376,7 @@ TYPED_TEST(TestClosObjectFlow, DeleteGuardsStateAndMemIds)
     auto mismatchDelete = MakeObj<TypeParam>("del-memids", "", 201, UBSE_MEM_STATE_INIT, T::DESTROYED_STATE);
     AddResult(mismatchDelete, 11, Case::NUMA_ID);
     AddResult(mismatchDelete, 99, Case::NUMA_ID);
-    MOCKER(SendObj<TypeParam>).expects(never());
+    MOCKER(SendObjToExecutor<TypeParam>).expects(never());
     const auto& mismatchCb = ExpectForward(mismatchDelete, T::SUCCESS_STATE, T::DESTROYED_STATE);
     EXPECT_EQ(UBSE_ERR_NOT_EXIST, mismatchCb.errorCode);
     EXPECT_EQ(T::SUCCESS_STATE, Stored(existing)->status.state);
@@ -390,7 +390,7 @@ TYPED_TEST(TestClosObjectFlow, DeleteGuardsStateAndMemIds)
             AddResult(validDelete, 22, Case::NUMA_ID);
             AddResult(validDelete, 11, Case::NUMA_ID);
         }
-        MOCKER(SendObj<TypeParam>).expects(once()).will(returnValue(UBSE_OK));
+        MOCKER(SendObjToExecutor<TypeParam>).expects(once()).will(returnValue(UBSE_OK));
         MOCKER(Case::ForwardToGlobalFn()).expects(never());
         EXPECT_EQ(UBSE_OK, Case::Handle(validDelete));
         EXPECT_EQ(T::DESTROYING_STATE, Stored(existing)->status.state);
@@ -417,7 +417,7 @@ TYPED_TEST(TestClosObjectFlow, DestroyedStateIdempotencyForDeleteAndBorrow)
             Seed(MakeObj<TypeParam>("delete", "", row.storedId, T::DESTROYED_STATE, T::DESTROYED_STATE));
         }
         auto destroy = MakeObj<TypeParam>("delete", "", row.deleteId, row.state, T::DESTROYED_STATE);
-        MOCKER(SendObj<TypeParam>).expects(never());
+        MOCKER(SendObjToExecutor<TypeParam>).expects(never());
         ExpectForward(destroy, T::DESTROYED_STATE, T::DESTROYED_STATE);
         EXPECT_EQ(nullptr, Stored(destroy));
     }
@@ -425,7 +425,7 @@ TYPED_TEST(TestClosObjectFlow, DestroyedStateIdempotencyForDeleteAndBorrow)
     SCOPED_TRACE("fresh borrow");
     Seed(MakeObj<TypeParam>("fresh", "", 30, T::DESTROYED_STATE, T::DESTROYED_STATE));
     auto borrow = MakeObj<TypeParam>("fresh", "", 40, UBSE_MEM_STATE_INIT, T::SUCCESS_STATE);
-    MOCKER(SendObj<TypeParam>).expects(once()).will(returnValue(UBSE_OK));
+    MOCKER(SendObjToExecutor<TypeParam>).expects(once()).will(returnValue(UBSE_OK));
     MOCKER(ClosObjectCase<TypeParam>::ForwardToGlobalFn()).expects(never());
     EXPECT_EQ(UBSE_OK, ClosObjectCase<TypeParam>::Handle(borrow));
     auto stored = Stored(borrow);
@@ -460,7 +460,7 @@ TYPED_TEST(TestClosObjectFlow, ConflictRejectionAndGlobalClobberSafety)
             }
         }
         Seed(current);
-        MOCKER(SendObj<TypeParam>).expects(never());
+        MOCKER(SendObjToExecutor<TypeParam>).expects(never());
         const auto& callback = ExpectForward(incoming, T::DESTROYED_STATE, T::SUCCESS_STATE);
         EXPECT_EQ(row.error, callback.errorCode);
         auto stored = Stored(current);
@@ -492,7 +492,7 @@ TYPED_TEST(TestClosObjectFlow, EmptyNodeIdForwardsInvalidArg)
         } else {
             obj.algoResult.exportNumaInfos.clear();
         }
-        MOCKER(SendObj<TypeParam>).expects(never());
+        MOCKER(SendObjToExecutor<TypeParam>).expects(never());
         const auto& callback = ExpectForward(obj, destroy ? T::SUCCESS_STATE : T::DESTROYED_STATE, expect);
         EXPECT_EQ(UBSE_ERR_INVALID_ARG, callback.errorCode);
     }

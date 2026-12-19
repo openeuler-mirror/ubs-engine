@@ -416,7 +416,7 @@ TYPED_TEST(TestMemObjCallbackRoute, MasterSendObjRetriesWithoutTrailingSleep)
         } else {
             MOCKER(sleep).expects(never());
         }
-        EXPECT_EQ(row.expectedResult, SendObj("target-node", TypeParam{}, true));
+        EXPECT_EQ(row.expectedResult, SendObjToExecutor("target-node", TypeParam{}));
         EXPECT_EQ(row.expectedCalls, this->masterSendAttempts);
     }
 }
@@ -501,10 +501,10 @@ TYPED_TEST(TestMemObjCallbackRoute, CallbackRouteMatrix)
             MOCKER(UbseGetMasterNodeId).expects(never());
         }
         if (row.expected.empty()) {
-            EXPECT_NE(UBSE_OK, SendObj("", TypeParam{}, false));
+            EXPECT_NE(UBSE_OK, ReportObjResultToMaster(TypeParam{}));
             EXPECT_TRUE(this->destinations.empty());
         } else {
-            EXPECT_EQ(UBSE_OK, SendObj("", TypeParam{}, false));
+            EXPECT_EQ(UBSE_OK, ReportObjResultToMaster(TypeParam{}));
             EXPECT_EQ(row.expected, this->destinations);
         }
     }

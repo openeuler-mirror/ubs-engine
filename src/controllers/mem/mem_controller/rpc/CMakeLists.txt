@@ -1,4 +1,8 @@
-file(GLOB UBSE_RESOURCE_SOURCES *.h *.cpp)
+set(UBSE_RESOURCE_SOURCES
+        ubse_mem_controller_rpc_register.cpp
+        ubse_mem_debt_info_query_handler.cpp
+        ubse_mem_get_opt_result_handler.cpp
+)
 
 add_library(ubse_controller_rpc STATIC ${UBSE_RESOURCE_SOURCES})
 target_link_libraries(ubse_controller_rpc PUBLIC ubse_mem_controller_debt PRIVATE

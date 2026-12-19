@@ -184,9 +184,9 @@ void VerifyObjCbHandlerNonExecRoute(const UbseTaskExecutorPtr& executor, std::op
     }
 
     if (expectClosForward) {
-        MOCKER(Traits::LOCAL_CALLBACK).expects(never());
+        MOCKER(Traits::HandleExecutorOrLocalMaster).expects(never());
     } else {
-        MOCKER(Traits::LOCAL_CALLBACK).expects(once()).will(returnValue(UBSE_OK));
+        MOCKER(Traits::HandleExecutorOrLocalMaster).expects(once()).will(returnValue(UBSE_OK));
     }
 
     if constexpr (std::is_same_v<ObjType, UbseMemShareBorrowExportObj>) {
@@ -205,9 +205,9 @@ void VerifyObjCbHandlerNonExecRoute(const UbseTaskExecutorPtr& executor, std::op
         MOCKER(CascadeMasterHandlerAgentDetachImportCallback).expects(never());
     } else {
         if (expectClosForward) {
-            MOCKER(Traits::CLOS_FORWARD_CALLBACK).expects(once()).will(returnValue(UBSE_OK));
+            MOCKER(Traits::CascadeMasterHandleObjResult).expects(once()).will(returnValue(UBSE_OK));
         } else {
-            MOCKER(Traits::CLOS_FORWARD_CALLBACK).expects(never());
+            MOCKER(Traits::CascadeMasterHandleObjResult).expects(never());
         }
     }
 
@@ -1510,6 +1510,28 @@ TEST_F(TestUbseMemRpc, ReqCbHandlerBorrowFlowsHandleNullAndValidCtxSafely)
         "ShareBorrow", executor, validCtx, CascadeMasterSendBorrowReqToGlobalMaster);
     VerifyBorrowHandlerNullAndValidCtx<UbseMemShareAttachMessageHandler, UbseMemShareAttachReqSimpo>(
         "ShareAttach", executor, validCtx, CascadeMasterSendAttachReqToGlobalMaster);
+}
+
+template <typename Obj>
+void VerifyObjExecutionRequest()
+{
+    using Traits = ubse::mem::traits::ObjTraits<Obj>;
+    using ubse::mem::traits::IsObjExecutionRequest;
+    SCOPED_TRACE(Traits::OBJ_NAME);
+    auto obj = MakeNonExecCallbackObj<Obj>();
+    EXPECT_FALSE(IsObjExecutionRequest(obj, "agent-node"));
+    for (auto state : {Traits::RUNNING_STATE, Traits::DESTROYING_STATE}) {
+        obj.status.state = state;
+        EXPECT_TRUE(IsObjExecutionRequest(obj, "agent-node"));
+        EXPECT_FALSE(IsObjExecutionRequest(obj, "master-node"));
+    }
+}
+
+TEST_F(TestUbseMemRpc, ObjExecutionRequiresTargetNodeAndPendingState)
+{
+#define VERIFY_EXEC_REQUEST(Obj) VerifyObjExecutionRequest<Obj>();
+    UBSE_MEM_RPC_OBJ_TYPES(VERIFY_EXEC_REQUEST)
+#undef VERIFY_EXEC_REQUEST
 }
 
 TEST_F(TestUbseMemRpc, ObjCbHandlerNonExecRouting)

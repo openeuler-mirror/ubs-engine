@@ -94,12 +94,6 @@ size_t GetAddrReqSize(const UbseMemAddrBorrowReq& req)
     return util::GetAddrSize(req);
 }
 
-UbseResult SendAddrExportObj(const UbseMemAddrBorrowExportObj& exportObj, const bool isMaster,
-                             const std::string& nodeId = "")
-{
-    return SendObj<UbseMemAddrBorrowExportObj>(nodeId, exportObj, isMaster);
-}
-
 uint32_t DoUbseMemAddrBorrow(const std::string& exportKey, const UbseMemAddrBorrowReq& req, UbseMemOperationResp& resp)
 {
     UbseMemAddrBorrowImportObj importObj{};
@@ -133,7 +127,7 @@ uint32_t DoUbseMemAddrBorrow(const std::string& exportKey, const UbseMemAddrBorr
 
     return LocalMasterStartBorrowExport(
         importObj, exportObj, req.exportNodeId, exportKey, MemType::ADDR, GetAddrReqSize(req),
-        [](const auto& nodeId, const auto& obj) { return SendAddrExportObj(obj, true, nodeId); },
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
         [&](uint32_t, const auto&) {
             return BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, "Failed to Send export.",
                                               UBSE_ERR_INTERNAL, MemOperationType::ADDR_BORROW);
@@ -203,12 +197,6 @@ void EraseAddrImport(const UbseMemAddrBorrowImportObj& importObj)
     EraseResourceObj(importObj);
 }
 
-UbseResult SendAddrImportObj(const UbseMemAddrBorrowImportObj& importObj, const bool isMaster,
-                             const std::string& nodeId = "")
-{
-    return SendObj<UbseMemAddrBorrowImportObj>(nodeId, importObj, isMaster);
-}
-
 void EraseAddrExport(const UbseMemAddrBorrowExportObj& exportObj)
 {
     EraseResourceObj<false>(exportObj);
@@ -262,8 +250,6 @@ struct LocalMasterAddrBorrowOps : LocalMasterBorrowOps {
     static constexpr auto UpdateImport = AddrImportUpdateState;
     static constexpr auto EraseExport = EraseAddrExport;
     static constexpr auto EraseImport = EraseAddrImport;
-    static constexpr auto SendImport = SendAddrImportObj;
-    static constexpr auto SendExport = SendAddrExportObj;
 
     static size_t GetSize(const UbseMemAddrBorrowExportObj&, const UbseMemAddrBorrowImportObj& importObj)
     {
@@ -376,7 +362,7 @@ uint32_t AddrRollbackAfterImportFailed(UbseMemOperationResp& resp, UbseMemAddrBo
     EraseAddrImport(importObj);
     LocalMasterRollbackExportAfterImportFailure<UbseMemAddrBorrowExportObj>(
         exportNodeId, exportKey, [](auto&) {},
-        [](const auto& nodeId, const auto& obj) { return SendAddrExportObj(obj, true, nodeId); },
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
         [&](auto& exportObj) {
             UBSE_LOG_ERROR << "Failed to send rollback addr export, requestId=" << importObj.req.requestId;
             AddrExportUpdateState(exportObj, UBSE_MEM_EXPORT_SUCCESS);
@@ -439,7 +425,7 @@ uint32_t AddrImportExpectDestroyedMasterCallBack(UbseMemOperationResp& resp, con
         }
         auto result = LocalMasterSendExportDestroyAfterImport<UbseMemAddrBorrowExportObj>(
             exportNodeId, exportKey, req, [](auto&) {},
-            [](const auto& nodeId, const auto& obj) { return SendAddrExportObj(obj, true, nodeId); },
+            [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
             [&](auto& exportObj) {
                 UBSE_LOG_ERROR << "Failed to send addr export, name=" << name;
                 BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_EX_SEND_FAILED, name, MemType::ADDR, 0, exportNodeId,
@@ -499,7 +485,7 @@ uint32_t HandlerDestroyExport(UbseMemAddrBorrowExportObj& exportObj, const UbseM
 {
     return LocalMasterStartSingleExportReturn<ExportInfoCheck::BEFORE_STATE, true>(
         req, exportObj, AddrExportUpdateState,
-        [](const auto& nodeId, const auto& obj) { return SendAddrExportObj(obj, true, nodeId); },
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
         [&] {
             return BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, "resource not found.",
                                               UBSE_ERR_NOT_EXIST, MemOperationType::ADDR_RETURN);
@@ -538,7 +524,7 @@ uint32_t AddrReturnExistImport(UbseMemAddrBorrowImportObj& importObj, UbseMemAdd
     }
     return LocalMasterSendUnimport<false>(
         importObj, req, AddrImportUpdateState,
-        [](const auto& obj) { return SendAddrImportObj(obj, true, obj.req.importNodeId); },
+        [](const auto& obj) { return SendObjToExecutor(obj.req.importNodeId, obj); },
         [&] {
             BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_IM_SEND_FAILED, name, MemType::ADDR, 0,
                                 exportObj.algoResult.exportNumaInfos[0].nodeId, requestNodeId, requestNodeId});
@@ -667,7 +653,7 @@ struct AddrResourceOps<UbseMemAddrBorrowExportObj> {
     }
     static uint32_t SendDelete(const UbseMemAddrBorrowExportObj& obj)
     {
-        return SendAddrExportObj(obj, true, obj.req.exportNodeId);
+        return SendObjToExecutor(obj.req.exportNodeId, obj);
     }
 };
 } // namespace

@@ -26,7 +26,7 @@
 // 职责与流向：三者共用 ObjTraits；CallbackPolicy 提供 Agent 侧钩子和 LocalMaster 侧的 MasterCallback。
 
 // 借用对象类型清单：新增可模板化类型时在此追加一行；
-// 回调 handler 的 extern template/显式实例化/注册与 SendObj 实例化均由此清单展开。
+// 回调 handler 的 extern template/显式实例化/注册与对象下发、回告接口实例化均由此清单展开。
 #define UBSE_MEM_OBJ_TYPES(X)                                   \
     X(::ubse::adapter_plugins::mmi::UbseMemFdBorrowExportObj)   \
     X(::ubse::adapter_plugins::mmi::UbseMemFdBorrowImportObj)   \
@@ -80,6 +80,14 @@ struct ObjTraits;
 template <class T>
 struct CallbackPolicy;
 
+template <class Obj>
+bool IsObjExecutionRequest(const Obj& obj, const std::string& currentNodeId)
+{
+    using Traits = ObjTraits<Obj>;
+    return Traits::GetNodeId(obj) == currentNodeId &&
+           (obj.status.state == Traits::RUNNING_STATE || obj.status.state == Traits::DESTROYING_STATE);
+}
+
 template <>
 struct ObjTraits<UbseMemFdBorrowImportObj> {
     static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
@@ -116,8 +124,8 @@ struct ObjTraits<UbseMemFdBorrowImportObj> {
     {
         return obj.req.name + "_" + obj.req.importNodeId;
     }
-    static constexpr auto* CLOS_FORWARD_CALLBACK = &CascadeMasterForwardFdImportCallback;
-    static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemFdBorrowImportObjCallback;
+    static constexpr auto* CascadeMasterHandleObjResult = &CascadeMasterForwardFdImportCallback;
+    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemFdBorrowImportObjCallback;
     template <typename T>
     static common::def::UbseResult Validate(const T& obj)
     {
@@ -166,8 +174,8 @@ struct ObjTraits<UbseMemFdBorrowExportObj> {
     {
         return obj.req.name + "_" + obj.req.importNodeId;
     }
-    static constexpr auto* CLOS_FORWARD_CALLBACK = &CascadeMasterForwardFdExportCallback;
-    static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemFdBorrowExportObjCallback;
+    static constexpr auto* CascadeMasterHandleObjResult = &CascadeMasterForwardFdExportCallback;
+    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemFdBorrowExportObjCallback;
     template <typename T>
     static common::def::UbseResult Validate(const T& obj)
     {
@@ -206,8 +214,8 @@ struct ObjTraits<UbseMemNumaBorrowImportObj> {
     {
         return obj.req.importNodeId;
     }
-    static constexpr auto* CLOS_FORWARD_CALLBACK = &controller::CascadeMasterForwardNumaImportCallback;
-    static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemNumaBorrowImportObjCallback;
+    static constexpr auto* CascadeMasterHandleObjResult = &controller::CascadeMasterForwardNumaImportCallback;
+    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemNumaBorrowImportObjCallback;
     static common::def::UbseResult Validate(const UbseMemNumaBorrowImportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
@@ -254,8 +262,8 @@ struct ObjTraits<UbseMemNumaBorrowExportObj> {
     {
         return obj.req.size;
     }
-    static constexpr auto* CLOS_FORWARD_CALLBACK = &controller::CascadeMasterForwardNumaExportCallback;
-    static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemNumaBorrowExportObjCallback;
+    static constexpr auto* CascadeMasterHandleObjResult = &controller::CascadeMasterForwardNumaExportCallback;
+    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemNumaBorrowExportObjCallback;
     static common::def::UbseResult Validate(const UbseMemNumaBorrowExportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
@@ -297,8 +305,8 @@ struct ObjTraits<UbseMemAddrBorrowImportObj> {
     {
         return obj.req.importNodeId;
     }
-    static constexpr auto* CLOS_FORWARD_CALLBACK = &controller::CascadeMasterForwardAddrImportCallback;
-    static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemAddrBorrowImportObjCallback;
+    static constexpr auto* CascadeMasterHandleObjResult = &controller::CascadeMasterForwardAddrImportCallback;
+    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemAddrBorrowImportObjCallback;
     static common::def::UbseResult Validate(const UbseMemAddrBorrowImportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
@@ -344,8 +352,8 @@ struct ObjTraits<UbseMemAddrBorrowExportObj> {
     {
         return util::GetAddrSize(obj.req);
     }
-    static constexpr auto* CLOS_FORWARD_CALLBACK = &controller::CascadeMasterForwardAddrExportCallback;
-    static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemAddrBorrowExportObjCallback;
+    static constexpr auto* CascadeMasterHandleObjResult = &controller::CascadeMasterForwardAddrExportCallback;
+    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemAddrBorrowExportObjCallback;
     static common::def::UbseResult Validate(const UbseMemAddrBorrowExportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
@@ -375,12 +383,12 @@ struct ObjTraits<UbseMemShareBorrowExportObj> {
         static const std::string EMPTY_NODE_ID;
         return obj.algoResult.exportNumaInfos.empty() ? EMPTY_NODE_ID : obj.algoResult.exportNumaInfos[0].nodeId;
     }
-    static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemShareBorrowExportObjCallback;
+    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemShareBorrowExportObjCallback;
     static common::def::UbseResult Validate(const UbseMemShareBorrowExportObj& obj)
     {
         return ubse::mem::util::ShareBorrowRpcObjCheck(obj);
     }
-    static common::def::UbseResult CLOS_FORWARD_CALLBACK(const UbseMemShareBorrowExportObj& obj)
+    static common::def::UbseResult CascadeMasterHandleObjResult(const UbseMemShareBorrowExportObj& obj)
     {
         return obj.status.expectState == UBSE_MEM_EXPORT_DESTROYED ?
                    controller::CascadeMasterHandlerAgentDeleteExportCallback(obj) :
@@ -405,12 +413,12 @@ struct ObjTraits<UbseMemShareBorrowImportObj> {
     {
         return obj.importNodeId;
     }
-    static constexpr auto* LOCAL_CALLBACK = &controller::UbseMemShareBorrowImportObjCallback;
+    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemShareBorrowImportObjCallback;
     static common::def::UbseResult Validate(const UbseMemShareBorrowImportObj& obj)
     {
         return ubse::mem::util::ShareBorrowRpcObjCheck(obj);
     }
-    static common::def::UbseResult CLOS_FORWARD_CALLBACK(const UbseMemShareBorrowImportObj& obj)
+    static common::def::UbseResult CascadeMasterHandleObjResult(const UbseMemShareBorrowImportObj& obj)
     {
         return obj.status.expectState == UBSE_MEM_IMPORT_DESTROYED ?
                    controller::CascadeMasterHandlerAgentDetachImportCallback(obj) :

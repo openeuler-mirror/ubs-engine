@@ -149,7 +149,7 @@ TEST_F(TestUbseMemControllerNumaApi, SendNumaExportObjRetriesToCurrentMaster)
     const auto func = &ubse::com::UbseComModule::RpcSend<UbseMemNumaBorrowExportobjSimpoPtr, UbseBaseMessagePtr>;
     MOCKER_CPP(func).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
     MOCKER_CPP(ubse::election::UbseGetMasterInfo).stubs().will(returnValue(UBSE_OK));
-    auto ret = SendNumaExportObj(exportObj, false, "1");
+    auto ret = ReportObjResultToMaster(exportObj);
     EXPECT_EQ(ret, UBSE_OK);
 }
 
@@ -235,7 +235,7 @@ TEST_F(TestUbseMemControllerNumaApi, NumaReturnExistImportImportDestroyed)
     importObj.status.state = UBSE_MEM_IMPORT_DESTROYED;
     exportObj.status.state = UBSE_MEM_EXPORT_SUCCESS;
     MOCKER_CPP(BuildOperationRespWhenFail).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(SendNumaExportObj).stubs().will(returnValue(UBSE_OK));
+    MOCKER(SendObjToExecutor<UbseMemNumaBorrowExportObj>).stubs().will(returnValue(UBSE_OK));
     auto ret = NumaReturnExistImport(importObj, hasExport, exportObj, req, resp);
     EXPECT_EQ(ret, UBSE_OK);
 }
@@ -252,7 +252,7 @@ TEST_F(TestUbseMemControllerNumaApi, NumaReturnExistImportImportSuccess)
     importObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
     exportObj.status.state = UBSE_MEM_EXPORT_SUCCESS;
     MOCKER_CPP(BuildOperationRespWhenFail).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(SendNumaImportObj).stubs().will(returnValue(UBSE_OK));
+    MOCKER(SendObjToExecutor<UbseMemNumaBorrowImportObj>).stubs().will(returnValue(UBSE_OK));
     auto ret = NumaReturnExistImport(importObj, hasExport, exportObj, req, resp);
     EXPECT_EQ(ret, UBSE_OK);
 }
@@ -465,7 +465,7 @@ TEST_F(TestUbseMemControllerNumaApi, UbseMemNumaBorrow_InvalidClosSpecifiedLinkR
             }));
         MOCKER_CPP(&ubse::mem::scheduler::SchedulerImpl::MemoryObjChangeHandler<UbseMemNumaBorrowImportObj>)
             .expects(never());
-        MOCKER_CPP(SendNumaExportObj).expects(never());
+        MOCKER(SendObjToExecutor<UbseMemNumaBorrowExportObj>).expects(never());
         MOCKER_CPP(ForwardNumaExportObjToCascade).expects(never());
 
         UbseMemNumaBorrowReq req{};
@@ -529,9 +529,9 @@ TEST_F(TestUbseMemControllerNumaApi, UbseMemNumaBorrow_BackfillsSrcSocketIntoSch
                     return UBSE_OK;
                 }));
         } else {
-            MOCKER_CPP(SendNumaExportObj)
+            MOCKER(SendObjToExecutor<UbseMemNumaBorrowExportObj>)
                 .expects(once())
-                .will(invoke(+[](const UbseMemNumaBorrowExportObj& obj, bool, const std::string&) -> UbseResult {
+                .will(invoke(+[](const std::string&, const UbseMemNumaBorrowExportObj& obj) -> UbseResult {
                     EXPECT_EQ(7, obj.req.srcSocket);
                     return UBSE_OK;
                 }));
@@ -647,11 +647,10 @@ TEST_F(TestUbseMemControllerNumaApi, NonClosNumaReturnCallbacksCompleteCleanly)
     MOCKER_CPP(&ubse::mem::scheduler::SchedulerImpl::MemoryObjChangeHandler<UbseMemNumaBorrowExportObj>)
         .expects(once())
         .will(returnValue(UBSE_OK));
-    MOCKER_CPP(SendNumaExportObj)
+    MOCKER(SendObjToExecutor<UbseMemNumaBorrowExportObj>)
         .expects(once())
         .will(
-            invoke(+[](const UbseMemNumaBorrowExportObj& obj, bool isMaster, const std::string& nodeId) -> UbseResult {
-                EXPECT_TRUE(isMaster);
+            invoke(+[](const std::string& nodeId, const UbseMemNumaBorrowExportObj& obj) -> UbseResult {
                 EXPECT_EQ("2", nodeId);
                 EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, obj.status.state);
                 EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYED, obj.status.expectState);
@@ -739,7 +738,7 @@ TEST_F(TestUbseMemControllerNumaApi, DeleteNumaExport_EmptyExportNumaInfosReturn
     exportObj.req.requestNodeId = "2";
     exportObj.status.state = UBSE_MEM_EXPORT_SUCCESS;
 
-    MOCKER_CPP(SendNumaExportObj).expects(never());
+    MOCKER(SendObjToExecutor<UbseMemNumaBorrowExportObj>).expects(never());
 
     EXPECT_EQ(UBSE_ERROR, DeleteNumaExport(exportObj));
     EXPECT_TRUE(exportMap.GetAllNodeMaps().empty());

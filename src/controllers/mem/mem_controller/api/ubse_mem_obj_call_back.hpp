@@ -57,26 +57,29 @@ public:
                 return ret;
             }
         }
-        const bool execute = ret == UBSE_OK && execNodeId_ == currentNodeInfo.nodeId &&
-                             IsExecState(driveObj_.status.state);
-        bool sendBack = false;
-        {
-            auto lock = LoggingLockGuard(traits::ObjTraits<Obj>::GetLockKey(driveObj_));
-
-            // 履行侧先完成账本更新，再在资源锁外回告 master。
-            if (execute) {
-                sendBack = ExecutorCallBack();
-            } else {
-                return Policy::MasterCallback(driveObj_, execNodeId_);
-            }
+        // RPC 入队时的判断用于任务跟踪，实际履行前仍需复核当前节点。
+        if (ret == UBSE_OK && traits::IsObjExecutionRequest(driveObj_, currentNodeInfo.nodeId)) {
+            return ExecuteObj();
         }
-        return sendBack ? SendBack() : UBSE_OK;
+        return LocalMasterHandleObjResult();
     }
 
 private:
-    static bool IsExecState(adapter_plugins::mmi::UbseMemState state)
+    common::def::UbseResult ExecuteObj()
     {
-        return state == traits::ObjTraits<Obj>::RUNNING_STATE || state == traits::ObjTraits<Obj>::DESTROYING_STATE;
+        bool sendBack;
+        {
+            auto lock = LoggingLockGuard(traits::ObjTraits<Obj>::GetLockKey(driveObj_));
+            sendBack = ExecuteAndUpdateLedger();
+        }
+        // 回告可能触发同一对象的处理，必须在资源锁外发送。
+        return sendBack ? SendBack() : UBSE_OK;
+    }
+
+    common::def::UbseResult LocalMasterHandleObjResult()
+    {
+        auto lock = LoggingLockGuard(traits::ObjTraits<Obj>::GetLockKey(driveObj_));
+        return traits::CallbackPolicy<Obj>::MasterCallback(driveObj_, execNodeId_);
     }
 
     // 执行态 -> 完成态
@@ -113,19 +116,19 @@ private:
         }
     }
 
-    // 回告 master，失败时按 Policy 上报告警；主节点由发送层动态解析（SendObj 内部重试时逐次刷新），
+    // 回告 master，失败时按 Policy 上报告警；主节点由发送层动态解析（回告重试时逐次刷新），
     // 保证选举切换窗口内 agent 本地执行与回告解耦：执行不依赖主节点是否就绪。
     common::def::UbseResult SendBack()
     {
-        auto ret = SendObj<Obj>("", driveObj_, false);
+        auto ret = ReportObjResultToMaster(driveObj_);
         if (ret != UBSE_OK) {
             traits::CallbackPolicy<Obj>::AdviceSendFailed(driveObj_, driveState_);
         }
         return ret;
     }
 
-    // Agent-side execution: idempotency check -> execute -> store -> reply
-    bool ExecutorCallBack()
+    // 返回值表示是否需要回告，而不是资源操作是否成功。
+    bool ExecuteAndUpdateLedger()
     {
         using Policy = traits::CallbackPolicy<Obj>;
         auto& debtMap = debt::UbseMemDebtLedger::GetInstance().GetDebtMap<Obj>();

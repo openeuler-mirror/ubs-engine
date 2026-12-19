@@ -90,7 +90,7 @@ uint32_t CascadeMasterHandleGlobalObjDelete(const Obj& obj)
     storeObj.status.state = Traits::DESTROYING_STATE;
     storeObj.status.expectState = Traits::DESTROYED_STATE;
     debtMap.PutResource(nodeId, key, storeObj);
-    if (auto ret = SendObj<Obj>(nodeId, storeObj, true); ret != UBSE_OK) {
+    if (auto ret = SendObjToExecutor(nodeId, storeObj); ret != UBSE_OK) {
         Obj restoredObj = *existingObj;
         restoredObj.req.requestId = obj.req.requestId;
         restoredObj.returnReq = {};
@@ -149,7 +149,7 @@ uint32_t CascadeMasterHandleGlobalObjBorrow(const Obj& obj)
     storeObj.status.state = Traits::RUNNING_STATE;
     storeObj.status.expectState = Traits::SUCCESS_STATE;
     debtMap.PutResource(nodeId, key, storeObj);
-    if (auto ret = SendObj<Obj>(nodeId, storeObj, true); ret != UBSE_OK) {
+    if (auto ret = SendObjToExecutor(nodeId, storeObj); ret != UBSE_OK) {
         debtMap.RemoveResource(nodeId, key);
         return rejectBorrow(ret);
     }

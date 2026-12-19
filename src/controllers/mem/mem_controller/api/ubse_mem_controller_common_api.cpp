@@ -25,7 +25,7 @@
 #include "traits/ubse_obj_traits.hpp"
 
 // 运行层级：多层共用（LocalMaster / CascadeMaster 与 Agent）
-// 职责与流向：SendObj 按 isMaster 分流：MasterSendObj 向 Agent 下发对象，AgentSendObj 向主节点回告。
+// 职责与流向：主节点向执行侧下发对象，执行侧向主节点回告执行结果。
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -113,10 +113,9 @@ UbseResult AgentSendObj(const std::shared_ptr<com::UbseComModule>& comModule, co
     }
     return ret;
 }
-} // namespace
 
-template <class Obj>
-UbseResult SendObj(const std::string& nodeId, const Obj& borrowObj, const bool isMaster)
+template <class Obj, class Sender>
+UbseResult SendObjMessage(const std::string& nodeId, const Obj& borrowObj, Sender send)
 {
     using namespace ubse::mem::traits;
     auto comModule = context::UbseContext::GetInstance().GetModule<com::UbseComModule>();
@@ -137,18 +136,27 @@ UbseResult SendObj(const std::string& nodeId, const Obj& borrowObj, const bool i
         UBSE_LOG_ERROR << "Failed to new response ptr, requestId=" << borrowObj.req.requestId;
         return UBSE_ERROR_NULLPTR;
     }
-    // 主节点向从履行侧发送
-    if (isMaster) {
-        return MasterSendObj(comModule, sendParam, ptr, ubseResponsePtr, borrowObj);
-    }
+    return send(comModule, sendParam, ptr, ubseResponsePtr, borrowObj);
+}
+} // namespace
 
-    // 履行侧发回（每次重试前动态解析主节点，选举切换窗口内可跟随新主）
-    return AgentSendObj(comModule, sendParam, ptr, ubseResponsePtr, borrowObj);
+template <class Obj>
+UbseResult SendObjToExecutor(const std::string& nodeId, const Obj& borrowObj)
+{
+    return SendObjMessage(nodeId, borrowObj, MasterSendObj<Obj>);
+}
+
+template <class Obj>
+UbseResult ReportObjResultToMaster(const Obj& borrowObj)
+{
+    // 回告时每次重试前动态解析主节点，选举切换窗口内可跟随新主。
+    return SendObjMessage({}, borrowObj, AgentSendObj<Obj>);
 }
 
 // 显式实例化：类型清单见 UBSE_MEM_OBJ_TYPES
-#define UBSE_INSTANTIATE_SEND_OBJ(ObjType) \
-    template UbseResult SendObj<ObjType>(const std::string&, const ObjType&, const bool);
+#define UBSE_INSTANTIATE_SEND_OBJ(ObjType)                                             \
+    template UbseResult SendObjToExecutor<ObjType>(const std::string&, const ObjType&); \
+    template UbseResult ReportObjResultToMaster<ObjType>(const ObjType&);
 UBSE_MEM_OBJ_TYPES(UBSE_INSTANTIATE_SEND_OBJ)
 #undef UBSE_INSTANTIATE_SEND_OBJ
 

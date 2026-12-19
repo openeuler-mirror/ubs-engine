@@ -123,13 +123,15 @@ struct CoLocatedLoopBridge {
         dispatched = {};
     }
 
-    static UbseResult RouteSend(const std::string&, const Obj& obj, bool isMaster)
+    static UbseResult Dispatch(const std::string&, const Obj& obj)
     {
-        if (isMaster) {
-            ++masterSendCalls;
-            dispatched = obj;
-            return UBSE_OK;
-        }
+        ++masterSendCalls;
+        dispatched = obj;
+        return UBSE_OK;
+    }
+
+    static UbseResult Report(const Obj& obj)
+    {
         ++agentSendCalls;
         return CascadeMasterForwardCallback<Obj, ClosCallbackForwardProbe<Obj>::Forward>(obj);
     }
@@ -215,7 +217,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, ForwardFailureRestoresPendingStateAndSanit
     borrow.req.requestId = 43;
     borrow.status.state = UBSE_MEM_STATE_INIT;
     borrow.status.expectState = Traits::SUCCESS_STATE;
-    MOCKER(SendObj<TypeParam>).expects(never());
+    MOCKER(SendObjToExecutor<TypeParam>).expects(never());
     EXPECT_EQ(UBSE_OK, (CascadeMasterHandlerGlobalObj<TypeParam, Probe::Forward>(borrow)));
     EXPECT_EQ(3U, Probe::calls);
     EXPECT_EQ(Traits::SUCCESS_STATE, Probe::forwarded.status.state);
@@ -246,7 +248,8 @@ TYPED_TEST(TestFdNumaAddrObjCallback, CoLocatedCascadeLoopCoversBorrowAndDestroy
         Bridge::Reset();
         MOCKER(&ubse::mem::util::GetCurNodeId).stubs().will(returnValue(nodeId));
         MOCKER(election::UbseGetCurrentNodeInfo).stubs().with(outBound(current)).will(returnValue(UBSE_OK));
-        MOCKER(SendObj<TypeParam>).expects(exactly(2)).will(invoke(Bridge::RouteSend));
+        MOCKER(SendObjToExecutor<TypeParam>).expects(once()).will(invoke(Bridge::Dispatch));
+        MOCKER(ReportObjResultToMaster<TypeParam>).expects(once()).will(invoke(Bridge::Report));
         if (seedId != 0) {
             auto seeded = this->obj_;
             seeded.req.requestId = seedId;
@@ -268,7 +271,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, CoLocatedCascadeLoopCoversBorrowAndDestroy
         EXPECT_EQ(1U, Bridge::masterSendCalls);
         EXPECT_EQ(0U, Probe::calls);
 
-        EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(Bridge::dispatched));
+        EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(Bridge::dispatched));
         EXPECT_EQ(1U, Bridge::agentSendCalls);
         EXPECT_EQ(1U, Probe::calls);
         EXPECT_EQ(reqId, Probe::forwarded.req.requestId);
@@ -471,12 +474,11 @@ TYPED_TEST(TestFdNumaAddrObjCallback, CoLocatedForwardCallbackIgnoresStaleAndInv
 }
 
 template <class Obj>
-UbseResult CheckDestroyReply(const std::string&, const Obj& obj, bool isMaster)
+UbseResult CheckDestroyReply(const Obj& obj)
 {
     using Traits = mem::traits::ObjTraits<Obj>;
     // 同步取得同一把锁：若回告仍在锁内，会直接暴露重复加锁问题。
     auto lock = LoggingLockGuard(Traits::GetLockKey(obj));
-    EXPECT_FALSE(isMaster);
     EXPECT_EQ(Traits::DESTROYED_STATE, obj.status.state);
     EXPECT_EQ(nullptr, UbseMemDebtLedger::GetInstance().GetDebtMap<Obj>().GetResource(Traits::GetNodeId(obj),
                                                                                       Traits::GetKey(obj)));
@@ -490,8 +492,8 @@ TYPED_TEST(TestFdNumaAddrObjCallback, DestroyWithoutLedgerRepliesAfterUnlock)
     this->obj_.status.state = Traits::DESTROYING_STATE;
     this->obj_.status.expectState = Traits::DESTROYED_STATE;
     MOCKER(&Executor::DoExecute).expects(never());
-    MOCKER(SendObj<TypeParam>).expects(once()).will(invoke(CheckDestroyReply<TypeParam>));
-    EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(this->obj_));
+    MOCKER(ReportObjResultToMaster<TypeParam>).expects(once()).will(invoke(CheckDestroyReply<TypeParam>));
+    EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(this->obj_));
 }
 
 TYPED_TEST(TestFdNumaAddrObjCallback, RepeatedBorrowDoesNotExecuteAgain)
@@ -504,14 +506,14 @@ TYPED_TEST(TestFdNumaAddrObjCallback, RepeatedBorrowDoesNotExecuteAgain)
     this->obj_.status.expectState = Traits::SUCCESS_STATE;
     map.PutResource(Traits::GetNodeId(this->obj_), Traits::GetKey(this->obj_), this->obj_);
     MOCKER(&Executor::DoExecute).expects(never());
-    MOCKER(SendObj<TypeParam>).expects(never());
+    MOCKER(ReportObjResultToMaster<TypeParam>).expects(never());
     for (uint64_t requestId : {88ULL, 89ULL}) {
         SCOPED_TRACE(requestId);
         auto duplicate = this->obj_;
         duplicate.req.requestId = requestId;
         duplicate.status.state = Traits::RUNNING_STATE;
         duplicate.status.expectState = Traits::SUCCESS_STATE;
-        EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(duplicate));
+        EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(duplicate));
     }
     auto stored = map.GetResource(Traits::GetNodeId(this->obj_), Traits::GetKey(this->obj_));
     ASSERT_NE(nullptr, stored);
@@ -520,7 +522,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, RepeatedBorrowDoesNotExecuteAgain)
 }
 
 template <class Obj>
-UbseResult CheckFailedDestroyReply(const std::string&, const Obj& obj, bool)
+UbseResult CheckFailedDestroyReply(const Obj& obj)
 {
     using Traits = mem::traits::ObjTraits<Obj>;
     auto lock = LoggingLockGuard(Traits::GetLockKey(obj));
@@ -555,8 +557,8 @@ TYPED_TEST(TestFdNumaAddrObjCallback, FailedDestroyPreservesLedgerForRetry)
     this->obj_.returnReq.requestNodeId = "return_caller";
     this->obj_.returnReq.requestId = 77;
     MOCKER(&Executor::DoExecute).expects(once()).will(returnValue(UBSE_ERROR));
-    MOCKER(SendObj<TypeParam>).expects(once()).will(invoke(CheckFailedDestroyReply<TypeParam>));
-    EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(this->obj_));
+    MOCKER(ReportObjResultToMaster<TypeParam>).expects(once()).will(invoke(CheckFailedDestroyReply<TypeParam>));
+    EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(this->obj_));
 }
 
 namespace {
@@ -579,7 +581,7 @@ struct CallbackExecutionProbe {
         return capture.execResult;
     }
 
-    static UbseResult CaptureSend(const std::string&, const Obj& obj, bool)
+    static UbseResult CaptureSend(const Obj& obj)
     {
         ++capture.sendCalls;
         capture.sentObj = obj;
@@ -597,7 +599,7 @@ struct CallbackExecutionProbe {
         current.nodeId = NODE_ONE;
         MOCKER(election::UbseGetCurrentNodeInfo).stubs().with(outBound(current)).will(returnValue(UBSE_OK));
         MOCKER(&Executor::DoExecute).expects(once()).will(invoke(CaptureExecute));
-        MOCKER(SendObj<Obj>).expects(once()).will(invoke(CaptureSend));
+        MOCKER(ReportObjResultToMaster<Obj>).expects(once()).will(invoke(CaptureSend));
         return capture;
     }
 };
@@ -638,7 +640,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, DestroyExecutesInboundObjectAsReceived)
     map.PutResource(Traits::GetNodeId(existing), Traits::GetKey(existing), existing);
     auto inbound = makeObj(true);
 
-    EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(inbound));
+    EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(inbound));
     EXPECT_EQ(1U, capture.execCalls);
     EXPECT_EQ(1U, capture.sendCalls);
     EXPECT_EQ(200U, capture.executedObj.req.requestId);
@@ -672,7 +674,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, ErrorCodeAssignedOnlyOnFailure)
     };
     const auto& capture = Probe::ExpectCallback(UBSE_OK);
     auto successObj = makeObj(PRESET_ERROR_CODE);
-    EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(successObj));
+    EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(successObj));
     EXPECT_EQ(1U, capture.sendCalls);
     EXPECT_EQ(Traits::SUCCESS_STATE, capture.sentObj.status.state);
     EXPECT_EQ(PRESET_ERROR_CODE, capture.sentObj.errorCode);
@@ -682,7 +684,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, ErrorCodeAssignedOnlyOnFailure)
 
     Probe::ExpectCallback(UBSE_ERR_INTERNAL);
     auto failObj = makeObj(0);
-    EXPECT_EQ(UBSE_OK, Traits::LOCAL_CALLBACK(failObj));
+    EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(failObj));
     EXPECT_EQ(1U, capture.sendCalls);
     EXPECT_EQ(Traits::DESTROYED_STATE, capture.sentObj.status.state);
     EXPECT_EQ(UBSE_ERR_INTERNAL, capture.sentObj.errorCode);
@@ -719,7 +721,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, MismatchedExecStateFallsThroughToMasterCal
 
             MOCKER(election::UbseGetCurrentNodeInfo).stubs().with(outBound(current)).will(returnValue(UBSE_OK));
             MOCKER(&Executor::DoExecute).expects(never());
-            MOCKER(SendObj<TypeParam>).expects(never());
+            MOCKER(ReportObjResultToMaster<TypeParam>).expects(never());
             if constexpr (std::is_same_v<TypeParam, UbseMemFdBorrowExportObj>) {
                 MOCKER(&mem::traits::CallbackPolicy<UbseMemFdBorrowExportObj>::ExportExpectSuccess)
                     .expects(once())
@@ -738,7 +740,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, MismatchedExecStateFallsThroughToMasterCal
             incoming.req.requestId = 701;
             incoming.status.state = mismatchedState;
             incoming.status.expectState = Traits::SUCCESS_STATE;
-            EXPECT_EQ(MASTER_CALLBACK_SENTINEL, Traits::LOCAL_CALLBACK(incoming));
+            EXPECT_EQ(MASTER_CALLBACK_SENTINEL, Traits::HandleExecutorOrLocalMaster(incoming));
 
             auto stored = map.GetResource(nodeId, key);
             if (seedExisting) {
@@ -915,12 +917,11 @@ TEST_F(TestUbseMemControllerAddrApi, UbseMemAddrBorrowSuccess)
             return UBSE_OK;
         }));
     MOCKER_CPP(&GetNumaInfoFromAgent).stubs().will(returnValue(UBSE_OK));
-    MOCKER(SendObj<UbseMemAddrBorrowExportObj>)
+    MOCKER(SendObjToExecutor<UbseMemAddrBorrowExportObj>)
         .expects(once())
         .will(
-            invoke(+[](const std::string& nodeId, const UbseMemAddrBorrowExportObj& obj, bool isMaster) -> UbseResult {
+            invoke(+[](const std::string& nodeId, const UbseMemAddrBorrowExportObj& obj) -> UbseResult {
                 EXPECT_EQ(NODE_ONE, nodeId);
-                EXPECT_TRUE(isMaster);
                 EXPECT_EQ("ring-addr", obj.req.trustRingData.trustRingId);
                 EXPECT_EQ("addr-req-signature", obj.req.trustRingData.reqSignedData);
                 return UBSE_OK;
@@ -1294,7 +1295,9 @@ TEST_F(TestUbseMemControllerAddrApi, AddrExportMasterCallbackFailed)
     exportObj.status.state = UBSE_MEM_EXPORT_DESTROYED;
     auto exportKey = mem::controller::GenerateExportObjKey(exportObj.req.name, exportObj.req.importNodeId);
     auto& exportMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowExportObj>();
-    exportMap.PutResource(exportObj.req.exportNodeId, exportKey, exportObj);
+    auto pendingExport = exportObj;
+    pendingExport.status.state = UBSE_MEM_EXPORT_RUNNING;
+    exportMap.PutResource(exportObj.req.exportNodeId, exportKey, pendingExport);
 
     MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemAddrBorrowExportObj>)
         .expects(once())
@@ -2318,12 +2321,11 @@ TEST_F(TestUbseMemControllerAddrApi, UbseMemAddrBorrowClosSuccess)
 TEST_F(TestUbseMemControllerAddrApi, DeleteAddrExport_SendsToReqExportNodeId)
 {
     auto& exportMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowExportObj>();
-    MOCKER(SendObj<UbseMemAddrBorrowExportObj>)
+    MOCKER(SendObjToExecutor<UbseMemAddrBorrowExportObj>)
         .expects(exactly(2))
         .will(
-            invoke(+[](const std::string& nodeId, const UbseMemAddrBorrowExportObj& obj, bool isMaster) -> UbseResult {
+            invoke(+[](const std::string& nodeId, const UbseMemAddrBorrowExportObj& obj) -> UbseResult {
                 EXPECT_EQ(NODE_TWO, nodeId);
-                EXPECT_TRUE(isMaster);
                 EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, obj.status.state);
                 EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYED, obj.status.expectState);
                 return UBSE_OK;
@@ -2434,7 +2436,7 @@ TEST_F(TestUbseMemControllerAddrApi, CascadeMasterHandlerGlobalAddrExportObj_InF
     obj.status.state = UBSE_MEM_EXPORT_RUNNING;
     obj.status.expectState = UBSE_MEM_EXPORT_SUCCESS;
     exportMap.PutResource(NODE_TWO, key, obj);
-    MOCKER(SendObj<UbseMemAddrBorrowExportObj>).expects(never());
+    MOCKER(SendObjToExecutor<UbseMemAddrBorrowExportObj>).expects(never());
     MOCKER(ForwardAddrExportCallbackToGlobal).expects(never());
     EXPECT_EQ(UBSE_OK, CascadeMasterHandlerGlobalAddrExportObj(obj));
     auto stored = exportMap.GetResource(NODE_TWO, key);

@@ -515,7 +515,7 @@ TEST_F(TestUbseMemControllerFdApi, UbseMemFdReturnNotExistTest)
 TEST_F(TestUbseMemControllerFdApi, UbseMemFdReturnRejectsExportWithoutNumaInfo)
 {
     MOCKER(WaitInitLedgerSuccess).stubs().will(returnValue(UBSE_OK));
-    MOCKER(SendObj<UbseMemFdBorrowExportObj>).expects(never());
+    MOCKER(SendObjToExecutor<UbseMemFdBorrowExportObj>).expects(never());
     MOCKER(&BuildOperationRespWhenFail)
         .expects(once())
         .will(invoke(+[](UbseMemOperationResp&, const std::string&, const std::string&, std::string, uint32_t errorCode,
@@ -924,10 +924,9 @@ TEST_F(TestUbseMemControllerFdApi, FdUnImportTransitionsDestroyingAndHandlesRoll
                 return UBSE_ERROR;
             }));
         MOCKER(UnimportToDelDecoderEntry).expects(never());
-        MOCKER(SendObj<UbseMemFdBorrowImportObj>)
+        MOCKER(ReportObjResultToMaster<UbseMemFdBorrowImportObj>)
             .expects(once())
-            .will(invoke(+[](const std::string&, const UbseMemFdBorrowImportObj& obj, bool isMaster) -> UbseResult {
-                EXPECT_FALSE(isMaster);
+            .will(invoke(+[](const UbseMemFdBorrowImportObj& obj) -> UbseResult {
                 EXPECT_EQ(UBSE_MEM_IMPORT_SUCCESS, obj.status.state);
                 EXPECT_EQ(UBSE_MEM_IMPORT_DESTROYED, obj.status.expectState);
                 EXPECT_EQ(NODE_TWO, obj.returnReq.requestNodeId);

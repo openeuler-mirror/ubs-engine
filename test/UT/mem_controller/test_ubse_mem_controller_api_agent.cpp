@@ -70,11 +70,25 @@ using namespace ubse::election;
 using namespace ubse::nodeController;
 using namespace ubse::config;
 using namespace ubse::misc::future;
+
 using ::api::server::UbseApiServerModule;
 using ubse::com::SendParam;
 using ubse::com::UbseComModule;
 
 namespace {
+void StubResponseTimeout()
+{
+    using RespFuture = std::future<UbseMemOperationResp>;
+    auto waitFor = &RespFuture::wait_for<std::chrono::seconds::rep, std::chrono::seconds::period>;
+    MOCKER(waitFor).stubs().will(returnValue(std::future_status::timeout));
+}
+
+bool RunRecoveryTask(task_executor::UbseTaskExecutor*, const std::function<void()>& task)
+{
+    task();
+    return true;
+}
+
 void StubGlobalMaster(const std::string& id, UbseResult firstResult = UBSE_ERROR)
 {
     if (id.empty()) {
@@ -184,9 +198,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemNumaBorrow)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemNumaBorrowReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -208,12 +221,11 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemReturn)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemReturnReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     Ref<ubse::task_executor::UbseTaskExecutor> taskExecutorPtr =
         new ubse::task_executor::UbseTaskExecutor("task", 0, 0);
     MOCKER_CPP(&ubse::mem::util::GetExecutor).stubs().will(returnValue(taskExecutorPtr));
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -280,9 +292,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemNumaBorrow1)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemNumaBorrowReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -305,12 +316,11 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemReturn1)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemReturnReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
     Ref<ubse::task_executor::UbseTaskExecutor> taskExecutorPtr =
         new ubse::task_executor::UbseTaskExecutor("task", 0, 0);
     MOCKER_CPP(&ubse::mem::util::GetExecutor).stubs().will(returnValue(taskExecutorPtr));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -333,9 +343,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemAddrBorrow)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemAddrBorrowReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -359,9 +368,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemAddrBorrow1)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemAddrBorrowReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -381,9 +389,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemShareBorrow)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemShareBorrowReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -403,9 +410,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemShareAttach)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemShareAttachReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -429,13 +435,22 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemShareDetach)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemShareDetachReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
-    MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    // 三次原始请求均已发送，只有最后一次成功投递补偿任务，重试 RPC 失败。
+    MOCKER(sendFunc).expects(exactly(4)).will(returnValue(UBSE_OK)).then(returnValue(UBSE_OK))
+        .then(returnValue(UBSE_OK)).then(returnValue(UBSE_ERROR));
+    StubResponseTimeout();
+    auto executor = task_executor::UbseTaskExecutor::Create("ubseMemController", 1, 1);
+    ASSERT_NE(executor, nullptr);
+    task_executor::UbseTaskExecutorPtr noExecutor;
+    MOCKER_CPP(&ubse::mem::util::GetExecutor).stubs().will(returnValue(noExecutor)).then(returnValue(executor));
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
-    MOCKER(func).stubs().will(returnValue(true));
-    EXPECT_EQ(ubse::mem::controller::agent::UbseMemShareDetach(req, resp), UBSE_ERROR);
+    MOCKER(func).expects(exactly(2)).will(returnValue(false)).then(invoke(RunRecoveryTask));
+    for (int i = 0; i < 3; ++i) {
+        resp = {};
+        EXPECT_EQ(ubse::mem::controller::agent::UbseMemShareDetach(req, resp), UBSE_ERROR);
+        EXPECT_EQ(resp.errorCode, UBSE_ERR_TIMEOUT);
+    }
 }
 
 TEST_F(TestUbseMemControllerApiAgent, FillLinkInfo_Success)

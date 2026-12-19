@@ -53,8 +53,8 @@ protected:
         MOCKER(election::UbseGetCurrentNodeInfo).stubs().with(outBound(current)).will(returnValue(UBSE_OK));
         MOCKER(BorrowFailedAdvice).stubs().will(invoke(Advice));
         MOCKER(mem::account::UbseAllNumaInfo).stubs().will(returnValue(UBSE_OK));
-        MOCKER(SendObj<Import>).stubs().will(invoke(SendImport));
-        MOCKER(SendObj<Export>).stubs().will(invoke(SendRollback));
+        MOCKER(SendObjToExecutor<Import>).stubs().will(invoke(SendImport));
+        MOCKER(SendObjToExecutor<Export>).stubs().will(invoke(SendRollback));
         MOCKER(BuildOperationRespWhenFail).stubs().will(invoke(Respond));
         MOCKER(&SchedulerImpl::MemoryObjChangeHandler<Export>).stubs().will(invoke(NotifyExport));
         MOCKER(&SchedulerImpl::MemoryObjChangeHandler<Import>).stubs().will(invoke(NotifyImport));
@@ -182,11 +182,10 @@ protected:
         return UBSE_OK;
     }
 
-    static uint32_t SendImport(const std::string& nodeId, const Import& obj, const bool isMaster)
+    static uint32_t SendImport(const std::string& nodeId, const Import& obj)
     {
         active->events.push_back("send-import");
         EXPECT_EQ(nodeId, "import");
-        EXPECT_TRUE(isMaster);
         EXPECT_EQ(obj.status.state, UBSE_MEM_IMPORT_RUNNING);
         EXPECT_EQ(obj.status.expectState, UBSE_MEM_IMPORT_SUCCESS);
         EXPECT_FALSE(obj.isCreateReportReceived);
@@ -217,11 +216,10 @@ protected:
                                                                     MemFault::BORROW_FAULT_IMPORT_INTERNAL);
     }
 
-    static uint32_t SendRollback(const std::string& nodeId, const Export& obj, const bool isMaster)
+    static uint32_t SendRollback(const std::string& nodeId, const Export& obj)
     {
         active->events.push_back("rollback");
         EXPECT_EQ(nodeId, "export");
-        EXPECT_TRUE(isMaster);
         EXPECT_EQ(obj.status.state, UBSE_MEM_EXPORT_DESTROYING);
         EXPECT_EQ(obj.status.expectState, UBSE_MEM_EXPORT_DESTROYED);
         auto stored = ExportMap().GetResource(nodeId, Traits::GetKey(obj));
@@ -235,7 +233,7 @@ protected:
 
     uint32_t Run()
     {
-        return Traits::LOCAL_CALLBACK(exportObj);
+        return Traits::HandleExecutorOrLocalMaster(exportObj);
     }
 
     static inline TestLocalBorrowExportCallback* active{};
@@ -353,7 +351,7 @@ TYPED_TEST(TestLocalBorrowExportCallback, OrphanExportRollsBackHandlesFailureDup
     EXPECT_EQ(this->Run(), UBSE_OK);
     EXPECT_EQ(this->events.size(), 1U);
 
-    // 3. SendObj failure restores SUCCESS_STATE/SUCCESS_STATE and returns UBSE_ERROR.
+    // 3. SendObjToExecutor failure restores SUCCESS_STATE/SUCCESS_STATE and returns UBSE_ERROR.
     auto runningExport = this->exportObj;
     runningExport.status.state = Traits::RUNNING_STATE;
     runningExport.status.expectState = Traits::SUCCESS_STATE;

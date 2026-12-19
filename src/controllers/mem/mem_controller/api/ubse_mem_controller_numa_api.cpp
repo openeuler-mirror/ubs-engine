@@ -160,12 +160,6 @@ uint32_t ConstructNumaObjs(UbseMemNumaBorrowImportObj& importObj, UbseMemNumaBor
     return UBSE_OK;
 }
 
-UbseResult SendNumaExportObj(const UbseMemNumaBorrowExportObj& exportObj, const bool isMaster,
-                             const std::string& nodeId = "")
-{
-    return SendObj<UbseMemNumaBorrowExportObj>(nodeId, exportObj, isMaster);
-}
-
 bool ValidSocketAndNumaIdParams(const UbseMemNumaBorrowReq& req)
 {
     if (req.linkInfo.lenderSocketId == ubse::adapter_plugins::mmi::INVALID_SOCKET_ID) {
@@ -323,7 +317,7 @@ uint32_t UbseMemNumaBorrow(const UbseMemNumaBorrowReq& req, UbseMemOperationResp
     const auto& exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
     return LocalMasterStartBorrowExport(
         importObj, exportObj, exportNodeId, GenerateExportObjKey(name, importNodeId), MemType::NUMA, effectiveReq.size,
-        [](const auto& nodeId, const auto& obj) { return SendNumaExportObj(obj, true, nodeId); },
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
         [&](uint32_t, const auto& nodeId) {
             return BuildOperationRespWhenFail(resp, name, requestNodeId,
                                               "Failed to Send export, exportNodeId is " + nodeId, UBSE_ERR_INTERNAL,
@@ -351,12 +345,6 @@ void EraseNumaImport(const UbseMemNumaBorrowImportObj& importObj)
     EraseResourceObj(importObj);
 }
 
-UbseResult SendNumaImportObj(const UbseMemNumaBorrowImportObj& importObj, const bool isMaster,
-                             const std::string& nodeId = "")
-{
-    return SendObj<UbseMemNumaBorrowImportObj>(nodeId, importObj, isMaster);
-}
-
 namespace {
 struct LocalMasterNumaBorrowOps : LocalMasterBorrowOps {
     static constexpr auto MEM_TYPE = MemType::NUMA;
@@ -365,8 +353,6 @@ struct LocalMasterNumaBorrowOps : LocalMasterBorrowOps {
     static constexpr auto UpdateImport = NumaImportUpdateState;
     static constexpr auto EraseExport = EraseNumaExport;
     static constexpr auto EraseImport = EraseNumaImport;
-    static constexpr auto SendImport = SendNumaImportObj;
-    static constexpr auto SendExport = SendNumaExportObj;
 
     static uint32_t PrepareImport(const UbseMemNumaBorrowExportObj& exportObj, UbseMemNumaBorrowImportObj& importObj,
                                   const std::string& exportNodeId, const std::string& importNodeId)
@@ -484,7 +470,7 @@ uint32_t NumaImportExpectSuccessMasterCallBack(UbseMemOperationResp& resp, const
     EraseNumaImport(importObj);
     LocalMasterRollbackExportAfterImportFailure<UbseMemNumaBorrowExportObj>(
         exportNodeId, GenerateExportObjKey(name, importNodeId), [](auto&) {},
-        [](const auto& nodeId, const auto& obj) { return SendNumaExportObj(obj, true, nodeId); },
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
         [&](auto& obj) {
             UBSE_LOG_ERROR << "Failed to send rollback export. name=" << name
                            << ", requestId=" << importObj.req.requestId;
@@ -549,7 +535,7 @@ static uint32_t HandleImportDestroyedSuccess(UbseMemOperationResp& resp, const s
     auto result = LocalMasterSendExportDestroyAfterImport<UbseMemNumaBorrowExportObj>(
         exportNodeId, GenerateExportObjKey(name, importNodeId), importObj.returnReq,
         [&](auto& obj) { obj.req.requestId = importObj.req.requestId; },
-        [](const auto& nodeId, const auto& obj) { return SendNumaExportObj(obj, true, nodeId); },
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
         [&](auto& obj) {
             BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_EX_SEND_FAILED, name, MemType::NUMA, 0, exportNodeId,
                                 importNodeId, importNodeId});
@@ -639,7 +625,7 @@ uint32_t NumaReturnExistImport(UbseMemNumaBorrowImportObj& importObj, bool hasEx
         exportObj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
         exportObj.status.state = UBSE_MEM_EXPORT_DESTROYING;
         exportObj.req.requestId = req.requestId;
-        if (auto ret = SendNumaExportObj(exportObj, true, exportObj.algoResult.exportNumaInfos[0].nodeId);
+        if (auto ret = SendObjToExecutor(exportObj.algoResult.exportNumaInfos[0].nodeId, exportObj);
             ret != UBSE_OK) {
             BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_EX_SEND_FAILED, name, MemType::NUMA, 0, exportNodeId,
                                 requestNodeId, requestNodeId});
@@ -650,7 +636,7 @@ uint32_t NumaReturnExistImport(UbseMemNumaBorrowImportObj& importObj, bool hasEx
     }
     return LocalMasterSendUnimport(
         importObj, req, NumaImportUpdateState,
-        [](const auto& obj) { return SendNumaImportObj(obj, true, obj.req.importNodeId); },
+        [](const auto& obj) { return SendObjToExecutor(obj.req.importNodeId, obj); },
         [&] {
             BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_IM_SEND_FAILED, name, MemType::NUMA, 0, exportNodeId,
                                 requestNodeId, requestNodeId});
@@ -664,7 +650,7 @@ uint32_t HandleSingleExportReturn(const UbseMemReturnReq& req, UbseMemOperationR
 {
     return LocalMasterStartSingleExportReturn<ExportInfoCheck::AFTER_STATE, false>(
         req, exportObj, NumaExportUpdateState,
-        [](const auto& nodeId, const auto& obj) { return SendNumaExportObj(obj, true, nodeId); },
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
         [&] {
             return BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, "Single export has destroyed.",
                                               UBSE_ERR_NOT_EXIST, MemOperationType::NUMA_RETURN);
@@ -825,7 +811,7 @@ struct NumaResourceOps<UbseMemNumaBorrowExportObj> {
             UBSE_LOG_WARN << "The exportObj with no export numa info will be ignored.";
             return UBSE_ERROR;
         }
-        return SendNumaExportObj(obj, true, obj.algoResult.exportNumaInfos[0].nodeId);
+        return SendObjToExecutor(obj.algoResult.exportNumaInfos[0].nodeId, obj);
     }
 };
 } // namespace

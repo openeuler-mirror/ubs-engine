@@ -21,7 +21,7 @@
 
 // 模板化请求入口 handler：SIMPO 反序列化、异步投递、opCode/模块码均取自 Flow traits。
 // 新增请求入口：补齐 UBSE_MEM_REQ_FLOWS 和 handler 别名，并在 MemScheduleHandler 中注册。
-// 成员函数定义与显式实例化见 ubse_mem_rpc_processor.cpp（头文件只留声明，避免日志模块名扩散）。
+// 成员函数定义与显式实例化见 rpc/ubse_mem_req_cb_handler.cpp。
 namespace ubse::mem::controller {
 
 template <typename Flow>

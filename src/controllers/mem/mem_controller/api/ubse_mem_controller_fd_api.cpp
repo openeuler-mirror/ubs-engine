@@ -94,7 +94,7 @@ UbseResult DoSendFdExportObj(const UbseMemFdBorrowReq& req, UbseMemOperationResp
     };
     return LocalMasterStartBorrowExport(
         importObj, exportObj, exportNodeId, exportObjKey, MemType::FD, req.size,
-        [](const std::string& nodeId, const auto& obj) { return SendObj<UbseMemFdBorrowExportObj>(nodeId, obj, true); },
+        [](const std::string& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
         onSendFailure);
 }
 
@@ -429,7 +429,7 @@ uint32_t FdImportExpectSuccessHandle(UbseMemOperationResp& resp, UbseMemFdBorrow
     auto exportObj = LocalMasterRollbackExportAfterImportFailure<UbseMemFdBorrowExportObj>(
         exportNodeId, GenerateExportObjKey(name, importNodeId),
         [&](auto& obj) { obj.req.requestId = importObj.req.requestId; },
-        [](const auto& nodeId, const auto& obj) { return SendObj<UbseMemFdBorrowExportObj>(nodeId, obj, true); },
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
         [&](auto& obj) {
             UBSE_LOG_ERROR << "Failed to send rollback export, requestId=" << importObj.req.requestId;
             FdExportUpdateState(obj, UBSE_MEM_EXPORT_SUCCESS);
@@ -461,7 +461,7 @@ uint32_t FdImportExpectDestroySuccessPath(UbseMemOperationResp& resp, UbseMemFdB
     }
     auto result = LocalMasterSendExportDestroyAfterImport<UbseMemFdBorrowExportObj>(
         exportNodeId, exportKey, req, [&](auto& obj) { obj.req.requestId = importObj.req.requestId; },
-        [](const auto& nodeId, const auto& obj) { return SendObj<UbseMemFdBorrowExportObj>(nodeId, obj, true); },
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
         [&](auto& obj) {
             UBSE_LOG_ERROR << "Failed to send export, name=" << name << ", requestId=" << importObj.req.requestId;
             BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_EX_SEND_FAILED, name, MemType::FD, 0, exportNodeId,
@@ -636,7 +636,7 @@ uint32_t HandleSingleExportReturn(const UbseMemReturnReq& req, UbseMemOperationR
 {
     return LocalMasterStartSingleExportReturn<ExportInfoCheck::BEFORE_STATE, false>(
         req, exportObj, FdExportUpdateState,
-        [](const auto& nodeId, const auto& obj) { return SendObj<UbseMemFdBorrowExportObj>(nodeId, obj, true); },
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
         [&] {
             return BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, "single export has destroyed.",
                                               UBSE_ERR_NOT_EXIST, MemOperationType::FD_RETURN);
@@ -679,7 +679,7 @@ uint32_t FdReturnExistImport(UbseMemFdBorrowImportObj& importObj, UbseMemFdBorro
         exportObj.req.requestId = req.requestId;
         exportObj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
         exportObj.status.state = UBSE_MEM_EXPORT_DESTROYING;
-        if (auto ret = SendObj<UbseMemFdBorrowExportObj>(exportNodeId, exportObj, true); ret != UBSE_OK) {
+        if (auto ret = SendObjToExecutor(exportNodeId, exportObj); ret != UBSE_OK) {
             BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_EX_SEND_FAILED, name, MemType::FD, 0, exportNodeId,
                                 importObj.req.importNodeId, importObj.req.requestNodeId});
             DealSendFdUnExportObjFailed(resp, req, name, exportObj);
@@ -689,7 +689,7 @@ uint32_t FdReturnExistImport(UbseMemFdBorrowImportObj& importObj, UbseMemFdBorro
     }
     return LocalMasterSendUnimport(
         importObj, req, FdImportUpdateState,
-        [](const auto& obj) { return SendObj<UbseMemFdBorrowImportObj>(obj.req.importNodeId, obj, true); },
+        [](const auto& obj) { return SendObjToExecutor(obj.req.importNodeId, obj); },
         [&] {
             BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_IM_SEND_FAILED, name, MemType::FD, 0, exportNodeId,
                                 importObj.req.importNodeId, importObj.req.requestNodeId});
@@ -845,7 +845,7 @@ struct FdResourceOps<UbseMemFdBorrowExportObj> {
             UBSE_LOG_WARN << "The exportObj with no export numa info will be ignored.";
             return UBSE_ERROR;
         }
-        return SendObj<UbseMemFdBorrowExportObj>(obj.algoResult.exportNumaInfos[0].nodeId, obj, true);
+        return SendObjToExecutor(obj.algoResult.exportNumaInfos[0].nodeId, obj);
     }
 };
 } // namespace

@@ -156,7 +156,7 @@ uint32_t LocalMasterRollbackOrphanExport(ExportObj& exportObj, const std::string
     destroyObj.returnReq = {};
     destroyObj.isDestroyedReportReceived = false;
     exportMap.PutResource(exportNodeId, exportKey, destroyObj);
-    if (auto ret = SendObj<ExportObj>(exportNodeId, destroyObj, true); ret != UBSE_OK) {
+    if (auto ret = SendObjToExecutor(exportNodeId, destroyObj); ret != UBSE_OK) {
         destroyObj.status.state = Traits::SUCCESS_STATE;
         destroyObj.status.expectState = Traits::SUCCESS_STATE;
         exportMap.PutResource(exportNodeId, exportKey, destroyObj);
@@ -233,18 +233,6 @@ struct LocalMasterBorrowOps {
     {
         return exportObj.req.importNodeId;
     }
-
-    template <class Obj>
-    static uint32_t SendImport(const Obj& obj, bool isMaster, const std::string& nodeId)
-    {
-        return SendObj(nodeId, obj, isMaster);
-    }
-
-    template <class Obj>
-    static uint32_t SendExport(const Obj& obj, bool isMaster, const std::string& nodeId)
-    {
-        return SendObj(nodeId, obj, isMaster);
-    }
 };
 
 // FD/NUMA notify the scheduler before storing the running import. ADDR stores
@@ -296,7 +284,7 @@ uint32_t LocalMasterCompleteBorrowExport(ExportObj& exportObj, ImportObj& import
         } else {
             LocalMasterAdvanceImportAfterExport(exportObj, importObj, Ops::UpdateExport, Ops::UpdateImport);
         }
-        ret = Ops::SendImport(importObj, true, importNodeId);
+        ret = SendObjToExecutor(importNodeId, importObj);
         if (ret == UBSE_OK) {
             return UBSE_OK;
         }
@@ -312,7 +300,7 @@ uint32_t LocalMasterCompleteBorrowExport(ExportObj& exportObj, ImportObj& import
             BuildOperationRespWhenFail(resp, name, exportObj.req.requestNodeId, "Failed to import", UBSE_ERR_INTERNAL,
                                        Ops::OPERATION);
         },
-        [&](const auto& nodeId, const auto& obj) { return Ops::SendExport(obj, true, nodeId); });
+        SendObjToExecutor<ExportObj>);
 }
 
 // Called after the import ledger entry has been removed and the export node

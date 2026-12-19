@@ -20,10 +20,7 @@
 // 运行层级：多层共用（Agent / LocalMaster / CascadeMaster）
 // 职责与流向：对象 RPC 入口先按目标节点和状态判断是否由 Agent 履行，否则按拓扑路由至 LocalMaster 或 CascadeMaster。
 
-// 模板化借用对象回调 RPC handler：反序列化/校验/opCode/模块码均取自 ObjTraits；
-// 履行侧（本节点为目标节点且对象处于执行态）和非履行侧的本地路由（非 CLOS 或单层 CLOS）均调用 Traits::LOCAL_CALLBACK；
-// 其余 CLOS 回调调用 Traits::CLOS_FORWARD_CALLBACK，由级联主落账并转发至全局主。
-// 成员函数定义与显式实例化见 ubse_mem_rpc_processor.cpp（头文件只留声明，避免日志模块名扩散）。
+// 入队时仅履行任务需要登记；中心侧任务在执行时选择本地主处理或级联主转发。
 namespace ubse::mem::controller {
 
 template <typename ObjType>

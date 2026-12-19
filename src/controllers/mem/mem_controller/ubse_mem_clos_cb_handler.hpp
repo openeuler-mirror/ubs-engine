@@ -22,7 +22,7 @@
 // 模板化 CLOS 回调 handler：反序列化/校验/异步执行/opCode/模块码均取自 Flow traits
 // （同一 payload 可对应多个方向，故按流程而非 payload 索引）。
 // 新增流程：在 UBSE_CLOS_FLOWS 中追加一行即可，实例化/注册随清单展开。
-// 成员函数定义与显式实例化见 ubse_mem_rpc_processor.cpp（头文件只留声明，避免日志模块名扩散）。
+// 成员函数定义与显式实例化见 rpc/ubse_mem_req_cb_handler.cpp。
 namespace ubse::mem::controller {
 
 template <typename Flow>

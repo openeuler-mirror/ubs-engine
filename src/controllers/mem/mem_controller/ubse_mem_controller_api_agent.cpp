@@ -11,6 +11,7 @@
  */
 
 #include "ubse_mem_controller_api_agent.h"
+#include <functional>
 #include <regex>
 #include <utility>
 #include "ubse_api_server_module.h"
@@ -491,20 +492,38 @@ static UbseResult SendRpcRequestForFdBorrow(const UbseMemFdBorrowReq& req)
     return comModule->RpcSend(sendParam, ubseRequestPtr, ubseResponsePtr);
 }
 
+static UbseResult SubmitTimeoutRecoveryTask(const std::string& requestId, const char* operation,
+                                           std::function<UbseResult()> recover)
+{
+    auto executor = GetExecutor("ubseMemController");
+    if (executor == nullptr) {
+        UBSE_LOG_ERROR << operation << " executor unavailable, requestId=" << requestId;
+        return UBSE_ERROR_NULLPTR;
+    }
+    const bool submitted = executor->Execute([requestId, operation, recover = std::move(recover)] {
+        const auto ret = recover();
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << operation << " failed, requestId=" << requestId << ", " << FormatRetCode(ret);
+        }
+    });
+    if (!submitted) {
+        UBSE_LOG_ERROR << "Failed to submit " << operation << ", requestId=" << requestId;
+        return UBSE_ERROR;
+    }
+    return UBSE_OK;
+}
+
 void DealBorrowWaitTimeOut(const std::string& name, const std::string& requestNodeId, const std::string& importNodeId,
                            const MemOperationType& type)
 {
-    auto memBorrowWaitTimeOutExecutor = GetExecutor("ubseMemController");
-    if (memBorrowWaitTimeOutExecutor == nullptr) {
-        return;
-    }
     UbseMemReturnReq returnReq;
     returnReq.name = name;
     returnReq.requestNodeId = requestNodeId;
     returnReq.importNodeId = importNodeId;
-    memBorrowWaitTimeOutExecutor->Execute([returnReq, type] {
-        UbseMemOperationResp returnResp;
-        ubse::mem::controller::agent::UbseMemReturn(returnReq, type, returnResp);
+    SubmitTimeoutRecoveryTask(GetRequestIdNew(name, requestNodeId), "borrow compensation", [returnReq, type] {
+        UbseMemOperationResp returnResp{};
+        auto ret = ubse::mem::controller::agent::UbseMemReturn(returnReq, type, returnResp);
+        return ret == UBSE_OK ? returnResp.errorCode : ret;
     });
 }
 
@@ -919,10 +938,9 @@ uint32_t UbseMemShareDetach(const UbseMemShareDetachReq& req, UbseMemOperationRe
         resp.name = req.name;
         resp.requestNodeId = req.requestNodeId;
         resp.errorCode = UBSE_ERR_TIMEOUT;
-        UBSE_LOG_ERROR << "requestId=" << requestId << " borrow timeout.";
+        UBSE_LOG_ERROR << "requestId=" << requestId << " share detach timeout.";
         BorrowFailedAdvice({MemFault::RETURN_TIME_OUT, req.name, MemType::SHM, 0, "", "", req.requestNodeId});
-        auto memBorrowWaitTimeOutExecutor = GetExecutor("ubseMemController");
-        memBorrowWaitTimeOutExecutor->Execute([req, resp] { SendRpcRequestForShareDetach(req); });
+        SubmitTimeoutRecoveryTask(requestId, "share detach retry", [req] { return SendRpcRequestForShareDetach(req); });
         return UBSE_ERROR;
     }
     UBSE_LOG_INFO << "End to wait resp, name=" << req.name << ", requestNodeId=" << req.requestNodeId;
@@ -1033,15 +1051,12 @@ uint32_t UbseMemReturn(const UbseMemReturnReq& req, const MemOperationType& type
         resp.name = req.name;
         resp.requestNodeId = req.requestNodeId;
         resp.errorCode = UBSE_ERR_TIMEOUT;
-        UBSE_LOG_ERROR << "requestId=" << requestId << " borrow timeout.";
+        UBSE_LOG_ERROR << "requestId=" << requestId << " return timeout.";
         BorrowFailedAdvice({MemFault::RETURN_TIME_OUT, req.name, GetMemType(type), 0, "", "", req.requestNodeId});
-        auto memBorrowWaitTimeOutExecutor = GetExecutor("ubseMemController");
-        if (memBorrowWaitTimeOutExecutor == nullptr) {
-            UBSE_LOG_ERROR << "Get memBorrowWaitTimeOutExecutor is nullptr";
-            return UBSE_ERROR_NULLPTR;
-        }
-        memBorrowWaitTimeOutExecutor->Execute([req, type] { SendRpcRequestForReturn(req, type); });
-        return UBSE_ERROR;
+        auto submitRet = SubmitTimeoutRecoveryTask(requestId, "return retry", [req, type] {
+            return SendRpcRequestForReturn(req, type);
+        });
+        return submitRet == UBSE_ERROR_NULLPTR ? UBSE_ERROR_NULLPTR : UBSE_ERROR;
     }
     UBSE_LOG_INFO << "End to wait resp, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", request_id=" << req.requestId;
