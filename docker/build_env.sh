@@ -30,7 +30,7 @@ else
     [ -d /tmp/src/ubs-comm ] || git clone -b openEuler-24.03-LTS-Next --depth 1 https://gitcode.com/src-openeuler/ubs-comm.git /tmp/src/ubs-comm
     rpmdev-setuptree
     cp /tmp/src/ubs-comm/ubs-comm.spec ~/rpmbuild/SPECS/
-    cp -rf /tmp/src/ubs-comm/ubs-comm-*.tar.gz ~/rpmbuild/SOURCES/
+    cp -rf /tmp/src/ubs-comm/ubs-comm*.tar.gz ~/rpmbuild/SOURCES/
     dnf builddep -y ~/rpmbuild/SPECS/ubs-comm.spec
     rpmbuild -ba ~/rpmbuild/SPECS/ubs-comm.spec
     dnf install -y ~/rpmbuild/RPMS/"$(uname -m)"/ubs-comm-lib-*.rpm ~/rpmbuild/RPMS/"$(uname -m)"/ubs-comm-devel-*.rpm

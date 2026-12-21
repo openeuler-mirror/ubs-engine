@@ -56,6 +56,8 @@ typedef struct {
  * @param urma_cnt [OUT] urma设备信息数量
  * @return UBS_SUCCESS:操作成功;
  * UBS_ERR_NULL_POINTER:空指针;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持URMA特性;
+ * UBS_ERR_NOT_EXIST:指定节点不在当前集群;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
  * UBS_ENGINE_ERR_AUTH_FAILED:UBSE服务端鉴权不通过;
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
@@ -70,11 +72,20 @@ uint32_t ubs_urma_dev_get(ubs_urma_dev_t** urma_devices, uint32_t* urma_cnt);
  * @param dev_info [IN/OUT] 分配urma设备的路径，需要调用方申请内存
  * @return UBS_SUCCESS:操作成功;
  * UBS_ERR_NULL_POINTER:空指针;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持URMA特性;
+ * UBS_ERR_NOT_EXIST:urma设备不存在;
+ * UBS_ENGINE_ERR_OUT_OF_RANGE:urma设备名称超出范围;
+ * UBS_ENGINE_ERR_INVALID_PARAM:urma设备名称格式非法;
+ * UBS_ENGINE_ERR_URMA_DEV_NAME_INVALID:urma设备名称无效;
+ * UBS_ENGINE_ERR_URMA_DEV_NOT_EXIST:urma设备在内存中不存在;
+ * UBS_ENGINE_ERR_URMA_DEV_NOT_INACTIVE:urma设备状态异常, 无法分配;
+ * UBS_ENGINE_ERR_URMA_GET_NODE_INFO_FAILED:查询节点信息失败;
+ * UBS_ENGINE_ERR_URMA_QUERY_PORTS_STATUS_FAILED:查询端口状态失败;
+ * UBS_ENGINE_ERR_URMA_CREATE_DEV_FAILED:创建urma设备失败;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
  * UBS_ENGINE_ERR_AUTH_FAILED:UBSE服务端鉴权不通过;
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
- * UBS_ENGINE_ERR_NOT_EXIST: urma设备不存在
  */
 uint32_t ubs_urma_dev_alloc(const char* name, ubs_urma_dev_info_t* dev_info);
 
@@ -84,11 +95,13 @@ uint32_t ubs_urma_dev_alloc(const char* name, ubs_urma_dev_info_t* dev_info);
  * @param name [IN] urma设备名称
  * @return UBS_SUCCESS:操作成功;
  * UBS_ERR_NULL_POINTER:空指针;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持URMA特性;
+ * UBS_ENGINE_ERR_OUT_OF_RANGE:urma设备名称超出范围;
+ * UBS_ENGINE_ERR_NOT_EXIST:urma设备不存在;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
  * UBS_ENGINE_ERR_AUTH_FAILED:UBSE服务端鉴权不通过;
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
- * UBS_ENGINE_ERR_NOT_EXIST: urma设备不存在
  */
 uint32_t ubs_urma_dev_free(const char* name);
 
@@ -99,7 +112,9 @@ uint32_t ubs_urma_dev_free(const char* name);
  * @param count [IN] 数组元素个数，有效范围1-2
  * @return UBS_SUCCESS:操作成功;
  * UBS_ERR_NULL_POINTER:空指针;
- * UBS_ENGINE_ERR_INVALID_PARAM:参数错误或优先级不正确
+ * UBS_ENGINE_ERR_INVALID_PARAM:参数错误或优先级不正确;
+ * UBS_ENGINE_ERR_CONNECT_UBM_FAILED:访问UBM接口失败;
+ * UBS_ENGINE_ERR_URMA_QOS_EXIST:ETS优先级组已存在;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
  * UBS_ENGINE_ERR_AUTH_FAILED:UBSE服务端鉴权不通过;
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
@@ -114,6 +129,7 @@ uint32_t ubs_urma_qos_create(const ubs_urma_qos_config_t* configs, uint32_t coun
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
  * UBS_ENGINE_ERR_AUTH_FAILED:UBSE服务端鉴权不通过;
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
+ * UBS_ENGINE_ERR_CONNECT_UBM_FAILED:访问UBM接口失败;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
  */
 uint32_t ubs_urma_qos_delete(void);
@@ -125,6 +141,8 @@ uint32_t ubs_urma_qos_delete(void);
  * @param count [OUT] 数组元素个数
  * @return UBS_SUCCESS:操作成功;
  * UBS_ERR_NULL_POINTER:空指针;
+ * UBS_ENGINE_ERR_CONNECT_UBM_FAILED:访问UBM接口失败;
+ * UBS_ENGINE_ERR_URMA_QOS_NOT_EXISTED:ETS QoS模板未创建;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
  * UBS_ENGINE_ERR_AUTH_FAILED:UBSE服务端鉴权不通过;
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;

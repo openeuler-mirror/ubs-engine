@@ -32,9 +32,11 @@ using ubse::mem::scheduler::SchedulerImpl;
 #include "message/ubse_mem_simpo_types.h"
 
 namespace ubse::mem::controller {
+adapter_plugins::mmi::UbseMemShareBorrowImportObj BuildShareUnimportRequest(
+    const adapter_plugins::mmi::UbseMemShareBorrowImportObj& importObj);
 uint32_t ShareExportMasterCallback(const std::string& exportNodeId,
                                    ubse::adapter_plugins::mmi::UbseMemShareBorrowExportObj& exportObj);
-}
+} // namespace ubse::mem::controller
 
 namespace ubse::mem_controller::share::ut {
 using namespace ubse::com;
@@ -898,6 +900,32 @@ TEST_F(TestUbseMemControllerShareApi, ShareAttachExistTest)
     req.udsInfo = udsInfo;
     ret = UbseMemShareAttach(req, resp);
     EXPECT_EQ(ret, UBSE_ERROR_ACCES);
+}
+
+TEST_F(TestUbseMemControllerShareApi, ShareUnimportPreservesLocalExportBlocks)
+{
+    UbseMemShareBorrowImportObj imp{};
+    imp.req.name = SHM_NAME;
+    imp.importNodeId = NODE_ONE;
+    for (uint64_t id = 1; id <= 4; ++id) {
+        imp.status.importResults.emplace_back().memId = id;
+    }
+    UbseMemShareBorrowExportObj exp{};
+    for (auto id : {2, 3, 1}) {
+        auto& block = exp.status.exportObmmInfo.emplace_back();
+        block.memId = id;
+        block.desc.length = 4096;
+    }
+    exp.status.exportObmmInfo[1].memIdStatus = UB_MEM_SWITCHING;
+    exp.status.exportObmmInfo.emplace_back().memId = 4; // Rolled back, descriptor cleared.
+    PutShareExportObj(NODE_TWO, SHM_NAME, exp);
+    EXPECT_EQ(BuildShareUnimportRequest(imp).status.importResults.size(), 4U);
+    PutShareExportObj(NODE_ONE, SHM_NAME, exp);
+    const auto request = BuildShareUnimportRequest(imp);
+    ASSERT_EQ(request.status.importResults.size(), 2U);
+    EXPECT_EQ(request.status.importResults[0].memId, 3U);
+    EXPECT_EQ(request.status.importResults[1].memId, 4U);
+    EXPECT_EQ(imp.status.importResults.size(), 4U);
 }
 
 TEST_F(TestUbseMemControllerShareApi, UbseMemShareBorrowImportObjAgentCallbackTest)

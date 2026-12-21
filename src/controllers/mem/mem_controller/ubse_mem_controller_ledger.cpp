@@ -714,7 +714,6 @@ UbseResult LedgerHandler(const ubse::nodeController::UbseNodeInfo& node)
         UbseInitLedgerState::GetInstance().SetInitLedgerDone(node.nodeId, false);
     } else if (node.clusterState == UbseNodeClusterState::UBSE_NODE_WORKING) {
         UbseInitLedgerState::GetInstance().SetInitLedgerDone(node.nodeId, true);
-        UbseInitLedgerState::GetInstance().SetFaultNode(node.nodeId, false);
     }
     TryStartMigrationRecovery();
 
@@ -1136,9 +1135,9 @@ void HandleRemoteFdImport(UbseMemFdBorrowExportObj obj, const std::string& expor
             DeleteFdExport(obj);
         }
     } else {
-        if (!IsMasterExitsRunningFdImportObj(nodeMemDebtInfoMap, importNodeId, obj.req.name)) {
+        if (!MasterHasRunningOrSuccessfulFdImport(nodeMemDebtInfoMap, importNodeId, obj.req.name)) {
             UBSE_LOG_INFO << "nodeId=" << exportId << " both fd export name=" << obj.req.name
-                          << " context not exists running peer import obj record, start to destroy";
+                          << ", no running or successful import on master, start to destroy";
             DeleteFdExport(obj);
         }
     }
@@ -1227,9 +1226,9 @@ void HandleRemoteNumaImport(UbseMemNumaBorrowExportObj obj, const std::string& e
             DeleteNumaExport(obj);
         }
     } else {
-        if (!IsMasterExitsRunningNumaImportObj(nodeMemDebtInfoMap, importNodeId, obj.req.name)) {
+        if (!MasterHasRunningOrSuccessfulNumaImport(nodeMemDebtInfoMap, importNodeId, obj.req.name)) {
             UBSE_LOG_INFO << "nodeId=" << exportId << " both numa export name=" << obj.req.name
-                          << " context not exists running peer import obj record, start to destroy";
+                          << ", no running or successful import on master, start to destroy";
             DeleteNumaExport(obj);
         }
     }
@@ -1319,9 +1318,9 @@ void HandleRemoteAddrImport(UbseMemAddrBorrowExportObj obj, const std::string& e
             DeleteAddrExport(obj);
         }
     } else {
-        if (!IsMasterExitsRunningAddrImportObj(nodeMemDebtInfoMap, importNodeId, obj.req.name)) {
+        if (!MasterHasRunningOrSuccessfulAddrImport(nodeMemDebtInfoMap, importNodeId, obj.req.name)) {
             UBSE_LOG_INFO << "nodeId=" << exportId << " both addr export name=" << obj.req.name
-                          << " context not exists running peer import obj record, start to destroy";
+                          << ", no running or successful import on master, start to destroy";
             DeleteAddrExport(obj);
         }
     }
@@ -1350,27 +1349,37 @@ UbseResult BothAddrExportHandler(const std::string& nodeId, std::vector<UbseMemA
     return UBSE_OK;
 }
 
-bool IsMasterExitsRunningFdImportObj(const NodeMemDebtInfoMap& nodeMemDebtInfoMap, const std::string& importNodeId,
-                                     const std::string& name)
+namespace {
+template <typename ImportMap>
+bool MasterHasRunningOrSuccessfulImport(const NodeMemDebtInfoMap& master, const std::string& importNodeId,
+                                        const std::string& name, ImportMap NodeMemDebtInfo::*member, const char* type)
 {
-    std::string resKey = name;
-    if (nodeMemDebtInfoMap.find(importNodeId) != nodeMemDebtInfoMap.end()) {
-        if (nodeMemDebtInfoMap.at(importNodeId).fdImportObjMap.find(resKey) !=
-            nodeMemDebtInfoMap.at(importNodeId).fdImportObjMap.end()) {
-            // 在对账export去导入端查询import节点，对端不存在后，若master侧存在running状态的导入账本，不删除
-            auto obj = nodeMemDebtInfoMap.at(importNodeId).fdImportObjMap.at(resKey);
-            if (obj.status.state == UbseMemState::UBSE_MEM_IMPORT_RUNNING) {
-                UBSE_LOG_INFO << "master node ctx exists running fd importNodeId=" << importNodeId << ", name=" << name
-                              << "state=" << static_cast<uint32_t>(obj.status.state);
-                return true;
-            }
-            UBSE_LOG_INFO << "master node ctx exists other state fd importNodeId=" << importNodeId << ", name=" << name
-                          << "state=" << static_cast<uint32_t>(obj.status.state);
-            return false;
-        }
+    const auto node = master.find(importNodeId);
+    if (node == master.end()) {
+        UBSE_LOG_INFO << "type=" << type << ", importNodeId=" << importNodeId << " not found in master";
+        return false;
     }
-    UBSE_LOG_INFO << "master node ctx not exists fd importNodeId=" << importNodeId << ", name=" << name;
-    return false;
+    const auto& imports = node->second.*member;
+    const auto it = imports.find(name);
+    if (it == imports.end()) {
+        UBSE_LOG_INFO << "type=" << type << ", importNodeId=" << importNodeId << ", name=" << name
+                      << " not found in master";
+        return false;
+    }
+    const auto state = it->second.status.state;
+    UBSE_LOG_INFO << "type=" << type << ", importNodeId=" << importNodeId << ", name=" << name
+                  << ", state=" << TransState(state);
+    // 在对账export去导入端查询import节点，对端不存在后，若master侧存在running状态的导入账本，不删除
+    // Agent 快照可能早于导入入账，采集期间 Master 上的导入可能已经成功, 不删除
+    return state == UBSE_MEM_IMPORT_RUNNING || state == UBSE_MEM_IMPORT_SUCCESS;
+}
+} // namespace
+
+bool MasterHasRunningOrSuccessfulFdImport(const NodeMemDebtInfoMap& nodeMemDebtInfoMap, const std::string& importNodeId,
+                                          const std::string& name)
+{
+    return MasterHasRunningOrSuccessfulImport(nodeMemDebtInfoMap, importNodeId, name, &NodeMemDebtInfo::fdImportObjMap,
+                                              "fd");
 }
 
 void HandleAgentDiffFdExportWithRemoteImportNode(UbseMemFdBorrowExportObj obj, const std::string& nodeId,
@@ -1458,27 +1467,11 @@ UbseResult AgentDiffFdImportHandler(const std::string& nodeId, std::vector<UbseM
     return UBSE_OK;
 }
 
-bool IsMasterExitsRunningNumaImportObj(const NodeMemDebtInfoMap& nodeMemDebtInfoMap, const std::string& importNodeId,
-                                       const std::string& name)
+bool MasterHasRunningOrSuccessfulNumaImport(const NodeMemDebtInfoMap& nodeMemDebtInfoMap,
+                                            const std::string& importNodeId, const std::string& name)
 {
-    std::string resKey = name;
-    if (nodeMemDebtInfoMap.find(importNodeId) != nodeMemDebtInfoMap.end()) {
-        if (nodeMemDebtInfoMap.at(importNodeId).numaImportObjMap.find(resKey) !=
-            nodeMemDebtInfoMap.at(importNodeId).numaImportObjMap.end()) {
-            // 在对账export去导入端查询import节点，对端不存在后，若master侧存在running状态的导入账本，不删除
-            auto obj = nodeMemDebtInfoMap.at(importNodeId).numaImportObjMap.at(resKey);
-            if (obj.status.state == UbseMemState::UBSE_MEM_IMPORT_RUNNING) {
-                UBSE_LOG_INFO << "master node ctx exists running numa importNodeId=" << importNodeId
-                              << ", name=" << name << "state=" << static_cast<uint32_t>(obj.status.state);
-                return true;
-            }
-            UBSE_LOG_INFO << "master node ctx exists other state numa importNodeId=" << importNodeId
-                          << ", name=" << name << "state=" << static_cast<uint32_t>(obj.status.state);
-            return false;
-        }
-    }
-    UBSE_LOG_INFO << "master node ctx not exists numa importNodeId=" << importNodeId << ", name=" << name;
-    return false;
+    return MasterHasRunningOrSuccessfulImport(nodeMemDebtInfoMap, importNodeId, name,
+                                              &NodeMemDebtInfo::numaImportObjMap, "numa");
 }
 
 void HandleAgentDiffNumaExportWithRemoteImportNode(
@@ -1565,27 +1558,11 @@ UbseResult AgentDiffNumaImportHandler(const std::string& nodeId, std::vector<Ubs
     return UBSE_OK;
 }
 
-bool IsMasterExitsRunningAddrImportObj(const NodeMemDebtInfoMap& nodeMemDebtInfoMap, const std::string& importNodeId,
-                                       const std::string& name)
+bool MasterHasRunningOrSuccessfulAddrImport(const NodeMemDebtInfoMap& nodeMemDebtInfoMap,
+                                            const std::string& importNodeId, const std::string& name)
 {
-    std::string resKey = name;
-    if (nodeMemDebtInfoMap.find(importNodeId) != nodeMemDebtInfoMap.end()) {
-        if (nodeMemDebtInfoMap.at(importNodeId).addrImportObjMap.find(resKey) !=
-            nodeMemDebtInfoMap.at(importNodeId).addrImportObjMap.end()) {
-            // 在对账export去导入端查询import节点，对端不存在后，若master侧存在running状态的导入账本，不删除
-            auto obj = nodeMemDebtInfoMap.at(importNodeId).addrImportObjMap.at(resKey);
-            if (obj.status.state == UbseMemState::UBSE_MEM_IMPORT_RUNNING) {
-                UBSE_LOG_INFO << "master node ctx exists running addr importNodeId=" << importNodeId
-                              << ", name=" << name << "state=" << static_cast<uint32_t>(obj.status.state);
-                return true;
-            }
-            UBSE_LOG_INFO << "master node ctx exists other state addr importNodeId=" << importNodeId
-                          << ", name=" << name << "state=" << static_cast<uint32_t>(obj.status.state);
-            return false;
-        }
-    }
-    UBSE_LOG_INFO << "master node ctx not exists addr importNodeId=" << importNodeId << ", name=" << name;
-    return false;
+    return MasterHasRunningOrSuccessfulImport(nodeMemDebtInfoMap, importNodeId, name,
+                                              &NodeMemDebtInfo::addrImportObjMap, "addr");
 }
 
 void HandleAgentDiffAddrExportWithRemoteImportNode(
@@ -2893,50 +2870,62 @@ void MasterNotifyRemoteNumaStatus(const std::string& targetNodeId,
     }
 }
 
+static std::mutex g_criticalErrWriteMutex;
+
+static void WriteCriticalErr(int64_t numaId, int status)
+{
+    if (numaId < 0 || numaId > TOPOLOGY_MAX_TOTAL_NUMA) {
+        UBSE_LOG_ERROR << "Invalid numa id=" << numaId << ", status=" << status;
+        return;
+    }
+
+    // numa状态未知，不更改numa状态
+    if (status == static_cast<int>(RemoteNumaStatus::UNKNOWN)) {
+        return;
+    }
+
+    std::string criticalErrFilePath = CRITICAL_ERR_PATH_PREFIX + std::to_string(numaId) + CRITICAL_ERR_FILE;
+
+    std::ofstream criticalErrFileStream(criticalErrFilePath, std::ios::out | std::ios::trunc);
+    if (!criticalErrFileStream.is_open()) {
+        UBSE_LOG_ERROR << "Failed to open critical_err file, numaId=" << numaId;
+        return;
+    }
+
+    std::string content = (status == static_cast<int>(RemoteNumaStatus::AVAILABLE)) ? "0" : "1";
+    UBSE_LOG_INFO << "Write numa status to critical_err file, numaId=" << numaId << ", status=" << status;
+
+    criticalErrFileStream << content;
+    criticalErrFileStream.close();
+
+    if (criticalErrFileStream.fail()) {
+        UBSE_LOG_ERROR << "Failed to write critical_err file, numaId=" << numaId;
+    }
+}
+
 UbseResult AgentModifyRemoteNumaStatus(const std::vector<std::pair<int64_t, int>>& numaStatus)
 {
-    auto resourceExecutor = GetExecutor("ubseMemController");
-    if (resourceExecutor == nullptr) {
-        UBSE_LOG_ERROR << "Failed to get ubseMemController";
+    // 单线程 FIFO 执行器，保证状态提交的先后顺序与写入顺序一致
+    auto statusExecutor = GetExecutor("ubseNumaStatusExecutor");
+    if (statusExecutor == nullptr) {
+        UBSE_LOG_ERROR << "Failed to get ubseNumaStatusExecutor";
         return UBSE_ERROR;
     }
 
-    resourceExecutor->Execute([numaStatus]() {
-        CapabilityGuard capsGuard({CAP_DAC_OVERRIDE});
-        if (!capsGuard.IsEnabled()) {
-            UBSE_LOG_ERROR << "Add CAP_DAC_OVERRIDE failed when write critical_err file";
-            return;
-        }
-        for (const auto& [numaId, status] : numaStatus) {
-            if (numaId < 0 || numaId > TOPOLOGY_MAX_TOTAL_NUMA) {
-                UBSE_LOG_ERROR << "Invalid numa id=" << numaId << ", status=" << status;
-                continue;
+    if (!statusExecutor->Execute([numaStatus]() {
+            CapabilityGuard capsGuard({CAP_DAC_OVERRIDE});
+            if (!capsGuard.IsEnabled()) {
+                UBSE_LOG_ERROR << "Add CAP_DAC_OVERRIDE failed when write critical_err file";
+                return;
             }
-
-            // numa状态未知，不更改numa状态
-            if (status == static_cast<int>(RemoteNumaStatus::UNKNOWN)) {
-                continue;
+            std::lock_guard lock(g_criticalErrWriteMutex);
+            for (const auto& [numaId, status] : numaStatus) {
+                WriteCriticalErr(numaId, status);
             }
-
-            std::string criticalErrFilePath = CRITICAL_ERR_PATH_PREFIX + std::to_string(numaId) + CRITICAL_ERR_FILE;
-
-            std::ofstream criticalErrFileStream(criticalErrFilePath, std::ios::out | std::ios::trunc);
-            if (!criticalErrFileStream.is_open()) {
-                UBSE_LOG_ERROR << "Failed to open critical_err file, numaId=" << numaId;
-                continue;
-            }
-
-            std::string content = (status == static_cast<int>(RemoteNumaStatus::AVAILABLE)) ? "0" : "1";
-            UBSE_LOG_INFO << "Write numa status to critical_err file, numaId=" << numaId << ", status=" << status;
-
-            criticalErrFileStream << content;
-            criticalErrFileStream.close();
-
-            if (criticalErrFileStream.fail()) {
-                UBSE_LOG_ERROR << "Failed to write critical_err file, numaId=" << numaId;
-            }
-        }
-    });
+        })) {
+        UBSE_LOG_ERROR << "Failed to enqueue remote NUMA status update";
+        return UBSE_ERROR;
+    }
     return UBSE_OK;
 }
 

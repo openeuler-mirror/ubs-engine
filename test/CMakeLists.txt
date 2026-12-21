@@ -123,18 +123,22 @@ set(TEST_DIR ${PROJECT_SOURCE_DIR}/test)
 enable_testing()
 include(GoogleTest)
 
-add_subdirectory(UT)
-
-add_subdirectory(IT)
+if(ENABLE_IT_TESTS)
+    add_subdirectory(IT)
+else()
+    add_subdirectory(UT)
+endif()
 
 if(ENABLE_FT)
     add_subdirectory(Fuzz)
 endif()
 
-add_custom_target(
+if(NOT ENABLE_IT_TESTS)
+    add_custom_target(
         test
         COMMAND python3 scripts/build/merge_gtest.py ${CMAKE_BINARY_DIR}/coverage
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
         COMMENT "Merge coverage data to test_detail.xml"
-)
-add_dependencies(test ut)
+    )
+    add_dependencies(test ut)
+endif()

@@ -208,6 +208,33 @@ TEST_F(TestUbseLoggerAudit, sendAuditMessage5)
     std::string interface = "test_interface";
     EXPECT_NO_THROW(UBSE_AUDIT_SECURITY(interface) << "1111111111111111111111 test");
 }
+TEST_F(TestUbseLoggerAudit, sendAuditMessageWithFailResult)
+{
+    std::string interface = "test_interface";
+    EXPECT_NO_THROW(UBSE_AUDIT_OPERATE_RESULT(interface, false, 50) << "start failed");
+    EXPECT_NO_THROW(UBSE_AUDIT_RUNTIME_ALLOC_RESULT(false, 1001) << "alloc failed");
+    EXPECT_NO_THROW(UBSE_AUDIT_RUNTIME_DEALLOC_RESULT(false, 1001) << "dealloc failed");
+    EXPECT_NO_THROW(UBSE_AUDIT_SECURITY_RESULT(interface, false, 101) << "security op failed");
+}
+// 断言级校验：失败结果与错误码需真正写入审计消息前缀，防止实现回退为恒成功
+TEST_F(TestUbseLoggerAudit, appendResultPrefixCheck)
+{
+    class ExposedEntry : public ubse::log::AuditLoggerEntry {
+    public:
+        void Sendlog(AuditLoggerEntry&) override {}
+        using AuditLoggerEntry::AppendResult;
+    };
+    ExposedEntry entry;
+    entry.SetResult(false, 50);
+    std::ostringstream oss;
+    entry.AppendResult(oss);
+    EXPECT_EQ(oss.str(), "[result=fail][errCode=50]");
+
+    entry.SetResult(true, 0);
+    std::ostringstream ossSuccess;
+    entry.AppendResult(ossSuccess);
+    EXPECT_EQ(ossSuccess.str(), "[result=success]");
+}
 
 struct TestLibrary {
 };

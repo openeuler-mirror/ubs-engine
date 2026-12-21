@@ -12,11 +12,52 @@
 
 #include "it_cluster_builder.h"
 
+#include <cstdlib>
+#include <exception>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "it_console_log.h"
 
 namespace ubse::it::infra {
+
+namespace {
+/**
+ * @brief 解析并发场景的节点地址列表。
+ *
+ * UBSE_IT_NODE_IPS 由 run_all_it_tests.sh 从地址池逐个分配后以逗号拼接。
+ * 地址全部落在 127.0.0.0/24，与 lo 的 127.0.0.1/8 同网段，非特权容器可直接 bind。
+ * 未设置或数量与节点数不符时返回空列表，保持原有地址（串行模式）。
+ */
+std::vector<std::string> ReadNodeIps(size_t nodeCount)
+{
+    const char* env = std::getenv("UBSE_IT_NODE_IPS");
+    if (env == nullptr || *env == '\0') {
+        return {};
+    }
+    std::vector<std::string> ips;
+    std::string current;
+    for (const char* p = env;; ++p) {
+        if (*p == ',' || *p == '\0') {
+            if (!current.empty()) {
+                ips.push_back(current);
+                current.clear();
+            }
+            if (*p == '\0') {
+                break;
+            }
+        } else {
+            current += *p;
+        }
+    }
+    if (ips.size() != nodeCount) {
+        IT_LOG_WARN << "UBSE_IT_NODE_IPS has " << ips.size() << " entries, expected " << nodeCount << ", ignore";
+        return {};
+    }
+    return ips;
+}
+} // namespace
 
 ItClusterBuilder ItClusterBuilder::FromRuntimePaths(const std::filesystem::path& binaryPath,
                                                     const std::string& baseWorkDir,
@@ -143,6 +184,11 @@ UbseResult ItClusterBuilder::Start(std::unique_ptr<ItCluster>& cluster) const
 ClusterSpec ItClusterBuilder::BuildSpec() const
 {
     auto spec = ClusterSpec::FromRuntimePaths(binaryPath_.string(), baseWorkDir_, nodes_, stubLibDir_.string());
+    // 并发场景的节点地址按列表逐个替换；串行时列表为空，保持原有地址。
+    const auto nodeIps = ReadNodeIps(spec.nodes.size());
+    for (size_t i = 0; i < nodeIps.size(); ++i) {
+        spec.nodes[i].ip = nodeIps[i];
+    }
     spec.startupTimeoutMs = startupTimeoutMs_;
     spec.sceneType = sceneType_;
     spec.mockPluginEnabled = mockPluginEnabled_;

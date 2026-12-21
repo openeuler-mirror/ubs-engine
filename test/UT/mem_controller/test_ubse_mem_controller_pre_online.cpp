@@ -39,6 +39,11 @@ void TestUbseMemControllerPreOnline::TearDown()
     GlobalMockObject::verify();
 }
 
+void TestUbseMemControllerPreOnline::TearDownTestSuite()
+{
+    JoinPreOnlineThreads();
+}
+
 TEST_F(TestUbseMemControllerPreOnline, IsClusterPreOnLineReady)
 {
     EXPECT_EQ(false, IsClusterPreOnLineReady());

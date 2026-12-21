@@ -492,7 +492,7 @@ size_t UbseMemShmDescCalcSize(const def::UbseMemShmDesc& shmDesc)
 }
 size_t UbseMemShmDescListCalcSize(const std::vector<def::UbseMemShmDesc>& shmDescs)
 {
-    uint32_t len = 0;
+    size_t len = 0;
     // desc数量
     len += sizeof(uint32_t); // shm_desc_cnt;
     // desc中每个import_desc_cnt数量；
@@ -523,7 +523,7 @@ uint32_t UbseMemShmGetResponsePack(def::UbseMemShmDesc& shmDesc, UbseIpcMessage&
 }
 size_t UbseMemShmMemStatusDescCalcSize(const def::UbseMemShmMemStatusDesc& shmDesc)
 {
-    uint32_t len = 0;
+    size_t len = 0;
     len += sizeof(uint32_t);
     size_t memIdCnt = shmDesc.memIds.size();
     for (int i = 0; i < memIdCnt; i++) {
@@ -861,9 +861,7 @@ uint32_t UbseMemNumaCreateLenderReqUnpack(const UbseIpcMessage& buffer, UbseMemN
             UBSE_LOG_ERROR << "memNumaBorrowReq.size overflow";
             return UBSE_ERROR_DESERIALIZE_FAILED;
         }
-        if (numaLocation.numaId == SDK_DEFAULT_VALUE) {
-            continue;
-        }
+        // 未指定numa的lender同样保留, 仅约束节点, 与FD解包及helper路径一致, 避免节点约束静默丢失
         lenderLocs.push_back(numaLocation);
         lenderSizes.push_back(lenderSize);
     }

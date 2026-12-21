@@ -16,6 +16,7 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <shared_mutex>
 #include <type_traits>
 #include <vector>
@@ -60,9 +61,9 @@ struct CollectDeviceLoc {
     uint8_t dieId;
     uint16_t pfeId;
     uint16_t vfeId;
-    UbseMtiEid eid;
-    CollectionGuid guid;
-    CollectionUpi upi;
+    UbseMtiEid eid{};
+    CollectionGuid guid{};
+    CollectionUpi upi{};
     CollectDeviceLoc();
     CollectDeviceLoc(const UbseMtiEid&, const CollectionGuid&, const CollectionUpi&);
 };
@@ -134,6 +135,7 @@ public:
     }
 
 protected:
+    mutable std::mutex eidMutex_;
     CollectDeviceLoc dev;
     CollectionDeviceType type;
 };

@@ -125,6 +125,30 @@ TEST_F(TestSchedulerRequest, BuildFromFdBorrowWithLenderLocs)
 
 // ==================== BuildFromNumaBorrow ====================
 
+TEST_F(TestSchedulerRequest, BuildFromNumaBorrowWithLinkInfoAndLenderLocsKeepsBothFilters)
+{
+    UbseMemNumaBorrowReq req{};
+    req.name = "n1";
+    req.requestNodeId = "1";
+    req.importNodeId = "2";
+    req.size = 256 * MB;
+    req.linkInfo = {"3", 1, 7}; // 指定借出节点Port，同时指定numa
+    req.lenderLocs = {{"3", 0}};
+    req.lenderSizes = {256 * MB};
+
+    auto result = SchedulerRequest::BuildFromNumaBorrow(req);
+
+    EXPECT_NE(std::find(result.filterNames_.begin(), result.filterNames_.end(), "SpecifiedLinkFilter"),
+              result.filterNames_.end());
+    EXPECT_NE(std::find(result.filterNames_.begin(), result.filterNames_.end(), "SpecifiedLenderFilter"),
+              result.filterNames_.end());
+    auto lenderInfos = result.GetParamOpt<std::vector<UbseMemLenderInfo>>("lenderInfos");
+    ASSERT_TRUE(lenderInfos.has_value());
+    ASSERT_EQ(lenderInfos->size(), 1);
+    EXPECT_EQ((*lenderInfos)[0].nodeId, "3");
+    EXPECT_EQ((*lenderInfos)[0].numaId, 0u);
+}
+
 TEST_F(TestSchedulerRequest, BuildFromNumaBorrowMapsFields)
 {
     UbseMemNumaBorrowReq req{};

@@ -13,7 +13,9 @@
 #include "test_ubse_com_engine.h"
 #include <sys/stat.h>
 #include <fstream>
+#include "ubse_com_cert_peer_identity.h"
 #include "ubse_com_def.h"
+#include "ubse_conf.h"
 #include "ubse_election.h"
 #include "ubse_security_module.h"
 #include "../test_ubse_com_mock.h"
@@ -27,6 +29,7 @@ void VarifyFailReply(UbseComMessageCtx& message);
 
 namespace ubse::ut::com {
 using namespace ubse::com;
+using namespace ubse::config;
 using namespace ubse::mti;
 using namespace ubse::election;
 
@@ -39,6 +42,7 @@ const uint16_t MOCK_PORT = 1590;
 void TestUbseComEngine::SetUp()
 {
     Test::SetUp();
+    cert::Reset();
     // 提权入口打桩，避免用例依赖运行环境的 capability 授予情况
     MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities).stubs().will(returnValue(UBSE_OK));
     std::string engineName = "MockTcpServer";
@@ -51,6 +55,7 @@ void TestUbseComEngine::TearDown()
 {
     (void)ubs_hcom_service_destroy(mockService, "MockTcpServer");
     mockService = 0;
+    cert::Reset();
     Test::TearDown();
     GlobalMockObject::verify();
 }
@@ -89,7 +94,8 @@ TEST_F(TestUbseComEngine, TestRegUbseComMsgHandler)
 
 TEST_F(TestUbseComEngine, TestGetRemoteNodeId)
 {
-    UbseComChannelConnectInfo ubseComChannelConnectInfo;
+    g_mockCallAnswer = "2";
+    UbseComChannelConnectInfo ubseComChannelConnectInfo(false, "10.0.0.1", 8000, "2", "1");
     ubs_hcom_channel channelPtr = TEST_CHANNEL_HANDLE;
     UbseComEngineInfo ubseComEngineInfo;
     UbseComLinkManager linkManager;
@@ -98,9 +104,11 @@ TEST_F(TestUbseComEngine, TestGetRemoteNodeId)
     };
     UbseComEngine engine(ubseComEngineInfo, 0, linkStateNotify, linkManager);
     std::string engineName = "engine";
-    std::string remoteNodeId = "1";
+    std::string remoteNodeId;
+    cert::RecordPeerCertNodeId(cert::BuildPeerAddress("10.0.0.1", 8000), "2");
     EXPECT_EQ(UBSE_OK, engine.GetRemoteNodeId(ubseComChannelConnectInfo, UbseChannelType::NORMAL, channelPtr,
                                               engineName, remoteNodeId));
+    EXPECT_EQ("2", remoteNodeId);
 }
 
 TEST_F(TestUbseComEngine, TestCreateChannel)
@@ -383,6 +391,7 @@ TEST_F(TestUbseComEngine, TestNewChannel)
     std::string ipPort = "192.168.1.1:100";
     std::string payload = "1@Normal";
     mockengine.RegisterQueryCb(QueryEid);
+    cert::RecordPeerCertNodeId(cert::NormalizePeerAddress(ipPort), "1");
     EXPECT_EQ(UBSE_OK, mockengine.NewChannel(ipPort, channelPtr, payload));
 }
 
@@ -958,6 +967,194 @@ TEST_F(TestUbseCommunication, TestGetNodeIdByIp)
     UbseComChannelInfo channelInfo(true, UbseChannelType::NORMAL, "engine", channelPtr, connectInfo);
     mockengine.linkManager_.InsertChannel(channelInfo);
     EXPECT_EQ("MockNode", UbseCommunication::GetNodeIdByIp(engineName, ip));
+}
+
+namespace {
+std::string g_keyDuringConnect;
+
+uint32_t MockTlsDisabled(const std::string& section, const std::string& key, bool& value)
+{
+    (void)section;
+    (void)key;
+    value = false;
+    return UBSE_OK;
+}
+
+int CaptureKeyDuringConnect(ubs_hcom_service service, const char* url, ubs_hcom_channel* channel,
+                            ubs_hcom_service_connect_options options)
+{
+    (void)service;
+    (void)url;
+    (void)options;
+    g_keyDuringConnect = cert::GetHandshakePeer();
+    if (channel != nullptr) {
+        *channel = TEST_CHANNEL_HANDLE;
+    }
+    return 0;
+}
+} // namespace
+
+TEST_F(TestUbseComEngine, TestCACallback_SetsKeyOnlyWhenNameNotEmpty)
+{
+    char* caPath = nullptr;
+    char* crlPath = nullptr;
+    ubs_hcom_peer_cert_verify_type type = C_VERIFY_BY_NONE;
+    ubs_hcom_tls_cert_verify verifyCb = nullptr;
+    EXPECT_EQ(1, CACallback("10.0.0.1:80", &caPath, &crlPath, &type, &verifyCb));
+    EXPECT_EQ("10.0.0.1:80", cert::GetHandshakePeer());
+    // 出向握手 hcom 传空串，不能覆盖 DoConnect 注入的 key
+    EXPECT_EQ(1, CACallback("", &caPath, &crlPath, &type, &verifyCb));
+    EXPECT_EQ("10.0.0.1:80", cert::GetHandshakePeer());
+    EXPECT_EQ("10.0.0.1:80", cert::TakeHandshakePeer());
+    EXPECT_EQ("", cert::GetHandshakePeer());
+}
+
+TEST_F(TestUbseComEngine, TestDoConnect_InjectsKey)
+{
+    UbseComEngineInfo info;
+    UbseComLinkStateNotify linkStateNotify = MockNotify;
+    UbseComLinkManager linkManager;
+    UbseComEngine mockengine(info, mockService, linkStateNotify, linkManager);
+    UbseComChannelConnectInfo connectInfo(false, "10.0.0.1", 8000, "2", "1");
+    ubs_hcom_service_connect_options options{};
+    ubs_hcom_channel channel = 0;
+    g_keyDuringConnect.clear();
+    MOCKER(ubs_hcom_service_connect).stubs().will(invoke(CaptureKeyDuringConnect));
+    EXPECT_EQ(UBSE_OK, mockengine.DoConnect(connectInfo, options, channel));
+    EXPECT_EQ("10.0.0.1:8000", g_keyDuringConnect);
+    EXPECT_EQ("", cert::GetHandshakePeer());
+}
+
+namespace {
+const std::string PEER_IP_PORT = "192.168.1.2:1000";
+const std::string PEER_IP = "192.168.1.2";
+
+struct NewChannelProbe {
+    int calls = 0;
+    std::string remoteId;
+
+    void Attach(UbseComEngineInfo& info)
+    {
+        info.SetChannelCb(
+            [this](const std::string& ip, const std::string& id) {
+                (void)ip;
+                ++calls;
+                remoteId = id;
+                return UBSE_OK;
+            },
+            nullptr);
+    }
+};
+} // namespace
+
+TEST_F(TestUbseComEngine, TestNewChannel_Match)
+{
+    UbseComEngineInfo info;
+    NewChannelProbe probe;
+    probe.Attach(info);
+    UbseComLinkManager linkManager;
+    UbseComEngine engine(info, mockService, MockNotify, linkManager);
+    engine.RegisterQueryCb(QueryEid);
+    cert::RecordPeerCertNodeId(cert::NormalizePeerAddress(PEER_IP_PORT), "2");
+    EXPECT_EQ(UBSE_OK, engine.NewChannel(PEER_IP_PORT, TEST_CHANNEL_HANDLE, "2@Normal"));
+    EXPECT_EQ(1, probe.calls);
+    EXPECT_EQ("2", probe.remoteId);
+}
+
+TEST_F(TestUbseComEngine, TestNewChannel_Mismatch)
+{
+    UbseComEngineInfo info;
+    NewChannelProbe probe;
+    probe.Attach(info);
+    UbseComLinkManager linkManager;
+    UbseComEngine engine(info, mockService, MockNotify, linkManager);
+    engine.RegisterQueryCb(QueryEid);
+    cert::RecordPeerCertNodeId(cert::NormalizePeerAddress(PEER_IP_PORT), "2");
+    EXPECT_EQ(UBSE_COM_ERROR_PEER_ID_MISMATCH, engine.NewChannel(PEER_IP_PORT, TEST_CHANNEL_HANDLE, "3@Normal"));
+    EXPECT_EQ(0, probe.calls);
+}
+
+TEST_F(TestUbseComEngine, TestNewChannel_NoRecord)
+{
+    UbseComEngineInfo info;
+    NewChannelProbe probe;
+    probe.Attach(info);
+    UbseComLinkManager linkManager;
+    UbseComEngine engine(info, mockService, MockNotify, linkManager);
+    engine.RegisterQueryCb(QueryEid);
+    EXPECT_EQ(UBSE_COM_ERROR_PEER_ID_MISMATCH, engine.NewChannel(PEER_IP_PORT, TEST_CHANNEL_HANDLE, "2@Normal"));
+    EXPECT_EQ(0, probe.calls);
+}
+
+TEST_F(TestUbseComEngine, TestNewChannel_TlsDisabled)
+{
+    // cert.use=false：不做身份校验（此时 hcom 不会回调证书校验，也就没有任何登记）
+    MOCKER(UbseGetBool).stubs().will(invoke(MockTlsDisabled));
+    cert::Reset();
+    UbseComEngineInfo info;
+    NewChannelProbe probe;
+    probe.Attach(info);
+    UbseComLinkManager linkManager;
+    UbseComEngine engine(info, mockService, MockNotify, linkManager);
+    engine.RegisterQueryCb(QueryEid);
+    EXPECT_EQ(UBSE_OK, engine.NewChannel(PEER_IP_PORT, TEST_CHANNEL_HANDLE, "2@Normal"));
+    EXPECT_EQ(1, probe.calls);
+}
+
+TEST_F(TestUbseComEngine, TestNewChannel_PayloadWithoutSep)
+{
+    UbseComEngineInfo info;
+    NewChannelProbe probe;
+    probe.Attach(info);
+    UbseComLinkManager linkManager;
+    UbseComEngine engine(info, mockService, MockNotify, linkManager);
+    engine.RegisterQueryCb(QueryEid);
+    cert::RecordPeerCertNodeId(cert::NormalizePeerAddress(PEER_IP_PORT), "2");
+    EXPECT_EQ(UBSE_COM_ERROR_PEER_ID_MISMATCH, engine.NewChannel(PEER_IP_PORT, TEST_CHANNEL_HANDLE, "3"));
+}
+
+TEST_F(TestUbseComEngine, TestGetRemoteNodeId_Match)
+{
+    UbseComEngineInfo info;
+    UbseComLinkManager linkManager;
+    UbseComEngine engine(info, mockService, MockNotify, linkManager);
+    UbseComChannelConnectInfo connectInfo(false, PEER_IP, 9000, "2", "1");
+    std::string engineName = "engine";
+    std::string remoteNodeId;
+    g_mockCallAnswer = "2";
+    cert::RecordPeerCertNodeId(cert::BuildPeerAddress(PEER_IP, 9000), "2");
+    EXPECT_EQ(UBSE_OK, engine.GetRemoteNodeId(connectInfo, UbseChannelType::NORMAL, TEST_CHANNEL_HANDLE, engineName,
+                                              remoteNodeId));
+    EXPECT_EQ("2", remoteNodeId);
+    EXPECT_EQ("2", connectInfo.GetRemoteNodeId());
+}
+
+TEST_F(TestUbseComEngine, TestGetRemoteNodeId_Mismatch)
+{
+    UbseComEngineInfo info;
+    UbseComLinkManager linkManager;
+    UbseComEngine engine(info, mockService, MockNotify, linkManager);
+    UbseComChannelConnectInfo connectInfo(false, PEER_IP, 9000, "2", "1");
+    std::string engineName = "engine";
+    std::string remoteNodeId;
+    g_mockCallAnswer = "3";
+    cert::RecordPeerCertNodeId(cert::BuildPeerAddress(PEER_IP, 9000), "2");
+    // 返回错误时出参无意义，调用方（CreateChannel）只看返回码
+    EXPECT_EQ(UBSE_COM_ERROR_PEER_ID_MISMATCH, engine.GetRemoteNodeId(connectInfo, UbseChannelType::NORMAL,
+                                                                      TEST_CHANNEL_HANDLE, engineName, remoteNodeId));
+}
+
+TEST_F(TestUbseComEngine, TestGetRemoteNodeId_NoRecord)
+{
+    UbseComEngineInfo info;
+    UbseComLinkManager linkManager;
+    UbseComEngine engine(info, mockService, MockNotify, linkManager);
+    UbseComChannelConnectInfo connectInfo(false, PEER_IP, 9000, "2", "1");
+    std::string engineName = "engine";
+    std::string remoteNodeId;
+    g_mockCallAnswer = "2";
+    EXPECT_EQ(UBSE_COM_ERROR_PEER_ID_MISMATCH, engine.GetRemoteNodeId(connectInfo, UbseChannelType::NORMAL,
+                                                                      TEST_CHANNEL_HANDLE, engineName, remoteNodeId));
 }
 
 } // namespace ubse::ut::com

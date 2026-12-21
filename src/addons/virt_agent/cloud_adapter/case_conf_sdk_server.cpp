@@ -133,7 +133,7 @@ uint32_t VirtCaseConfSdk::SetCaseConfCheckReq(const std::string& reqBodyStr, Cas
                caseParam.overCommitmentRatio == MEM_FRAGMENTATION_RATIO) {
         caseResult.msg = "Set memFragmentation case success.";
     } else {
-        UBSE_LOG_ERROR << "Check body failed, caseType=" << caseParam.caseType
+        UBSE_LOG_ERROR << "Check body failed, caseType=" << VmStringUtil::SanitizeLogStr(caseParam.caseType)
                        << ", overCommitmentRatio=" << caseParam.overCommitmentRatio;
         return VM_ERROR;
     }

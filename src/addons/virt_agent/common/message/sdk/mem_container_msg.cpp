@@ -530,10 +530,16 @@ VmResult MemContainerWaterLineMemBorrowOutputMsg::Deserialize()
 
     size_t size = 0;
     in >> size;
+    if (!in.Check() || size > MAX_BORROW_ID_COUNT) {
+        return VM_ERROR_INVAL;
+    }
     borrowIds_.clear();
     for (size_t i = 0; i < size; i++) {
         std::string borrowId;
         in >> borrowId;
+        if (!in.Check()) {
+            return VM_ERROR;
+        }
         borrowIds_.emplace_back(borrowId);
     }
 

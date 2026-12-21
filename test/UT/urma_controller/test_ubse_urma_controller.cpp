@@ -1451,7 +1451,7 @@ TEST_F(TestUbseUrmaController, ClosStillPushesNormalThenShareTopology)
         .will(returnValue(UBSE_OK));
     MOCKER_CPP(&UbseSmbios::IsClosType).stubs().will(returnValue(true));
     MOCKER_CPP(GetDirConnectInfo).expects(never());
-    constexpr auto batchSize = 32U;
+    constexpr auto batchSize = 256U;
     constexpr auto batchCount = (UBSE_CLOS_MAX_NODE_NUM + batchSize - 1) / batchSize;
     MOCKER_CPP(UbsePushTopoAndBondingToUvs).expects(exactly(batchCount)).will(returnValue(UBSE_OK));
     MOCKER_CPP(UbsePushShareTopoToUvs).expects(exactly(batchCount)).will(returnValue(UBSE_OK));

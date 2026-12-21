@@ -492,20 +492,28 @@ UbseResult PreOnLineHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
     PreOnLineReq preOnLineReq{};
     PreOnLineResp preOnLineResp{};
     preOnLineResp.ret = UBSE_OK;
-    uint8_t* buffer;
+    uint8_t* buffer = nullptr;
     size_t size = 0;
     UbseResult ret = DeSerializePreOnLine(preOnLineReq, req.data, req.len);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "deSerialize pre online cna failed, " << FormatRetCode(ret);
         preOnLineResp.ret = ret;
-        SerializePreOnlineResp(preOnLineResp, buffer, size);
+        ret = SerializePreOnlineResp(preOnLineResp, buffer, size);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "serialize pre online resp failed, " << FormatRetCode(ret);
+            return ret;
+        }
         resp = {buffer, size, [size](uint8_t* p) noexcept {
                     SafeDeleteArray(p, size);
                 }};
         return UBSE_OK;
     }
     OperatePreOnLine(preOnLineReq);
-    SerializePreOnlineResp(preOnLineResp, buffer, size);
+    ret = SerializePreOnlineResp(preOnLineResp, buffer, size);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "serialize pre online resp failed, " << FormatRetCode(ret);
+        return ret;
+    }
     resp = {buffer, size, [size](uint8_t* p) noexcept {
                 SafeDeleteArray(p, size);
             }};
@@ -544,20 +552,28 @@ UbseResult PreOnLineReplyHandler(const UbseByteBuffer& req, UbseByteBuffer& resp
     PreOnLineResp preOnLineReply{};
     PreOnLineResp preOnLineResp{};
     preOnLineResp.ret = UBSE_OK;
-    uint8_t* buffer;
+    uint8_t* buffer = nullptr;
     size_t size = 0;
     UbseResult ret = DeSerializePreOnLineResp(preOnLineReply, req.data, req.len);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "deSerialize pre online reply failed, " << FormatRetCode(ret);
         preOnLineResp.ret = ret;
-        SerializePreOnlineResp(preOnLineResp, buffer, size);
+        ret = SerializePreOnlineResp(preOnLineResp, buffer, size);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "serialize pre online reply failed, " << FormatRetCode(ret);
+            return ret;
+        }
         resp = {buffer, size, [size](uint8_t* p) noexcept {
                     SafeDeleteArray(p, size);
                 }};
         return UBSE_OK;
     }
     handlePreOnLineTask(preOnLineReply);
-    SerializePreOnlineResp(preOnLineResp, buffer, size);
+    ret = SerializePreOnlineResp(preOnLineResp, buffer, size);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "serialize pre online reply failed, " << FormatRetCode(ret);
+        return ret;
+    }
     resp = {buffer, size, [size](uint8_t* p) noexcept {
                 SafeDeleteArray(p, size);
             }};

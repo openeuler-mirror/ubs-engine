@@ -996,7 +996,7 @@ static uint32_t FdImportExpectDestroySuccessPath(UbseMemOperationResp& resp, Ubs
     EraseFdImport(importObj);
     SchedulerImpl::GetInstance().MemoryObjChangeHandler(importObj);
     auto exportKey = GenerateExportObjKey(name, importNodeId);
-    auto waitResult = WaitInitLedgerSuccess(exportNodeId);
+    auto waitResult = WaitInitLedgerSuccess(exportNodeId, true);
     if (waitResult != UBSE_OK) {
         BorrowFailedAdvice({MemFault::RETURN_EXPORT_IN_MAINTENANCE, name, MemType::FD, 0, exportNodeId, importNodeId,
                             req.requestNodeId});

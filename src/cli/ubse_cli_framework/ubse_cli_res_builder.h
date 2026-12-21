@@ -103,13 +103,29 @@ public:
 
     virtual std::string UbseCliGetResultStr() const = 0;
 
+    // 命令执行结果，供审计等上层逻辑使用，避免依赖结果文本前缀推断
+    virtual bool UbseCliIsSuccess() const
+    {
+        return true;
+    }
+
+    virtual int UbseCliGetErrCode() const
+    {
+        return 0;
+    }
+
     virtual ~UbseCliResultEcho() = default;
 };
 
 // Output a string with words separated by line breaks without splitting them.
 class UbseCliStringEcho : public UbseCliResultEcho {
 public:
-    explicit UbseCliStringEcho(std::string string_result) : ubseStringResult_(std::move(string_result)) {}
+    explicit UbseCliStringEcho(std::string string_result, bool success = true, int err_code = 0)
+        : ubseStringResult_(std::move(string_result)),
+          success_(success),
+          errCode_(err_code)
+    {
+    }
 
     void UbseCliDisplayResult() final;
 
@@ -118,15 +134,29 @@ public:
         return ubseStringResult_;
     }
 
+    bool UbseCliIsSuccess() const override
+    {
+        return success_;
+    }
+
+    int UbseCliGetErrCode() const override
+    {
+        return errCode_;
+    }
+
 private:
     std::string ubseStringResult_{};
+    bool success_{true};
+    int errCode_{0};
 };
 
 // Output a structured table.
 class UbseCliVariableCellEcho : public UbseCliResultEcho {
 public:
-    explicit UbseCliVariableCellEcho(UbseCliVariableCellInfo& variable_cell_info)
-        : ubseCliVariableCellInfo_(variable_cell_info)
+    explicit UbseCliVariableCellEcho(UbseCliVariableCellInfo& variable_cell_info, bool success = true, int err_code = 0)
+        : ubseCliVariableCellInfo_(variable_cell_info),
+          success_(success),
+          errCode_(err_code)
     {
     }
 
@@ -137,15 +167,31 @@ public:
         return "";
     }
 
+    // 表格回显无法从文本推断执行结果，失败路径需显式传入success与错误码
+    bool UbseCliIsSuccess() const override
+    {
+        return success_;
+    }
+
+    int UbseCliGetErrCode() const override
+    {
+        return errCode_;
+    }
+
 private:
     UbseCliVariableCellInfo ubseCliVariableCellInfo_{};
+    bool success_{true};
+    int errCode_{0};
 };
 
 // Output multiple structured tables.
 class UbseCliVariableCellsEcho : public UbseCliResultEcho {
 public:
-    explicit UbseCliVariableCellsEcho(const std::vector<UbseCliVariableCellInfo>& variable_cells_info)
-        : ubseCliVariableCellsInfo_(variable_cells_info){};
+    explicit UbseCliVariableCellsEcho(const std::vector<UbseCliVariableCellInfo>& variable_cells_info,
+                                      bool success = true, int err_code = 0)
+        : ubseCliVariableCellsInfo_(variable_cells_info),
+          success_(success),
+          errCode_(err_code){};
 
     void UbseCliDisplayResult() final;
 
@@ -154,8 +200,20 @@ public:
         return "";
     }
 
+    bool UbseCliIsSuccess() const override
+    {
+        return success_;
+    }
+
+    int UbseCliGetErrCode() const override
+    {
+        return errCode_;
+    }
+
 private:
     std::vector<UbseCliVariableCellInfo> ubseCliVariableCellsInfo_{};
+    bool success_{true};
+    int errCode_{0};
 };
 
 constexpr size_t UBSE_DEFAULT_SCREEN_WIDTH = 100;

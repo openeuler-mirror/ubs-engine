@@ -30,6 +30,7 @@
 #include "test_virtagent_exit_guard.h"
 #include "vm_configuration.h"
 #include "vm_error.h"
+#include "vm_migrate_handler.h"
 
 using namespace vm;
 using namespace ubse::config;
@@ -148,7 +149,7 @@ void BorrowOperatThreadMock()
 TEST_F(TestUbseVmPlugin, StrategyInit)
 {
     GTEST_SKIP();
-    MOCKER(&::AlarmHandler::Init).stubs().will(returnValue(VM_ERROR)).then(returnValue(VM_OK));
+    MOCKER(&::vm::AlarmHandler::Init).stubs().will(returnValue(VM_ERROR)).then(returnValue(VM_OK));
     MOCKER(&StatusManager::Init).stubs().will(returnValue(VM_ERROR)).then(returnValue(VM_OK));
     MOCKER(&MemHandler::Init).stubs().will(returnValue(VM_ERROR)).then(returnValue(VM_OK));
     MOCKER(&EscapeAlgorithmHelper::Init).stubs().will(returnValue(VM_ERROR)).then(returnValue(VM_OK));
@@ -159,10 +160,10 @@ TEST_F(TestUbseVmPlugin, StrategyInit)
     EXPECT_EQ(StrategyInit(), VM_ERROR);
     EXPECT_EQ(g_threadTrigger, 0);
     EXPECT_EQ(StrategyInit(), VM_ERROR);
-    std::this_thread::sleep_for(seconds(2)); // 等待2s后线程执行完成
+    std::this_thread::sleep_for(seconds(2));
     EXPECT_EQ(g_threadTrigger, 1);
     EXPECT_EQ(StrategyInit(), VM_OK);
-    std::this_thread::sleep_for(seconds(2)); // 等待2s后线程执行完成
+    std::this_thread::sleep_for(seconds(2));
     EXPECT_EQ(g_threadTrigger, 2);
 }
 
@@ -183,6 +184,96 @@ TEST_F(TestUbseVmPlugin, MemFragRegister)
     MOCKER(&FragmentationVmCollection::FragInit).reset();
     MOCKER(VMMemFragSdkServerInit).reset();
     MOCKER(HugePageHandler::RecoverHugePages).reset();
+}
+
+TEST_F(TestUbseVmPlugin, ContainerSceneInitBranches)
+{
+    MOCKER(ContainerSdkServerInit).stubs().will(returnValue(VM_ERROR)).then(returnValue(VM_OK));
+    EXPECT_EQ(ContainerSceneInit(), VM_ERROR);
+    EXPECT_EQ(ContainerSceneInit(), VM_OK);
+    MOCKER(ContainerSdkServerInit).reset();
+}
+
+uint32_t g_startBorrowQueueThreadCnt = 0;
+void StartBorrowQueueThreadMock()
+{
+    g_startBorrowQueueThreadCnt++;
+}
+
+TEST_F(TestUbseVmPlugin, StrategyInitBranches)
+{
+    g_startBorrowQueueThreadCnt = 0;
+    MOCKER(&::vm::AlarmHandler::Init).stubs().will(returnValue(VM_ERROR)).then(returnValue(VM_OK));
+    MOCKER(&StatusManager::Init).stubs().will(returnValue(VM_ERROR)).then(returnValue(VM_OK));
+    MOCKER(&EscapeAlgorithmHelper::Init).stubs().will(returnValue(VM_ERROR)).then(returnValue(VM_OK));
+    MOCKER(&MemHandler::Init).stubs().will(returnValue(VM_ERROR)).then(returnValue(VM_OK));
+    MOCKER(&StatusManager::LoadGlobalBorrowMap).stubs();
+    MOCKER(&StatusManager::StartBorrowQueueThread).stubs().will(invoke(StartBorrowQueueThreadMock));
+
+    EXPECT_EQ(StrategyInit(), VM_ERROR);
+    EXPECT_EQ(StrategyInit(), VM_ERROR);
+    EXPECT_EQ(StrategyInit(), VM_ERROR);
+    EXPECT_EQ(StrategyInit(), VM_ERROR);
+    EXPECT_EQ(StrategyInit(), VM_OK);
+    EXPECT_EQ(g_startBorrowQueueThreadCnt, 2u);
+
+    MOCKER(&::vm::AlarmHandler::Init).reset();
+    MOCKER(&StatusManager::Init).reset();
+    MOCKER(&EscapeAlgorithmHelper::Init).reset();
+    MOCKER(&MemHandler::Init).reset();
+    MOCKER(&StatusManager::LoadGlobalBorrowMap).reset();
+    MOCKER(&StatusManager::StartBorrowQueueThread).reset();
+}
+
+TEST_F(TestUbseVmPlugin, PluginInitContainerSceneSuccess)
+{
+    ASSERT_TRUE(g_initHandle != nullptr);
+    MOCKER(&VmConfiguration::Initialize).stubs().will(returnValue(VM_OK));
+    MOCKER(CommonInit).stubs().will(returnValue(VM_OK));
+    MOCKER(&VmConfiguration::GetVirtSceneType).stubs().will(returnValue(static_cast<uint32_t>(0)));
+    MOCKER(ContainerSceneInit).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(g_initHandle(1), VM_OK);
+
+    MOCKER(&VmConfiguration::Initialize).reset();
+    MOCKER(CommonInit).reset();
+    MOCKER(&VmConfiguration::GetVirtSceneType).reset();
+    MOCKER(ContainerSceneInit).reset();
+}
+
+TEST_F(TestUbseVmPlugin, PluginInitVmSceneFailureDeInit)
+{
+    ASSERT_TRUE(g_initHandle != nullptr);
+    MOCKER(&VmConfiguration::Initialize).stubs().will(returnValue(VM_OK));
+    MOCKER(CommonInit).stubs().will(returnValue(VM_OK));
+    MOCKER(&VmConfiguration::GetVirtSceneType).stubs().will(returnValue(static_cast<uint32_t>(1)));
+    MOCKER(VmSceneInit).stubs().will(returnValue(VM_ERROR));
+    MOCKER(UbsePluginDeInit).stubs();
+    EXPECT_EQ(g_initHandle(1), VM_ERROR);
+
+    MOCKER(&VmConfiguration::Initialize).reset();
+    MOCKER(CommonInit).reset();
+    MOCKER(&VmConfiguration::GetVirtSceneType).reset();
+    MOCKER(VmSceneInit).reset();
+    MOCKER(UbsePluginDeInit).reset();
+}
+
+TEST_F(TestUbseVmPlugin, StopThreadStopsAllComponents)
+{
+    MOCKER(&HamMigrate::Stop).stubs().will(returnValue(VM_OK));
+    MOCKER(&VmMigrateHandler::Stop).stubs();
+    MOCKER(&CaseConf::Stop).stubs();
+    MOCKER(&StatusManager::StopBorrowQueueThread).stubs();
+    VmConfiguration::exitFlag.store(false);
+
+    StopThread();
+
+    EXPECT_TRUE(VmConfiguration::exitFlag.load());
+    VmConfiguration::exitFlag.store(false);
+
+    MOCKER(&HamMigrate::Stop).reset();
+    MOCKER(&VmMigrateHandler::Stop).reset();
+    MOCKER(&CaseConf::Stop).reset();
+    MOCKER(&StatusManager::StopBorrowQueueThread).reset();
 }
 
 } // namespace ubse::vm::ut

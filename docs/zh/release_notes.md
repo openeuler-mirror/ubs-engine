@@ -134,11 +134,11 @@ N/A
 
 |文档名称|内容简介|
 |----|---|
-|《[UBS Engine API 参考指南](ubse_api_reference.md)》|本文档主要介绍UBS Engine SDK对外提供的API。|
-|《[UBS Engine CLI 使用指南](./ubse_cli_user_guide.md)》|本文档介绍了UBS Engine CLI总体设计、命令行操作、证书管理、内存池化及节点健康检查等核心功能。|
-|《[UBS Engine配置说明](./ubse_configuration_instructions.md)》|本文档介绍了UBS Engine系统配置说明，包含日志、HA、RPC、UBFM、内存池化等模块的配置原则与示例。|
-|《[UBS Engine安装指南](./ubse_installation.md)》|本文档介绍了UBS Engine安装指南，包含环境要求、节点规划、安装步骤、配置修改及部署验证。|
-|《[UBS Engine 安全管理与加固](./ubse_security_description.md)》|本文档提供了UBS Engine系统安全设计与加固指南，包含安全架构、最小特权、权限控制及通信安全等内容。|
+|《[UBS Engine API 参考指南](ubse/ubse_api_reference.md)》|本文档主要介绍UBS Engine SDK对外提供的API。|
+|《[UBS Engine CLI 使用指南](ubse/ubse_cli_user_guide.md)》|本文档介绍了UBS Engine CLI总体设计、命令行操作、证书管理、内存池化及节点健康检查等核心功能。|
+|《[UBS Engine配置说明](ubse/ubse_configuration_instructions.md)》|本文档介绍了UBS Engine系统配置说明，包含日志、HA、RPC、UBFM、内存池化等模块的配置原则与示例。|
+|《[UBS Engine安装指南](ubse/ubse_installation.md)》|本文档介绍了UBS Engine安装指南，包含环境要求、节点规划、安装步骤、配置修改及部署验证。|
+|《[UBS Engine 安全管理与加固](ubse/ubse_security_description.md)》|本文档提供了UBS Engine系统安全设计与加固指南，包含安全架构、最小特权、权限控制及通信安全等内容。|
 
 **RMRS**
 
@@ -157,6 +157,6 @@ N/A
 
 |文档名称|内容简介|
 |----|---|
-|《[virt_agent API 参考](./addons/virt_agent/virt_agent_api_reference.md)》|本文档主要介绍virt_agent对外提供的API。|
+|《[virt_agent API 参考](./addons/virt_agent/virt_agent_api_reference/README.md)》|本文档主要介绍virt_agent对外提供的API。|
 |《[virt_agent 配置项说明](../zh/addons/virt_agent/virt_agent_configuration_instructions.md)》|本文档介绍了UBS Virtagent配置说明，包含配置原则、ini文件格式、节点独立配置及重启要求。|
 |《[virt_agent 安全设计](../zh/addons/virt_agent/virt_agent_security_description.md)》|本文档描述了UBS Virtagent安全设计，包含安全架构、权限最小化、暴露面安全及安全编译等内容。|

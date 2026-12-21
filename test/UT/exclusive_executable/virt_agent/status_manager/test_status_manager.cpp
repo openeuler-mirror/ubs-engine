@@ -3,7 +3,12 @@
  */
 #include "test_status_manager.h"
 
+#include <chrono>
+#include <cmath>
+#include <thread>
+
 #include <mockcpp/mokc.h>
+#include <ubse_storage.h>
 
 #include "resource_collect.h"
 #include "status_manager.h"
@@ -12,16 +17,15 @@
 
 using namespace vm;
 using namespace vm::mempooling;
+using namespace ubse::storage;
 
 namespace ubse::ut::vm {
 int callCount = 0;
-// 设置测试环境
 void TestStatusManager::SetUp()
 {
     Test::SetUp();
 }
 
-// 拆卸测试环境
 void TestStatusManager::TearDown()
 {
     GlobalMockObject::verify();
@@ -92,12 +96,10 @@ TEST_F(TestStatusManager, LoadGlobalBorrowMapFailed)
 {
     GlobalBorrowMap globalBorrowMap_ = {
         {"id1", {"id1", 4, MemMigrateStatus::READY_TO_MIGRATE, {"compute01", "2", 2, 2}}}, {"id2", {}}};
-    // 初始化InitGlobalBorrowMap失败
     MOCKER(&ResourceCollect::InitGlobalBorrowMap).stubs().will(returnValue(VM_ERROR));
     StatusManager::LoadGlobalBorrowMap();
     MOCKER(&ResourceCollect::InitGlobalBorrowMap).reset();
 
-    // 内存归还失败
     MOCKER(&ResourceCollect::InitGlobalBorrowMap).stubs().will(returnValue(VM_OK));
     MOCKER(MempoolingModule::UBSRMRSMemReturn).stubs().will(returnValue(nullptr));
     StatusManager::LoadGlobalBorrowMap();
@@ -128,7 +130,6 @@ TEST_F(TestStatusManager, TestEscapeStrategyHandleReturn)
     MOCKER(&StatusManager::MemoryReturnOperation).stubs();
     StatusManager::GetInstance().EscapeStrategyHandle(escapeAction);
     MOCKER(&StatusManager::MemoryReturnOperation).reset();
-    // escapeAction.returnMemNames为空
     escapeAction.returnMemNames = {};
     MOCKER(&StatusManager::MemoryReturnOperation).stubs();
     StatusManager::GetInstance().EscapeStrategyHandle(escapeAction);
@@ -471,6 +472,268 @@ TEST_F(TestStatusManager, WhetherEnterBorrowQueueNoState)
     // Should not crash; state remains null
     auto remaining = StatusManager::GetAndClearBorrowCompletionState();
     EXPECT_EQ(remaining, nullptr);
+}
+
+// ===================== Init / simple state helpers =====================
+
+TEST_F(TestStatusManager, InitReturnsOk)
+{
+    EXPECT_EQ(StatusManager::GetInstance().Init(), VM_OK);
+}
+
+TEST_F(TestStatusManager, MigrateSuccessBorrowIdMarksAllSuccess)
+{
+    const VMNodeLocInfo nodeLocInfo{.hostName = "h", .hostId = "host1", .socketId = 0, .numaId = 1};
+    std::vector<BorrowIdStatus> statuses{
+        {.borrowId = "b1",
+         .presentNumaId = 2,
+         .memMigrateStatus = MemMigrateStatus::READY_TO_MIGRATE,
+         .nodeLocInfo = nodeLocInfo},
+        {.borrowId = "b2",
+         .presentNumaId = 3,
+         .memMigrateStatus = MemMigrateStatus::READY_TO_MIGRATE,
+         .nodeLocInfo = nodeLocInfo},
+    };
+    StatusManager::MigrateSuccessBorrowId(statuses);
+    ASSERT_EQ(statuses.size(), 2);
+    EXPECT_EQ(static_cast<int>(statuses[0].memMigrateStatus), static_cast<int>(MemMigrateStatus::MIGRATE_SUCCESS));
+    EXPECT_EQ(static_cast<int>(statuses[1].memMigrateStatus), static_cast<int>(MemMigrateStatus::MIGRATE_SUCCESS));
+}
+
+TEST_F(TestStatusManager, CleanEmptyBorrowResFiltersEmptyIds)
+{
+    MemBorrowExecuteResult result{};
+    result.borrowIds = {"a", "", "c"};
+    result.presentNumaIds = {1, 2, 3};
+    StatusManager::CleanEmptyBorrowRes(result);
+    ASSERT_EQ(result.borrowIds.size(), 2);
+    EXPECT_EQ(result.borrowIds[0], "a");
+    EXPECT_EQ(result.borrowIds[1], "c");
+    ASSERT_EQ(result.presentNumaIds.size(), 2);
+    EXPECT_EQ(result.presentNumaIds[0], 1);
+    EXPECT_EQ(result.presentNumaIds[1], 3);
+}
+
+TEST_F(TestStatusManager, GenerateBorrowIdStatusesFields)
+{
+    const VMNodeLocInfo nodeLocInfo{.hostName = "h", .hostId = "host1", .socketId = 1, .numaId = 2};
+    MemBorrowExecuteResult result{};
+    result.borrowIds = {"b1"};
+    result.presentNumaIds = {7};
+    const auto statuses = StatusManager::GenerateBorrowIdStatuses(nodeLocInfo, result);
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_EQ(statuses[0].borrowId, "b1");
+    EXPECT_EQ(statuses[0].presentNumaId, 7);
+    EXPECT_EQ(static_cast<int>(statuses[0].memMigrateStatus), static_cast<int>(MemMigrateStatus::READY_TO_MIGRATE));
+    EXPECT_EQ(statuses[0].nodeLocInfo.hostId, "host1");
+    EXPECT_EQ(statuses[0].nodeLocInfo.socketId, 1);
+    EXPECT_EQ(statuses[0].nodeLocInfo.numaId, 2);
+}
+
+TEST_F(TestStatusManager, ConvertToVmPresetParamBuildsEntries)
+{
+    VmConfiguration::GetInstance().SetDefaultWaterConf();
+    const std::vector<pid_t> pids = {101, 202};
+    const auto params = StatusManager::ConvertToVmPresetParam(pids);
+    ASSERT_EQ(params.size(), 2);
+    EXPECT_EQ(params[0].pid, 101);
+    EXPECT_EQ(params[1].pid, 202);
+    const auto expectedRatio =
+        static_cast<uint16_t>(std::round(VmConfiguration::GetInstance().GetMaxMemBorrow() * 100));
+    EXPECT_EQ(params[0].ratio, expectedRatio);
+}
+
+// ===================== PerformMemoryBorrow branches =====================
+
+TEST_F(TestStatusManager, PerformMemoryBorrowNullFunction)
+{
+    VmConfiguration::GetInstance().SetDefaultWaterConf();
+    MOCKER(MempoolingModule::UBSRMRSMemBorrow).stubs().will(returnValue(static_cast<UBSRMRSMemBorrowFunc>(nullptr)));
+    SrcMemoryBorrowParam param{};
+    MemBorrowExecuteResult result{};
+    EXPECT_EQ(StatusManager::PerformMemoryBorrow(param, {1024}, result), VM_ERROR_NULLPTR);
+    MOCKER(MempoolingModule::UBSRMRSMemBorrow).reset();
+}
+
+TEST_F(TestStatusManager, PerformMemoryBorrowBorrowFail)
+{
+    VmConfiguration::GetInstance().SetDefaultWaterConf();
+    UBSRMRSMemBorrowFunc failFunc = [](const SrcMemoryBorrowParam&, const std::vector<uint64_t>&, const WaterMark&,
+                                       MemBorrowExecuteResult&) {
+        return static_cast<uint32_t>(VM_ERROR);
+    };
+    MOCKER(MempoolingModule::UBSRMRSMemBorrow).stubs().will(returnValue(failFunc));
+    SrcMemoryBorrowParam param{};
+    MemBorrowExecuteResult result{};
+    EXPECT_EQ(StatusManager::PerformMemoryBorrow(param, {1024}, result), VM_ERROR);
+    MOCKER(MempoolingModule::UBSRMRSMemBorrow).reset();
+}
+
+TEST_F(TestStatusManager, PerformMemoryBorrowSizeMismatch)
+{
+    VmConfiguration::GetInstance().SetDefaultWaterConf();
+    UBSRMRSMemBorrowFunc mismatchFunc = [](const SrcMemoryBorrowParam&, const std::vector<uint64_t>&, const WaterMark&,
+                                           MemBorrowExecuteResult& result) {
+        result.borrowIds = {"b1"};
+        result.presentNumaIds = {};
+        return static_cast<uint32_t>(VM_OK);
+    };
+    MOCKER(MempoolingModule::UBSRMRSMemBorrow).stubs().will(returnValue(mismatchFunc));
+    SrcMemoryBorrowParam param{};
+    MemBorrowExecuteResult result{};
+    EXPECT_EQ(StatusManager::PerformMemoryBorrow(param, {1024}, result), VM_ERROR);
+    MOCKER(MempoolingModule::UBSRMRSMemBorrow).reset();
+}
+
+TEST_F(TestStatusManager, PerformMemoryBorrowSuccess)
+{
+    VmConfiguration::GetInstance().SetDefaultWaterConf();
+    MOCKER(MempoolingModule::UBSRMRSMemBorrow).stubs().will(invoke(MockUBSRMRSMemBorrow));
+    SrcMemoryBorrowParam param{};
+    MemBorrowExecuteResult result{};
+    EXPECT_EQ(StatusManager::PerformMemoryBorrow(param, {1024}, result), VM_OK);
+    ASSERT_EQ(result.borrowIds.size(), 1);
+    EXPECT_EQ(result.borrowIds[0], "testBorrowId");
+    MOCKER(MempoolingModule::UBSRMRSMemBorrow).reset();
+}
+
+// ===================== WaitForTaskCompletion =====================
+
+TEST_F(TestStatusManager, WaitForTaskCompletionReturnsAfterRemoval)
+{
+    const VMNodeLocInfo nodeLoc{.hostName = "h", .hostId = "wait-host", .socketId = 0, .numaId = 1};
+    StatusManager::AddTaskFilterSet(nodeLoc);
+    EXPECT_TRUE(StatusManager::StillInTask(nodeLoc.hostId, nodeLoc.socketId, nodeLoc.numaId));
+
+    std::thread releaser([nodeLoc]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        StatusManager::RemoveTaskFilterSet(nodeLoc);
+    });
+    StatusManager::WaitForTaskCompletion(nodeLoc.hostId, nodeLoc.socketId, nodeLoc.numaId);
+    releaser.join();
+
+    EXPECT_FALSE(StatusManager::StillInTask(nodeLoc.hostId, nodeLoc.socketId, nodeLoc.numaId));
+}
+
+// ===================== BorrowQueueOperation / thread =====================
+
+namespace {
+// Wait for the completion promise with a bounded timeout to avoid CI hangs.
+bool WaitForCompletion(const std::shared_ptr<BorrowCompletionState>& state, VmResult& out)
+{
+    if (state->future.wait_for(std::chrono::seconds(5)) != std::future_status::ready) {
+        return false;
+    }
+    out = state->future.get();
+    return true;
+}
+
+void StopBorrowQueueWorker(std::thread& worker)
+{
+    {
+        std::lock_guard<std::mutex> lock(StatusManager::borrowMutex);
+        VmConfiguration::exitFlag.store(true);
+    }
+    StatusManager::borrowCv.notify_all();
+    if (worker.joinable()) {
+        worker.join();
+    }
+    VmConfiguration::exitFlag.store(false);
+}
+} // namespace
+
+TEST_F(TestStatusManager, BorrowQueueOperationExitsOnFlag)
+{
+    VmConfiguration::exitFlag.store(true);
+    StatusManager::BorrowQueueOperation();
+    VmConfiguration::exitFlag.store(false);
+}
+
+TEST_F(TestStatusManager, BorrowQueueOperationProcessesEmptyPids)
+{
+    VmConfiguration::exitFlag.store(false);
+    auto state = std::make_shared<BorrowCompletionState>();
+    state->future = state->promise.get_future().share();
+
+    EscapeAction action;
+    action.actionType = EscapeActionType::BORROW;
+    action.curNodeLoc = VMNodeLocInfo{.hostName = "h", .hostId = "queue-host", .socketId = 0, .numaId = 1};
+    {
+        std::lock_guard<std::mutex> lock(StatusManager::borrowMutex);
+        StatusManager::g_borrowQueue.push(BorrowTask{action, state});
+    }
+
+    MOCKER_CPP(&ResourceCollect::GetPidsOnNuma,
+               std::vector<pid_t>(ResourceCollect::*)(const VMNodeLocInfo&, const std::string&))
+        .stubs()
+        .will(returnValue(std::vector<pid_t>{}));
+    std::thread worker([]() { StatusManager::BorrowQueueOperation(); });
+
+    VmResult borrowResult = VM_OK;
+    const bool ready = WaitForCompletion(state, borrowResult);
+    StopBorrowQueueWorker(worker);
+    MOCKER_CPP(&ResourceCollect::GetPidsOnNuma,
+               std::vector<pid_t>(ResourceCollect::*)(const VMNodeLocInfo&, const std::string&))
+        .reset();
+
+    ASSERT_TRUE(ready);
+    EXPECT_EQ(borrowResult, VM_ERROR);
+    EXPECT_FALSE(StatusManager::StillInTask("queue-host", 0, 1));
+}
+
+TEST_F(TestStatusManager, BorrowQueueOperationProcessesBorrowSuccess)
+{
+    VmConfiguration::exitFlag.store(false);
+    StatusManager::firstMigFlag.store(true);
+    ResourceCollect::globalBorrowMap_.clear();
+    auto state = std::make_shared<BorrowCompletionState>();
+    state->future = state->promise.get_future().share();
+
+    EscapeAction action;
+    action.actionType = EscapeActionType::BORROW;
+    action.curNodeLoc = VMNodeLocInfo{.hostName = "h", .hostId = "queue-ok-host", .socketId = 0, .numaId = 1};
+    action.borrowSizes = {1024};
+    {
+        std::lock_guard<std::mutex> lock(StatusManager::borrowMutex);
+        StatusManager::g_borrowQueue.push(BorrowTask{action, state});
+    }
+
+    MOCKER_CPP(&ResourceCollect::GetPidsOnNuma,
+               std::vector<pid_t>(ResourceCollect::*)(const VMNodeLocInfo&, const std::string&))
+        .stubs()
+        .will(returnValue(std::vector<pid_t>{1}));
+    MOCKER(MempoolingModule::UBSRMRSMemBorrow).stubs().will(invoke(MockUBSRMRSMemBorrow));
+    MOCKER(MempoolingModule::UBSRMRSMemMigrate).stubs().will(invoke(MockUBSRMRSMemMigrate));
+    MOCKER(UbseStoragePutData).stubs().will(returnValue(static_cast<uint32_t>(VM_OK)));
+
+    std::thread worker([]() { StatusManager::BorrowQueueOperation(); });
+
+    VmResult borrowResult = VM_ERROR;
+    const bool ready = WaitForCompletion(state, borrowResult);
+    StopBorrowQueueWorker(worker);
+    MOCKER(UbseStoragePutData).reset();
+    MOCKER(MempoolingModule::UBSRMRSMemMigrate).reset();
+    MOCKER(MempoolingModule::UBSRMRSMemBorrow).reset();
+    MOCKER_CPP(&ResourceCollect::GetPidsOnNuma,
+               std::vector<pid_t>(ResourceCollect::*)(const VMNodeLocInfo&, const std::string&))
+        .reset();
+
+    ASSERT_TRUE(ready);
+    EXPECT_EQ(borrowResult, VM_OK);
+    EXPECT_FALSE(StatusManager::StillInTask("queue-ok-host", 0, 1));
+
+    ResourceCollect::globalBorrowMap_.clear();
+    StatusManager::firstMigFlag.store(true);
+}
+
+TEST_F(TestStatusManager, StartAndStopBorrowQueueThread)
+{
+    VmConfiguration::exitFlag.store(false);
+    StatusManager::StartBorrowQueueThread();
+    EXPECT_TRUE(StatusManager::borrowThread.joinable());
+    StatusManager::StopBorrowQueueThread();
+    EXPECT_FALSE(StatusManager::borrowThread.joinable());
+    VmConfiguration::exitFlag.store(false);
 }
 
 } // namespace ubse::ut::vm

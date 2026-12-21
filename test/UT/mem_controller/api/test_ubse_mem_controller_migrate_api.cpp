@@ -19,6 +19,7 @@
 using ubse::mem::scheduler::SchedulerImpl;
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -123,10 +124,35 @@ void PumpMigrateTimers()
     }
 }
 
+void DrainMigrateExecutor()
+{
+    if (g_migrateExecutor == nullptr) {
+        return;
+    }
+    auto done = std::make_shared<std::promise<void>>();
+    auto future = done->get_future();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (!g_migrateExecutor->Execute([done] { done->set_value(); })) {
+        if (std::chrono::steady_clock::now() > deadline) {
+            ADD_FAILURE() << "迁移执行器 20s 内无法投递哨兵任务(队列满或已停止)";
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (future.wait_for(std::chrono::seconds(20)) != std::future_status::ready) {
+        ADD_FAILURE() << "迁移执行器 20s 内未排空(哨兵任务未执行)";
+    }
+}
+
 void TestUbseMemControllerMigrateApi::SetUp()
 {
     UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
     Test::SetUp();
+    if (g_migrateExecutor == nullptr) {
+        g_migrateExecutor = ubse::task_executor::UbseTaskExecutor::Create("ubseMemControllerUT", 2, 16);
+    }
+    ASSERT_TRUE(g_migrateExecutor != nullptr);
+    ASSERT_TRUE(g_migrateExecutor->Start());
     // 默认处于恢复扫描完成后的稳态；对账窗口由相关用例自行 ResetMigrationRecovery 构造。
     auto& initLedgerState = UbseInitLedgerState::GetInstance();
     initLedgerState.ResetMigrationRecovery(false);
@@ -146,15 +172,19 @@ void TestUbseMemControllerMigrateApi::TearDown()
     g_migrateExecutorUnavailable = false;
     Test::TearDown();
     UbseMemShmMigrateSessionManager::GetInstance().ClearSessions();
-    // 终态可早于回调线程退出；清除mock前必须等本用例的异步任务全部结束。
-    if (g_migrateExecutor != nullptr) {
-        g_migrateExecutor->Wait();
-    }
-    g_fastMigrateSleep = false; // fixture外恢复真实sleep，避免影响同二进制其它用例
+    // 先清定时器，避免排空之后又有新任务被投递进来。
     {
         std::lock_guard<std::mutex> lock(g_migrateTimersMutex);
         g_migrateTimers.clear();
     }
+    // 终态可早于回调线程退出；清除mock前必须等本用例的异步任务全部结束(Wait() 不可靠，见 DrainMigrateExecutor)。
+    DrainMigrateExecutor();
+    // 停掉工作线程：保证 GlobalMockObject::verify() 卸载 GetExecutor 桩时没有线程能再进入它。
+    // 指针不清空(保持稳定)，下一用例 SetUp 重新 Start。
+    if (g_migrateExecutor != nullptr) {
+        g_migrateExecutor->Stop();
+    }
+    g_fastMigrateSleep = false; // fixture外恢复真实sleep，避免影响同二进制其它用例
     GlobalMockObject::verify();
 }
 
@@ -962,18 +992,9 @@ bool WaitHeld(const std::atomic<bool>& held)
     return false;
 }
 
-// 迁移编排线程池桩: 与现有 ubseMemController 同规格(2线程/16队列), 进程级单例跨用例复用
 ubse::task_executor::UbseTaskExecutorPtr MigrateExecutorStub(const std::string& /*name*/)
 {
-    using ubse::task_executor::UbseTaskExecutor;
-    using ubse::task_executor::UbseTaskExecutorPtr;
-    static UbseTaskExecutorPtr executor = [] {
-        auto exec = UbseTaskExecutor::Create("ubseMemControllerUT", 2, 16);
-        exec->Start();
-        g_migrateExecutor = exec;
-        return exec;
-    }();
-    return g_migrateExecutorUnavailable.load() ? nullptr : executor;
+    return g_migrateExecutorUnavailable.load() ? nullptr : g_migrateExecutor;
 }
 
 template <typename BeginStub, typename CopyStub, typename EndStub>

@@ -273,13 +273,16 @@ std::string ItCliInvoker::ExecuteCommand(const std::string& command) const
     if (status != 0) {
         if (WIFEXITED(status) && WEXITSTATUS(status) == TIMEOUT_EXIT_CODE) {
             IT_LOG_ERROR << "CLI command timed out after " << CLI_COMMAND_TIMEOUT_SECONDS << "s: " << command;
-        } else if (WIFEXITED(status)) {
+            return "";
+        }
+        if (WIFEXITED(status)) {
             IT_LOG_ERROR << "CLI command exited with status " << WEXITSTATUS(status) << ": " << command;
         } else {
             IT_LOG_ERROR << "CLI command terminated abnormally: " << command;
+            return "";
         }
-        return "";
     }
+    // 命令非零退出时仍保留捕获到的输出, 供用例断言错误提示文本
     return oss.str();
 }
 

@@ -60,6 +60,7 @@ using namespace ubse::mem::controller::debt;
 using namespace ubse::adapter_plugins::mmi;
 using namespace ubse::utils;
 using namespace migrate_detail;
+using ubse::adapter_plugins::mti::mami::UbseMamiMemWithdraw;
 
 namespace migrate_detail {
 namespace {
@@ -293,10 +294,9 @@ void RollbackPreparedSwitching(const UbseMemMigrateRpcInfo& info)
     });
 }
 
-// 旧 decoder 暂存到最后一块提交或回退收尾；回退同时清理目标 decoder。
-void CleanupMigrateDecoder(const UbseMemMigrateRpcInfo& info, const UbseMemShareBorrowImportObj& local, bool success)
+std::optional<UbseMamiMemWithdraw> GetDecoderWithdrawal(const UbseMemMigrateRpcInfo& info,
+                                                        const UbseMemShareBorrowImportObj& local, bool success)
 {
-    using ubse::adapter_plugins::mti::mami::UbseMamiMemWithdraw;
     const ubse::adapter_plugins::mti::mami::UbseMamiMemImportResult* entry = nullptr;
     auto socketId = local.algoResult.attachSocketId;
     if (success && info.blockIndex < local.status.decoderResult.size() &&
@@ -306,19 +306,39 @@ void CleanupMigrateDecoder(const UbseMemMigrateRpcInfo& info, const UbseMemShare
         entry = &*local.switchContext->target->decoder;
         socketId = local.switchContext->target->targetLayout.attachSocketId;
     }
-    std::optional<UbseMamiMemWithdraw> current;
-    if (entry != nullptr) {
-        std::pair<uint32_t, uint32_t> chipDie{};
-        if (decoder::utils::MemDecoderUtils::GetChipAndDieId(socketId, chipDie) == UBSE_OK) {
-            current = UbseMamiMemWithdraw{
-                chipDie.first, chipDie.second, entry->marId,
-                decoder::utils::MemDecoderUtils::GetDecoderIdByPrivData(local.req.ubseMemPrivData), entry->handle};
-        } else {
-            UBSE_LOG_ERROR << "name=" << info.name << ", indexId=" << info.blockIndex
-                           << ", operation=end, Migrate decoder location unavailable; defer to cycle cleanup, socketId="
-                           << socketId;
-        }
+    if (entry == nullptr) {
+        return std::nullopt;
     }
+    std::pair<uint32_t, uint32_t> chipDie{};
+    if (decoder::utils::MemDecoderUtils::GetChipAndDieId(socketId, chipDie) != UBSE_OK) {
+        UBSE_LOG_ERROR << "name=" << info.name << ", indexId=" << info.blockIndex
+                       << ", operation=end, Migrate decoder location unavailable; defer to cycle cleanup, socketId="
+                       << socketId;
+        return std::nullopt;
+    }
+    return UbseMamiMemWithdraw{chipDie.first, chipDie.second, entry->marId,
+                               decoder::utils::MemDecoderUtils::GetDecoderIdByPrivData(local.req.ubseMemPrivData),
+                               entry->handle};
+}
+
+void DeleteDecoder(const UbseMemMigrateRpcInfo& info, const UbseMamiMemWithdraw& withdraw, bool success)
+{
+    UBSE_LOG_INFO << "name=" << info.name << ", indexId=" << info.blockIndex
+                  << ", operation=end, Migrate decoder cleanup, success=" << success << ", ubpuId=" << withdraw.ubpuId
+                  << ", iouId=" << withdraw.iouId << ", marId=" << withdraw.marId
+                  << ", decoderId=" << static_cast<uint32_t>(withdraw.decoderIdx) << ", handle=" << withdraw.handle
+                  << ", nodeId=" << info.srcNodeId;
+    const auto ret = ubse::adapter_plugins::mti::UbseMtiInterface::GetInstance().DeleteDecoderEntry(withdraw);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "name=" << info.name << ", indexId=" << info.blockIndex
+                       << ", operation=end, Migrate decoder cleanup failed; defer to cycle cleanup, success=" << success
+                       << ", ret=" << FormatRetCode(ret);
+    }
+}
+
+void CleanupDeferredDecoders(const UbseMemMigrateRpcInfo& info, const UbseMemShareBorrowImportObj& local, bool success)
+{
+    const auto current = GetDecoderWithdrawal(info, local, success);
     std::vector<UbseMamiMemWithdraw> withdrawals;
     UpdateMigrateImport(GetCurNodeId(), info.name, [&](auto& obj) {
         if (success && current) {
@@ -333,17 +353,14 @@ void CleanupMigrateDecoder(const UbseMemMigrateRpcInfo& info, const UbseMemShare
         withdrawals.push_back(*current);
     }
     for (const auto& withdraw : withdrawals) {
-        UBSE_LOG_INFO << "name=" << info.name << ", indexId=" << info.blockIndex
-                      << ", operation=end, Migrate decoder cleanup, success=" << success
-                      << ", ubpuId=" << withdraw.ubpuId << ", iouId=" << withdraw.iouId << ", marId=" << withdraw.marId
-                      << ", decoderId=" << static_cast<uint32_t>(withdraw.decoderIdx) << ", handle=" << withdraw.handle
-                      << ", nodeId=" << info.srcNodeId;
-        const auto ret = ubse::adapter_plugins::mti::UbseMtiInterface::GetInstance().DeleteDecoderEntry(withdraw);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "name=" << info.name << ", indexId=" << info.blockIndex
-                           << ", operation=end, Migrate decoder cleanup failed; defer to cycle cleanup, success="
-                           << success << ", ret=" << FormatRetCode(ret);
-        }
+        DeleteDecoder(info, withdraw, success);
+    }
+}
+
+void CleanupExportDecoder(const UbseMemMigrateRpcInfo& info, const UbseMemShareBorrowImportObj& local)
+{
+    if (const auto oldDecoder = GetDecoderWithdrawal(info, local, true)) {
+        DeleteDecoder(info, *oldDecoder, true);
     }
 }
 
@@ -606,7 +623,7 @@ uint32_t EndImportBlock(const UbseMemMigrateRpcInfo& info, bool success, const C
             return UBSE_ERR_INTERNAL;
         }
         result.block = actual;
-        CleanupMigrateDecoder(info, *block.local, true);
+        CleanupDeferredDecoders(info, *block.local, true);
         return UBSE_OK;
     }
     if (success) {
@@ -629,7 +646,7 @@ uint32_t EndImportBlock(const UbseMemMigrateRpcInfo& info, bool success, const C
     PublishImportEnd(info, success, prepared, block);
     result.committed = success;
     result.block = std::move(resultBlock);
-    CleanupMigrateDecoder(info, *block.local, success);
+    CleanupDeferredDecoders(info, *block.local, success);
     return UBSE_OK;
 }
 
@@ -681,7 +698,11 @@ uint32_t EndExportBlock(const UbseMemMigrateRpcInfo& info, bool success, const C
     PublishExportEnd(info, success, prepared, effectiveExport);
     result.committed = success;
     result.block = std::move(resultBlock);
-    CleanupMigrateDecoder(info, *block.local, success);
+    if (success) {
+        CleanupExportDecoder(info, *block.local);
+    } else {
+        CleanupDeferredDecoders(info, *block.local, false);
+    }
     return UBSE_OK;
 }
 

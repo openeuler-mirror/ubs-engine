@@ -214,8 +214,12 @@ VmResult HamMigrate::ProcessResponse(const RespInfo& respInfo, UbseIpcMessage& r
         SafeDeleteArray(resp.buffer);
         return VM_ERROR;
     }
-    SendResponse(VM_OK, requestId, resp);
+    auto sendRet = SendResponse(VM_OK, requestId, resp);
     SafeDeleteArray(resp.buffer);
+    if (sendRet != VM_OK) {
+        UBSE_LOG_ERROR << "SendResponse failed, " << FormatRetCode(sendRet);
+        return sendRet;
+    }
     return VM_OK;
 }
 

@@ -14,7 +14,7 @@ RUN dnf install -y "dnf-command(builddep)" \
     && os_type=$(uname -i) \
     && mkdir -p ~/rpmbuild/SPECS ~/rpmbuild/SOURCES/ \
     && cp /tmp/src/ubs-comm/ubs-comm.spec ~/rpmbuild/SPECS/ \
-    && cp -rf /tmp/src/ubs-comm/ubs-comm-*.tar.gz ~/rpmbuild/SOURCES/ \
+    && cp -rf /tmp/src/ubs-comm/ubs-comm*.tar.gz ~/rpmbuild/SOURCES/ \
     && dnf builddep -y ~/rpmbuild/SPECS/ubs-comm.spec \
     && rpmbuild -ba ~/rpmbuild/SPECS/ubs-comm.spec \
     && dnf install -y ~/rpmbuild/RPMS/${os_type}/ubs-comm-lib-*.rpm ~/rpmbuild/RPMS/${os_type}/ubs-comm-devel-*.rpm \

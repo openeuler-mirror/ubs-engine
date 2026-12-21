@@ -14,12 +14,14 @@
 
 #include <pthread.h>
 #include <securec.h>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <string>
 
 #include "ubse_common_def.h"
 #include "ubse_conf_module.h"
@@ -49,6 +51,7 @@ std::mutex clientIpcHandlerMutex; // mutex锁
 static UbseClientIpcHandlerMap clientIpcHandlerMap{};
 thread_local std::string ubseSocketPath = ubse::common::def::UBSE_UDS_SOCKET_PATH;
 constexpr uint32_t MAX_RESPONSE_SIZE = 10 * 1024 * 1024;
+constexpr uint32_t AUDIT_REPORT_TIMEOUT_MS = 2000; // 审计上报为旁路操作, 超时时间取较小值
 
 static bool IsVsockEnabled()
 {
@@ -62,6 +65,51 @@ static bool IsVsockEnabled()
     auto retPort = ubseConfModule->GetConf<uint32_t>("ubse.proxy", "proxy.server.port", port);
     return (retCid == UBSE_OK && retPort == UBSE_OK && cid > 0 && port > 0);
 }
+
+namespace {
+// 审计字段拷贝: 超长内容按目标缓冲区截断, 保证一定以'\0'结尾
+void CopyAuditField(char* dest, size_t destLen, const std::string& src)
+{
+    size_t copyLen = src.length();
+    if (copyLen > destLen - 1) {
+        copyLen = destLen - 1;
+    }
+    (void)strncpy_s(dest, destLen, src.c_str(), copyLen);
+}
+
+// CLI命令级审计上报: daemon侧以连接凭证(uid/pid)为准落账, 不采信上报方自述的身份。
+// clientRequestId固定为0: 该字段不承载任何审计语义, daemon对每个业务请求都在分发层落审计
+uint32_t SendAuditReport(const ubse_audit_report_t& report)
+{
+    std::unique_ptr<ubse::ipc::UbseUDSClient> client;
+    if (IsVsockEnabled()) {
+        client = std::make_unique<ubse::ipc::UbseVsockClient>(ubseSocketPath);
+    } else {
+        client = std::make_unique<ubse::ipc::UbseUDSClient>(ubseSocketPath);
+    }
+    auto ret = client->Connect();
+    if (ret != UBSE_OK) {
+        IPC_LOG_ERROR << "[AUDIT] report connect failed, interface=" << report.interfaceName << ", ret=" << ret;
+        return ret;
+    }
+    UbseRequestMessage requestMessage{
+        {UBSE_AUDIT, UBSE_AUDIT_REPORT, static_cast<uint32_t>(sizeof(ubse_audit_report_t)), 0},
+        const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(&report))};
+    UbseResponseMessage responseMessage{};
+    ret = client->Send(requestMessage, responseMessage, AUDIT_REPORT_TIMEOUT_MS);
+    if (responseMessage.freeFunc != nullptr && responseMessage.body != nullptr) {
+        responseMessage.freeFunc(responseMessage.body);
+        responseMessage.body = nullptr;
+    }
+    client->Disconnect();
+    if (ret != UBSE_OK) {
+        IPC_LOG_ERROR << "[AUDIT] report send failed, interface=" << report.interfaceName << ", ret=" << ret;
+        return ret;
+    }
+    // daemon拒绝上报(参数非法/无权限)时记录并未落盘, 需把状态码返回给调用方, 不能按发送成功处理
+    return responseMessage.header.statusCode;
+}
+} // namespace
 
 static ubse::ipc::UbseUDSClient& GetLongLinkClient()
 {
@@ -193,8 +241,8 @@ private:
 
 // fork防御(S3-02): 使用方违约(未先finalize)fork时, prepare持锁穿越fork保证子进程获得
 // 干净锁(否则子进程SDK全接口在持锁处死锁); 子进程仅剩fork调用线程, 未完finalize视同完成。
-// 锁覆盖范围: runtime状态锁(g_sdkRuntimeMtx)与handler表锁(clientIpcHandlerMutex)两把,
-// 加锁顺序与业务路径一致(先runtime锁后handler表锁), 长连接客户端内部锁不在此承诺范围
+// 锁覆盖范围: runtime状态锁(g_sdkRuntimeMtx)与handler表锁(clientIpcHandlerMutex),
+// 加锁顺序与业务路径一致(先runtime锁后handler表锁); 长连接客户端内部锁不在此承诺范围
 void SdkRuntimeAtforkPrepare()
 {
     g_sdkRuntimeMtx.lock();       // 先runtime锁
@@ -302,23 +350,29 @@ void ubse_socket_path_set(const char* socket_path)
     ubseSocketPath = std::string(socket_path);
 }
 
-static uint32_t InvokeCallInternal(uint16_t module_code, uint16_t op_code, const ubse_api_buffer_t* request_data,
-                                   ubse_api_buffer_t* response_data, uint32_t totalTimeout)
+uint32_t ubse_audit_report(int audit_type, const char* interface_name, int success, int err_code, const char* content)
 {
-    if (request_data == nullptr || response_data == nullptr) {
-        IPC_LOG_ERROR << "Request_data or response_data pointer is null";
-        return UBSE_ERROR_INVAL;
-    }
-    if (totalTimeout == 0) {
-        IPC_LOG_ERROR << "Invalid totalTimeout=0, expect a positive value in milliseconds";
-        return UBSE_ERROR_INVAL;
-    }
-    // 过闸: finalize进行中/完成后拒绝新业务调用
-    UbseSdkCallGate gate;
-    if (!gate.Entered()) {
-        IPC_LOG_ERROR << "[SDK_RUNTIME] invoke rejected, module_code=" << module_code << ", op_code=" << op_code;
-        return UBSE_ERR_RESOURCE_BUSY;
-    }
+    ubse_audit_report_t report{};
+    report.auditType = (audit_type == UBSE_AUDIT_TYPE_SECURITY) ? UBSE_AUDIT_TYPE_SECURITY : UBSE_AUDIT_TYPE_OPERATE;
+    report.errCode = static_cast<int32_t>(err_code);
+    report.success = success == 0 ? 0 : 1;
+    CopyAuditField(report.interfaceName, sizeof(report.interfaceName), interface_name == nullptr ? "" : interface_name);
+    CopyAuditField(report.content, sizeof(report.content), content == nullptr ? "" : content);
+    return SendAuditReport(report);
+}
+
+// 本进程是否已向daemon发送过业务请求(审计上报除外); 入口层据此判断命令是否已被daemon的请求级审计覆盖
+static std::atomic<bool> g_businessIpcSent{false};
+
+int ubse_ipc_has_sent_request(void)
+{
+    return g_businessIpcSent.load(std::memory_order_relaxed) ? 1 : 0;
+}
+
+// 实际调用: 建连 + 收发, 入参已由调用方校验, 由调用方持有runtime闸保护
+static uint32_t DoInvokeCall(uint16_t module_code, uint16_t op_code, const ubse_api_buffer_t* request_data,
+                             ubse_api_buffer_t* response_data, uint32_t totalTimeout)
+{
     response_data->buffer = nullptr;
     response_data->length = 0;
     // Establish connection
@@ -333,11 +387,14 @@ static uint32_t InvokeCallInternal(uint16_t module_code, uint16_t op_code, const
         IPC_LOG_ERROR << "Failed to connect, error code: " << ret;
         return ret;
     }
-    // Pack request data
-    UbseRequestMessage requestMessage{{module_code, op_code, request_data->length}, request_data->buffer};
+    // Pack request data; clientRequestId固定为0, 审计由daemon在分发层统一记录, 客户端不参与去重
+    UbseRequestMessage requestMessage{{module_code, op_code, request_data->length, 0}, request_data->buffer};
     UbseResponseMessage responseMessage{};
     // Send request
     IPC_LOG_INFO << "Sending request, module_code=" << module_code << ", op_code=" << op_code;
+    if (module_code != UBSE_AUDIT) {
+        g_businessIpcSent.store(true, std::memory_order_relaxed);
+    }
     ret = client->Send(requestMessage, responseMessage, totalTimeout);
     if (ret != UBSE_OK) {
         IPC_LOG_ERROR << "Failed to send request, error code: " << ret;
@@ -357,6 +414,27 @@ static uint32_t InvokeCallInternal(uint16_t module_code, uint16_t op_code, const
     }
     client->Disconnect();
     return responseMessage.header.statusCode;
+}
+
+static uint32_t InvokeCallInternal(uint16_t module_code, uint16_t op_code, const ubse_api_buffer_t* request_data,
+                                   ubse_api_buffer_t* response_data, uint32_t totalTimeout)
+{
+    // 参数校验先于过闸: 非法参数属于调用方编程错误, 错误码语义不随runtime状态变化(未发起IPC, 不单独审计)
+    if (request_data == nullptr || response_data == nullptr) {
+        IPC_LOG_ERROR << "Request_data or response_data pointer is null";
+        return UBSE_ERROR_INVAL;
+    }
+    if (totalTimeout == 0) {
+        IPC_LOG_ERROR << "Invalid totalTimeout=0, expect a positive value in milliseconds";
+        return UBSE_ERROR_INVAL;
+    }
+    // 过闸: finalize进行中/完成后拒绝新业务调用
+    UbseSdkCallGate gate;
+    if (!gate.Entered()) {
+        IPC_LOG_ERROR << "[SDK_RUNTIME] invoke rejected, module_code=" << module_code << ", op_code=" << op_code;
+        return UBSE_ERR_RESOURCE_BUSY;
+    }
+    return DoInvokeCall(module_code, op_code, request_data, response_data, totalTimeout);
 }
 
 uint32_t ubse_invoke_call(uint16_t module_code, uint16_t op_code, const ubse_api_buffer_t* request_data,

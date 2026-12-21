@@ -52,10 +52,6 @@ public:
 
     uint64_t GetPresizeByDcna(uint32_t dcna);
 
-    void RollbackHandle(const decoder::utils::DecoderEntryLoc& loc, const std::vector<uint64_t>& handles);
-
-    void RollbackHandle(const decoder::utils::DecoderEntryLoc& loc, uint64_t handle);
-
     void RollbackPreImportHandle(const decoder::utils::DecoderEntryLoc& loc);
 
     void RollbackPreImportHandle(const decoder::utils::DecoderEntryLoc& loc, uint64_t handle);

@@ -78,12 +78,12 @@ typedef struct {
  * @param numa_mem_cnt [OUT] 节点numa信息个数, 范围 [0, UBS_TOPO_NUMA_NUM]
  * @return UBS_SUCCESS:操作成功;
  * UBS_ERR_NULL_POINTER:空指针;
- * UBS_ERR_NOT_SUPPORTED:内存特性不支持;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
  * UBS_ENGINE_ERR_AUTH_FAILED:UBSE服务端鉴权不通过;
  * UBS_ENGINE_ERR_TIMEOUT:UBSE服务端处理超时;
  * UBS_ENGINE_ERR_INTERNAL:UBSE服务端内部错误
- * UBS_ENGINE_ERR_NODE_NOT_EXISTS:查询节点不存在
+ * UBS_ENGINE_ERR_NODE_NOT_EXIST:查询节点不存在
  * UBS_ENGINE_ERR_NODE_FAULT:查询节点故障
  */
 int32_t ubs_mem_numastat_get(uint32_t slot_id, ubs_mem_numastat_t** numa_mems, uint32_t* numa_mem_cnt);
@@ -134,6 +134,7 @@ typedef struct {
  * @param distance [IN] 内存访问距离
  * @param fd_desc [OUT] 内存描述信息
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name或者size参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -156,6 +157,7 @@ int32_t ubs_mem_fd_create(const char* name, uint64_t size, const ubs_mem_fd_owne
  * @param lender_cnt [IN] 借出信息个数, 最大为UBS_MEM_MAX_LENDER_CNT
  * @param fd_desc [OUT] 内存描述信息
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -181,6 +183,7 @@ int32_t ubs_mem_fd_create_with_lender(const char* name, const ubs_mem_fd_owner_t
  * @param slot_cnt [IN] 候选借出节点个数
  * @param fd_desc [OUT] 内存描述信息
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -200,6 +203,7 @@ int32_t ubs_mem_fd_create_with_candidate(const char* name, uint64_t size, const 
  * @param owner [IN] 内存资源属主信息, 必选参数, 不允许为Null
  * @param mode [IN] 内存资源的访问权限, 必选参数, 不允许为0
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -217,6 +221,7 @@ int32_t ubs_mem_fd_permission(const char* name, const ubs_mem_fd_owner_t* owner,
  * @param name [IN] 借用标识, name最大长度64字节, 不含结尾字符\0; name仅可包括大小写字母、数字、"."、":"、"-"以及"_"; name在节点内保持唯一性
  * @param fd_desc [OUT] fd内存信息
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -234,6 +239,7 @@ int32_t ubs_mem_fd_get(const char* name, ubs_mem_fd_desc_t* fd_desc);
  * @param fd_descs [OUT] fd内存描述信息数组, 调用成功时，调用方需要使用free接口主动释放内存
  * @param fd_desc_cnt [OUT] fd内存描述信息数组中的元素个数, 范围 [0, UBS_MEM_MAX_DESC_LIST]
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name前缀参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -250,6 +256,7 @@ int32_t ubs_mem_fd_list(ubs_mem_fd_desc_t** fd_descs, uint32_t* fd_desc_cnt);
  *
  * @param name  [IN] 借用标识, name最大长度64字节, 不含结尾字符\0; name仅可包括大小写字母、数字、"."、":"、"-"以及"_"; name在节点内保持唯一性
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -283,6 +290,7 @@ typedef struct {
  * @param distance [IN] 内存访问跳数
  * @param numa_desc [OUT] 借用形成的远端numa信息
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name或者size参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -303,6 +311,7 @@ int32_t ubs_mem_numa_create(const char* name, uint64_t size, ubs_mem_distance_t 
  * @param lender_cnt [IN] 借出信息个数, 最大为UBS_MEM_MAX_LENDER_CNT
  * @param numa_desc [OUT] 借用形成的远端numa信息
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -325,6 +334,7 @@ int32_t ubs_mem_numa_create_with_lender(const char* name, const ubs_mem_lender_t
  * @param slot_cnt [IN] 候选借出节点个数, 最大为16
  * @param numa_desc [OUT] 借用形成的远端numa信息
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -343,6 +353,7 @@ int32_t ubs_mem_numa_create_with_candidate(const char* name, uint64_t size, cons
  * @param name [IN] 借用标识, name最大长度64字节, 不含结尾字符\0; name仅可包括大小写字母、数字、"."、":"、"-"以及"_"; name在节点内保持唯一性
  * @param numa_desc [OUT] 借用形成的远端numa信息
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -360,6 +371,7 @@ int32_t ubs_mem_numa_get(const char* name, ubs_mem_numa_desc_t* numa_desc);
  * @param numa_desc [OUT] numa内存描述信息数组调用成功时, 调用成功时, 调用方需要使用free接口主动释放内存
  * @param numa_desc_cnt [OUT] numa内存描述信息数组中的元素个数
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -376,6 +388,7 @@ int32_t ubs_mem_numa_list(ubs_mem_numa_desc_t** numa_descs, uint32_t* numa_desc_
  *
  * @param name  [IN] 借用标识, name最大长度64字节, 不含结尾字符\0; name仅可包括大小写字母、数字、"."、":"、"-"以及"_"; name在节点内保持唯一性
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -411,6 +424,7 @@ typedef struct {
  * @param region [IN] 后续使用共享内存的节点范围, region内的节点必须能通过公共节点直连, 可选参数, NULL表示取集群中全量节点
  * @param provider [IN] 资源提供方节点范围, null表示不指定, 非null表示指定
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name或者size参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -437,6 +451,7 @@ int32_t ubs_mem_shm_create(const char* name, uint64_t size, uint8_t usr_info[32]
  * @param region [IN] 后续使用共享内存的节点范围, region内的节点必须能通过公共节点直连, 可选参数, NULL表示取集群中全量节点
  * @param provider [IN] 资源提供方节点范围, null表示不指定, 非null表示指定
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name或者size参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -462,6 +477,7 @@ int32_t ubs_mem_shm_create_with_affinity(const char* name, uint64_t size, uint32
  * @param region [IN] 后续使用共享内存的节点范围, region内的节点必须能通过公共节点直连, 可选参数, NULL表示取集群中全量节点
  * @param lender [IN] 借出方信息
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name或者size参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -501,6 +517,7 @@ typedef struct {
  * @param mode [IN] 内存资源的访问权限, 可选参数, 0则不关注该字段
  * @param shm_desc [OUT] 内存描述信息, 调用方需要使用free接口主动释放内存
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -521,6 +538,7 @@ int32_t ubs_mem_shm_attach(const char* name, const ubs_mem_fd_owner_t* owner, mo
  * @param name [IN] 借用标识前缀, 最大长度64字节, 不含结尾字符\0; name仅可包括大小写字母、数字、"."、":"、"-"以及"_"; name全局保持唯一性
  * @param shm_desc [OUT] 借用形成的远端fd信息, 调用方需要使用free接口主动释放内存
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -538,6 +556,7 @@ int32_t ubs_mem_shm_get(const char* name, ubs_mem_shm_desc_t** shm_desc);
  * @param shm_descs [OUT] numa内存描述信息数组调用成功时, 调用成功时, 调用方需要使用free接口主动释放内存
  * @param shm_desc_cnt [OUT] numa内存描述信息数组中的元素个数, 范围 [0, UBS_MEM_MAX_DESC_LIST]
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -557,6 +576,7 @@ int32_t ubs_mem_shm_list(ubs_mem_shm_desc_t** shm_descs, uint32_t* shm_desc_cnt)
  * @param shm_descs [OUT] 共享内存描述信息数组, 调用成功时, 调用方需要使用free接口主动释放内存
  * @param shm_desc_cnt [OUT] 共享内存描述信息数组中的元素个数, 范围 [0, UBS_MEM_MAX_DESC_LIST]
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name_prefix参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -573,6 +593,7 @@ int32_t ubs_mem_shm_list_with_prefix(const char* name_prefix, ubs_mem_shm_desc_t
  *
  * @param name [IN] 借用标识, name最大长度64字节, 不含结尾字符\0; name仅可包括大小写字母、数字、"."、":"、"-"以及"_"; name全局保持唯一性
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -594,6 +615,7 @@ int32_t ubs_mem_shm_detach(const char* name);
  *
  * @param name  [IN] 借用标识, name最大长度64字节, 不含结尾字符\0; name仅可包括大小写字母、数字、"."、":"、"-"以及"_"; name全局保持唯一性
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -648,10 +670,19 @@ typedef struct {
  * @param target_slot_id [in] 目标节点（迁到哪个节点，uint32_t slotId）
  * @return 0 受理成功；
  *         UBS_ERR_INVALID_ARG（name/target_slot_id 非法）；
+ *         UBS_ERR_NOT_SUPPORTED（当前服务不支持共享内存迁移特性）；
+ *         UBS_ERR_OUT_OF_MEMORY（内存不足）；
+ *         UBS_ERR_IPC_CONNECTION_FAILED（SDK建立IPC连接失败）；
+ *         UBS_ENGINE_ERR_AUTH_FAILED（UBSE服务端鉴权不通过）；
  *         UBS_ENGINE_ERR_NOT_EXIST（name 借用关系不存在）；
+ *         UBS_ERR_TIMED_OUT（SDK IPC请求发送、等待或接收超时）；
+ *         UBS_ENGINE_ERR_INTERNAL（UBSE服务端内部错误）；
  *         UBS_ENGINE_ERR_MIGRATE_NOT_ALLOWED（ExportObj 状态不允许/目标节点非法或容量不足）；
  *         UBS_ENGINE_ERR_MIGRATE_IN_PROGRESS（同name存在非终态迁移任务）；
  *         UBS_ENGINE_ERR_MIGRATE_REBUILD_REQUIRED（禁止新增使用/重新迁移，需detach/delete后重建）；
+ *         UBS_ENGINE_ERR_ALLOCATE（目标资源调度分配失败）；
+ *         UBS_ENGINE_ERR_OUT_OF_RANGE（服务端参数非法）；
+ *         UBS_ENGINE_ERR_INVALID_PARAM（服务端判定请求非法）；
  *         UBS_ENGINE_ERR_MASTER_NOT_READY（主备倒换后对账采集中，暂不受理，可重试）
  */
 int32_t ubs_mem_shm_migrate(const char* name, uint32_t target_slot_id);
@@ -664,7 +695,12 @@ int32_t ubs_mem_shm_migrate(const char* name, uint32_t target_slot_id);
  * @param desc [out] 会话快照，由接口 malloc 分配，调用方 free
  * @return 0；
  *         UBS_ERR_INVALID_ARG（name 空）；
+ *         UBS_ERR_OUT_OF_MEMORY（内存不足）；
+ *         UBS_ERR_IPC_CONNECTION_FAILED（SDK建立IPC连接失败）；
+ *         UBS_ENGINE_ERR_AUTH_FAILED（UBSE服务端鉴权不通过）；
  *         UBS_ENGINE_ERR_NOT_EXIST（无任何会话记录，含 master 重启后）；
+ *         UBS_ERR_TIMED_OUT（SDK IPC请求发送、等待或接收超时）；
+ *         UBS_ENGINE_ERR_INTERNAL（UBSE服务端内部错误）；
  *         UBS_ENGINE_ERR_MASTER_NOT_READY（主备倒换后对账采集中，暂无法给出结论，可重试等待或者重建）
  */
 int32_t ubs_mem_shm_migrate_get(const char* name, ubs_mem_shm_migrate_desc_t** desc);
@@ -675,7 +711,12 @@ int32_t ubs_mem_shm_migrate_get(const char* name, ubs_mem_shm_migrate_desc_t** d
  * @param name [in] 共享内存名
  * @return 0 取消受理成功（取消清理期间重复请求幂等返回0，终态后拒绝）；
  *         UBS_ERR_INVALID_ARG（name 空）；
+ *         UBS_ERR_OUT_OF_MEMORY（内存不足）；
+ *         UBS_ERR_IPC_CONNECTION_FAILED（SDK建立IPC连接失败）；
+ *         UBS_ENGINE_ERR_AUTH_FAILED（UBSE服务端鉴权不通过）；
  *         UBS_ENGINE_ERR_NOT_EXIST（无会话记录）；
+ *         UBS_ERR_TIMED_OUT（SDK IPC请求发送、等待或接收超时）；
+ *         UBS_ENGINE_ERR_INTERNAL（UBSE服务端内部错误）；
  *         UBS_ENGINE_ERR_MIGRATE_NOT_ALLOWED（DATA_COPYING 及之后，含终态）；
  *         UBS_ENGINE_ERR_MASTER_NOT_READY（主备倒换后对账采集中，暂不受理，可重试等待或者重建）
  */
@@ -725,6 +766,7 @@ typedef int32_t (*ubs_mem_numa_fault_handler)(const char* name, uint64_t numaid,
  * @param name [IN] 借用标识, 最大长度64字节, 不含结尾字符\0; name仅可包括大小写字母、数字、"."、":"、"-"以及"_"; name全局保持唯一性
  * @param shm_status [OUT] 内存块的健康状态
  * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
  * UBS_ERR_NULL_POINTER:空指针;
  * UBS_ENGINE_ERR_OUT_OF_RANGE:name参数超出范围;
  * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -769,6 +811,7 @@ typedef struct {
   * @param import_memid [IN] 导入memid
   * @param mem_info [OUT] 导出mem信息
   * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
   * UBS_ERR_NULL_POINTER:空指针;
   * UBS_ERR_INVALID_ARG:参数无效;
   * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -790,6 +833,7 @@ int32_t ubs_mem_fd_get_memid_by_import(const char* name, uint64_t import_memid, 
   * @param import_memid [IN] 导入memid
   * @param mem_info [OUT] 导出mem信息
   * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
   * UBS_ERR_NULL_POINTER:空指针;
   * UBS_ERR_INVALID_ARG:参数无效;
   * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;
@@ -811,6 +855,7 @@ int32_t ubs_mem_numa_get_memid_by_import(const char* name, uint64_t import_memid
   * @param import_memid [IN] 导入memid
   * @param mem_info [OUT] 导出mem信息
   * @return UBS_SUCCESS:操作成功;
+ * UBS_ERR_NOT_SUPPORTED:当前服务不支持对应内存特性;
   * UBS_ERR_NULL_POINTER:空指针;
   * UBS_ERR_INVALID_ARG:参数无效;
   * UBS_ENGINE_ERR_CONNECTION_FAILED:连接UBSE服务端失败;

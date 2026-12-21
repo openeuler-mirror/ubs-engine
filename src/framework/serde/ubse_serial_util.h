@@ -462,8 +462,18 @@ public:
     template <typename T_KEY, typename T_VAL>
     UbseDeSerialization& operator>>(std::map<T_KEY, T_VAL>& map)
     {
-        common_len len;
+        return ReadMap(map, std::numeric_limits<common_len>::max());
+    }
+
+    template <typename T_KEY, typename T_VAL>
+    UbseDeSerialization& ReadMap(std::map<T_KEY, T_VAL>& map, common_len maxCount)
+    {
+        common_len len = 0;
         *this >> array_len_capture(len);
+        if (!mFlag_ || len > maxCount) {
+            mFlag_ = false;
+            return *this;
+        }
         for (common_len i = 0; i < len; i++) {
             if (!mFlag_) {
                 return *this;

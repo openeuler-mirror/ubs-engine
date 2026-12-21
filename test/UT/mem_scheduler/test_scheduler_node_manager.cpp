@@ -122,6 +122,22 @@ TEST_F(TestSchedulerNodeManager, GetNumaInfoFromNode)
     EXPECT_EQ(numa->GetNumaId(), 0u);
 }
 
+TEST_F(TestSchedulerNodeManager, NumaAndLinkUpdatesSkipMissingNode)
+{
+    SchedulerNodeManager mgr;
+    mgr.UpdateNodeInfo(MakeNodeInfo("1"));
+    std::unordered_map<std::string, UbseNodeInfo> nodes{{"1", MakeNodeInfo("1")}, {"2", MakeNodeInfo("2")}};
+    auto numa = mgr.GetNumaInfo("1", 0);
+    ASSERT_NE(numa, nullptr);
+    const auto previousSize = numa->GetMemTotalSize();
+    nodes.at("1").numaInfos.begin()->second.size *= 2;
+
+    EXPECT_EQ(mgr.UpdateAllNumaMemInfo(nodes), UBSE_OK);
+    EXPECT_EQ(mgr.UpdateAllLinkInfo(nodes), UBSE_OK);
+    EXPECT_NE(numa->GetMemTotalSize(), previousSize);
+    EXPECT_EQ(mgr.GetNodeInfo("2"), nullptr);
+}
+
 TEST_F(TestSchedulerNodeManager, UpdateAllNumaMemInfoWithBuddyHighmem)
 {
     SchedulerNodeManager mgr;

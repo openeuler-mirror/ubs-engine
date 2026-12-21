@@ -35,6 +35,25 @@ void TestUbseMemControllerNumaApi::TearDown()
     GlobalMockObject::verify();
 }
 
+TEST_F(TestUbseMemControllerNumaApi, InitializeRemoteNumaOncePerImportLifetime)
+{
+    UbseMemNumaBorrowImportObj obj{};
+    obj.req.importNodeId = "first-import-test";
+    obj.req.name = "a";
+    obj.status.importResults.push_back({1, 12});
+    const std::vector<std::pair<int64_t, int>> expected{{12, static_cast<int>(RemoteNumaStatus::AVAILABLE)}};
+    MOCKER(AgentModifyRemoteNumaStatus).expects(once()).with(eq(expected)).will(returnValue(UBSE_OK));
+    // Simulate an import already present in the restored ledger.
+    NumaImportUpdateState(obj, UBSE_MEM_IMPORT_SUCCESS);
+    auto second = obj;
+    second.req.name = "b";
+    RegisterSuccessfulNumaImport(second);
+    EraseNumaImport(obj);
+    EraseNumaImport(second);
+    RegisterSuccessfulNumaImport(obj);
+    EraseNumaImport(obj);
+}
+
 TEST_F(TestUbseMemControllerNumaApi, GetPortIdSuccess)
 {
     UbseCpuInfo cpuInfo;
@@ -150,6 +169,33 @@ TEST_F(TestUbseMemControllerNumaApi, ValidSocketAndNumaIdParams)
     MOCKER_CPP(&UbseNodeController::GetNodeById).stubs().will(returnValue(nodeInfo));
     auto ret = ValidSocketAndNumaIdParams(req);
     EXPECT_EQ(ret, UBSE_OK);
+}
+
+TEST_F(TestUbseMemControllerNumaApi, ValidSocketAndNumaIdParamsSkipsUnsetNumaLender)
+{
+    UbseMemNumaBorrowReq req;
+    req.linkInfo.lenderSocketId = 36;
+    ubse::adapter_plugins::mmi::UbseNumaLocation numaLocation{"2", UINT32_MAX}; // 未指定numa, 仅约束节点
+    req.lenderLocs.push_back(numaLocation);
+    auto ret = ValidSocketAndNumaIdParams(req);
+    EXPECT_TRUE(ret);
+}
+
+TEST_F(TestUbseMemControllerNumaApi, PreBmcExporterReturnsUnimportSuccessWithoutSendingUnexport)
+{
+    UbseMemOperationResp resp{};
+    UbseMemNumaBorrowImportObj obj{};
+    obj.req.name = "pre-bmc-return";
+    obj.req.importNodeId = "1";
+    ubse::nodeController::UbseNodeInfo exporter{};
+    exporter.nodeId = "2";
+    exporter.clusterState = ubse::nodeController::UbseNodeClusterState::UBSE_NODE_PRE_BMC;
+    MOCKER_CPP(&UbseNodeController::GetNodeById).stubs().will(returnValue(exporter));
+    MOCKER_CPP(BuildOperationRespWhenFail).stubs().will(returnValue(UBSE_OK));
+    MOCKER_CPP(SendNumaExportObj).expects(never());
+
+    EXPECT_EQ(HandleImportDestroyedSuccess(resp, exporter.nodeId, obj.req.name, obj.req.importNodeId, obj),
+              UBSE_ERR_UNIMPORT_SUCCESS);
 }
 
 TEST_F(TestUbseMemControllerNumaApi, DealSendNumaUnExportObjFailed)

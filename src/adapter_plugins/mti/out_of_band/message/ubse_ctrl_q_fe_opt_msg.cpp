@@ -11,6 +11,7 @@
  */
 
 #include "ubse_ctrl_q_fe_opt_msg.h"
+#include <limits>
 #include "ubse_ctrl_q_message.h"
 #include "ubse_ctrl_q_msg_helper.h"
 #include "ubse_error.h"
@@ -23,7 +24,8 @@ static const uint8_t REG_IDEV_OP_CODE = 0x7;
 static const uint8_t UNREG_IDEV_OP_CODE = 0x8;
 static const uint8_t REG_DEV_OP_CODE = 0xF;
 static const uint8_t UNREG_DEV_OP_CODE = 0xE;
-static const uint8_t REG_DEV_CNT_CODE = 0x7F;
+static const uint8_t REG_IDEV_CNT_CODE = std::numeric_limits<uint8_t>::max(); // Idev feCount 为完整 8bit
+static const uint8_t REG_DEV_CNT_CODE = 0x7F; // Dev feCount 仅低 7bit 有效，bit7 由 1825 协议保留
 
 struct UbseCtrlQRegIdevReqMsg {
     FixedHead head;
@@ -114,6 +116,10 @@ static UbseResult WriteIdevReqMsg(const UbseMtiBusInst& busInstance, const std::
         UBSE_LOG_ERROR << "Set businstance failed";
         return UBSE_ERROR;
     }
+    if (regInfoList.size() > REG_IDEV_CNT_CODE) {
+        UBSE_LOG_ERROR << "Idev count exceeds limit, count: " << regInfoList.size();
+        return UBSE_ERROR;
+    }
     auto& ref = *reinterpret_cast<UbseCtrlQRegIdevReqMsg*>(&msg.blocks.front());
     ref.feCount = regInfoList.size();
 
@@ -143,9 +149,13 @@ static UbseResult WriteDevReqMsg(const UbseMtiBusInst& busInstance, uint8_t slot
         UBSE_LOG_ERROR << "Set businstance failed";
         return UBSE_ERROR;
     }
+    if (regInfoList.size() > REG_DEV_CNT_CODE) {
+        UBSE_LOG_ERROR << "Dev count exceeds limit, count: " << regInfoList.size();
+        return UBSE_ERROR;
+    }
     auto& ref = *reinterpret_cast<UbseCtrlQRegDevReqMsg*>(&msg.blocks.front());
     ref.slotId = slotId;
-    ref.feCount = regInfoList.size() & REG_DEV_CNT_CODE;
+    ref.feCount = regInfoList.size();
     auto blockStartPtr = reinterpret_cast<uint8_t*>(msg.blocks.data());
     auto start = blockStartPtr + sizeof(UbseCtrlQRegDevReqMsg);
     auto end = blockStartPtr + msg.blocks.size() * BASIC_BLOCK_SIZE;

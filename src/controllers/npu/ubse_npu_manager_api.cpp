@@ -309,6 +309,9 @@ UbseResult AllocDevicesImpl(const UbseAllocRequest& requestInfo, std::string& ne
     // RAII：等待AVAILABLE→置RUNNING_ALLOC，析构（含异常逃逸）自动归还AVAILABLE
     NpuManagerStateGuard stateGuard(UbseNpuManagerApi::NpuManagerState::RUNNING_ALLOC);
 
+    // 加固：进入独占状态后刷新pfe eid，规避1825 pfe eid在bus instance中暂未可见导致的后续H2N检查失败
+    ResourceCollection::GetInstance().RefreshPfeEid();
+
     auto& collection = ResourceCollection::GetInstance();
 
     // 如果传入newBusInstanceGuid， 校验(不存在则返回入参错误）
@@ -457,6 +460,9 @@ UbseResult FreeUbDevicesImpl(const UbseAllocRequest& requestInfo)
     }
     // RAII：等待AVAILABLE→置RUNNING_FREE，析构（含异常逃逸）自动归还AVAILABLE
     NpuManagerStateGuard stateGuard(UbseNpuManagerApi::NpuManagerState::RUNNING_FREE);
+
+    // 加固：进入独占状态后刷新pfe eid，保证后续操作使用的设备eid最新
+    ResourceCollection::GetInstance().RefreshPfeEid();
 
     auto& collection = ResourceCollection::GetInstance();
     std::shared_ptr<CollectionDeviceBusi> busInstance = CollectionDevice::CollectionToDerived<CollectionDeviceBusi>(
@@ -640,6 +646,9 @@ UbseResult QueryAllDevicesImpl(std::vector<std::shared_ptr<IResource>>& devList)
     // RAII：等待AVAILABLE→置REFRESHING，析构（含异常逃逸）自动归还AVAILABLE，
     // 使"NIC刷新写+本地读"与并发查询、alloc/free互斥，消除设备对象字段的数据竞争
     NpuManagerStateGuard stateGuard(UbseNpuManagerApi::NpuManagerState::REFRESHING);
+
+    // 加固：进入独占状态后刷新pfe eid，保证后续操作使用的设备eid最新
+    ResourceCollection::GetInstance().RefreshPfeEid();
 
     // 刷新主体：失败仅记WARN，不阻断查询，沿用本地已有数据
     auto ret = ResourceCollection::GetInstance().ValidateAndRefreshNic();
@@ -1597,7 +1606,7 @@ UbseResult UbseNpuManagerApi::RollBack()
                     std::shared_ptr<OperationHistory> op_bg = operationHistory_.top();
                     operationHistory_.pop();
                     UbseResult res = op_bg->operation();
-                    if (res == UBSE_ERROR) {
+                    if (res != UBSE_OK) {
                         UBSE_LOG_ERROR << "rollback failed";
                         break;
                     }
@@ -1675,7 +1684,7 @@ UbseResult UbseNpuManagerApi::ExecuteFreeQueue()
     while (!futureProcedure_.empty()) {
         std::shared_ptr<OperationHistory> op_bg = futureProcedure_.front();
         res = op_bg->operation();
-        if (res == UBSE_ERROR) {
+        if (res != UBSE_OK) {
             UBSE_LOG_WARN << "Running free queue failed. " << FormatRetCode(res);
             return res;
         } else {
@@ -1694,7 +1703,7 @@ void UbseNpuManagerApi::ExecuteFreeQueueBackGround()
             while (!futureProcedure_.empty()) {
                 std::shared_ptr<OperationHistory> op_bg = futureProcedure_.front();
                 UbseResult res = op_bg->operation();
-                if (res == UBSE_ERROR) {
+                if (res != UBSE_OK) {
                     // 单个操作失败即中断队列，失败操作及剩余操作保留在队列中，
                     // 由下一次RUNNING_FREE统一清理
                     UBSE_LOG_WARN << "Background running free queue failed. " << FormatRetCode(res);
@@ -2157,6 +2166,7 @@ UbseResult UbseNpuManagerApi::CheckNicH2NLinkStatus(
     }
     // NPU复位后，1825 H2N链路从正常变为DOWN大约要5s，所以需要先SLEEP一段时间再查询H2N状态
     std::this_thread::sleep_for(std::chrono::seconds(NPU_RESET_SLEEP_TIME));
+    ResourceCollection::GetInstance().RefreshPfeEid();
     // 整个H2N检查共享统一的总重试预算（H2N_RETRY_TIME），
     // 避免多个PFE各自重试导致状态机被长时间阻塞；每个PFE至少检查一次
     uint32_t remainBudget = H2N_RETRY_TIME;

@@ -42,6 +42,7 @@
 #include "vm_def.h"
 #include "vm_http_util.h"
 #include "vm_sdk_def.h"
+#include "vm_string_util.h"
 #include "vm_system_util.h"
 
 namespace vm {
@@ -458,7 +459,8 @@ uint32_t VirtMemFragSdk::DeserializeNodeAntiDictionary(const uint8_t* buffer, si
             return VM_ERROR;
         }
         if (tmpNodeAntiAffinityMap.find(entry.first) == tmpNodeAntiAffinityMap.end()) {
-            UBSE_LOG_ERROR << "Invalid node ID=" << entry.first << " is not in the configured node list.";
+            UBSE_LOG_ERROR << "Invalid node ID=" << VmStringUtil::SanitizeLogStr(entry.first)
+                           << " is not in the configured node list.";
             return VM_ERROR;
         }
         node_dict_map[entry.first] = entry.second;
@@ -467,7 +469,8 @@ uint32_t VirtMemFragSdk::DeserializeNodeAntiDictionary(const uint8_t* buffer, si
     for (const auto& it : tmpNodeAntiAffinityMap) {
         const std::string& key = it.first;
         if (node_dict_map.find(key) == node_dict_map.end()) {
-            UBSE_LOG_ERROR << "Node ID=" << key << " is not present in the deserialized data.";
+            UBSE_LOG_ERROR << "Node ID=" << VmStringUtil::SanitizeLogStr(key)
+                           << " is not present in the deserialized data.";
             return VM_ERROR;
         }
     }
@@ -503,7 +506,11 @@ uint32_t VirtMemFragSdk::NodeAntiAffinity(const UbseIpcMessage& req, const UbseR
     }
 
     // Send response
-    SendResponse(VM_OK, context.requestId, resp);
+    ret = SendResponse(VM_OK, context.requestId, resp);
+    if (ret != VM_OK) {
+        UBSE_LOG_ERROR << "NodeAntiAffinity response send failed, " << FormatRetCode(ret);
+        return ret;
+    }
     UBSE_LOG_INFO << "NodeAntiAffinity end.";
     return VM_OK;
 }
@@ -816,8 +823,8 @@ uint32_t VirtMemFragSdk::StartMemBorrowSync(const std::string& taskId, const VMM
 
     ret = SetSrcNodeHugePage(borrowExecuteResult, vmParam.pageSize);
     if (ret != VM_OK) {
-        UBSE_LOG_ERROR << "Failed to set hugepages, hostId=" << vmParam.srcParam.srcNid << ", taskId=" << taskId
-                       << ", pageSize=" << vmParam.pageSize << "kB";
+        UBSE_LOG_ERROR << "Failed to set hugepages, hostId=" << VmStringUtil::SanitizeLogStr(vmParam.srcParam.srcNid)
+                       << ", taskId=" << taskId << ", pageSize=" << vmParam.pageSize << "kB";
         ThreadTaskManager::GetInstance().UpdateTaskStatus(taskId, AsyncTaskStatus::FAILED, ret, "SetHugePage failed");
         return ret;
     }
@@ -896,7 +903,7 @@ void VirtMemFragSdk::ExecuteAsyncMemBorrow(const std::string& taskId, const VMMe
 {
     ThreadTaskManager::GetInstance().SetTaskThreadId(taskId);
     UBSE_LOG_INFO << "Start async MemBorrow operation, taskId=" << taskId << ", requestId=" << context.requestId
-                  << ", nodeId=" << vmParam.srcParam.srcNid;
+                  << ", nodeId=" << VmStringUtil::SanitizeLogStr(vmParam.srcParam.srcNid);
     uint32_t resultCode = VM_OK;
     std::string errorMsg;
     mem_borrow_result_c borrowResult{};
@@ -970,7 +977,7 @@ uint32_t VirtMemFragSdk::MemBorrowExecute(const UbseIpcMessage& req, const UbseR
     ThreadTaskManager::GetInstance().CleanupCompletedTasks();
     std::string taskId = ThreadTaskManager::GetInstance().AddTask("memborrow");
     if (taskId.empty()) {
-        UBSE_LOG_ERROR << "Failed to create task for nodeId=" << vmParam.srcParam.srcNid;
+        UBSE_LOG_ERROR << "Failed to create task for nodeId=" << VmStringUtil::SanitizeLogStr(vmParam.srcParam.srcNid);
         return VM_ERROR;
     }
     if (isAsync) {
@@ -1049,7 +1056,7 @@ uint32_t VirtMemFragSdk::MemTaskQuery(const UbseIpcMessage& req, const UbseReque
         return VM_ERROR;
     }
     std::string taskId(reinterpret_cast<char*>(req.buffer), req.length);
-    UBSE_LOG_INFO << "MemTaskQuery taskId=" << taskId;
+    UBSE_LOG_INFO << "MemTaskQuery taskId=" << VmStringUtil::SanitizeLogStr(taskId);
 
     AsyncTaskInfo taskInfo{};
     async_task_info_c taskInfoC{};
@@ -1058,7 +1065,7 @@ uint32_t VirtMemFragSdk::MemTaskQuery(const UbseIpcMessage& req, const UbseReque
     taskInfoC.memBorrowResult = {};
     uint32_t ret = ThreadTaskManager::GetInstance().GetTaskInfo(taskId, taskInfo);
     if (ret != VM_OK) {
-        UBSE_LOG_WARN << "Task not found or query failed, taskId=" << taskId;
+        UBSE_LOG_WARN << "Task not found or query failed, taskId=" << VmStringUtil::SanitizeLogStr(taskId);
         VmResult ret = StringToC(taskInfoC.task_id, taskId, MEM_TASK_ID_MAX);
         if (ret != VM_OK) {
             return ret;
@@ -1066,7 +1073,8 @@ uint32_t VirtMemFragSdk::MemTaskQuery(const UbseIpcMessage& req, const UbseReque
     } else {
         VmResult convertRet = ConvertTaskResult(taskInfo, taskInfoC);
         if (convertRet != VM_OK) {
-            UBSE_LOG_ERROR << "ConvertTaskResult failed for taskId=" << taskId << ", ret=" << FormatRetCode(convertRet);
+            UBSE_LOG_ERROR << "ConvertTaskResult failed for taskId=" << VmStringUtil::SanitizeLogStr(taskId)
+                           << ", ret=" << FormatRetCode(convertRet);
             return VM_ERROR;
         }
         // RUNNING tasks should not return memBorrowResult to avoid ambiguity of "incomplete + has result" seen by clients
@@ -1076,8 +1084,9 @@ uint32_t VirtMemFragSdk::MemTaskQuery(const UbseIpcMessage& req, const UbseReque
     }
 
     std::ostringstream oss;
-    oss << "async_task_info_c: task_id=" << taskInfoC.task_id << ", status=" << taskInfoC.status
-        << ", resultCode=" << taskInfoC.resultCode << ", borrow_ids_size=" << taskInfoC.memBorrowResult.borrow_ids_size
+    oss << "async_task_info_c: task_id=" << VmStringUtil::SanitizeLogStr(taskInfoC.task_id)
+        << ", status=" << taskInfoC.status << ", resultCode=" << taskInfoC.resultCode
+        << ", borrow_ids_size=" << taskInfoC.memBorrowResult.borrow_ids_size
         << ", numa_ids_size=" << taskInfoC.memBorrowResult.present_numa_ids_size;
 
     UBSE_LOG_INFO << oss.str();
@@ -1085,7 +1094,8 @@ uint32_t VirtMemFragSdk::MemTaskQuery(const UbseIpcMessage& req, const UbseReque
     MemTaskResultQueryMsg msg(taskInfoC);
     VmResult serializeRet = msg.Serialize();
     if (serializeRet != VM_OK) {
-        UBSE_LOG_ERROR << "Failed to serialize task info for taskId=" << taskId << ", " << FormatRetCode(serializeRet);
+        UBSE_LOG_ERROR << "Failed to serialize task info for taskId=" << VmStringUtil::SanitizeLogStr(taskId) << ", "
+                       << FormatRetCode(serializeRet);
         return VM_ERROR;
     }
 
@@ -1467,10 +1477,11 @@ uint32_t VirtMemFragSdk::MemRollback(const UbseIpcMessage& req, const UbseReques
         return VM_ERROR_DESERIALIZE_ERROR;
     }
     RollbackParams inputParams = memRollbackMsg.GetRollbackParams();
-    UBSE_LOG_INFO << "node_id=" << inputParams.node_id << ", borrow_id_size=" << inputParams.borrow_id_size;
+    UBSE_LOG_INFO << "node_id=" << VmStringUtil::SanitizeLogStr(inputParams.node_id)
+                  << ", borrow_id_size=" << inputParams.borrow_id_size;
     if (!inputParams.borrow_id_list.empty()) {
         for (uint32_t i = 0; i < inputParams.borrow_id_size; i++) {
-            UBSE_LOG_INFO << "borrow_id_list=" << inputParams.borrow_id_list[i];
+            UBSE_LOG_INFO << "borrow_id_list=" << VmStringUtil::SanitizeLogStr(inputParams.borrow_id_list[i]);
         }
     }
     const auto UBSRMRSMemBorrowRollback = MempoolingModule::UBSRMRSMemBorrowRollback();
@@ -2159,7 +2170,8 @@ VmResult VirtMemFragSdk::SyncMemBorrowExec(const std::vector<MemBorrowStrategyRe
     for (const auto& borrowStrategyRst : borrowStrategyRsts) {
         const std::string taskId = ThreadTaskManager::GetInstance().AddTask("memborrow");
         if (taskId.empty()) {
-            UBSE_LOG_ERROR << "Failed to create task for nodeId=" << borrowStrategyRst.srcParam.srcNid;
+            UBSE_LOG_ERROR << "Failed to create task for nodeId="
+                           << VmStringUtil::SanitizeLogStr(borrowStrategyRst.srcParam.srcNid);
             return VM_ERROR;
         }
         mem_borrow_result_c memBorrowRstC{};
@@ -2305,7 +2317,8 @@ VmResult VirtMemFragSdk::AsyncMemBorrowExec(const vector<MemBorrowStrategyResult
         const size_t unlaunched = borrowStrategyRsts.size() - idx;
         const std::string taskId = ThreadTaskManager::GetInstance().AddTask("memborrow");
         if (taskId.empty()) {
-            UBSE_LOG_ERROR << "Failed to create task for nodeId=" << borrowStrategyRst.srcParam.srcNid;
+            UBSE_LOG_ERROR << "Failed to create task for nodeId="
+                           << VmStringUtil::SanitizeLogStr(borrowStrategyRst.srcParam.srcNid);
             AsyncBorrowCountDown(ctx, unlaunched);
             return VM_ERROR;
         }

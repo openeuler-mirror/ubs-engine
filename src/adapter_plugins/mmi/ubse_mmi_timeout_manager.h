@@ -28,6 +28,7 @@ public:
     static UbseMmiTimeoutManager& Instance();
 
     uint64_t Register(uint64_t timeoutMs, std::function<void()> callback);
+    // Wait for a running callback unless it is cancelling itself.
     void Unregister(uint64_t handle);
 
     UbseMmiTimeoutManager(const UbseMmiTimeoutManager&) = delete;
@@ -50,8 +51,10 @@ private:
     std::thread thread_;
     std::mutex mtx_;
     std::condition_variable cv_;
+    std::condition_variable callbackDone_;
     std::vector<Entry> entries_;
     std::atomic<uint64_t> nextHandle_{1};
+    uint64_t runningHandle_{0};
     bool quit_{false};
 };
 
@@ -70,7 +73,6 @@ public:
     UbseMmiTimeoutGuard& operator=(UbseMmiTimeoutGuard&&) = delete;
 
 private:
-    std::atomic<bool> cancelled_{false};
     uint64_t handle_{0};
 };
 

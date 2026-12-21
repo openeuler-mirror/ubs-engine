@@ -9,7 +9,7 @@ set -euo pipefail
 os_type=$(uname -i)
 mkdir -p ~/rpmbuild/SPECS ~/rpmbuild/SOURCES/
 cp /tmp/src/ubs-comm/ubs-comm.spec ~/rpmbuild/SPECS/
-cp -rf /tmp/src/ubs-comm/ubs-comm-*.tar.gz ~/rpmbuild/SOURCES/
+cp -rf /tmp/src/ubs-comm/ubs-comm*.tar.gz ~/rpmbuild/SOURCES/
 sudo dnf install -y 'dnf-command(builddep)'
 sudo dnf builddep -y ~/rpmbuild/SPECS/ubs-comm.spec
 rpmbuild -ba ~/rpmbuild/SPECS/ubs-comm.spec

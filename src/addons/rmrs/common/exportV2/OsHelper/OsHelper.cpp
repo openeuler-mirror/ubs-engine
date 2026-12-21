@@ -300,7 +300,14 @@ MpResult OsHelper::GetProcessStartTimeByPid(const pid_t& pid, std::time_t& start
                                                    std::abs(static_cast<long long>(ticksPerSecond)));
     // 格式化日期和时间
     std::ostringstream oss;
-    oss << std::put_time(std::localtime(&startTime), "%Y-%m-%d %H:%M:%S");
+    struct tm tmBuf {
+    };
+    if (localtime_r(&startTime, &tmBuf) == nullptr) {
+        LOG_ERROR << "Failed to convert start time.";
+        startTime = 0;
+        return MEM_POOLING_ERROR;
+    }
+    oss << std::put_time(&tmBuf, "%Y-%m-%d %H:%M:%S");
     std::string dtime = oss.str();
 
     return MEM_POOLING_OK;

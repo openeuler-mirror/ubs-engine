@@ -69,6 +69,16 @@ UbseResult UbseMti1825OutOfBand::Get1825FeList(std::vector<UbseMti1825Pf>& pfLis
         return ret;
     }
     pfList = respMsg.GetPfList();
+    const auto guidToEidMap = BuildGuidToEidMap();
+    for (auto& pf : pfList) {
+        const auto it = guidToEidMap.find(pf.guid);
+        if (it == guidToEidMap.end()) {
+            UBSE_LOG_WARN << "Failed to find 1825 pfe eid by guid, chipId :" << static_cast<int>(pf.chipId)
+                          << ", dieId :" << static_cast<int>(pf.dieId) << ", pfId :" << static_cast<int>(pf.pfId);
+            continue;
+        }
+        pf.eid = it->second;
+    }
     return UBSE_OK;
 }
 
