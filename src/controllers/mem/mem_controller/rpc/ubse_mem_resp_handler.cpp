@@ -7,24 +7,18 @@
 #include <utility>
 
 #include "ubse_api_server_module.h"
-#include "ubse_election.h"
 #include "ubse_mem_async_processor.h"
 #include "ubse_mem_buffer_convert.h"
 #include "ubse_mem_controller_api.h"
-#include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_controller_query_api.h"
 #include "ubse_str_util.h"
-#include "api/ubse_mem_controller_helper.h"
-#include "message/ubse_mem_operation_resp_forward_simpo.h"
 #include "message/ubse_mem_operation_resp_simpo.h"
 #include "message/ubse_mem_simpo_types.h"
-#include "trace_context.h"
 #include "ubse_mem_obj_call_back.hpp"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::com;
-using namespace ubse::election;
 using namespace ubse::mem::controller::message;
 using namespace ubse::context;
 using namespace api::server;
@@ -87,87 +81,6 @@ uint16_t UbseMemFdBorrowImportObjForPermissionCallbackMessageHandler::GetOpCode(
 }
 
 uint16_t UbseMemFdBorrowImportObjForPermissionCallbackMessageHandler::GetModuleCode()
-{
-    return static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP);
-}
-
-static bool ValidateBorrowResultForwardRequest(uint32_t forwardOpCode, const UbseMemOperationResp& memResp)
-{
-    if (memResp.requestNodeId.empty()) {
-        UBSE_LOG_ERROR << "Borrow result notify forward message has empty requestNodeId, requestId="
-                       << memResp.requestId;
-        return false;
-    }
-    if (!IsAllowedBorrowResultNotifyForwardOpCode(forwardOpCode)) {
-        UBSE_LOG_ERROR << "Disallowed borrow result notify forwardOpCode=" << forwardOpCode
-                       << ", requestNodeId=" << memResp.requestNodeId << ", requestId=" << memResp.requestId;
-        return false;
-    }
-    election::UbseRoleInfo currNodeInfo;
-    if (election::UbseGetCurrentNodeInfo(currNodeInfo) != UBSE_OK ||
-        currNodeInfo.nodeRole != election::ELECTION_ROLE_MASTER) {
-        UBSE_LOG_ERROR << "Cannot confirm master role for borrow result notify forward, requestId="
-                       << memResp.requestId;
-        return false;
-    }
-    return true;
-}
-
-static bool SubmitBorrowResultForwardTask(const UbseMemOperationRespForwardSimpoPtr& request)
-{
-    const auto& memResp = request->GetUbseMemOperationResp();
-    auto resourceExecutor = GetExecutor("ubseMemController");
-    if (resourceExecutor == nullptr) {
-        UBSE_LOG_ERROR << "Failed to get ubseMemController for borrow result notify forward, requestId="
-                       << memResp.requestId;
-        return false;
-    }
-    // 避免转发阻塞 ComExecutor，队列满时向请求方返回失败。
-    const auto forwardOpCode = request->GetForwardOpCode();
-    std::string traceId = TraceContext::GetTraceId();
-    const bool submitted = resourceExecutor->Execute([request, traceId = std::move(traceId), forwardOpCode]() {
-        TraceContext::SetTraceId(traceId);
-        CascadeMasterForwardBorrowResultNotifyToAgent(forwardOpCode, request->GetUbseMemOperationResp());
-        TraceContext::Clear();
-    });
-    if (!submitted) {
-        UBSE_LOG_ERROR << "Failed to submit borrow result notify forward task to ubseMemController, name="
-                       << memResp.name << ", requestNodeId=" << memResp.requestNodeId
-                       << ", requestId=" << memResp.requestId;
-    }
-    return submitted;
-}
-
-UbseResult UbseMemBorrowResultNotifyForwardMessageHandler::Handle(const UbseBaseMessagePtr& req,
-                                                                  const UbseBaseMessagePtr& rsp,
-                                                                  UbseComBaseMessageHandlerCtxPtr ctx)
-{
-    (void)ctx;
-    auto request = UbseBaseMessage::DeConvert<UbseMemOperationRespForwardSimpo>(req);
-    auto response = UbseBaseMessage::DeConvert<UbseMemCallbackMessage>(rsp);
-    if (request == nullptr || response == nullptr) {
-        UBSE_LOG_ERROR << "Failed to convert ptr for borrow result notify forward";
-        if (response != nullptr) {
-            response->data = SYNC_FAILED;
-        }
-        return UBSE_ERROR_NULLPTR;
-    }
-    if (!ValidateBorrowResultForwardRequest(request->GetForwardOpCode(), request->GetUbseMemOperationResp()) ||
-        !SubmitBorrowResultForwardTask(request)) {
-        response->data = SYNC_FAILED;
-        return UBSE_ERROR;
-    }
-    // 仅确认校验通过且已入队，不代表最终转发成功。
-    response->data = SYNC_SUCCESS;
-    return UBSE_OK;
-}
-
-uint16_t UbseMemBorrowResultNotifyForwardMessageHandler::GetOpCode()
-{
-    return static_cast<uint16_t>(UbseMemRespCtrlOpCode::UBSE_MEM_BORROW_RESULT_NOTIFY_TO_CASCADE);
-}
-
-uint16_t UbseMemBorrowResultNotifyForwardMessageHandler::GetModuleCode()
 {
     return static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP);
 }

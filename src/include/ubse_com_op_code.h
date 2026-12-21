@@ -163,7 +163,6 @@ enum class UbseMemRespCtrlOpCode
     UBSE_MEM_INVALIDATE_SINGLE_IMPORT_DEBT = 0x0017,                // 无效单个导入账本
     UBSE_MEM_GLOBAL_LEDGER_SUMMARY_REPORT = 0x0018,                 // 全局账本摘要上报
     UBSE_MEM_CABINET_INVALIDATE_FORWARD = 0x0019,                   // 跨柜失效通知转发（柜主→柜主）
-    UBSE_MEM_BORROW_RESULT_NOTIFY_TO_CASCADE = 0x001A, // 借用/归还结果通知经级联主转发（全局主→级联主）
 };
 
 // UBSE内存查询操作码

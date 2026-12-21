@@ -16,10 +16,6 @@
 namespace ubse::mem_controller::ut {
 class TestUbseMemOperationRespForward : public testing::Test {
 public:
-    TestUbseMemOperationRespForward() = default;
-
-    void SetUp() override;
-
     void TearDown() override;
 };
 } // namespace ubse::mem_controller::ut

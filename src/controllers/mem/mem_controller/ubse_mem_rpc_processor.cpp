@@ -4,7 +4,6 @@
 
 #include <memory>
 
-#include "message/ubse_mem_operation_resp_forward_simpo.h"
 #include "message/ubse_mem_operation_resp_simpo.h"
 #include "message/ubse_mem_return_req_simpo.h"
 #include "message/ubse_mem_share_attach_req_simpo.h"
@@ -342,18 +341,6 @@ UbseResult MemScheduleHandler::RegisterClosNumaMemHandlers(const std::shared_ptr
 UbseResult MemScheduleHandler::RegisterClosMemHandlers(const std::shared_ptr<UbseComModule>& comModule)
 {
     UBSE_CLOS_ADDR_FLOWS(UBSE_REGISTER_CLOS_FLOW)
-    UbseComBaseMessageHandlerPtr borrowResultNotifyForward = new (std::nothrow)
-        UbseMemBorrowResultNotifyForwardMessageHandler();
-    if (borrowResultNotifyForward == nullptr) {
-        UBSE_LOG_WARN << "Unable to allocate UbseMemBorrowResultNotifyForwardMessageHandler";
-        return UBSE_ERROR_NULLPTR;
-    }
-    auto ret =
-        comModule->RegRpcService<UbseMemOperationRespForwardSimpo, UbseMemCallbackMessage>(borrowResultNotifyForward);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_WARN << "Unable to register UbseMemBorrowResultNotifyForwardMessageHandler";
-        return ret;
-    }
     return UBSE_OK;
 }
 
