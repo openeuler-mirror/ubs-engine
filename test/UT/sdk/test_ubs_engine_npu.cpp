@@ -374,6 +374,63 @@ TEST_F(TestUbsEngineNpu, UbsNpuDeviceAllocWhenSuccess)
     ubs_npu_device_list_free(&deviceList);
 }
 
+// 捕获 ubs_npu_device_alloc 请求报文的 stub（在报文被释放前拷贝内容）
+constexpr size_t CAPTURED_REQ_MAX_LEN = 128;
+static uint8_t g_capturedReq[CAPTURED_REQ_MAX_LEN];
+static uint32_t g_capturedReqLen = 0;
+static uint32_t StubInvokeCallCaptureReq(uint16_t modId, uint16_t cmdId, const ubse_api_buffer_t* request,
+                                         ubse_api_buffer_t* response)
+{
+    g_capturedReqLen = 0;
+    if (request != nullptr && request->buffer != nullptr && request->length <= CAPTURED_REQ_MAX_LEN) {
+        g_capturedReqLen = request->length;
+        (void)memcpy_s(g_capturedReq, sizeof(g_capturedReq), request->buffer, request->length);
+    }
+    return UBSE_OK;
+}
+
+// 6. 热复位标志归一化：任意非零值收敛为1
+TEST_F(TestUbsEngineNpu, UbsNpuDeviceAllocWhenHotResetNonZeroNormalized)
+{
+    ubs_ub_devices_type_t devList[1] = {};
+    ubs_ub_alloc_devices_info_t allocInfo = BuildValidAllocInfo(devList);
+    allocInfo.hot_reset = 0x7f; // 模拟调用方未清零初始化产生的随机非零值
+    uint8_t newBusInstanceGuid[MACRO_UBSE_UB_DEVICE_GUID_SIZE] = {};
+    ubs_ub_devices_list_t deviceList{};
+    ubse_api_buffer_t respBuffer = BuildEmptyAllocResp();
+
+    MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(invoke(StubInvokeCallCaptureReq));
+    int32_t ret = ubs_npu_device_alloc(&allocInfo, newBusInstanceGuid, &deviceList);
+    EXPECT_EQ(ret, UBS_SUCCESS);
+    // 归一化结果写回调用方结构体
+    EXPECT_EQ(allocInfo.hot_reset, 1);
+    // 报文固定部分: upi_str(4) + bus_instance_guid(32) + hot_reset(1)
+    constexpr size_t HOT_RESET_OFFSET = MACRO_UBSE_UB_UPI_STR_SIZE + MACRO_UBSE_UB_DEVICE_GUID_SIZE;
+    ASSERT_GE(g_capturedReqLen, HOT_RESET_OFFSET + 1);
+    EXPECT_EQ(g_capturedReq[HOT_RESET_OFFSET], 1);
+    ubs_npu_device_list_free(&deviceList);
+}
+
+// 7. 冷复位默认：hot_reset为0时保持冷复位
+TEST_F(TestUbsEngineNpu, UbsNpuDeviceAllocWhenHotResetZero)
+{
+    ubs_ub_devices_type_t devList[1] = {};
+    ubs_ub_alloc_devices_info_t allocInfo = BuildValidAllocInfo(devList);
+    allocInfo.hot_reset = 0; // 默认冷复位
+    uint8_t newBusInstanceGuid[MACRO_UBSE_UB_DEVICE_GUID_SIZE] = {};
+    ubs_ub_devices_list_t deviceList{};
+    ubse_api_buffer_t respBuffer = BuildEmptyAllocResp();
+
+    MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(invoke(StubInvokeCallCaptureReq));
+    int32_t ret = ubs_npu_device_alloc(&allocInfo, newBusInstanceGuid, &deviceList);
+    EXPECT_EQ(ret, UBS_SUCCESS);
+    EXPECT_EQ(allocInfo.hot_reset, 0);
+    constexpr size_t HOT_RESET_OFFSET = MACRO_UBSE_UB_UPI_STR_SIZE + MACRO_UBSE_UB_DEVICE_GUID_SIZE;
+    ASSERT_GE(g_capturedReqLen, HOT_RESET_OFFSET + 1);
+    EXPECT_EQ(g_capturedReq[HOT_RESET_OFFSET], 0);
+    ubs_npu_device_list_free(&deviceList);
+}
+
 // ==================== ubs_npu_device_free ====================
 
 // 1. 非法参数: alloc_info为nullptr

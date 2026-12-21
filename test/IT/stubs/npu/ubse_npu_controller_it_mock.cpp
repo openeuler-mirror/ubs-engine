@@ -254,7 +254,7 @@ UbseResult StartVMMonitor()
     return UBSE_OK;
 }
 
-UbseResult ResetNpu(const uint8_t& chipId)
+UbseResult ResetNpu(const uint8_t& chipId, bool hotReset)
 {
     return UBSE_OK;
 }

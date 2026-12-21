@@ -187,6 +187,26 @@ TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuChipIdMax)
     EXPECT_NE(g_capturedCmd.find("0xff"), std::string::npos);
 }
 
+TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuColdResetCommandTail)
+{
+    g_capturedCmd.clear();
+    MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
+    auto ret = ResetNpu(5, false);
+    EXPECT_EQ(ret, UBSE_OK);
+    // 冷复位：ipmitool 命令末尾复位类型字节为 0xff
+    EXPECT_NE(g_capturedCmd.find("0x00 0xc0 0x00 0x00 0x00 0x01 0xff"), std::string::npos);
+}
+
+TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuHotResetCommandTail)
+{
+    g_capturedCmd.clear();
+    MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
+    auto ret = ResetNpu(5, true);
+    EXPECT_EQ(ret, UBSE_OK);
+    // 热复位：ipmitool 命令末尾复位类型字节为 0x01
+    EXPECT_NE(g_capturedCmd.find("0x00 0xc0 0x00 0x00 0x00 0x01 0x01"), std::string::npos);
+}
+
 TEST_F(TestUbseNpuMonitorServiceApi, GetBusInstanceWithValidXml)
 {
     std::string xml = "<domain><devices>"

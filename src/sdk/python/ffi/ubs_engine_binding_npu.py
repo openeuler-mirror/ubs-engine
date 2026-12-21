@@ -81,9 +81,12 @@ class UbsEngineBindingNpu(UbsEngineBindingBase):
             logger.error(f"Unexpected error in ubs_get_product_type: {ex}")
             raise
 
-    def ubs_device_alloc(self, upi, bus_guid, device_list):
+    def ubs_device_alloc(self, upi, bus_guid, device_list, hot_reset=False):
         """
         分配NPU设备
+
+        Args:
+            hot_reset: 是否对NPU热复位，默认False（冷复位）
 
         Returns:
             Tuple[str, List[DeviceInfo]]: (新的总线实例GUID, 设备信息对象列表)
@@ -93,7 +96,7 @@ class UbsEngineBindingNpu(UbsEngineBindingBase):
         try:
             # 调用设备分配函数
             logger.info("Allocating NPU devices...")
-            result, new_guid_str, devlist = self._allocate_npu_device(upi, bus_guid, device_list)
+            result, new_guid_str, devlist = self._allocate_npu_device(upi, bus_guid, device_list, hot_reset)
             if result != 0:
                 raise RuntimeError("Allocating devices failed.")
 
@@ -104,13 +107,14 @@ class UbsEngineBindingNpu(UbsEngineBindingBase):
         finally:
             self._ubs_npu_device_list_free(devlist)
 
-    def _prepare_alloc_info(self, bus_instance_guid, device_list, upi_str=None):
+    def _prepare_alloc_info(self, bus_instance_guid, device_list, upi_str=None, hot_reset=False):
         """准备UbsUbAllocDevicesInfoT结构体
 
         Args:
             bus_instance_guid: 总线实例GUID
             device_list: 设备列表
             upi_str: UPI字符串（可选）
+            hot_reset: 是否对NPU热复位（可选，默认冷复位）
 
         Returns:
             UbsUbAllocDevicesInfoT: 准备好的分配信息结构体
@@ -128,6 +132,9 @@ class UbsEngineBindingNpu(UbsEngineBindingBase):
         if len(raw_bus_instance_guid) > UBSE_UB_DEVICE_GUID_SIZE:
             raise ValueError("The businstance guid is too long")
         ctypes.memmove(alloc_info.bus_instance_guid, raw_bus_instance_guid.encode("ascii"), len(raw_bus_instance_guid))
+
+        # 设置热复位标志
+        alloc_info.hot_reset = 1 if hot_reset else 0
 
         # 设置设备列表
         alloc_info.ub_dev_list_count = len(device_list)
@@ -552,7 +559,7 @@ class UbsEngineBindingNpu(UbsEngineBindingBase):
 
         return UbsUbDevicesTypeT(device_type_value, slot_id, chip_id, die_id, pf_id, vf_id, eid)
 
-    def _allocate_npu_device(self, upi_str, bus_instance_guid, device_list):
+    def _allocate_npu_device(self, upi_str, bus_instance_guid, device_list, hot_reset=False):
         """
         获取NPU设备列表
         Returns:
@@ -562,7 +569,7 @@ class UbsEngineBindingNpu(UbsEngineBindingBase):
             raise RuntimeError("npu library is not loaded")
 
         # 准备分配信息
-        alloc_info = self._prepare_alloc_info(bus_instance_guid, device_list, upi_str)
+        alloc_info = self._prepare_alloc_info(bus_instance_guid, device_list, upi_str, hot_reset)
 
         # 准备输出参数
         new_bus_instance_guid = (ctypes.c_uint8 * UBSE_UB_DEVICE_GUID_SIZE)()

@@ -33,19 +33,21 @@ UBSE_DEFINE_THIS_MODULE("ubse");
 static LibvirtMonitor g_monitor("qemu:///system");
 constexpr char NPU_RESET_CMDS[] =
     "ipmitool raw 0x30 0x93 0xdb 0x07 0x00 0x8f 0x5c 0x00 0x00 0x80 0xff 0x%02x 0x00 0x00 0xc0 "
-    "0x00 0x00 0x00 0x01 0xff";
+    "0x00 0x00 0x00 0x01 0x%02x";
 
-UbseResult ResetNpu(const uint8_t& chipId)
+UbseResult ResetNpu(const uint8_t& chipId, bool hotReset)
 {
     char realCmd[128]; // 128:数组长度
     static_assert(sizeof(NPU_RESET_CMDS) <= sizeof(realCmd) - 1);
-    if (sprintf_s(realCmd, sizeof(realCmd), NPU_RESET_CMDS, chipId) == -1) {
+    const uint8_t resetType = hotReset ? 0x01 : 0xff; // 1:热复位；0xff:冷复位
+    if (sprintf_s(realCmd, sizeof(realCmd), NPU_RESET_CMDS, chipId, resetType) == -1) {
         UBSE_LOG_ERROR << "Failed to generate ipmi command.";
         return UBSE_ERROR;
     }
     std::string result;
     UbseResult ret = UbseOsUtil::Exec(realCmd, result);
-    UBSE_LOG_INFO << "ipmi reset npu ret: " << ret << " ,output: " << result;
+    UBSE_LOG_INFO << "ipmi reset npu, chipId: " << static_cast<uint32_t>(chipId)
+                  << ", hotReset: " << (hotReset ? "true" : "false") << ", ret: " << ret << " ,output: " << result;
     return ret;
 }
 

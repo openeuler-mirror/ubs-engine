@@ -45,9 +45,15 @@ def get_product_type() -> int:
     return _npu_interface.ubs_get_product_type()
 
 
-def alloc_devices(upi, bus_guid, device_list) -> Tuple[str, List[DeviceInfo]]:
+def alloc_devices(upi, bus_guid, device_list, hot_reset=False) -> Tuple[str, List[DeviceInfo]]:
     """
     分配UB设备
+    
+    Args:
+        upi: 租户UPI
+        bus_guid: 总线实例GUID
+        device_list: 要分配的设备列表
+        hot_reset: 是否对NPU热复位，默认False（冷复位）
     
     Returns:
         Tuple[str, List[DeviceInfo]]: (新的总线实例GUID, 分配的设备信息对象列表)
@@ -56,7 +62,7 @@ def alloc_devices(upi, bus_guid, device_list) -> Tuple[str, List[DeviceInfo]]:
         RuntimeError: 绑定失败
         Exception: 其他未知错误
     """
-    return _npu_interface.ubs_device_alloc(upi, bus_guid, device_list)
+    return _npu_interface.ubs_device_alloc(upi, bus_guid, device_list, hot_reset)
 
 
 def free_devices(bus_instance_guid, device_list) -> None:
