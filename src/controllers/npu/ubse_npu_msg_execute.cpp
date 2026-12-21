@@ -244,6 +244,8 @@ void PrintInfo(const UbseAllocRequest& requestInfo)
     oss << "]; ";
     // 拼接 GUIDs
     oss << "busInstanceGuid: [" << requestInfo.busInstanceGuid << "] ";
+    // 拼接热复位标志
+    oss << "hot reset: " << requestInfo.hotReset << " ";
     // 拼接子设备数量
     oss << "sub dev size: " << static_cast<uint32_t>(requestInfo.ubDevList.size());
 
@@ -329,6 +331,13 @@ uint32_t UbseAllocRequestUnpack(const TransReqMsg& buffer, UbseAllocRequest& req
         UBSE_LOG_ERROR << "Invalid bus instance guid size: " << requestInfo.busInstanceGuid.size();
         return UBSE_ERROR_DESERIALIZE_FAILED;
     }
+    // 解包热复位标志：仅使能路径使用，释放路径忽略
+    uint8_t hotReset = 0;
+    if (!unpackUtil.UnpackUint8(hotReset)) {
+        UBSE_LOG_ERROR << "Failed to unpack hot reset flag";
+        return UBSE_ERROR_DESERIALIZE_FAILED;
+    }
+    requestInfo.hotReset = (hotReset != 0);
     if (auto ret = UnpackDeviceList(unpackUtil, requestInfo.ubDevList); ret != UBSE_OK) {
         return ret;
     }

@@ -58,6 +58,7 @@ struct UbseAllocRequest {
     };
     std::string busInstanceGuid;
     std::vector<UbDevice> ubDevList;
+    bool hotReset{}; // 使能时是否对NPU热复位：true-热复位，false-冷复位
 };
 // 抽象资源基类
 class IResource {

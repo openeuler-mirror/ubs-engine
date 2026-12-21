@@ -387,7 +387,7 @@ TEST_F(TestUbseNpuMsgExecute, AllocDevResponsePack_WithNpuDevice_Success)
 
 TEST_F(TestUbseNpuMsgExecute, UbseAllocRequestUnpack_ValidBuffer_Success)
 {
-    // Build a valid buffer: UPI(4 bytes) + GUID(32 bytes) + devListSize(1 byte, value 0)
+    // Build a valid buffer: UPI(4 bytes) + GUID(32 bytes) + hotReset(1 byte) + devListSize(1 byte, value 0)
     std::vector<uint8_t> buf;
     // UPI str: 4 bytes of '0' to make ConvertStrToUint16 succeed (isAlloc=false skips conversion)
     for (size_t i = 0; i < UBSE_UB_UPI_STR_SIZE; i++) {
@@ -397,6 +397,8 @@ TEST_F(TestUbseNpuMsgExecute, UbseAllocRequestUnpack_ValidBuffer_Success)
     for (size_t i = 0; i < UBSE_UB_DEVICE_GUID_SIZE; i++) {
         buf.push_back(0x41); // 'A'
     }
+    // hotReset = 0（冷复位）
+    buf.push_back(0);
     // devListSize = 0
     buf.push_back(0);
 
@@ -405,14 +407,16 @@ TEST_F(TestUbseNpuMsgExecute, UbseAllocRequestUnpack_ValidBuffer_Success)
 
     EXPECT_EQ(UbseAllocRequestUnpack(req, requestInfo, false), UBSE_OK);
     EXPECT_EQ(requestInfo.ubDevList.size(), 0);
+    EXPECT_FALSE(requestInfo.hotReset);
 }
 
 TEST_F(TestUbseNpuMsgExecute, UbseAllocRequestUnpack_WithDevices_Success)
 {
     // Build a valid buffer with one device in the list
     UbsePackUtil packUtil(nullptr, 0);
-    // First compute required size: UPI(4) + GUID(32) + devListSize(1) + 1 device(1+1+1+1+2+2+4=12)
-    std::vector<uint8_t> buf(UBSE_UB_UPI_STR_SIZE + UBSE_UB_DEVICE_GUID_SIZE + 1 + 12, 0);
+    // First compute required size: UPI(4) + GUID(32) + hotReset(1) + devListSize(1) +
+    // 1 device(1+1+1+1+2+2+4=12)
+    std::vector<uint8_t> buf(UBSE_UB_UPI_STR_SIZE + UBSE_UB_DEVICE_GUID_SIZE + 1 + 1 + 12, 0);
     UbsePackUtil writer(buf.data(), buf.size());
     // UPI str
     for (size_t i = 0; i < UBSE_UB_UPI_STR_SIZE; i++) {
@@ -422,6 +426,8 @@ TEST_F(TestUbseNpuMsgExecute, UbseAllocRequestUnpack_WithDevices_Success)
     for (size_t i = 0; i < UBSE_UB_DEVICE_GUID_SIZE; i++) {
         writer.UbsePackUint8(0x41);
     }
+    // hotReset = 0（冷复位）
+    writer.UbsePackUint8(0);
     // devListSize = 1
     writer.UbsePackUint8(1);
     // device: type(uchar) + slotId + chipId + dieId + pfId(uint16) + vfId(uint16) + eid(uint32)
@@ -440,6 +446,28 @@ TEST_F(TestUbseNpuMsgExecute, UbseAllocRequestUnpack_WithDevices_Success)
     EXPECT_EQ(requestInfo.ubDevList.size(), 1);
     EXPECT_EQ(requestInfo.ubDevList[0].slotId, 1);
     EXPECT_EQ(requestInfo.ubDevList[0].eid, 0x2A);
+    EXPECT_FALSE(requestInfo.hotReset);
+}
+
+TEST_F(TestUbseNpuMsgExecute, UbseAllocRequestUnpack_HotResetTrue_Success)
+{
+    // Build a valid buffer: UPI(4 bytes) + GUID(32 bytes) + hotReset(1 byte, value 1) + devListSize(0)
+    std::vector<uint8_t> buf;
+    for (size_t i = 0; i < UBSE_UB_UPI_STR_SIZE; i++) {
+        buf.push_back(0x30); // '0'
+    }
+    for (size_t i = 0; i < UBSE_UB_DEVICE_GUID_SIZE; i++) {
+        buf.push_back(0x41); // 'A'
+    }
+    buf.push_back(1); // hotReset = 1（热复位）
+    buf.push_back(0); // devListSize = 0
+
+    TransReqMsg req{buf.data(), static_cast<uint32_t>(buf.size())};
+    UbseAllocRequest requestInfo{};
+
+    EXPECT_EQ(UbseAllocRequestUnpack(req, requestInfo, true), UBSE_OK);
+    EXPECT_TRUE(requestInfo.hotReset);
+    EXPECT_EQ(requestInfo.ubDevList.size(), 0);
 }
 
 TEST_F(TestUbseNpuMsgExecute, UbseAllocRequestUnpack_InsufficientBuffer_Failed)
@@ -481,13 +509,15 @@ TEST_F(TestUbseNpuMsgExecute, UbseAllocRequestUnpack_IsAllocValidUpi_Success)
     for (size_t i = 0; i < UBSE_UB_DEVICE_GUID_SIZE; i++) {
         buf.push_back(0x41);
     }
-    buf.push_back(0);
+    buf.push_back(0); // hotReset = 0（冷复位）
+    buf.push_back(0); // devListSize = 0
 
     TransReqMsg req{buf.data(), static_cast<uint32_t>(buf.size())};
     UbseAllocRequest requestInfo{};
 
     EXPECT_EQ(UbseAllocRequestUnpack(req, requestInfo, true), UBSE_OK);
     EXPECT_EQ(requestInfo.upiStr, 0x0010);
+    EXPECT_FALSE(requestInfo.hotReset);
 }
 
 TEST_F(TestUbseNpuMsgExecute, UbseAllocRequestUnpack_IsAllocShortGuid_Failed)

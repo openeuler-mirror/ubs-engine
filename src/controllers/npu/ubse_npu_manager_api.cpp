@@ -169,7 +169,7 @@ public:
 
     UbseResult BindVfeDavid(uint16_t upi, std::vector<std::shared_ptr<CollectionDeviceDavid>>& devList);
 
-    UbseResult ResetNpu(std::vector<std::shared_ptr<CollectionDeviceDavid>>& devList);
+    UbseResult ResetNpu(std::vector<std::shared_ptr<CollectionDeviceDavid>>& devList, bool hotReset = false);
 
     UbseResult ResetNpu(const std::vector<UbDevice>& ubDevList);
 
@@ -385,7 +385,7 @@ UbseResult AllocDevicesAction(const UbseAllocRequest& requestInfo, std::string& 
         return ret; // 如果绑定失败，返回错误码
     }
     // 对npu进行复位
-    ret = manager.ResetNpu(npuList);
+    ret = manager.ResetNpu(npuList, requestInfo.hotReset);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to reset npu";
         return ret; // 如果复位失败，返回错误码
@@ -1497,11 +1497,11 @@ UbseResult UbseNpuManagerApi::BindVfeDavid(uint16_t upi, std::vector<std::shared
     return UBSE_OK;
 }
 
-UbseResult UbseNpuManagerApi::ResetNpu(std::vector<std::shared_ptr<CollectionDeviceDavid>>& devList)
+UbseResult UbseNpuManagerApi::ResetNpu(std::vector<std::shared_ptr<CollectionDeviceDavid>>& devList, bool hotReset)
 {
     for (auto& npu : devList) {
         auto loc = npu->GetDeviceLoc();
-        auto ret = ubse::npu::vm_monitor::ResetNpu(loc.chipId);
+        auto ret = ubse::npu::vm_monitor::ResetNpu(loc.chipId, hotReset);
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << "Failed to reset npu, guid:" << npu->GetGuid() << FormatRetCode(ret);
             return ret; // 如果绑定失败，返回错误码
