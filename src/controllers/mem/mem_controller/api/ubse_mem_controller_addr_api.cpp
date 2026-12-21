@@ -841,6 +841,15 @@ static uint32_t GlobalMasterAddrImportDestroyedHandle(const UbseMemAddrBorrowImp
 }
 } // namespace
 
+static uint32_t GlobalMasterAddrExportFailureHandle(const UbseMemAddrBorrowExportObj& exportObj,
+                                                    const std::string& exportNodeId)
+{
+    return GlobalMasterHandleExportFailure<&UbseGlobalLedgerSummaryStore::RemoveNodeAddrExportItem,
+                                           &UbseGlobalLedgerSummaryStore::RemoveNodeAddrImportItem>(
+        exportObj, exportNodeId, MemOperationType::ADDR_BORROW,
+        [](auto& failedObj) { SchedulerImpl::GetInstance().MemoryObjChangeHandler(failedObj); });
+}
+
 uint32_t GlobalMasterHandlerAddrBorrowExportCallback(const UbseMemAddrBorrowExportObj& exportObj)
 {
     UBSE_LOG_INFO << "Global master addr export callback, name=" << exportObj.req.name
@@ -853,12 +862,36 @@ uint32_t GlobalMasterHandlerAddrBorrowExportCallback(const UbseMemAddrBorrowExpo
     return GlobalMasterDispatchCallback<UbseMemAddrBorrowExportObj, &UbseGlobalLedgerSummaryStore::GetAddrExportItem>(
         exportObj, [&] { return GlobalMasterAddrExportDestroyHandle(exportObj, exportNodeId); },
         [&] { return GlobalMasterAddrExportSuccessHandle(exportObj, exportNodeId); },
-        [&] {
-            return GlobalMasterHandleExportFailure<&UbseGlobalLedgerSummaryStore::RemoveNodeAddrExportItem,
-                                                   &UbseGlobalLedgerSummaryStore::RemoveNodeAddrImportItem>(
-                exportObj, exportNodeId, MemOperationType::ADDR_BORROW,
-                [](auto& failedObj) { SchedulerImpl::GetInstance().MemoryObjChangeHandler(failedObj); });
-        });
+        [&] { return GlobalMasterAddrExportFailureHandle(exportObj, exportNodeId); });
+}
+
+static uint32_t GlobalMasterAddrImportSuccessHandle(const UbseMemAddrBorrowImportObj& importObj,
+                                                    const std::string& importNodeId, const std::string& exportNodeId)
+{
+    auto prepareResponse = [](auto& resp, const auto& obj) -> ClosImportSuccessPreparation {
+        if (!FillImportResponse(resp, obj)) {
+            return {false,
+                    BuildOperationRespWhenFail(resp, obj.req.name, obj.req.requestNodeId, "Invalid addr import result.",
+                                               UBSE_ERR_INTERNAL, MemOperationType::ADDR_BORROW)};
+        }
+        UBSE_LOG_INFO << "Addr import is successful, name=" << obj.req.name << ", requestId=" << obj.req.requestId;
+        return {true, UBSE_OK};
+    };
+    auto updateSummary = [](auto& store, const auto& obj, const auto& nodeId) {
+        store.UpdateNodeAddrImportSuccess(nodeId, obj.req.name, nodeId, obj.status.importResults[0].numaId,
+                                          ClosMemIdsOf(obj.status.importResults));
+    };
+    return GlobalMasterCompleteImportSuccess(
+        importObj, importNodeId, exportNodeId, MemType::ADDR, GetAddrReqSize(importObj.req), prepareResponse,
+        updateSummary,
+        [](auto& resp) { return BuildOperationRespWhenSuccess(resp, UBSE_OK, MemOperationType::ADDR_BORROW); });
+}
+
+static uint32_t GlobalMasterAddrImportFailureHandle(const UbseMemAddrBorrowImportObj& importObj,
+                                                    const std::string& exportNodeId)
+{
+    return GlobalMasterHandleImportFailure(importObj, exportNodeId, MemOperationType::ADDR_BORROW,
+                                           GlobalMasterAddrRollbackExport);
 }
 
 uint32_t GlobalMasterHandlerAddrBorrowImportCallback(const UbseMemAddrBorrowImportObj& importObj)
@@ -873,29 +906,8 @@ uint32_t GlobalMasterHandlerAddrBorrowImportCallback(const UbseMemAddrBorrowImpo
     }
     return GlobalMasterDispatchCallback<UbseMemAddrBorrowImportObj, &UbseGlobalLedgerSummaryStore::GetAddrImportItem>(
         importObj, [&] { return GlobalMasterAddrImportDestroyedHandle(importObj, importNodeId, exportNodeId); },
-        [&] {
-            return GlobalMasterCompleteImportSuccess(
-                importObj, importNodeId, exportNodeId, MemType::ADDR, GetAddrReqSize(importObj.req),
-                [](auto& resp, const auto& obj) -> ClosImportSuccessPreparation {
-                    if (!FillImportResponse(resp, obj)) {
-                        return {false, BuildOperationRespWhenFail(resp, obj.req.name, obj.req.requestNodeId,
-                                                                  "Invalid addr import result.", UBSE_ERR_INTERNAL,
-                                                                  MemOperationType::ADDR_BORROW)};
-                    }
-                    UBSE_LOG_INFO << "Addr import is successful, name=" << obj.req.name
-                                  << ", requestId=" << obj.req.requestId;
-                    return {true, UBSE_OK};
-                },
-                [](auto& store, const auto& obj, const auto& nodeId) {
-                    store.UpdateNodeAddrImportSuccess(nodeId, obj.req.name, nodeId, obj.status.importResults[0].numaId,
-                                                      ClosMemIdsOf(obj.status.importResults));
-                },
-                [](auto& resp) { return BuildOperationRespWhenSuccess(resp, UBSE_OK, MemOperationType::ADDR_BORROW); });
-        },
-        [&] {
-            return GlobalMasterHandleImportFailure(importObj, exportNodeId, MemOperationType::ADDR_BORROW,
-                                                   GlobalMasterAddrRollbackExport);
-        });
+        [&] { return GlobalMasterAddrImportSuccessHandle(importObj, importNodeId, exportNodeId); },
+        [&] { return GlobalMasterAddrImportFailureHandle(importObj, exportNodeId); });
 }
 
 // ==================== 级联主处理全局主下发的 ADDR 对象 / 回告转发 ====================

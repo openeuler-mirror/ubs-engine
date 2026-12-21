@@ -12,7 +12,6 @@
 
 #include "test_ubse_mem_controller_master_online_handler.h"
 #include <mockcpp/mockcpp.hpp>
-#include "ubse_mem_controller_fault_handle.h"
 #include "ubse_mem_controller_master_online_handler.h"
 #include "ubse_mem_global_ledger_summary_store.h"
 #include "ubse_node_controller.h"
@@ -44,7 +43,7 @@ TEST_F(TestUbseMemControllerMasterOnlineHandler, Uninitial)
     EXPECT_NO_THROW(UbseMemControllerMasterOnlineHandler::Uninitial());
 }
 
-TEST_F(TestUbseMemControllerMasterOnlineHandler, HandleGlobalMasterOnline_ClearsStoreAndSeedsClosFaultCleanup)
+TEST_F(TestUbseMemControllerMasterOnlineHandler, HandleGlobalMasterOnline_ClearsStore)
 {
     auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
     UbseGlobalLedgerSummaryItem item{};
@@ -52,7 +51,6 @@ TEST_F(TestUbseMemControllerMasterOnlineHandler, HandleGlobalMasterOnline_Clears
     item.importNodeId = "2";
     store.PutNodeFdImportItem("2", item);
 
-    MOCKER_CPP(&UbseMemFaultManager::SeedClosFaultCleanupOnTakeover).expects(once());
     ubse::nodeController::UbseNodeInfo emptyNode{};
     MOCKER_CPP(&UbseNodeController::GetCurNode).stubs().will(returnValue(emptyNode));
 

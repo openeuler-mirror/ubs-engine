@@ -12,18 +12,12 @@
 
 #include "ubse_mem_controller_fault_handle.h"
 
-#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <future>
-#include <map>
 #include <mutex>
-#include <optional>
 #include <set>
-#include <tuple>
-#include <type_traits>
 #include <unordered_map>
-#include <utility>
 
 #include "ubse_context.h"
 #include "ubse_error.h"
@@ -41,22 +35,13 @@
 #include "ubse_ipc_common_def.h"
 #include "ubse_ipc_utils.h"
 #include "ubse_json_util.h"
-#include "ubse_mem_addr_forward.h"
-#include "ubse_mem_controller_msg.h"
 #include "ubse_mem_controller_share_api.h"
 #include "ubse_mem_debt_info_query.h"
-#include "ubse_mem_fd_forward.h"
-#include "ubse_mem_global_ledger_summary_store.h"
-#include "ubse_mem_numa_forward.h"
 #include "ubse_mem_single_import_message.h"
-#include "ubse_node_controller.h"
-#include "ubse_node_mgr.h"
-#include "ubse_request_id_util.h"
 #include "ubse_serial_util.h"
+#include "ubse_node_mgr.h"
 #include "ubse_smbios.h"
 #include "ubse_timer.h"
-#include "logging_lock_guard.h"
-#include "ubse_mem_clos_return_flow.hpp"
 
 namespace ubse::mem::controller {
 using namespace ubse::adapter_plugins::mmi;
@@ -178,7 +163,6 @@ static std::unordered_map<std::string, MemFaultEvent> g_pendingGroupForwardEvent
 static std::mutex g_groupForwardMutex;
 
 UbseTaskExecutorPtr UbseMemFaultManager::executorPtr = nullptr;
-bool UbseMemFaultManager::closSweepResetPending_ = false;
 
 static UbseResult GetCurrentNodeId(std::string& nodeId)
 {
@@ -843,136 +827,6 @@ void SubmitMemReportTaskWhenNodeStopsMemoryService(const std::string& faultId)
     }
 }
 
-namespace {
-using CleanupTime = std::chrono::steady_clock::time_point;
-using ClusterState = nodeController::UbseNodeClusterState;
-constexpr auto CLEANUP_MAX_AGE = std::chrono::hours(24);
-constexpr auto SWEEP_PERIOD = std::chrono::seconds(30);
-constexpr const char* CLOS_CLEANUP_NAME = "ClosFaultCleanup";
-constexpr ALARM_FAULT_TYPE CLOS_FAULT_EVENTS[] = {ALARM_PANIC_EVENT, ALARM_KERNEL_REBOOT_EVENT, ALARM_REBOOT_EVENT};
-
-struct CleanupRetry {
-    uint32_t attempts{0};
-    CleanupTime nextRetryAt{};
-
-    void BackOff(CleanupTime now)
-    {
-        constexpr uint32_t delays[] = {30, 60, 120, 300};
-        nextRetryAt = now + std::chrono::seconds(delays[std::min<size_t>(attempts++, std::size(delays) - 1)]);
-    }
-};
-
-struct PendingFaultCleanup : CleanupRetry {
-    uint64_t generation{0};
-    CleanupTime enqueuedAt{};
-    CleanupTime refreshAt{};
-};
-
-struct OrphanLess {
-    bool operator()(const OrphanExportKey& a, const OrphanExportKey& b) const
-    {
-        return std::tie(a.type, a.exportNodeId, a.name, a.importNodeId) <
-               std::tie(b.type, b.exportNodeId, b.name, b.importNodeId);
-    }
-};
-
-// The queue lock never spans a debt lock, scheduler call, topology lookup or RPC.
-std::mutex closCleanupMutex_;
-std::unordered_map<std::string, PendingFaultCleanup> pendingClosFaultCleanups_;
-uint64_t cleanupGeneration_{0};
-std::atomic<bool> closCleanupScheduled_{false};
-UbseTaskExecutorPtr closCleanupExecutorPtr;
-UbseMemFaultManager::CleanupExecutor testCleanupExecutor_;
-UbseMemFaultManager::CleanupClock cleanupClock_{std::chrono::steady_clock::now};
-// Only the ClosFaultCleanup worker may reset these fields while scheduled.
-std::optional<CleanupTime> lastPeerExportSweepAt_;
-std::map<OrphanExportKey, CleanupRetry, OrphanLess> orphanRetries_;
-
-CleanupTime CleanupNow()
-{
-    std::lock_guard lock(closCleanupMutex_);
-    return cleanupClock_();
-}
-
-bool IsDoubleLayerGlobalMaster()
-{
-    return DetectFaultMode() == FaultMode::CLOS_DOUBLE_LAYER && IsGlobalMasterNode();
-}
-
-void EnqueueClosCleanup(const std::string& nodeId, bool onlyIfMissing)
-{
-    std::lock_guard lock(closCleanupMutex_);
-    auto [it, inserted] = pendingClosFaultCleanups_.try_emplace(nodeId);
-    if (inserted || !onlyIfMissing) {
-        auto& entry = it->second;
-        entry = {};
-        entry.generation = ++cleanupGeneration_;
-        entry.enqueuedAt = cleanupClock_();
-    }
-}
-
-void ResetClosSweepState()
-{
-    orphanRetries_.clear();
-    lastPeerExportSweepAt_.reset();
-}
-} // namespace
-
-void UbseMemFaultManager::ResetCleanupState()
-{
-    std::lock_guard lock(closCleanupMutex_);
-    pendingClosFaultCleanups_.clear();
-    closSweepResetPending_ = false;
-    closCleanupScheduled_.store(false);
-    ResetClosSweepState();
-    testCleanupExecutor_ = {};
-    cleanupClock_ = std::chrono::steady_clock::now;
-}
-
-void UbseMemFaultManager::SetClosCleanupExecutorForTest(CleanupExecutor execute)
-{
-    std::lock_guard lock(closCleanupMutex_);
-    testCleanupExecutor_ = std::move(execute);
-}
-
-// Test only: call while no cleanup task is running.
-void UbseMemFaultManager::SetClosCleanupClockForTest(CleanupClock clock)
-{
-    std::lock_guard lock(closCleanupMutex_);
-    cleanupClock_ = std::move(clock);
-    if (!closCleanupScheduled_.load()) {
-        lastPeerExportSweepAt_.reset();
-    }
-}
-
-// Test only: call while no cleanup task is running.
-void UbseMemFaultManager::ResetClosCleanupForTest()
-{
-    ResetCleanupState();
-}
-
-size_t UbseMemFaultManager::PendingClosFaultCleanupCountForTest()
-{
-    std::lock_guard lock(closCleanupMutex_);
-    return pendingClosFaultCleanups_.size();
-}
-
-void UbseMemFaultManager::StopClosCleanupExecutor()
-{
-    UbseTaskExecutorPtr executor;
-    {
-        std::lock_guard lock(closCleanupMutex_);
-        executor = closCleanupExecutorPtr;
-        closCleanupExecutorPtr = nullptr;
-    }
-    // Join before Remove takes the module write lock: a loopback RPC may need that module.
-    if (executor != nullptr) {
-        executor->Stop();
-    }
-    RemoveTaskExecutor(CLOS_CLEANUP_NAME);
-    ResetCleanupState();
-}
-
 UbseResult UbseMemFaultManager::CreateTaskExecutor(const std::string& name)
 {
     auto& ctxRef = UbseContext::GetInstance();
@@ -989,13 +843,7 @@ UbseResult UbseMemFaultManager::CreateTaskExecutor(const std::string& name)
         return ret;
     }
 
-    auto executor = taskExec->Get(name);
-    if (name == CLOS_CLEANUP_NAME) {
-        std::lock_guard lock(closCleanupMutex_);
-        closCleanupExecutorPtr = executor;
-    } else {
-        executorPtr = executor;
-    }
+    executorPtr = taskExec->Get(name);
     return ret;
 }
 
@@ -1069,24 +917,20 @@ UbseResult UbseMemFaultManager::InitMemFaultManager()
     }
 
     if (UbseSmbios::GetInstance().IsClosType()) {
-        ret = CreateTaskExecutor(CLOS_CLEANUP_NAME);
+        ret = RegisterAlarmFaultHandler(ALARM_PANIC_EVENT, CLOS_IMPORT_MEM_FAULT_ALARM_NAME,
+                                         ClosImportMemFaultHandler);
         if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to register clos import mem fault alarm (panic). "
+                           << FormatRetCode(ret);
             return ret;
         }
-        for (auto event : CLOS_FAULT_EVENTS) {
-            ret = RegisterAlarmFaultHandler(event, CLOS_IMPORT_MEM_FAULT_ALARM_NAME, ClosImportMemFaultHandler);
-            if (ret != UBSE_OK) {
-                UBSE_LOG_ERROR << "Failed to register CLOS fault event=" << event << ", " << FormatRetCode(ret);
-                auto alarmName = CLOS_IMPORT_MEM_FAULT_ALARM_NAME;
-                for (auto registered : CLOS_FAULT_EVENTS) {
-                    if (registered == event) {
-                        break;
-                    }
-                    UnRegisterAlarmFaultHandler(registered, alarmName);
-                }
-                StopClosCleanupExecutor();
-                return ret;
-            }
+
+        ret = RegisterAlarmFaultHandler(ALARM_KERNEL_REBOOT_EVENT, CLOS_IMPORT_MEM_FAULT_ALARM_NAME,
+                                         ClosImportMemFaultHandler);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to register clos import mem fault alarm (kernel reboot). "
+                           << FormatRetCode(ret);
+            return ret;
         }
     }
 
@@ -1097,18 +941,6 @@ UbseResult UbseMemFaultManager::InitMemFaultManager()
 UbseResult UbseMemFaultManager::DeInitMemFaultManager()
 {
     timer::UbseTimerHandlerUnregister(FAULT_DELIVER_TIMER_NAME);
-    bool cleanupFailed = false;
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        auto name = CLOS_IMPORT_MEM_FAULT_ALARM_NAME;
-        for (auto event : CLOS_FAULT_EVENTS) {
-            const auto unregRet = UnRegisterAlarmFaultHandler(event, name);
-            if (unregRet != UBSE_OK) {
-                UBSE_LOG_ERROR << "Failed to unregister CLOS fault event=" << event << ", " << FormatRetCode(unregRet);
-                cleanupFailed = true;
-            }
-        }
-        StopClosCleanupExecutor();
-    }
 
     {
         std::scoped_lock lock(g_faultMutex);
@@ -1134,6 +966,22 @@ UbseResult UbseMemFaultManager::DeInitMemFaultManager()
         return UBSE_ERROR;
     }
 
+    if (UbseSmbios::GetInstance().IsClosType()) {
+        alarmName = CLOS_IMPORT_MEM_FAULT_ALARM_NAME;
+        ret = UnRegisterAlarmFaultHandler(ALARM_PANIC_EVENT, alarmName);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to unregister clos import mem fault alarm (panic). "
+                           << FormatRetCode(ret);
+            return UBSE_ERROR;
+        }
+        ret = UnRegisterAlarmFaultHandler(ALARM_KERNEL_REBOOT_EVENT, alarmName);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to unregister clos import mem fault alarm (kernel reboot). "
+                           << FormatRetCode(ret);
+            return UBSE_ERROR;
+        }
+    }
+
     std::string eventId = PANIC_REBOOT_FAULT_LOCAL_EVENT_ID;
     ret = event::UbseUnSubEvent(eventId, PanicRebootFaultEventHandler);
     if (ret != UBSE_OK) {
@@ -1154,7 +1002,7 @@ UbseResult UbseMemFaultManager::DeInitMemFaultManager()
         return ret;
     }
     UBSE_LOG_INFO << "[MEM_CONTROLLER] Succeed to unregister mem fault alarm.";
-    return cleanupFailed ? UBSE_ERROR : ret;
+    return ret;
 }
 
 uint32_t UbseMemFaultManager::PanicRebootFaultEventHandler(std::string& eventId, std::string& eventMessage)
@@ -1255,7 +1103,6 @@ uint32_t UbseMemFaultManager::BmcFaultHandler(ALARM_FAULT_TYPE alarmFaultEvent, 
 
 uint32_t UbseMemFaultManager::FaultDeliverTimerHandler()
 {
-    ScheduleClosFaultCleanupTask();
     if (UbseMemFaultManager::executorPtr != nullptr) {
         UbseMemFaultManager::executorPtr->Execute([] {
             UBSE_LOG_DEBUG << "[MEM_CONTROLLER] FaultDeliverTimerHandler tick, mode=" << GetStrategy().Name();
@@ -1315,486 +1162,11 @@ UbseResult UbseMemFaultManager::MemReportWhenExportNodeOnFault(ALARM_FAULT_TYPE 
 }
 
 uint32_t UbseMemFaultManager::ClosImportMemFaultHandler(ALARM_FAULT_TYPE alarmFaultEvent,
-                                                        const std::string& faultNodeId)
+                                                              const std::string& faultNodeId)
 {
-    if (faultNodeId.empty()) {
-        UBSE_LOG_ERROR << "[MEM_CONTROLLER] ClosImportMemFaultHandler received empty faultNodeId";
-        return UBSE_ERROR_INVAL;
-    }
-    const auto faultTypeValue = static_cast<uint32_t>(alarmFaultEvent);
-    UBSE_LOG_INFO << "[MEM_CONTROLLER] ClosImportMemFaultHandler triggered, faultType=" << faultTypeValue << "("
-                  << FaultTypeName(faultTypeValue) << "), faultNodeId=" << faultNodeId;
-    EnqueueClosCleanup(faultNodeId, false);
-    ScheduleClosFaultCleanupTask();
-    return UBSE_OK;
-}
-
-void UbseMemFaultManager::SeedClosFaultCleanupOnTakeover()
-{
-    if (!IsDoubleLayerGlobalMaster()) {
-        return;
-    }
-    {
-        std::lock_guard lock(closCleanupMutex_);
-        closSweepResetPending_ = true;
-        ++cleanupGeneration_; // A takeover needs a sweep even when no fault nodes are queued.
-    }
-    for (const auto& [id, node] : nodeController::UbseNodeController::GetInstance().GetAllNodes()) {
-        if (node.clusterState == ClusterState::UBSE_NODE_FAULT) {
-            EnqueueClosCleanup(id, false);
-        }
-    }
-    ScheduleClosFaultCleanupTask();
-}
-
-void UbseMemFaultManager::ScheduleClosFaultCleanupTask()
-{
-    CleanupExecutor execute;
-    {
-        std::lock_guard lock(closCleanupMutex_);
-        if ((!testCleanupExecutor_ && closCleanupExecutorPtr == nullptr) || closCleanupScheduled_.exchange(true)) {
-            return;
-        }
-        execute = testCleanupExecutor_;
-        if (!execute) {
-            // Execute only enqueues. Serialize submission with detaching the executor before Stop().
-            if (closCleanupExecutorPtr->Execute(RunClosFaultCleanupAndSweepLoop)) {
-                return;
-            }
-            closCleanupScheduled_.store(false);
-        }
-    }
-    if (execute) {
-        if (execute(RunClosFaultCleanupAndSweepLoop)) {
-            return;
-        }
-        std::lock_guard lock(closCleanupMutex_);
-        closCleanupScheduled_.store(false);
-    }
-    UBSE_LOG_WARN << "CLOS fault executor rejected cleanup; retry on timer";
-}
-
-void UbseMemFaultManager::RunClosFaultCleanupAndSweepLoop()
-{
-    struct Completion {
-        uint64_t generation;
-        ~Completion()
-        {
-            bool newWork;
-            {
-                std::lock_guard lock(closCleanupMutex_);
-                closCleanupScheduled_.store(false);
-                newWork = generation != cleanupGeneration_;
-            }
-            if (newWork) {
-                ScheduleClosFaultCleanupTask();
-            }
-        }
-    } completion{};
-    {
-        std::lock_guard lock(closCleanupMutex_);
-        completion.generation = cleanupGeneration_;
-    }
-    const bool forceSweep = ProcessPendingClosFaultCleanups();
-    if (!IsDoubleLayerGlobalMaster()) {
-        ResetClosSweepState();
-        return;
-    }
-    bool resetSweep;
-    {
-        std::lock_guard lock(closCleanupMutex_);
-        resetSweep = std::exchange(closSweepResetPending_, false);
-    }
-    if (resetSweep) {
-        ResetClosSweepState();
-    }
-    const auto now = CleanupNow();
-    if (forceSweep || !lastPeerExportSweepAt_ || now - *lastPeerExportSweepAt_ >= SWEEP_PERIOD) {
-        lastPeerExportSweepAt_ = now;
-        SweepOrphanedClosPeerExports();
-    }
-}
-
-namespace {
-template <class Obj>
-void NotifyRemovedObject(const UbseGlobalLedgerSummaryItem& item, bool isExport)
-{
-    Obj obj{};
-    obj.req.name = item.name;
-    obj.algoResult.blockSize = item.blockSize == 0 ? 128 : item.blockSize;
-    obj.algoResult.exportNumaInfos = item.exportNumaInfos;
-    if constexpr (!std::is_same_v<Obj, UbseMemShareBorrowExportObj>) {
-        obj.algoResult.importNumaInfos.push_back({item.importNodeId, -1, item.importNumaId, 0});
-    }
-    obj.status.state = isExport ? UBSE_MEM_EXPORT_DESTROYED : UBSE_MEM_IMPORT_DESTROYED;
-    scheduler::SchedulerImpl::GetInstance().MemoryObjChangeHandler(obj);
-}
-
-void NotifySchedulerRemovedSummaryItem(MemType type, bool isExport, const UbseGlobalLedgerSummaryItem& item)
-{
-    if (item.exportNumaInfos.empty()) {
-        UBSE_LOG_WARN << "Cannot release scheduler account without export NUMA info, name=" << item.name;
-        return;
-    }
-    switch (type) {
-        case MemType::FD:
-            return isExport ? NotifyRemovedObject<UbseMemFdBorrowExportObj>(item, true) :
-                              NotifyRemovedObject<UbseMemFdBorrowImportObj>(item, false);
-        case MemType::NUMA:
-            return isExport ? NotifyRemovedObject<UbseMemNumaBorrowExportObj>(item, true) :
-                              NotifyRemovedObject<UbseMemNumaBorrowImportObj>(item, false);
-        case MemType::ADDR:
-            return isExport ? NotifyRemovedObject<UbseMemAddrBorrowExportObj>(item, true) :
-                              NotifyRemovedObject<UbseMemAddrBorrowImportObj>(item, false);
-        case MemType::SHM:
-            return isExport ? NotifyRemovedObject<UbseMemShareBorrowExportObj>(item, true) :
-                              NotifyRemovedObject<UbseMemShareBorrowImportObj>(item, false);
-    }
-}
-
-MemOperationType FaultOperation(MemType type, UbseMemState state)
-{
-    const bool borrow = state == UBSE_MEM_EXPORT_RUNNING || state == UBSE_MEM_IMPORT_RUNNING;
-    if (type == MemType::FD) {
-        return borrow ? MemOperationType::FD_BORROW : MemOperationType::FD_RETURN;
-    }
-    if (type == MemType::NUMA) {
-        return borrow ? MemOperationType::NUMA_BORROW : MemOperationType::NUMA_RETURN;
-    }
-    return borrow ? MemOperationType::ADDR_BORROW : MemOperationType::ADDR_RETURN;
-}
-
-void CleanupFaultSummaries(const std::string& faultNodeId)
-{
-    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
-    using FailureKey = std::tuple<MemType, std::string, std::string, uint64_t>;
-    std::map<FailureKey, std::pair<MemOperationType, std::string>> pendingFailureResps;
-    auto removeShm = [&](const std::string& name, bool isExport) {
-        LoggingLockGuard guard(isExport ? name : GenerateExportObjKey(name, faultNodeId));
-        UbseGlobalLedgerSummaryItem item{};
-        if (store.RemoveFaultShmItem(faultNodeId, name, isExport, item)) {
-            NotifySchedulerRemovedSummaryItem(MemType::SHM, isExport, item);
-        }
-    };
-    // A callback or report can add another key after the snapshot. Bound convergence to one extra snapshot.
-    for (int pass = 0; pass < 2; ++pass) {
-        const auto plan = store.CollectNodeFaultCleanupPlan(faultNodeId);
-        if (plan.fdNumaAddrKeys.empty() && plan.shmImportNames.empty() && plan.shmExportNames.empty()) {
-            break;
-        }
-        for (const auto& key : plan.fdNumaAddrKeys) {
-            LoggingLockGuard keyLock(key);
-            for (const auto& [type, isExport, item] : store.RemoveFaultItemsForKey(faultNodeId, key)) {
-                NotifySchedulerRemovedSummaryItem(type, isExport, item);
-                if (IsInFlightSummaryState(item.state) && item.requestId != 0 && !item.requestNodeId.empty() &&
-                    item.requestNodeId != faultNodeId) {
-                    pendingFailureResps.try_emplace(FailureKey{type, item.name, item.importNodeId, item.requestId},
-                                                    FaultOperation(type, item.state), item.requestNodeId);
-                }
-            }
-        }
-        for (const auto& name : plan.shmImportNames) {
-            removeShm(name, false);
-        }
-        for (const auto& name : plan.shmExportNames) {
-            removeShm(name, true);
-        }
-    }
-    // Do not hold any debt, store or queue lock while delivering failures.
-    for (const auto& [key, failure] : pendingFailureResps) {
-        const auto& [type, name, importer, requestId] = key;
-        UbseMemOperationResp resp{};
-        resp.requestId = requestId;
-        resp.name = name;
-        resp.requestNodeId = failure.second;
-        BuildOperationRespWhenFail(resp, name, failure.second, "Memory peer failed", UBSE_ERR_NODE_FAULT,
-                                   failure.first);
-    }
-}
-
-enum class CleanupOutcome
-{
-    DONE,
-    DEFER,
-    RETRY,
-    REFRESH
-};
-
-void CompleteCleanupAttempt(const std::string& id, uint64_t generation, CleanupOutcome outcome, bool global)
-{
-    {
-        std::lock_guard lock(closCleanupMutex_);
-        auto it = pendingClosFaultCleanups_.find(id);
-        if (it == pendingClosFaultCleanups_.end() || it->second.generation != generation) {
-            return;
-        }
-        const auto now = cleanupClock_();
-        if (outcome == CleanupOutcome::DONE || now - it->second.enqueuedAt >= CLEANUP_MAX_AGE) {
-            if (outcome != CleanupOutcome::DONE) {
-                UBSE_LOG_ERROR << "CLOS fault cleanup expired for node=" << id;
-            }
-            pendingClosFaultCleanups_.erase(it);
-            return;
-        }
-        if (outcome == CleanupOutcome::DEFER) {
-            return;
-        }
-        if (outcome == CleanupOutcome::RETRY) {
-            it->second.BackOff(now);
-        }
-        it->second.refreshAt = now + SWEEP_PERIOD;
-    }
-    if (global) {
-        UbseGlobalLedgerSummaryStore::GetInstance().RefreshFaultTombstonesForNode(id);
-    }
-}
-} // namespace
-
-bool UbseMemFaultManager::ProcessPendingClosFaultCleanups()
-{
-    uint64_t gen;
-    {
-        std::lock_guard lock(closCleanupMutex_);
-        gen = cleanupGeneration_;
-    }
-    const auto mode = DetectFaultMode();
-    const bool global = mode == FaultMode::CLOS_DOUBLE_LAYER && IsGlobalMasterNode();
-    const bool singleLayerMaster = mode == FaultMode::CLOS_SINGLE_LAYER && IsLocalMasterNode();
-    if (!global && !singleLayerMaster) {
-        {
-            std::lock_guard lock(closCleanupMutex_);
-            // A takeover or new fault may have arrived while we checked the role.
-            for (auto it = pendingClosFaultCleanups_.begin(); it != pendingClosFaultCleanups_.end();) {
-                if (it->second.generation <= gen) {
-                    it = pendingClosFaultCleanups_.erase(it);
-                } else {
-                    ++it;
-                }
-            }
-            if (gen == cleanupGeneration_) {
-                closSweepResetPending_ = false;
-            }
-        }
-        ResetClosSweepState();
-        return false;
-    }
-    std::unordered_map<std::string, PendingFaultCleanup> pending;
-    {
-        std::lock_guard lock(closCleanupMutex_);
-        pending = pendingClosFaultCleanups_;
-    }
-    bool forceSweep = false;
-    auto& controller = nodeController::UbseNodeController::GetInstance();
-    for (const auto& [id, entry] : pending) {
-        auto complete = [&](CleanupOutcome outcome) {
-            CompleteCleanupAttempt(id, entry.generation, outcome, global);
-        };
-        auto canClean = [&] {
-            const auto node = controller.GetNodeByIdSilent(id);
-            if (!node.nodeId.empty() && node.clusterState == ClusterState::UBSE_NODE_FAULT) {
-                return true;
-            }
-            const bool uncertain = node.nodeId.empty() || node.clusterState == ClusterState::UBSE_NODE_PRE_BMC ||
-                                   node.clusterState == ClusterState::UBSE_NODE_UNKNOWN;
-            if (!uncertain) {
-                UBSE_LOG_WARN << "Pending CLOS fault cleanup no longer needed, node not faulty, nodeId=" << id
-                              << ", clusterState=" << static_cast<uint32_t>(node.clusterState);
-            }
-            complete(uncertain ? CleanupOutcome::DEFER : CleanupOutcome::DONE);
-            return false;
-        };
-        if (!canClean()) {
-            continue;
-        }
-        const auto now = CleanupNow();
-        if (now - entry.enqueuedAt >= CLEANUP_MAX_AGE) {
-            complete(CleanupOutcome::DEFER);
-            continue;
-        }
-        if (now < entry.nextRetryAt) {
-            // Backoff can exceed the 60 s fence. Renew only while still confirmed down.
-            if (global && now >= entry.refreshAt) {
-                complete(CleanupOutcome::REFRESH);
-            }
-            continue;
-        }
-        auto cascadeRet = DeleteShareImportDebtInfoByNodeId(id);
-        if (global) {
-            if (!IsDoubleLayerGlobalMaster()) {
-                break;
-            }
-            if (!canClean()) {
-                continue;
-            }
-            CleanupFaultSummaries(id);
-            forceSweep = true;
-        }
-        complete(cascadeRet == UBSE_OK ? CleanupOutcome::DONE : CleanupOutcome::RETRY);
-    }
-    return forceSweep;
-}
-
-namespace {
-uint64_t NextInternalReclaimRequestId()
-{
-    static std::atomic<uint64_t> counter{static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                                                   std::chrono::system_clock::now().time_since_epoch())
-                                                                   .count())
-                                         << COUNT_BITS};
-    constexpr uint64_t payloadMask = (uint64_t{1} << REQUEST_TYPE_SHIFT) - 1;
-    constexpr auto prefix = static_cast<uint64_t>(UbseRequestType::INTERNAL_RECLAIM) << REQUEST_TYPE_SHIFT;
-    return prefix | (++counter & payloadMask);
-}
-
-bool IsReclaimable(const OrphanExportKey& key, uint64_t requestId)
-{
-    if (!IsDoubleLayerGlobalMaster()) {
-        return false;
-    }
-    auto& controller = nodeController::UbseNodeController::GetInstance();
-    const auto importer = controller.GetNodeByIdSilent(key.importNodeId);
-    if (importer.nodeId.empty() || importer.clusterState != ClusterState::UBSE_NODE_FAULT) {
-        return false;
-    }
-    const auto exporter = controller.GetNodeByIdSilent(key.exportNodeId);
-    return !exporter.nodeId.empty() && exporter.clusterState == ClusterState::UBSE_NODE_WORKING &&
-           UbseGlobalLedgerSummaryStore::GetInstance().IsOrphanedExport(key, requestId);
-}
-
-template <class Obj, class Query, class Forward>
-bool ReclaimOrphanExport(const OrphanExportKey& key, uint64_t requestId, Query query, Forward forward)
-{
-    Obj obj{};
-    uint64_t reclaimId{};
-    {
-        LoggingLockGuard guard(GenerateExportObjKey(key.name, key.importNodeId));
-        if (!IsReclaimable(key, requestId)) {
-            return true;
-        }
-        def::UbseMemDebtQueryRequest req{};
-        req.name = key.name;
-        req.importNodeId = key.importNodeId;
-        req.exportNodeId = key.exportNodeId;
-        auto ret = query(req, obj, true);
-        if (!IsReclaimable(key, requestId)) {
-            return true;
-        }
-        // The legacy query handlers serialize a default object on a ledger miss.
-        if (ret == UBSE_ERR_NOT_EXIST || (ret == UBSE_OK && obj.req.name.empty())) {
-            UbseGlobalLedgerSummaryItem removed{};
-            if (UbseGlobalLedgerSummaryStore::GetInstance().RemoveOrphanedExport(key, requestId, removed)) {
-                NotifySchedulerRemovedSummaryItem(key.type, true, removed);
-            }
-            return true;
-        }
-        if (ret != UBSE_OK || obj.req.name != key.name || obj.req.importNodeId != key.importNodeId ||
-            !IsClosReturnObjectValid(obj.algoResult) || obj.algoResult.exportNumaInfos.front().nodeId != key.exportNodeId) {
-            UBSE_LOG_WARN << "Cannot verify orphan export, name=" << key.name << ", node=" << key.exportNodeId;
-            return false;
-        }
-        if (obj.status.state != UBSE_MEM_EXPORT_SUCCESS || (requestId != 0 && obj.req.requestId != requestId)) {
-            UBSE_LOG_WARN << "Orphan export state or requestId mismatch, name=" << key.name << ", node=" << key.exportNodeId
-                          << ", state=" << static_cast<int>(obj.status.state) << ", requestId=" << requestId
-                          << ", storedRequestId=" << obj.req.requestId;
-            return false;
-        }
-        if constexpr (std::is_same_v<Obj, UbseMemAddrBorrowExportObj>) {
-            if (obj.req.exportNodeId != key.exportNodeId) {
-                UBSE_LOG_WARN << "Orphan export node mismatch, name=" << key.name << ", node=" << key.exportNodeId
-                              << ", req.exportNodeId=" << obj.req.exportNodeId;
-                return false;
-            }
-        }
-        reclaimId = NextInternalReclaimRequestId();
-        obj.req.requestId = reclaimId;
-        obj.returnReq = {};
-        obj.returnReq.name = key.name;
-        obj.returnReq.importNodeId = key.importNodeId;
-        obj.returnReq.requestId = reclaimId;
-        obj.returnReq.requestNodeId.clear();
-        obj.status.state = UBSE_MEM_EXPORT_DESTROYING;
-        obj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
-    }
-    // 锁外执行跨节点转发：同步重试 RPC 不应阻塞同 key 前台流程
-    return GlobalMasterForwardDestroyTransition(obj, true, key.exportNodeId, key.name, key.importNodeId, key.type,
-                                                reclaimId, forward);
-}
-
-bool HasLedgerItems(const UbseGlobalNodeLedgerSummary& node)
-{
-    for (auto* ledger : {&node.fdSummary, &node.numaSummary, &node.addrSummary, &node.shmSummary}) {
-        if (!ledger->importItems.empty() || !ledger->exportItems.empty()) {
-            return true;
-        }
-    }
-    return false;
-}
-} // namespace
-
-void UbseMemFaultManager::SweepOrphanedClosPeerExports()
-{
-    if (!IsDoubleLayerGlobalMaster()) {
-        return;
-    }
-    const auto now = CleanupNow();
-    const auto nodes = nodeController::UbseNodeController::GetInstance().GetAllNodes();
-    UbseGlobalNodeLedgerSummaryTable summaries;
-    UbseGlobalLedgerSummaryStore::GetInstance().GetAllNodeSummaries(summaries);
-    for (const auto& [id, node] : nodes) {
-        if (node.clusterState != ClusterState::UBSE_NODE_FAULT) {
-            continue;
-        }
-        const auto it = summaries.find(id);
-        if (it != summaries.end() && HasLedgerItems(it->second)) {
-            EnqueueClosCleanup(id, true);
-        }
-    }
-    // Rebuild only from still-eligible candidates, so vanished exports leave no retry state.
-    decltype(orphanRetries_) retries;
-    auto scan = [&](const auto& peerId, const auto& peer, auto field, MemType type, auto reclaim) {
-        for (const auto& [key, item] : (peer.*field).exportItems) {
-            if (item.state != UBSE_MEM_EXPORT_SUCCESS || item.importNodeId.empty()) {
-                continue;
-            }
-            auto node = nodes.find(item.importNodeId);
-            if (node == nodes.end() || node->second.clusterState != ClusterState::UBSE_NODE_FAULT) {
-                continue;
-            }
-            auto importer = summaries.find(item.importNodeId);
-            if (importer != summaries.end() && (importer->second.*field).importItems.count(key)) {
-                continue;
-            }
-            OrphanExportKey candidate{type, peerId, item.name, item.importNodeId};
-            const auto it = orphanRetries_.find(candidate);
-            auto retry = it == orphanRetries_.end() ? CleanupRetry{} : it->second;
-            if (now < retry.nextRetryAt) {
-                retries.emplace(std::move(candidate), retry);
-            } else if (!reclaim(candidate, item.requestId)) {
-                retry.BackOff(now);
-                retries.emplace(std::move(candidate), retry);
-            }
-        }
-    };
-    using Node = UbseGlobalNodeLedgerSummary;
-    for (const auto& [id, peer] : summaries) {
-        auto node = nodes.find(id);
-        if (node == nodes.end() || node->second.clusterState != ClusterState::UBSE_NODE_WORKING) {
-            continue;
-        }
-        scan(id, peer, &Node::fdSummary, MemType::FD, [](const auto& key, uint64_t requestId) {
-            return ReclaimOrphanExport<UbseMemFdBorrowExportObj>(key, requestId, QueryFdExport,
-                                                                 ForwardFdExportObjToCascade);
-        });
-        scan(id, peer, &Node::numaSummary, MemType::NUMA, [](const auto& key, uint64_t requestId) {
-            return ReclaimOrphanExport<UbseMemNumaBorrowExportObj>(key, requestId, QueryNumaExport,
-                                                                   ForwardNumaExportObjToCascade);
-        });
-        scan(id, peer, &Node::addrSummary, MemType::ADDR, [](const auto& key, uint64_t requestId) {
-            return ReclaimOrphanExport<UbseMemAddrBorrowExportObj>(key, requestId, QueryAddrExport,
-                                                                   ForwardAddrExportObjToCascade);
-        });
-    }
-    orphanRetries_.swap(retries);
+    UBSE_LOG_INFO << "[MEM_CONTROLLER] ClosImportMemFaultHandler triggered, "
+                  << "faultType=" << static_cast<uint32_t>(alarmFaultEvent) << ", faultNodeId=" << faultNodeId;
+    return DeleteShareImportDebtInfoByNodeId(faultNodeId);
 }
 
 UbseResult UbseMemFaultManager::ReportSingleImportDebt(const std::string& targetNodeId,

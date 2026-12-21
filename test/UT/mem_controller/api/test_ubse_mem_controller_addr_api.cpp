@@ -779,7 +779,6 @@ void TestUbseMemControllerAddrApi::SetUp()
 void TestUbseMemControllerAddrApi::TearDown()
 {
     UbseGlobalLedgerSummaryStore::GetInstance().Clear();
-    UbseGlobalLedgerSummaryStore::GetInstance().ResetAuthorityPolicyForTest();
     UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
     Test::TearDown();
     GlobalMockObject::verify();
@@ -1936,7 +1935,6 @@ TEST_F(TestUbseMemControllerAddrApi, UbseMemAddrReturnClos_ParticipantAuthMatrix
         GlobalMockObject::verify();
         SCOPED_TRACE(row.tag);
         store.Clear();
-        store.ResetAuthorityPolicyForTest();
         UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
         const std::string name = row.allowed      ? "addr_clos_return_allow" :
                                  row.withNumaInfo ? "addr_clos_return_deny" :
@@ -2033,7 +2031,6 @@ TEST_F(TestUbseMemControllerAddrApi, AddrImportCallbacksRejectEmptyImportResults
         SCOPED_TRACE(row.tag);
         auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
         store.Clear();
-        store.ResetAuthorityPolicyForTest();
         auto& ledger = UbseMemDebtLedger::GetInstance();
         ledger.ClearAllNodeMaps();
         const std::string name = row.tag;

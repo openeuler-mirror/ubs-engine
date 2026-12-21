@@ -1962,59 +1962,20 @@ uint32_t DeleteShareImportDebtInfoByNodeId(const std::string& faultNodeId)
         UBSE_LOG_ERROR << "Failed to forward delete import debt to cascade master" << FormatRetCode(ret);
         return ret;
     }
+    UbseGlobalLedgerSummaryStore::GetInstance().RemoveAllNodeImportItems(faultNodeId);
+    UBSE_LOG_INFO << "Share import debt summary deleted from global master, faultNodeId=" << faultNodeId;
     return UBSE_OK;
-}
-
-template <class Obj>
-static size_t RemoveFaultResources(const std::string& nodeId, bool notifyScheduler)
-{
-    auto& ledger = debt::UbseMemDebtLedger::GetInstance().GetDebtMap<Obj>();
-    auto node = ledger.FindNodeMap(nodeId);
-    if (!node) {
-        return 0;
-    }
-    size_t removedCount = 0;
-    // Export ledger keys already include the importer; imports are stored by name alone.
-    for (const auto& [key, snapObj] : node->GetAll()) {
-        LoggingLockGuard guard(IsExportObjTypeV<Obj> ? key : GenerateExportObjKey(key, nodeId));
-        auto obj = ledger.GetResource(nodeId, key);
-        if (!obj || obj != snapObj || !ledger.RemoveResource(nodeId, key)) {
-            continue;
-        }
-        ++removedCount;
-        if (!notifyScheduler) {
-            continue;
-        }
-        if (obj->algoResult.exportNumaInfos.empty()) {
-            UBSE_LOG_WARN << "Missing export NUMA info for faulted resource, key=" << key;
-            continue;
-        }
-        auto removed = *obj;
-        removed.status.state = IsExportObjTypeV<Obj> ? UBSE_MEM_EXPORT_DESTROYED : UBSE_MEM_IMPORT_DESTROYED;
-        SchedulerImpl::GetInstance().MemoryObjChangeHandler(removed);
-    }
-    return removedCount;
 }
 
 uint32_t CascadeHandlerDeleteFaultImportDebt(const std::string& faultNodeId)
 {
-    const auto node = UbseNodeController::GetInstance().GetNodeByIdSilent(faultNodeId);
-    if (node.nodeId.empty() || node.clusterState != UbseNodeClusterState::UBSE_NODE_FAULT) {
-        UBSE_LOG_WARN << "Skip fault debt cleanup, faultNodeId=" << faultNodeId
-                      << ", clusterState=" << static_cast<uint32_t>(node.clusterState);
-        return UBSE_ERROR;
+    auto& ledger = debt::UbseMemDebtLedger::GetInstance();
+    bool removed = ledger.GetDebtMap<UbseMemShareBorrowImportObj>().RemoveNodeMap(faultNodeId);
+    if (removed) {
+        UBSE_LOG_INFO << "Share import debts deleted by cascade master, faultNodeId=" << faultNodeId;
+    } else {
+        UBSE_LOG_WARN << "No share import debts to delete for faultNodeId=" << faultNodeId;
     }
-    const bool notifyScheduler = UbseCheckWithoutGlobalMasterNodeId();
-    size_t removedCount = RemoveFaultResources<UbseMemShareBorrowImportObj>(faultNodeId, notifyScheduler);
-    removedCount += RemoveFaultResources<UbseMemShareBorrowExportObj>(faultNodeId, notifyScheduler);
-    removedCount += RemoveFaultResources<UbseMemFdBorrowImportObj>(faultNodeId, notifyScheduler);
-    removedCount += RemoveFaultResources<UbseMemFdBorrowExportObj>(faultNodeId, notifyScheduler);
-    removedCount += RemoveFaultResources<UbseMemNumaBorrowImportObj>(faultNodeId, notifyScheduler);
-    removedCount += RemoveFaultResources<UbseMemNumaBorrowExportObj>(faultNodeId, notifyScheduler);
-    removedCount += RemoveFaultResources<UbseMemAddrBorrowImportObj>(faultNodeId, notifyScheduler);
-    removedCount += RemoveFaultResources<UbseMemAddrBorrowExportObj>(faultNodeId, notifyScheduler);
-    UBSE_LOG_INFO << "CascadeHandlerDeleteFaultImportDebt, faultNodeId=" << faultNodeId
-                  << ", removedCount=" << removedCount;
     return UBSE_OK;
 }
 } // namespace ubse::mem::controller

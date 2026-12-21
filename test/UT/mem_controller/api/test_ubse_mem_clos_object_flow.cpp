@@ -264,7 +264,6 @@ protected:
     void TearDown() override
     {
         Store::GetInstance().Clear();
-        Store::GetInstance().ResetAuthorityPolicyForTest();
         UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
         GlobalMockObject::verify();
     }

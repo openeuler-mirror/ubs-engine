@@ -74,7 +74,6 @@ void TestUbseMemControllerApi::SetUp()
 void TestUbseMemControllerApi::TearDown()
 {
     UbseGlobalLedgerSummaryStore::GetInstance().Clear();
-    UbseGlobalLedgerSummaryStore::GetInstance().ResetAuthorityPolicyForTest();
     ubse::mem::controller::debt::UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
     Test::TearDown();
     GlobalMockObject::verify();

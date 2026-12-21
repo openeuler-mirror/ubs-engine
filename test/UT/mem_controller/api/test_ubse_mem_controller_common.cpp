@@ -319,14 +319,12 @@ void TestUbseMemControllerCommonHelper::SetUp()
     Test::SetUp();
     UbseInitLedgerState::GetInstance().SetInitLedgerDone(TEST_NODE_ID, false);
     UbseGlobalLedgerSummaryStore::GetInstance().Clear();
-    UbseGlobalLedgerSummaryStore::GetInstance().ResetAuthorityPolicyForTest();
     debt::UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
 }
 void TestUbseMemControllerCommonHelper::TearDown()
 {
     UbseInitLedgerState::GetInstance().SetInitLedgerDone(TEST_NODE_ID, false);
     UbseGlobalLedgerSummaryStore::GetInstance().Clear();
-    UbseGlobalLedgerSummaryStore::GetInstance().ResetAuthorityPolicyForTest();
     debt::UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
     Test::TearDown();
     GlobalMockObject::verify();

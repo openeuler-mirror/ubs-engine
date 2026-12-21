@@ -966,6 +966,15 @@ static uint32_t GlobalMasterNumaExportDestroyHandle(const UbseMemNumaBorrowExpor
         GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeNumaExportItem>);
 }
 
+static uint32_t GlobalMasterNumaExportFailureHandle(const UbseMemNumaBorrowExportObj& exportObj,
+                                                    const std::string& exportNodeId)
+{
+    return GlobalMasterHandleExportFailure<&UbseGlobalLedgerSummaryStore::RemoveNodeNumaExportItem,
+                                           &UbseGlobalLedgerSummaryStore::RemoveNodeNumaImportItem>(
+        exportObj, exportNodeId, MemOperationType::NUMA_BORROW,
+        [](auto& failedObj) { SchedulerImpl::GetInstance().MemoryObjChangeHandler(failedObj); });
+}
+
 uint32_t GlobalMasterHandlerNumaBorrowExportCallback(const UbseMemNumaBorrowExportObj& exportObj)
 {
     UBSE_LOG_INFO << "Global master numa export callback, name=" << exportObj.req.name
@@ -982,12 +991,7 @@ uint32_t GlobalMasterHandlerNumaBorrowExportCallback(const UbseMemNumaBorrowExpo
     return GlobalMasterDispatchCallback<UbseMemNumaBorrowExportObj, &UbseGlobalLedgerSummaryStore::GetNumaExportItem>(
         exportObj, [&] { return GlobalMasterNumaExportDestroyHandle(exportObj, exportNodeId); },
         [&] { return GlobalMasterNumaExportSuccessHandle(exportObj, exportNodeId); },
-        [&] {
-            return GlobalMasterHandleExportFailure<&UbseGlobalLedgerSummaryStore::RemoveNodeNumaExportItem,
-                                                   &UbseGlobalLedgerSummaryStore::RemoveNodeNumaImportItem>(
-                exportObj, exportNodeId, MemOperationType::NUMA_BORROW,
-                [](auto& failedObj) { SchedulerImpl::GetInstance().MemoryObjChangeHandler(failedObj); });
-        });
+        [&] { return GlobalMasterNumaExportFailureHandle(exportObj, exportNodeId); });
 }
 
 // 导入卸载完成后，从全量导入对象构造包含完整导出信息的导出卸载对象。
@@ -1021,6 +1025,35 @@ static uint32_t GlobalMasterNumaImportDestroyedHandle(const UbseMemNumaBorrowImp
         GlobalMasterForwardNumaExportDestroyAfterImport);
 }
 
+static uint32_t GlobalMasterNumaImportSuccessHandle(const UbseMemNumaBorrowImportObj& importObj,
+                                                    const std::string& importNodeId, const std::string& exportNodeId)
+{
+    auto prepareResponse = [](auto& resp, const auto& obj) -> ClosImportSuccessPreparation {
+        if (!FillImportResponse(resp, obj)) {
+            return {false,
+                    BuildOperationRespWhenFail(resp, obj.req.name, obj.req.requestNodeId, "Invalid numa import result.",
+                                               UBSE_ERR_INTERNAL, MemOperationType::NUMA_BORROW)};
+        }
+        UBSE_LOG_INFO << "Numa import is successful, name=" << obj.req.name << ", requestId=" << obj.req.requestId;
+        return {true, UBSE_OK};
+    };
+    auto updateSummary = [](auto& store, const auto& obj, const auto& nodeId) {
+        // NUMA keeps the remote numaId in the summary for borrow_detail.
+        store.UpdateNodeNumaImportSuccess(nodeId, obj.req.name, nodeId, obj.status.importResults[0].numaId,
+                                          ClosMemIdsOf(obj.status.importResults));
+    };
+    return GlobalMasterCompleteImportSuccess(
+        importObj, importNodeId, exportNodeId, MemType::NUMA, importObj.req.size, prepareResponse, updateSummary,
+        [](auto& resp) { return BuildOperationRespWhenSuccess(resp, UBSE_OK, MemOperationType::NUMA_BORROW); });
+}
+
+static uint32_t GlobalMasterNumaImportFailureHandle(const UbseMemNumaBorrowImportObj& importObj,
+                                                    const std::string& exportNodeId)
+{
+    return GlobalMasterHandleImportFailure(importObj, exportNodeId, MemOperationType::NUMA_BORROW,
+                                           GlobalMasterNumaRollbackExport);
+}
+
 uint32_t GlobalMasterHandlerNumaBorrowImportCallback(const UbseMemNumaBorrowImportObj& importObj)
 {
     UBSE_LOG_INFO << "Global master numa import callback, name=" << importObj.req.name
@@ -1035,30 +1068,8 @@ uint32_t GlobalMasterHandlerNumaBorrowImportCallback(const UbseMemNumaBorrowImpo
         importObj.algoResult.exportNumaInfos.empty() ? EMPTY_NODE_ID : importObj.algoResult.exportNumaInfos[0].nodeId;
     return GlobalMasterDispatchCallback<UbseMemNumaBorrowImportObj, &UbseGlobalLedgerSummaryStore::GetNumaImportItem>(
         importObj, [&] { return GlobalMasterNumaImportDestroyedHandle(importObj, importNodeId, exportNodeId); },
-        [&] {
-            return GlobalMasterCompleteImportSuccess(
-                importObj, importNodeId, exportNodeId, MemType::NUMA, importObj.req.size,
-                [](auto& resp, const auto& obj) -> ClosImportSuccessPreparation {
-                    if (!FillImportResponse(resp, obj)) {
-                        return {false, BuildOperationRespWhenFail(resp, obj.req.name, obj.req.requestNodeId,
-                                                                  "Invalid numa import result.", UBSE_ERR_INTERNAL,
-                                                                  MemOperationType::NUMA_BORROW)};
-                    }
-                    UBSE_LOG_INFO << "Numa import is successful, name=" << obj.req.name
-                                  << ", requestId=" << obj.req.requestId;
-                    return {true, UBSE_OK};
-                },
-                [](auto& store, const auto& obj, const auto& nodeId) {
-                    // NUMA keeps the remote numaId in the summary for borrow_detail.
-                    store.UpdateNodeNumaImportSuccess(nodeId, obj.req.name, nodeId, obj.status.importResults[0].numaId,
-                                                      ClosMemIdsOf(obj.status.importResults));
-                },
-                [](auto& resp) { return BuildOperationRespWhenSuccess(resp, UBSE_OK, MemOperationType::NUMA_BORROW); });
-        },
-        [&] {
-            return GlobalMasterHandleImportFailure(importObj, exportNodeId, MemOperationType::NUMA_BORROW,
-                                                   GlobalMasterNumaRollbackExport);
-        });
+        [&] { return GlobalMasterNumaImportSuccessHandle(importObj, importNodeId, exportNodeId); },
+        [&] { return GlobalMasterNumaImportFailureHandle(importObj, exportNodeId); });
 }
 
 // 从导入级联主拉取全量导入对象：级联主持有全量副本，最小对象缺 importNumaInfos 会被接收侧校验拒绝
