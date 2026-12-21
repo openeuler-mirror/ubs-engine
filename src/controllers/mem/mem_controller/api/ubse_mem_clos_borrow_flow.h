@@ -167,8 +167,21 @@ struct ClosSummaryAccess<MemType::ADDR> {
     }
 };
 
-// 导出完成后的共同顺序：回填导出摘要、取得导入连接信息、启动导入并处理发送失败。
-// PrepareImport 等回调由各类型提供；类型、大小、故障码由 ObjTraits 推导，账本访问经 ClosSummaryAccess 收敛。
+template <class ExportObj, class ImportObj>
+void GlobalMasterMarkImportRunning(const ExportObj& exportObj, ImportObj& importObj)
+{
+    using SummaryAccess = ClosSummaryAccess<traits::ObjTraits<ExportObj>::MEM_TYPE>;
+    importObj.status.expectState = UBSE_MEM_IMPORT_SUCCESS;
+    importObj.status.state = UBSE_MEM_IMPORT_RUNNING;
+    importObj.req.trustRingData.lendSignedDatas = exportObj.req.trustRingData.lendSignedDatas;
+    auto notifyObj = exportObj;
+    scheduler::SchedulerImpl::GetInstance().MemoryObjChangeHandler(notifyObj);
+    const auto& req = exportObj.req;
+    SummaryAccess::UpdateImport(UbseGlobalLedgerSummaryStore::GetInstance(), req.importNodeId, req.name,
+                                req.importNodeId, UBSE_MEM_IMPORT_RUNNING);
+}
+
+// 导入占位丢失时故障流程已响应请求端，只回收导出；其他失败由 rollback 响应并回滚。
 template <class ImportObj, class ExportObj, class PrepareImport, class ForwardImport, class Rollback,
           class RollbackExportOnly>
 uint32_t GlobalMasterStartImportAfterExport(const ExportObj& exportObj, const std::string& exportNodeId,
@@ -188,7 +201,7 @@ uint32_t GlobalMasterStartImportAfterExport(const ExportObj& exportObj, const st
     importObj.req = exportObj.req;
     importObj.algoResult = exportObj.algoResult;
     importObj.exportObmmInfo = exportObj.status.exportObmmInfo;
-    // Fault cleanup already answered the requester if the import placeholder disappeared.
+
     UbseGlobalLedgerSummaryItem importSummary{};
     if (SummaryAccess::GetImport(store, name, importNodeId, importSummary) != UBSE_OK) {
         UBSE_LOG_WARN << "Import removed, rolling back export only, name=" << name
@@ -207,12 +220,7 @@ uint32_t GlobalMasterStartImportAfterExport(const ExportObj& exportObj, const st
         BorrowFailedAdvice({prepareFault, name, type, size, exportNodeId, importNodeId, exportObj.req.requestNodeId});
         return rollback(importObj, exportNodeId);
     }
-    importObj.status.expectState = UBSE_MEM_IMPORT_SUCCESS;
-    importObj.status.state = UBSE_MEM_IMPORT_RUNNING;
-    importObj.req.trustRingData.lendSignedDatas = exportObj.req.trustRingData.lendSignedDatas;
-    auto notifyObj = exportObj;
-    scheduler::SchedulerImpl::GetInstance().MemoryObjChangeHandler(notifyObj);
-    SummaryAccess::UpdateImport(store, importNodeId, name, importNodeId, UBSE_MEM_IMPORT_RUNNING);
+    GlobalMasterMarkImportRunning(exportObj, importObj);
     if (forwardImport(importObj) != UBSE_OK) {
         BorrowFailedAdvice({MemFault::BORROW_MASTER_TO_IM_SEND_FAILED, name, type, size, exportNodeId, importNodeId,
                             exportObj.req.requestNodeId});

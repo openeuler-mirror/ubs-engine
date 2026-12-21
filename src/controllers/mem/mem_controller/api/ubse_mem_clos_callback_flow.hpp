@@ -77,14 +77,79 @@ bool IsValidClosCallbackState(const Obj& obj)
     return true;
 }
 
-// 远端执行时按待处理状态落账，销毁成功可在删账后重试转发。
-// 级联主兼任执行节点时，共享账本可能已由执行侧更新或删账，此时直接转发匹配的回调。
+template <class Obj>
+auto ExpectedClosPendingState(const Obj& obj)
+{
+    using Traits = traits::ObjTraits<Obj>;
+    return obj.status.expectState == Traits::DESTROYED_STATE ? Traits::DESTROYING_STATE : Traits::RUNNING_STATE;
+}
+
+enum class CascadeCallbackAction {
+    IGNORE,
+    FORWARD_ONLY,
+    UPDATE_AND_FORWARD
+};
+
+template <class Obj>
+CascadeCallbackAction ResolveCascadeCallbackAction(const Obj& obj, const Obj* stored)
+{
+    using Traits = traits::ObjTraits<Obj>;
+    const bool returning = obj.status.expectState == Traits::DESTROYED_STATE;
+    const bool localExecutor = Traits::GetNodeId(obj) == util::GetCurNodeId();
+    if (!stored) {
+        // 归还成功后可重试转发；本地执行侧也可能已经删账。
+        if (obj.status.state == Traits::DESTROYED_STATE && (returning || localExecutor)) {
+            return CascadeCallbackAction::FORWARD_ONLY;
+        }
+        UBSE_LOG_INFO << "Ignoring " << Traits::OBJ_NAME << " callback: no local object, name=" << obj.req.name
+                      << ", requestId=" << obj.req.requestId << ", state=" << obj.status.state
+                      << ", expectState=" << obj.status.expectState;
+        return CascadeCallbackAction::IGNORE;
+    }
+
+    const bool sameRequest = stored->req.requestId == obj.req.requestId;
+    // 级联主兼任执行节点时，借用成功或归还失败可能已由执行侧恢复为已借用状态。
+    if (localExecutor && sameRequest && stored->status.state == Traits::SUCCESS_STATE &&
+        stored->status.expectState == Traits::SUCCESS_STATE && obj.status.state == Traits::SUCCESS_STATE) {
+        return CascadeCallbackAction::FORWARD_ONLY;
+    }
+    const auto pendingState = ExpectedClosPendingState(obj);
+    if (sameRequest && stored->status.expectState == obj.status.expectState && stored->status.state == pendingState) {
+        return CascadeCallbackAction::UPDATE_AND_FORWARD;
+    }
+    UBSE_LOG_INFO << "Ignoring mismatched " << Traits::OBJ_NAME << " callback, name=" << obj.req.name
+                  << ", stored requestId=" << stored->req.requestId << ", stored state=" << stored->status.state
+                  << ", stored expectState=" << stored->status.expectState
+                  << ", incoming requestId=" << obj.req.requestId << ", incoming state=" << obj.status.state
+                  << ", incoming expectState=" << obj.status.expectState;
+    return CascadeCallbackAction::IGNORE;
+}
+
+template <class Obj, class DebtMap>
+void ApplyCascadeCallbackToDebt(const Obj& obj, DebtMap& debtMap, const std::string& key)
+{
+    using Traits = traits::ObjTraits<Obj>;
+    const auto& nodeId = Traits::GetNodeId(obj);
+    if (obj.status.state == Traits::DESTROYED_STATE) {
+        // 借用失败和归还成功都不再保留借用记录。
+        debtMap.RemoveResource(nodeId, key);
+    } else if (obj.status.expectState == Traits::DESTROYED_STATE) {
+        // 归还失败只恢复本域账本，向全局主转发的仍是原始失败回调。
+        Obj borrowed = obj;
+        borrowed.returnReq = {};
+        borrowed.status.expectState = Traits::SUCCESS_STATE;
+        borrowed.errorCode = UBSE_OK;
+        debtMap.PutResource(nodeId, key, borrowed);
+    } else {
+        debtMap.PutResource(nodeId, key, obj);
+    }
+}
+
 template <class Obj, auto ForwardToGlobal>
 uint32_t CascadeMasterForwardCallback(const Obj& obj)
 {
     using Traits = traits::ObjTraits<Obj>;
     auto lock = LoggingLockGuard(GenerateExportObjKey(obj.req.name, obj.req.importNodeId));
-    auto& debtMap = debt::UbseMemDebtLedger::GetInstance().GetDebtMap<Obj>();
     const auto& nodeId = Traits::GetNodeId(obj);
     if (nodeId.empty()) {
         return UBSE_ERROR;
@@ -92,61 +157,27 @@ uint32_t CascadeMasterForwardCallback(const Obj& obj)
     if (!IsValidClosCallbackState(obj)) {
         return UBSE_OK;
     }
-    const bool returning = obj.status.expectState == Traits::DESTROYED_STATE;
-    const bool isLocalExecNode = (nodeId == util::GetCurNodeId());
+
+    auto& debtMap = debt::UbseMemDebtLedger::GetInstance().GetDebtMap<Obj>();
     const auto key = Traits::GetKey(obj);
     auto existing = debtMap.GetResource(nodeId, key);
-    if (!existing) {
-        if (obj.status.state == Traits::DESTROYED_STATE && (returning || isLocalExecNode)) {
-            auto ret = ForwardToGlobal(obj);
-            if (ret != UBSE_OK) {
-                ReportForwardFailure(obj, ret, true);
-            }
-            return ret;
-        }
-        UBSE_LOG_INFO << "Ignoring " << Traits::OBJ_NAME << " callback: no local object, name=" << obj.req.name
-                      << ", requestId=" << obj.req.requestId << ", state=" << obj.status.state
-                      << ", expectState=" << obj.status.expectState;
+    const auto action = ResolveCascadeCallbackAction(obj, existing.get());
+    if (action == CascadeCallbackAction::IGNORE) {
         return UBSE_OK;
     }
-    if (isLocalExecNode && existing->req.requestId == obj.req.requestId &&
-        existing->status.state == Traits::SUCCESS_STATE && existing->status.expectState == Traits::SUCCESS_STATE &&
-        obj.status.state == Traits::SUCCESS_STATE) {
-        auto ret = ForwardToGlobal(obj);
-        if (ret != UBSE_OK) {
-            ReportForwardFailure(obj, ret, false);
-        }
-        return ret;
+    if (action == CascadeCallbackAction::UPDATE_AND_FORWARD) {
+        ApplyCascadeCallbackToDebt(obj, debtMap, key);
     }
-    const auto pendingState = returning ? Traits::DESTROYING_STATE : Traits::RUNNING_STATE;
-    if (existing->req.requestId != obj.req.requestId || existing->status.expectState != obj.status.expectState ||
-        existing->status.state != pendingState) {
-        UBSE_LOG_INFO << "Ignoring mismatched " << Traits::OBJ_NAME << " callback, name=" << obj.req.name
-                      << ", stored requestId=" << existing->req.requestId << ", stored state=" << existing->status.state
-                      << ", stored expectState=" << existing->status.expectState
-                      << ", incoming requestId=" << obj.req.requestId << ", incoming state=" << obj.status.state
-                      << ", incoming expectState=" << obj.status.expectState;
-        return UBSE_OK;
-    }
-    // Restore the pending object on failure so a matching callback can be retried.
-    if (obj.status.state == Traits::DESTROYED_STATE) {
-        debtMap.RemoveResource(nodeId, key);
-    } else if (returning) {
-        Obj storedObj = obj;
-        storedObj.returnReq = {};
-        storedObj.status.expectState = Traits::SUCCESS_STATE;
-        storedObj.errorCode = UBSE_OK;
-        debtMap.PutResource(nodeId, key, storedObj);
-    } else {
-        debtMap.PutResource(nodeId, key, obj);
-    }
-    auto ret = ForwardToGlobal(obj);
+
+    const auto ret = ForwardToGlobal(obj);
     if (ret != UBSE_OK) {
-        debtMap.PutResource(nodeId, key, *existing);
-        ReportForwardFailure(obj, ret, false);
-        return ret;
+        // 只回滚本次落账，保留待处理状态以便重试。
+        if (action == CascadeCallbackAction::UPDATE_AND_FORWARD) {
+            debtMap.PutResource(nodeId, key, *existing);
+        }
+        ReportForwardFailure(obj, ret, !existing);
     }
-    return UBSE_OK;
+    return ret;
 }
 
 } // namespace ubse::mem::controller

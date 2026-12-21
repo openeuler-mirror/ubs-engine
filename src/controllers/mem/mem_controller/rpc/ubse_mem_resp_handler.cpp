@@ -91,6 +91,53 @@ uint16_t UbseMemFdBorrowImportObjForPermissionCallbackMessageHandler::GetModuleC
     return static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP);
 }
 
+static bool ValidateBorrowResultForwardRequest(uint32_t forwardOpCode, const UbseMemOperationResp& memResp)
+{
+    if (memResp.requestNodeId.empty()) {
+        UBSE_LOG_ERROR << "Borrow result notify forward message has empty requestNodeId, requestId="
+                       << memResp.requestId;
+        return false;
+    }
+    if (!IsAllowedBorrowResultNotifyForwardOpCode(forwardOpCode)) {
+        UBSE_LOG_ERROR << "Disallowed borrow result notify forwardOpCode=" << forwardOpCode
+                       << ", requestNodeId=" << memResp.requestNodeId << ", requestId=" << memResp.requestId;
+        return false;
+    }
+    election::UbseRoleInfo currNodeInfo;
+    if (election::UbseGetCurrentNodeInfo(currNodeInfo) != UBSE_OK ||
+        currNodeInfo.nodeRole != election::ELECTION_ROLE_MASTER) {
+        UBSE_LOG_ERROR << "Cannot confirm master role for borrow result notify forward, requestId="
+                       << memResp.requestId;
+        return false;
+    }
+    return true;
+}
+
+static bool SubmitBorrowResultForwardTask(const UbseMemOperationRespForwardSimpoPtr& request)
+{
+    const auto& memResp = request->GetUbseMemOperationResp();
+    auto resourceExecutor = GetExecutor("ubseMemController");
+    if (resourceExecutor == nullptr) {
+        UBSE_LOG_ERROR << "Failed to get ubseMemController for borrow result notify forward, requestId="
+                       << memResp.requestId;
+        return false;
+    }
+    // 避免转发阻塞 ComExecutor，队列满时向请求方返回失败。
+    const auto forwardOpCode = request->GetForwardOpCode();
+    std::string traceId = TraceContext::GetTraceId();
+    const bool submitted = resourceExecutor->Execute([request, traceId = std::move(traceId), forwardOpCode]() {
+        TraceContext::SetTraceId(traceId);
+        CascadeMasterForwardBorrowResultNotifyToAgent(forwardOpCode, request->GetUbseMemOperationResp());
+        TraceContext::Clear();
+    });
+    if (!submitted) {
+        UBSE_LOG_ERROR << "Failed to submit borrow result notify forward task to ubseMemController, name="
+                       << memResp.name << ", requestNodeId=" << memResp.requestNodeId
+                       << ", requestId=" << memResp.requestId;
+    }
+    return submitted;
+}
+
 UbseResult UbseMemBorrowResultNotifyForwardMessageHandler::Handle(const UbseBaseMessagePtr& req,
                                                                   const UbseBaseMessagePtr& rsp,
                                                                   UbseComBaseMessageHandlerCtxPtr ctx)
@@ -105,50 +152,12 @@ UbseResult UbseMemBorrowResultNotifyForwardMessageHandler::Handle(const UbseBase
         }
         return UBSE_ERROR_NULLPTR;
     }
-    const uint32_t forwardOpCode = request->GetForwardOpCode();
-    const auto& memResp = request->GetUbseMemOperationResp();
-    if (memResp.requestNodeId.empty()) {
-        UBSE_LOG_ERROR << "Borrow result notify forward message has empty requestNodeId, requestId="
-                       << memResp.requestId;
+    if (!ValidateBorrowResultForwardRequest(request->GetForwardOpCode(), request->GetUbseMemOperationResp()) ||
+        !SubmitBorrowResultForwardTask(request)) {
         response->data = SYNC_FAILED;
         return UBSE_ERROR;
     }
-    if (!IsAllowedBorrowResultNotifyForwardOpCode(forwardOpCode)) {
-        UBSE_LOG_ERROR << "Disallowed borrow result notify forwardOpCode=" << forwardOpCode
-                       << ", requestNodeId=" << memResp.requestNodeId << ", requestId=" << memResp.requestId;
-        response->data = SYNC_FAILED;
-        return UBSE_ERROR;
-    }
-    election::UbseRoleInfo currNodeInfo;
-    if (election::UbseGetCurrentNodeInfo(currNodeInfo) != UBSE_OK ||
-        currNodeInfo.nodeRole != election::ELECTION_ROLE_MASTER) {
-        UBSE_LOG_ERROR << "Cannot confirm master role for borrow result notify forward, requestId="
-                       << memResp.requestId;
-        response->data = SYNC_FAILED;
-        return UBSE_ERROR;
-    }
-    auto resourceExecutor = GetExecutor("ubseMemController");
-    if (resourceExecutor == nullptr) {
-        UBSE_LOG_ERROR << "Failed to get ubseMemController for borrow result notify forward, requestId="
-                       << memResp.requestId;
-        response->data = SYNC_FAILED;
-        return UBSE_ERROR;
-    }
-    // SYNC_SUCCESS 仅表示校验通过并已入队 ubseMemController。
-    // 避免转发阻塞 ComExecutor 的 4 个线程；检查 Execute 返回值，防止队列满时静默丢弃任务。
-    std::string traceId = TraceContext::GetTraceId();
-    const bool submitted = resourceExecutor->Execute([request, traceId = std::move(traceId), forwardOpCode]() {
-        TraceContext::SetTraceId(traceId);
-        CascadeMasterForwardBorrowResultNotifyToAgent(forwardOpCode, request->GetUbseMemOperationResp());
-        TraceContext::Clear();
-    });
-    if (!submitted) {
-        UBSE_LOG_ERROR << "Failed to submit borrow result notify forward task to ubseMemController, name="
-                       << memResp.name << ", requestNodeId=" << memResp.requestNodeId
-                       << ", requestId=" << memResp.requestId;
-        response->data = SYNC_FAILED;
-        return UBSE_ERROR;
-    }
+    // 仅确认校验通过且已入队，不代表最终转发成功。
     response->data = SYNC_SUCCESS;
     return UBSE_OK;
 }
@@ -163,23 +172,29 @@ uint16_t UbseMemBorrowResultNotifyForwardMessageHandler::GetModuleCode()
     return static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP);
 }
 
-UbseResult UbseMemShmCreateRespMessageHandler::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                                                      UbseComBaseMessageHandlerCtxPtr ctx)
+using AsyncRespProcessor = UbseResult (*)(UbseMemOperationRespSimpoPtr);
+
+static UbseResult HandleAsyncMemResponse(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
+                                         const char* operation, AsyncRespProcessor process)
 {
     auto request = UbseBaseMessage::DeConvert<UbseMemOperationRespSimpo>(req);
     auto response = UbseBaseMessage::DeConvert<UbseMemCallbackMessage>(rsp);
     if (request == nullptr || response == nullptr) {
-        UBSE_LOG_ERROR << "Failed to convert ptr";
+        UBSE_LOG_ERROR << "Failed to convert " << operation << " response";
         return UBSE_ERROR_NULLPTR;
     }
-    auto ret = AsyncMemShmBorrowRespProcessor(request);
+    const auto ret = process(std::move(request));
     if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "do numa borrow resp async failed. " << FormatRetCode(ret);
-        response->data = SYNC_FAILED;
-        return ret;
+        UBSE_LOG_ERROR << "Failed to process " << operation << " response asynchronously. " << FormatRetCode(ret);
     }
-    response->data = SYNC_SUCCESS;
-    return UBSE_OK;
+    response->data = ret == UBSE_OK ? SYNC_SUCCESS : SYNC_FAILED;
+    return ret;
+}
+
+UbseResult UbseMemShmCreateRespMessageHandler::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
+                                                      UbseComBaseMessageHandlerCtxPtr ctx)
+{
+    return HandleAsyncMemResponse(req, rsp, "SHM create", AsyncMemShmBorrowRespProcessor);
 }
 
 uint16_t UbseMemShmCreateRespMessageHandler::GetOpCode()
@@ -195,20 +210,7 @@ uint16_t UbseMemShmCreateRespMessageHandler::GetModuleCode()
 UbseResult UbseMemShmAttachRespMessageHandler::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                                                       UbseComBaseMessageHandlerCtxPtr ctx)
 {
-    auto request = UbseBaseMessage::DeConvert<UbseMemOperationRespSimpo>(req);
-    auto response = UbseBaseMessage::DeConvert<UbseMemCallbackMessage>(rsp);
-    if (request == nullptr || response == nullptr) {
-        UBSE_LOG_ERROR << "Failed to convert ptr";
-        return UBSE_ERROR_NULLPTR;
-    }
-    auto ret = AsyncMemShmAttachRespProcessor(request);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "do numa borrow resp async failed. " << FormatRetCode(ret);
-        response->data = SYNC_FAILED;
-        return ret;
-    }
-    response->data = SYNC_SUCCESS;
-    return UBSE_OK;
+    return HandleAsyncMemResponse(req, rsp, "SHM attach", AsyncMemShmAttachRespProcessor);
 }
 
 uint16_t UbseMemShmAttachRespMessageHandler::GetOpCode()
@@ -224,20 +226,7 @@ uint16_t UbseMemShmAttachRespMessageHandler::GetModuleCode()
 UbseResult UbseMemShmDetachRespMessageHandler::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                                                       UbseComBaseMessageHandlerCtxPtr ctx)
 {
-    auto request = UbseBaseMessage::DeConvert<UbseMemOperationRespSimpo>(req);
-    auto response = UbseBaseMessage::DeConvert<UbseMemCallbackMessage>(rsp);
-    if (request == nullptr || response == nullptr) {
-        UBSE_LOG_ERROR << "Failed to convert ptr";
-        return UBSE_ERROR_NULLPTR;
-    }
-    auto ret = AsyncMemShmDetachRespProcessor(request);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "do numa borrow resp async failed. " << FormatRetCode(ret);
-        response->data = SYNC_FAILED;
-        return ret;
-    }
-    response->data = SYNC_SUCCESS;
-    return UBSE_OK;
+    return HandleAsyncMemResponse(req, rsp, "SHM detach", AsyncMemShmDetachRespProcessor);
 }
 
 uint16_t UbseMemShmDetachRespMessageHandler::GetOpCode()
@@ -253,20 +242,7 @@ uint16_t UbseMemShmDetachRespMessageHandler::GetModuleCode()
 UbseResult UbseMemReturnRespHandler::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                                             UbseComBaseMessageHandlerCtxPtr ctx)
 {
-    auto request = UbseBaseMessage::DeConvert<UbseMemOperationRespSimpo>(req);
-    auto response = UbseBaseMessage::DeConvert<UbseMemCallbackMessage>(rsp);
-    if (request == nullptr || response == nullptr) {
-        UBSE_LOG_ERROR << "Failed to convert ptr";
-        return UBSE_ERROR_NULLPTR;
-    }
-    auto ret = AsyncMemCommonReturnRespProcessor(request);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "do numa borrow resp async failed. " << FormatRetCode(ret);
-        response->data = SYNC_FAILED;
-        return ret;
-    }
-    response->data = SYNC_SUCCESS;
-    return UBSE_OK;
+    return HandleAsyncMemResponse(req, rsp, "common return", AsyncMemCommonReturnRespProcessor);
 }
 
 uint16_t UbseMemReturnRespHandler::GetOpCode()
@@ -422,7 +398,7 @@ UbseResult UbseMemFdBorrowRespMessageHandler::Handle(const UbseBaseMessagePtr& r
     // 使用借用信息构建返回信息
     auto packRet = UbseMemFdDescPack(fdDesc, message);
     if (packRet != UBSE_OK) {
-        UBSE_LOG_ERROR << "Failed to pack UbseMemFdDesc, " << FormatRetCode(ret);
+        UBSE_LOG_ERROR << "Failed to pack UbseMemFdDesc, " << FormatRetCode(packRet);
         status = UBSE_ERROR_SERIALIZE_FAILED;
     }
     ret = apiServer->SendResponse(status, requestId, message);
@@ -486,20 +462,9 @@ uint16_t UbseMemFdReturnRespMessageHandler::GetModuleCode()
 UbseResult UbseMemNumaBorrowRespMessageHandler::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                                                        UbseComBaseMessageHandlerCtxPtr ctx)
 {
-    auto request = UbseBaseMessage::DeConvert<UbseMemOperationRespSimpo>(req);
-    auto response = UbseBaseMessage::DeConvert<UbseMemCallbackMessage>(rsp);
-    if (request == nullptr || response == nullptr) {
-        UBSE_LOG_ERROR << "Failed to convert ptr";
-        return UBSE_ERROR_NULLPTR;
-    }
-    auto ret = DoNumaBorrowRespAsync(request->GetUbseMemOperationResp());
-    if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "do numa borrow resp async failed. " << FormatRetCode(ret);
-        response->data = SYNC_FAILED;
-        return ret;
-    }
-    response->data = SYNC_SUCCESS;
-    return UBSE_OK;
+    return HandleAsyncMemResponse(req, rsp, "NUMA borrow", [](UbseMemOperationRespSimpoPtr request) {
+        return DoNumaBorrowRespAsync(request->GetUbseMemOperationResp());
+    });
 }
 
 uint16_t UbseMemNumaBorrowRespMessageHandler::GetOpCode()
@@ -515,20 +480,9 @@ uint16_t UbseMemNumaBorrowRespMessageHandler::GetModuleCode()
 UbseResult UbseMemNumaReturnRespMessageHandler::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                                                        UbseComBaseMessageHandlerCtxPtr ctx)
 {
-    auto request = UbseBaseMessage::DeConvert<UbseMemOperationRespSimpo>(req);
-    auto response = UbseBaseMessage::DeConvert<UbseMemCallbackMessage>(rsp);
-    if (request == nullptr || response == nullptr) {
-        UBSE_LOG_ERROR << "Failed to convert ptr";
-        return UBSE_ERROR_NULLPTR;
-    }
-    auto ret = DoReturnRespAsync(request->GetUbseMemOperationResp());
-    if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "do return resp async failed. " << FormatRetCode(ret);
-        response->data = SYNC_FAILED;
-        return ret;
-    }
-    response->data = SYNC_SUCCESS;
-    return UBSE_OK;
+    return HandleAsyncMemResponse(req, rsp, "NUMA return", [](UbseMemOperationRespSimpoPtr request) {
+        return DoReturnRespAsync(request->GetUbseMemOperationResp());
+    });
 }
 
 uint16_t UbseMemNumaReturnRespMessageHandler::GetOpCode()

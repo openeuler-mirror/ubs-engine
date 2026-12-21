@@ -24,8 +24,7 @@
 
 namespace ubse::mem::controller {
 
-// 调用方负责对象校验；借用回调须匹配摘要的状态和请求 ID。
-// 三个处理函数分别处理销毁、借用成功和借用失败。
+// 锁内只处理与当前请求和待处理状态匹配的回告，忽略过期或重复回告。
 template <class Obj, auto GetSummary, class OnDestroy, class OnSuccess, class OnFailure>
 uint32_t GlobalMasterDispatchCallback(const Obj& obj, OnDestroy onDestroy, OnSuccess onSuccess, OnFailure onFailure)
 {
@@ -37,14 +36,11 @@ uint32_t GlobalMasterDispatchCallback(const Obj& obj, OnDestroy onDestroy, OnSuc
     UbseGlobalLedgerSummaryItem item{};
     auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
     if ((store.*GetSummary)(obj.req.name, obj.req.importNodeId, item) != UBSE_OK ||
-        item.requestId != obj.req.requestId) {
+        item.requestId != obj.req.requestId || item.state != ExpectedClosPendingState(obj)) {
         return UBSE_OK;
     }
     if (obj.status.expectState == Traits::DESTROYED_STATE) {
-        return item.state == Traits::DESTROYING_STATE ? onDestroy() : UBSE_OK;
-    }
-    if (item.state != Traits::RUNNING_STATE) {
-        return UBSE_OK;
+        return onDestroy();
     }
     return obj.status.state == Traits::DESTROYED_STATE ? onFailure() : onSuccess();
 }

@@ -47,6 +47,17 @@ bool MatchesClosDeleteMemIds(const Obj& obj, const Obj& existingObj)
 }
 
 // ForwardToGlobal 只执行 RPC 转发；调用期间仍持有资源锁，不能传入会再次加锁的回调入口。
+template <auto ForwardToGlobal, class Obj>
+uint32_t RejectClosObject(Obj obj, uint32_t errorCode)
+{
+    using Traits = traits::ObjTraits<Obj>;
+    const bool returning = obj.status.expectState == Traits::DESTROYED_STATE;
+    obj.status.state = returning ? Traits::SUCCESS_STATE : Traits::DESTROYED_STATE;
+    obj.status.expectState = returning ? Traits::DESTROYED_STATE : Traits::SUCCESS_STATE;
+    obj.errorCode = errorCode;
+    return ForwardToGlobal(obj);
+}
+
 // 级联主收到全局主的销毁对象：以本地全量账本为准下发，失败时恢复原状态。
 template <typename Obj, auto ForwardToGlobal>
 uint32_t CascadeMasterHandleGlobalObjDelete(const Obj& obj)
@@ -63,25 +74,19 @@ uint32_t CascadeMasterHandleGlobalObjDelete(const Obj& obj)
         debtMap.RemoveResource(nodeId, key);
         return ForwardToGlobal(callbackObj);
     }
-    auto rejectDelete = [&](Obj failObj, uint32_t errCode) {
-        failObj.status.state = Traits::SUCCESS_STATE;
-        failObj.status.expectState = Traits::DESTROYED_STATE;
-        failObj.errorCode = errCode;
-        return ForwardToGlobal(failObj);
-    };
     if (existingObj->status.state == Traits::DESTROYING_STATE) {
         if (existingObj->req.requestId == obj.req.requestId) {
             return UBSE_OK;
         }
-        return rejectDelete(obj, UBSE_ERR_DELETING);
+        return RejectClosObject<ForwardToGlobal>(obj, UBSE_ERR_DELETING);
     }
     if (existingObj->status.state != Traits::SUCCESS_STATE) {
-        return rejectDelete(obj, UBSE_ERR_CREATING);
+        return RejectClosObject<ForwardToGlobal>(obj, UBSE_ERR_CREATING);
     }
     if (!MatchesClosDeleteMemIds(obj, *existingObj)) {
         UBSE_LOG_WARN << "Delete memId mismatch for " << Traits::OBJ_NAME << ", name=" << obj.req.name
                       << ", nodeId=" << nodeId << ", requestId=" << obj.req.requestId;
-        return rejectDelete(obj, UBSE_ERR_NOT_EXIST);
+        return RejectClosObject<ForwardToGlobal>(obj, UBSE_ERR_NOT_EXIST);
     }
 
     Obj storeObj = *existingObj;
@@ -91,12 +96,13 @@ uint32_t CascadeMasterHandleGlobalObjDelete(const Obj& obj)
     storeObj.status.expectState = Traits::DESTROYED_STATE;
     debtMap.PutResource(nodeId, key, storeObj);
     if (auto ret = SendObjToExecutor(nodeId, storeObj); ret != UBSE_OK) {
+        // 恢复已借用状态，但保留本次归还的请求 ID。
         Obj restoredObj = *existingObj;
         restoredObj.req.requestId = obj.req.requestId;
         restoredObj.returnReq = {};
         restoredObj.status.expectState = Traits::SUCCESS_STATE;
         debtMap.PutResource(nodeId, key, restoredObj);
-        return rejectDelete(storeObj, ret);
+        return RejectClosObject<ForwardToGlobal>(storeObj, ret);
     }
     return UBSE_OK;
 }
@@ -114,35 +120,28 @@ uint32_t CascadeMasterHandleGlobalObjBorrow(const Obj& obj)
         debtMap.RemoveResource(nodeId, key);
         existingObj.reset();
     }
-    auto rejectBorrow = [&](uint32_t errCode) {
-        Obj failObj = obj;
-        failObj.status.state = Traits::DESTROYED_STATE;
-        failObj.status.expectState = Traits::SUCCESS_STATE;
-        failObj.errorCode = errCode;
-        return ForwardToGlobal(failObj);
-    };
-    // 卸载尚未完成时拒绝新借用，避免覆盖本地全量账本和卸载回调的匹配状态。
-    if (existingObj && (existingObj->status.expectState == Traits::DESTROYED_STATE ||
-                        existingObj->status.state == Traits::DESTROYING_STATE)) {
-        return rejectBorrow(UBSE_ERR_DELETING);
-    }
-    if (existingObj && existingObj->status.state == Traits::RUNNING_STATE &&
-        existingObj->req.requestId == obj.req.requestId) {
-        return UBSE_OK;
-    }
-    if (existingObj && existingObj->status.state != Traits::SUCCESS_STATE &&
-        existingObj->req.requestId != obj.req.requestId) {
-        UBSE_LOG_WARN << "Conflicting " << Traits::OBJ_NAME << ", name=" << obj.req.name
-                      << ", importNodeId=" << obj.req.importNodeId << ", storedRequestId=" << existingObj->req.requestId
-                      << ", requestId=" << obj.req.requestId;
-        return rejectBorrow(UBSE_ERR_CREATING);
-    }
-    if (existingObj && existingObj->status.state == Traits::SUCCESS_STATE) {
-        Obj callbackObj = *existingObj;
-        callbackObj.req.requestNodeId = obj.req.requestNodeId;
-        callbackObj.req.requestId = obj.req.requestId;
-        callbackObj.status.expectState = Traits::SUCCESS_STATE;
-        return ForwardToGlobal(callbackObj);
+    if (existingObj) {
+        const auto& status = existingObj->status;
+        // 卸载优先于成功重放，避免覆盖尚未完成的归还。
+        if (status.expectState == Traits::DESTROYED_STATE || status.state == Traits::DESTROYING_STATE) {
+            return RejectClosObject<ForwardToGlobal>(obj, UBSE_ERR_DELETING);
+        }
+        if (status.state == Traits::SUCCESS_STATE) {
+            Obj callbackObj = *existingObj;
+            callbackObj.req.requestNodeId = obj.req.requestNodeId;
+            callbackObj.req.requestId = obj.req.requestId;
+            callbackObj.status.expectState = Traits::SUCCESS_STATE;
+            return ForwardToGlobal(callbackObj);
+        }
+        if (existingObj->req.requestId != obj.req.requestId) {
+            UBSE_LOG_WARN << "Conflicting " << Traits::OBJ_NAME << ", name=" << obj.req.name
+                          << ", importNodeId=" << obj.req.importNodeId << ", storedRequestId=" << existingObj->req.requestId
+                          << ", requestId=" << obj.req.requestId;
+            return RejectClosObject<ForwardToGlobal>(obj, UBSE_ERR_CREATING);
+        }
+        if (status.state == Traits::RUNNING_STATE) {
+            return UBSE_OK;
+        }
     }
 
     Obj storeObj = obj;
@@ -151,7 +150,7 @@ uint32_t CascadeMasterHandleGlobalObjBorrow(const Obj& obj)
     debtMap.PutResource(nodeId, key, storeObj);
     if (auto ret = SendObjToExecutor(nodeId, storeObj); ret != UBSE_OK) {
         debtMap.RemoveResource(nodeId, key);
-        return rejectBorrow(ret);
+        return RejectClosObject<ForwardToGlobal>(obj, ret);
     }
     return UBSE_OK;
 }
@@ -164,12 +163,7 @@ uint32_t CascadeMasterHandlerGlobalObj(const Obj& obj)
     if (Traits::GetNodeId(obj).empty()) {
         UBSE_LOG_ERROR << "Empty nodeId in cascade global " << Traits::OBJ_NAME << " handler, name=" << obj.req.name
                        << ", requestId=" << obj.req.requestId;
-        Obj failObj = obj;
-        const bool isDelete = (obj.status.expectState == Traits::DESTROYED_STATE);
-        failObj.status.state = isDelete ? Traits::SUCCESS_STATE : Traits::DESTROYED_STATE;
-        failObj.status.expectState = isDelete ? Traits::DESTROYED_STATE : Traits::SUCCESS_STATE;
-        failObj.errorCode = UBSE_ERR_INVALID_ARG;
-        return ForwardToGlobal(failObj);
+        return RejectClosObject<ForwardToGlobal>(obj, UBSE_ERR_INVALID_ARG);
     }
     if (obj.status.expectState == Traits::DESTROYED_STATE) {
         return CascadeMasterHandleGlobalObjDelete<Obj, ForwardToGlobal>(obj);
