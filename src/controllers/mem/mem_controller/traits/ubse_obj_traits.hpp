@@ -49,14 +49,14 @@ common::def::UbseResult CascadeMasterForwardFdExportCallback(
     const adapter_plugins::mmi::UbseMemFdBorrowExportObj& exportObj);
 common::def::UbseResult CascadeMasterForwardFdImportCallback(
     const adapter_plugins::mmi::UbseMemFdBorrowImportObj& importObj);
-uint32_t UbseMemFdBorrowExportObjCallback(const adapter_plugins::mmi::UbseMemFdBorrowExportObj& obj);
-uint32_t UbseMemFdBorrowImportObjCallback(const adapter_plugins::mmi::UbseMemFdBorrowImportObj& obj);
-uint32_t UbseMemNumaBorrowExportObjCallback(const adapter_plugins::mmi::UbseMemNumaBorrowExportObj& obj);
-uint32_t UbseMemNumaBorrowImportObjCallback(const adapter_plugins::mmi::UbseMemNumaBorrowImportObj& obj);
-uint32_t UbseMemAddrBorrowExportObjCallback(const adapter_plugins::mmi::UbseMemAddrBorrowExportObj& obj);
-uint32_t UbseMemAddrBorrowImportObjCallback(const adapter_plugins::mmi::UbseMemAddrBorrowImportObj& obj);
-uint32_t UbseMemShareBorrowExportObjCallback(const adapter_plugins::mmi::UbseMemShareBorrowExportObj& obj);
-uint32_t UbseMemShareBorrowImportObjCallback(const adapter_plugins::mmi::UbseMemShareBorrowImportObj& obj);
+template <class Obj>
+common::def::UbseResult ExecuteAgentObj(const Obj& obj);
+template <class Obj>
+common::def::UbseResult LocalMasterHandleObjResult(const Obj& obj);
+uint32_t ExecuteAgentObj(const adapter_plugins::mmi::UbseMemShareBorrowExportObj& obj);
+uint32_t ExecuteAgentObj(const adapter_plugins::mmi::UbseMemShareBorrowImportObj& obj);
+uint32_t LocalMasterHandleObjResult(const adapter_plugins::mmi::UbseMemShareBorrowExportObj& obj);
+uint32_t LocalMasterHandleObjResult(const adapter_plugins::mmi::UbseMemShareBorrowImportObj& obj);
 uint32_t CascadeMasterForwardNumaExportCallback(const adapter_plugins::mmi::UbseMemNumaBorrowExportObj& obj);
 uint32_t CascadeMasterForwardNumaImportCallback(const adapter_plugins::mmi::UbseMemNumaBorrowImportObj& obj);
 uint32_t CascadeMasterForwardAddrExportCallback(const adapter_plugins::mmi::UbseMemAddrBorrowExportObj& obj);
@@ -74,6 +74,13 @@ using namespace ubse::mem::controller::message;
 using controller::CascadeMasterForwardFdExportCallback;
 using controller::CascadeMasterForwardFdImportCallback;
 
+template <class Obj>
+struct ObjHandlers {
+    using Handler = common::def::UbseResult (*)(const Obj&);
+    static constexpr Handler HandleAgent = &controller::ExecuteAgentObj;
+    static constexpr Handler HandleLocalMaster = &controller::LocalMasterHandleObjResult;
+};
+
 template <class T>
 struct ObjTraits;
 
@@ -89,10 +96,11 @@ bool IsObjExecutionRequest(const Obj& obj, const std::string& currentNodeId)
 }
 
 template <>
-struct ObjTraits<UbseMemFdBorrowImportObj> {
+struct ObjTraits<UbseMemFdBorrowImportObj> : ObjHandlers<UbseMemFdBorrowImportObj> {
     static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
     static constexpr UbseMemBorrowCallbackOpCode OP_CODE =
         UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_IMPORT_OBJ_CALLBACK;
+    static constexpr auto EXECUTE_OP_CODE = UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_IMPORT_OBJ_EXECUTE;
     using SimpoType = UbseMemFdBorrowImportobjSimpo;
     using RefSimpoType = UbseMemFdBorrowImportobjSimpoPtr;
     using ExecutorType = obj::executor::AgentFdImportExecutor;
@@ -125,7 +133,6 @@ struct ObjTraits<UbseMemFdBorrowImportObj> {
         return obj.req.name + "_" + obj.req.importNodeId;
     }
     static constexpr auto* CascadeMasterHandleObjResult = &CascadeMasterForwardFdImportCallback;
-    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemFdBorrowImportObjCallback;
     template <typename T>
     static common::def::UbseResult Validate(const T& obj)
     {
@@ -134,10 +141,11 @@ struct ObjTraits<UbseMemFdBorrowImportObj> {
 };
 
 template <>
-struct ObjTraits<UbseMemFdBorrowExportObj> {
+struct ObjTraits<UbseMemFdBorrowExportObj> : ObjHandlers<UbseMemFdBorrowExportObj> {
     static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
     static constexpr UbseMemBorrowCallbackOpCode OP_CODE =
         UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_EXPORT_OBJ_CALLBACK;
+    static constexpr auto EXECUTE_OP_CODE = UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_EXPORT_OBJ_EXECUTE;
     using SimpoType = UbseMemFdBorrowExportobjSimpo;
     using RefSimpoType = UbseMemFdBorrowExportobjSimpoPtr;
     using ExecutorType = obj::executor::AgentFdExportExecutor;
@@ -175,7 +183,6 @@ struct ObjTraits<UbseMemFdBorrowExportObj> {
         return obj.req.name + "_" + obj.req.importNodeId;
     }
     static constexpr auto* CascadeMasterHandleObjResult = &CascadeMasterForwardFdExportCallback;
-    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemFdBorrowExportObjCallback;
     template <typename T>
     static common::def::UbseResult Validate(const T& obj)
     {
@@ -184,10 +191,11 @@ struct ObjTraits<UbseMemFdBorrowExportObj> {
 };
 
 template <>
-struct ObjTraits<UbseMemNumaBorrowImportObj> {
+struct ObjTraits<UbseMemNumaBorrowImportObj> : ObjHandlers<UbseMemNumaBorrowImportObj> {
     static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
     static constexpr UbseMemBorrowCallbackOpCode OP_CODE =
         UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_IMPORT_OBJ_CALLBACK;
+    static constexpr auto EXECUTE_OP_CODE = UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_IMPORT_OBJ_EXECUTE;
     using SimpoType = UbseMemNumaBorrowImportobjSimpo;
     using RefSimpoType = UbseMemNumaBorrowImportobjSimpoPtr;
     using ExecutorType = obj::executor::AgentNumaImportExecutor;
@@ -215,7 +223,6 @@ struct ObjTraits<UbseMemNumaBorrowImportObj> {
         return obj.req.importNodeId;
     }
     static constexpr auto* CascadeMasterHandleObjResult = &controller::CascadeMasterForwardNumaImportCallback;
-    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemNumaBorrowImportObjCallback;
     static common::def::UbseResult Validate(const UbseMemNumaBorrowImportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
@@ -227,10 +234,11 @@ struct ObjTraits<UbseMemNumaBorrowImportObj> {
 };
 
 template <>
-struct ObjTraits<UbseMemNumaBorrowExportObj> {
+struct ObjTraits<UbseMemNumaBorrowExportObj> : ObjHandlers<UbseMemNumaBorrowExportObj> {
     static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
     static constexpr UbseMemBorrowCallbackOpCode OP_CODE =
         UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_EXPORT_OBJ_CALLBACK;
+    static constexpr auto EXECUTE_OP_CODE = UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_EXPORT_OBJ_EXECUTE;
     using SimpoType = UbseMemNumaBorrowExportobjSimpo;
     using RefSimpoType = UbseMemNumaBorrowExportobjSimpoPtr;
     using ExecutorType = obj::executor::AgentNumaExportExecutor;
@@ -263,7 +271,6 @@ struct ObjTraits<UbseMemNumaBorrowExportObj> {
         return obj.req.size;
     }
     static constexpr auto* CascadeMasterHandleObjResult = &controller::CascadeMasterForwardNumaExportCallback;
-    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemNumaBorrowExportObjCallback;
     static common::def::UbseResult Validate(const UbseMemNumaBorrowExportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
@@ -275,10 +282,11 @@ struct ObjTraits<UbseMemNumaBorrowExportObj> {
 };
 
 template <>
-struct ObjTraits<UbseMemAddrBorrowImportObj> {
+struct ObjTraits<UbseMemAddrBorrowImportObj> : ObjHandlers<UbseMemAddrBorrowImportObj> {
     static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
     static constexpr UbseMemBorrowCallbackOpCode OP_CODE =
         UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_IMPORT_OBJ_CALLBACK;
+    static constexpr auto EXECUTE_OP_CODE = UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_IMPORT_OBJ_EXECUTE;
     using SimpoType = UbseMemAddrBorrowImportobjSimpo;
     using RefSimpoType = UbseMemAddrBorrowImportobjSimpoPtr;
     using ExecutorType = obj::executor::AgentAddrImportExecutor;
@@ -306,7 +314,6 @@ struct ObjTraits<UbseMemAddrBorrowImportObj> {
         return obj.req.importNodeId;
     }
     static constexpr auto* CascadeMasterHandleObjResult = &controller::CascadeMasterForwardAddrImportCallback;
-    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemAddrBorrowImportObjCallback;
     static common::def::UbseResult Validate(const UbseMemAddrBorrowImportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
@@ -318,10 +325,11 @@ struct ObjTraits<UbseMemAddrBorrowImportObj> {
 };
 
 template <>
-struct ObjTraits<UbseMemAddrBorrowExportObj> {
+struct ObjTraits<UbseMemAddrBorrowExportObj> : ObjHandlers<UbseMemAddrBorrowExportObj> {
     static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
     static constexpr UbseMemBorrowCallbackOpCode OP_CODE =
         UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_EXPORT_OBJ_CALLBACK;
+    static constexpr auto EXECUTE_OP_CODE = UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_EXPORT_OBJ_EXECUTE;
     using SimpoType = UbseMemAddrBorrowExportobjSimpo;
     using RefSimpoType = UbseMemAddrBorrowExportobjSimpoPtr;
     using ExecutorType = obj::executor::AgentAddrExportExecutor;
@@ -353,7 +361,6 @@ struct ObjTraits<UbseMemAddrBorrowExportObj> {
         return util::GetAddrSize(obj.req);
     }
     static constexpr auto* CascadeMasterHandleObjResult = &controller::CascadeMasterForwardAddrExportCallback;
-    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemAddrBorrowExportObjCallback;
     static common::def::UbseResult Validate(const UbseMemAddrBorrowExportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
@@ -365,10 +372,11 @@ struct ObjTraits<UbseMemAddrBorrowExportObj> {
 };
 
 template <>
-struct ObjTraits<UbseMemShareBorrowExportObj> {
+struct ObjTraits<UbseMemShareBorrowExportObj> : ObjHandlers<UbseMemShareBorrowExportObj> {
     static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
     static constexpr UbseMemBorrowCallbackOpCode OP_CODE =
         UbseMemBorrowCallbackOpCode::UBSE_MEM_SHARE_BORROW_EXPORT_OBJ_CALLBACK;
+    static constexpr auto EXECUTE_OP_CODE = UbseMemBorrowCallbackOpCode::UBSE_MEM_SHARE_BORROW_EXPORT_OBJ_EXECUTE;
     using SimpoType = UbseMemShareBorrowExportobjSimpo;
     static constexpr const char* OBJ_NAME = "share exportObj";
     static constexpr UbseMemState RUNNING_STATE = UBSE_MEM_EXPORT_RUNNING;
@@ -383,7 +391,6 @@ struct ObjTraits<UbseMemShareBorrowExportObj> {
         static const std::string EMPTY_NODE_ID;
         return obj.algoResult.exportNumaInfos.empty() ? EMPTY_NODE_ID : obj.algoResult.exportNumaInfos[0].nodeId;
     }
-    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemShareBorrowExportObjCallback;
     static common::def::UbseResult Validate(const UbseMemShareBorrowExportObj& obj)
     {
         return ubse::mem::util::ShareBorrowRpcObjCheck(obj);
@@ -397,10 +404,11 @@ struct ObjTraits<UbseMemShareBorrowExportObj> {
 };
 
 template <>
-struct ObjTraits<UbseMemShareBorrowImportObj> {
+struct ObjTraits<UbseMemShareBorrowImportObj> : ObjHandlers<UbseMemShareBorrowImportObj> {
     static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
     static constexpr UbseMemBorrowCallbackOpCode OP_CODE =
         UbseMemBorrowCallbackOpCode::UBSE_MEM_SHARE_BORROW_IMPORT_OBJ_CALLBACK;
+    static constexpr auto EXECUTE_OP_CODE = UbseMemBorrowCallbackOpCode::UBSE_MEM_SHARE_BORROW_IMPORT_OBJ_EXECUTE;
     using SimpoType = UbseMemShareBorrowImportobjSimpo;
     static constexpr const char* OBJ_NAME = "share importObj";
     static constexpr UbseMemState RUNNING_STATE = UBSE_MEM_IMPORT_RUNNING;
@@ -413,7 +421,6 @@ struct ObjTraits<UbseMemShareBorrowImportObj> {
     {
         return obj.importNodeId;
     }
-    static constexpr auto* HandleExecutorOrLocalMaster = &controller::UbseMemShareBorrowImportObjCallback;
     static common::def::UbseResult Validate(const UbseMemShareBorrowImportObj& obj)
     {
         return ubse::mem::util::ShareBorrowRpcObjCheck(obj);
@@ -427,7 +434,7 @@ struct ObjTraits<UbseMemShareBorrowImportObj> {
 };
 
 // CallbackPolicy: 将 FD 与其他类型的回调行为差异收拢到 Policy 特化中，
-// ObjCallBackContext 通过 if constexpr 钩子接入，无需修改模板类内部。
+// AgentObjContext 使用账本策略，LocalMasterHandleObjResult 调用 MasterCallback。
 namespace detail {
 struct StoredBeforeExecutionLedgerPolicy {
     template <class Map, class Obj>

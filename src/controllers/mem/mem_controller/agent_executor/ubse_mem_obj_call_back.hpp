@@ -13,7 +13,7 @@
 #ifndef UBSE_MEM_OBJ_CALL_BACK_HPP
 #define UBSE_MEM_OBJ_CALL_BACK_HPP
 
-#include <utility>
+#include <string>
 
 #include "ubse_election.h"
 #include "ubse_error.h"
@@ -25,44 +25,20 @@
 
 #define MODULE_LOG_NAME "ubse"
 
-// 运行层级：多层共用（Agent / LocalMaster），双层 CLOS 中兼任履行节点的级联主也走 Agent 分支
-// 职责与流向：ObjCallBackContext::ObjCallBack 按目标节点和对象状态分流至 Agent 履行或 LocalMaster 回调。
-
-// 借用对象回调上下文：统一 agent 侧/中心侧分流、幂等判断、账本维护与回告。
-// 类型差异通过 ObjTraits（opCode/执行器/key）与 CallbackPolicy（账本策略钩子、中心侧处理）注入。
 namespace ubse::mem::controller {
 
+// Agent 履行上下文：负责幂等判断、资源操作、账本维护和结果回告。
 template <class Obj>
-class ObjCallBackContext {
+class AgentObjContext {
 public:
-    ObjCallBackContext(const Obj& driveObj, std::string name, const std::string& execNodeId)
+    explicit AgentObjContext(const Obj& driveObj)
         : driveObj_(driveObj),
-          name_(std::move(name)),
-          execNodeId_(execNodeId),
+          name_(traits::ObjTraits<Obj>::GetKey(driveObj)),
+          execNodeId_(traits::ObjTraits<Obj>::GetNodeId(driveObj)),
           driveState_(driveObj_.status.state)
     {
     }
 
-    common::def::UbseResult ObjCallBack()
-    {
-        if (execNodeId_.empty()) {
-            UBSE_LOG_ERROR << "Empty execNodeId in ObjCallBack, name=" << name_;
-            return UBSE_ERROR_INVAL;
-        }
-        using Policy = traits::CallbackPolicy<Obj>;
-        election::UbseRoleInfo currentNodeInfo{};
-        auto ret = election::UbseGetCurrentNodeInfo(currentNodeInfo);
-        if (ret != UBSE_OK) {
-            return ret;
-        }
-        // RPC 入队时的判断用于任务跟踪，实际履行前仍需复核当前节点。
-        if (ret == UBSE_OK && traits::IsObjExecutionRequest(driveObj_, currentNodeInfo.nodeId)) {
-            return ExecuteObj();
-        }
-        return LocalMasterHandleObjResult();
-    }
-
-private:
     common::def::UbseResult ExecuteObj()
     {
         bool sendBack;
@@ -74,12 +50,7 @@ private:
         return sendBack ? SendBack() : UBSE_OK;
     }
 
-    common::def::UbseResult LocalMasterHandleObjResult()
-    {
-        auto lock = LoggingLockGuard(traits::ObjTraits<Obj>::GetLockKey(driveObj_));
-        return traits::CallbackPolicy<Obj>::MasterCallback(driveObj_, execNodeId_);
-    }
-
+private:
     // 执行态 -> 完成态
     static adapter_plugins::mmi::UbseMemState CompletedState(adapter_plugins::mmi::UbseMemState state)
     {
@@ -177,12 +148,34 @@ private:
     adapter_plugins::mmi::UbseMemState driveState_{};
 };
 
-// 回调入口工厂：构造上下文并同步执行
+template <class Obj>
+common::def::UbseResult ExecuteAgentObj(const Obj& obj)
+{
+    return AgentObjContext<Obj>(obj).ExecuteObj();
+}
+
+template <class Obj>
+common::def::UbseResult LocalMasterHandleObjResult(const Obj& obj)
+{
+    using Traits = traits::ObjTraits<Obj>;
+    auto result = obj;
+    auto lock = LoggingLockGuard(Traits::GetLockKey(obj));
+    return traits::CallbackPolicy<Obj>::MasterCallback(result, Traits::GetNodeId(obj));
+}
+
 template <class Obj>
 common::def::UbseResult ObjCallBack(const Obj& obj)
 {
-    ObjCallBackContext<Obj> ctx(obj, traits::ObjTraits<Obj>::GetKey(obj), traits::ObjTraits<Obj>::GetNodeId(obj));
-    return ctx.ObjCallBack();
+    if (traits::ObjTraits<Obj>::GetNodeId(obj).empty()) {
+        return UBSE_ERROR_INVAL;
+    }
+    election::UbseRoleInfo currentNodeInfo{};
+    auto ret = election::UbseGetCurrentNodeInfo(currentNodeInfo);
+    if (ret != UBSE_OK) {
+        return ret;
+    }
+    return traits::IsObjExecutionRequest(obj, currentNodeInfo.nodeId) ? ExecuteAgentObj(obj) :
+                                                                       LocalMasterHandleObjResult(obj);
 }
 
 } // namespace ubse::mem::controller

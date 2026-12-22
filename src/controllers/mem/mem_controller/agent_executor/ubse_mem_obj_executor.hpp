@@ -20,7 +20,7 @@
 // 职责与流向：定义 FD、NUMA 和 ADDR 导入、导出执行器，供对象回调调用。
 
 // 对象执行器抽象（CRTP）：agent 侧收到履行对象后，由 Executor 完成真正的编解码/MMI 执行。
-// ObjCallBackContext 统一维护最终账本状态；Executor 保留解码器/MMI 阶段所需的中间落账。
+// AgentObjContext 统一维护最终账本状态；Executor 保留解码器/MMI 阶段所需的中间落账。
 namespace ubse::obj::executor {
 template <class BorrowType, class ObjType>
 class AgentObjExecutor {

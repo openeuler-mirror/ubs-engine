@@ -246,14 +246,16 @@ void SetDeleteImportLedgerReq(UbseMemShareDeleteImportLedgerReqSimpo* simpo, con
 UbseResult ForwardExportObjToExecutor(const UbseMemShareBorrowExportObj& exportObj, const std::string& executorNodeId)
 {
     return SendWithRetry<UbseMemShareBorrowExportobjSimpo, UbseMemShareBorrowExportObj>(
-        executorNodeId, ExportObjCallbackOpCode(), exportObj, SetExportObj,
+        executorNodeId, static_cast<uint16_t>(UbseMemBorrowCallbackOpCode::UBSE_MEM_SHARE_BORROW_EXPORT_OBJ_EXECUTE),
+        exportObj, SetExportObj,
         BuildLogTag("exportObj to executor", exportObj));
 }
 
 UbseResult ForwardImportObjToExecutor(const UbseMemShareBorrowImportObj& importObj, const std::string& executorNodeId)
 {
     return SendWithRetry<UbseMemShareBorrowImportobjSimpo, UbseMemShareBorrowImportObj>(
-        executorNodeId, ImportObjCallbackOpCode(), importObj, SetImportObj,
+        executorNodeId, static_cast<uint16_t>(UbseMemBorrowCallbackOpCode::UBSE_MEM_SHARE_BORROW_IMPORT_OBJ_EXECUTE),
+        importObj, SetImportObj,
         BuildLogTag("importObj to executor", importObj));
 }
 

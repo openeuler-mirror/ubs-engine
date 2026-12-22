@@ -410,7 +410,7 @@ uint32_t NumaExportExpectDestroyMasterCallback(UbseMemOperationResp& resp, UbseM
 static uint32_t DispatchNumaExportMasterCallback(const std::string& exportNodeId, UbseMemNumaBorrowExportObj& exportObj,
                                                  const std::string& importNodeId, const std::string& name)
 {
-    // ObjCallBackContext holds the resource lock while dispatching master callbacks.
+    // LocalMasterHandleObjResult 已持有资源锁。
     UBSE_LOG_INFO << "Numa export master callback. name=" << name << ", state=" << exportObj.status.state
                   << ", requestId=" << exportObj.req.requestId;
     UbseMemOperationResp resp{
@@ -566,7 +566,7 @@ uint32_t NumaImportExpectDestroyedMasterCallBack(UbseMemOperationResp& resp, con
 
 static uint32_t DispatchNumaImportMasterCallback(UbseMemNumaBorrowImportObj& importObj, const std::string& name)
 {
-    // ObjCallBackContext holds the resource lock while dispatching master callbacks.
+    // LocalMasterHandleObjResult 已持有资源锁。
     UBSE_LOG_INFO << "Numa import master callback. name=" << name << ", state=" << importObj.status.state
                   << ", requestId=" << importObj.req.requestId;
     UbseMemOperationResp resp{

@@ -22,10 +22,9 @@ using namespace ubse::election;
 using namespace ubse::context;
 using namespace ubse::mem::util;
 
-// ObjCbHandler member definitions and explicit instantiations (declared in ubse_mem_obj_cb_handler.hpp).
-template <typename ObjType>
-UbseResult ObjCbHandler<ObjType>::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                                         UbseComBaseMessageHandlerCtxPtr ctx)
+namespace {
+template <typename ObjType, typename Submit>
+UbseResult HandleObjMessage(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp, Submit submit)
 {
     using Traits = traits::ObjTraits<ObjType>;
     auto request = UbseBaseMessage::DeConvert<typename Traits::SimpoType>(req);
@@ -44,42 +43,79 @@ UbseResult ObjCbHandler<ObjType>::Handle(const UbseBaseMessagePtr& req, const Ub
         UBSE_LOG_ERROR << "Get ubseMemController fail";
         return UBSE_ERROR;
     }
-    // 使用线程池异步执行
-    std::string traceId = TraceContext::GetTraceId();
-    auto objPtr = std::make_shared<ObjType>(std::move(obj));
-    bool submitted = false;
-    if (traits::IsObjExecutionRequest(*objPtr, GetCurNodeId())) {
-        // 履行侧
+    auto ret = submit(resourceExecutor, std::make_shared<ObjType>(std::move(obj)));
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "Failed to submit " << Traits::OBJ_NAME << ", ret=" << ret;
+        response->data = SYNC_FAILED;
+        return ret;
+    }
+    response->data = SYNC_SUCCESS;
+    return UBSE_OK;
+}
+} // namespace
+
+template <typename ObjType>
+UbseResult ObjAgentHandler<ObjType>::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
+                                            UbseComBaseMessageHandlerCtxPtr ctx)
+{
+    using Traits = traits::ObjTraits<ObjType>;
+    return HandleObjMessage<ObjType>(req, rsp, [](const auto& executor, auto obj) -> UbseResult {
+        if (Traits::GetNodeId(*obj).empty() || !traits::IsObjExecutionRequest(*obj, GetCurNodeId())) {
+            return UBSE_ERROR_INVAL;
+        }
         auto taskId = UbseMemAgentTaskManager::GenerateTaskId();
-        UbseMemAgentTaskManager::AddTaskObj(taskId, *objPtr);
-        submitted = resourceExecutor->Execute([traceId = std::move(traceId), objPtr = std::move(objPtr), taskId]() {
+        UbseMemAgentTaskManager::AddTaskObj(taskId, *obj);
+        auto submitted = executor->Execute([traceId = TraceContext::GetTraceId(), obj = std::move(obj), taskId]() {
             TraceContext::SetTraceId(traceId);
-            Traits::HandleExecutorOrLocalMaster(*objPtr);
+            UbseRoleInfo currentNodeInfo{};
+            if (UbseGetCurrentNodeInfo(currentNodeInfo) == UBSE_OK &&
+                traits::IsObjExecutionRequest(*obj, currentNodeInfo.nodeId)) {
+                Traits::HandleAgent(*obj);
+            } else {
+                UBSE_LOG_ERROR << "Invalid execution target for " << Traits::OBJ_NAME;
+            }
             UbseMemAgentTaskManager::DeleteTaskObj(taskId);
             TraceContext::Clear();
         });
         if (!submitted) {
             UbseMemAgentTaskManager::DeleteTaskObj(taskId);
+            return UBSE_ERROR;
         }
-    } else {
-        submitted = resourceExecutor->Execute([traceId = std::move(traceId), objPtr = std::move(objPtr)]() {
+        return UBSE_OK;
+    });
+}
+
+template <typename ObjType>
+uint16_t ObjAgentHandler<ObjType>::GetOpCode()
+{
+    return static_cast<uint16_t>(traits::ObjTraits<ObjType>::EXECUTE_OP_CODE);
+}
+
+template <typename ObjType>
+uint16_t ObjAgentHandler<ObjType>::GetModuleCode()
+{
+    return static_cast<uint16_t>(traits::ObjTraits<ObjType>::MODULE_CODE);
+}
+
+template <typename ObjType>
+UbseResult ObjCbHandler<ObjType>::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
+                                         UbseComBaseMessageHandlerCtxPtr ctx)
+{
+    using Traits = traits::ObjTraits<ObjType>;
+    return HandleObjMessage<ObjType>(req, rsp, [](const auto& executor, auto obj) -> UbseResult {
+        auto submitted = executor->Execute([traceId = TraceContext::GetTraceId(), obj = std::move(obj)]() {
             TraceContext::SetTraceId(traceId);
-            if (SelectMemRequestRoute() == MemRequestRoute::LOCAL) {
-                Traits::HandleExecutorOrLocalMaster(*objPtr);
+            if (Traits::GetNodeId(*obj).empty()) {
+                UBSE_LOG_ERROR << "Empty execution node in result for " << Traits::OBJ_NAME;
+            } else if (SelectMemRequestRoute() == MemRequestRoute::LOCAL) {
+                Traits::HandleLocalMaster(*obj);
             } else {
-                // CLOS组网：级联主落账并转发agent上报到全局主
-                Traits::CascadeMasterHandleObjResult(*objPtr);
+                Traits::CascadeMasterHandleObjResult(*obj);
             }
             TraceContext::Clear();
         });
-    }
-    if (!submitted) {
-        UBSE_LOG_ERROR << "Failed to submit callback to ubseMemController executor, opCode=" << GetOpCode();
-        response->data = SYNC_FAILED;
-        return UBSE_ERROR;
-    }
-    response->data = SYNC_SUCCESS;
-    return UBSE_OK;
+        return submitted ? UBSE_OK : UBSE_ERROR;
+    });
 }
 
 template <typename ObjType>
@@ -94,7 +130,9 @@ uint16_t ObjCbHandler<ObjType>::GetModuleCode()
     return static_cast<uint16_t>(traits::ObjTraits<ObjType>::MODULE_CODE);
 }
 
-#define UBSE_INSTANTIATE_OBJ_CB_HANDLER(ObjType) template class ObjCbHandler<ObjType>;
+#define UBSE_INSTANTIATE_OBJ_CB_HANDLER(ObjType) \
+    template class ObjAgentHandler<ObjType>;     \
+    template class ObjCbHandler<ObjType>;
 UBSE_MEM_RPC_OBJ_TYPES(UBSE_INSTANTIATE_OBJ_CB_HANDLER)
 #undef UBSE_INSTANTIATE_OBJ_CB_HANDLER
 } // namespace ubse::mem::controller

@@ -26,7 +26,7 @@
 #include "ubse_mem_debt_ledger.h"
 #include "ubse_mem_scheduler_impl.h"
 #include "ubse_smbios.h"
-#include "traits/ubse_obj_traits.hpp"
+#include "agent_executor/ubse_mem_obj_call_back.hpp"
 #include "ubse_mem_controller_common_api.hpp"
 
 namespace ubse::mem_controller::ut {
@@ -233,7 +233,7 @@ protected:
 
     uint32_t Run()
     {
-        return Traits::HandleExecutorOrLocalMaster(exportObj);
+        return Traits::HandleLocalMaster(exportObj);
     }
 
     static inline TestLocalBorrowExportCallback* active{};

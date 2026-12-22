@@ -663,14 +663,22 @@ uint32_t UbseMemShareBorrowExportObjCallback(const UbseMemShareBorrowExportObj& 
         UBSE_LOG_WARN << "The exportObj with no export numa info will be ignored.";
         return UBSE_ERROR;
     }
-    auto exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
-    auto name = exportObj.req.name;
-    auto copy = exportObj;
-
     if (traits::IsObjExecutionRequest(exportObj, currentNodeInfo.nodeId)) {
-        return ShareExportAgentCallback(exportNodeId, copy, name);
+        return ExecuteAgentObj(exportObj);
     }
-    return ShareExportMasterCallback(exportNodeId, copy);
+    return LocalMasterHandleObjResult(exportObj);
+}
+
+uint32_t ExecuteAgentObj(const UbseMemShareBorrowExportObj& obj)
+{
+    auto copy = obj;
+    return ShareExportAgentCallback(traits::ObjTraits<UbseMemShareBorrowExportObj>::GetNodeId(obj), copy, obj.req.name);
+}
+
+uint32_t LocalMasterHandleObjResult(const UbseMemShareBorrowExportObj& obj)
+{
+    auto copy = obj;
+    return ShareExportMasterCallback(traits::ObjTraits<UbseMemShareBorrowExportObj>::GetNodeId(obj), copy);
 }
 void ShareImportFillResp(UbseMemOperationResp& resp, const UbseMemShareBorrowImportObj& importObj)
 {
@@ -956,13 +964,21 @@ uint32_t UbseMemShareBorrowImportObjCallback(const UbseMemShareBorrowImportObj& 
     UbseRoleInfo currentNodeInfo{};
     UbseGetCurrentNodeInfo(currentNodeInfo);
 
-    auto importNodeId = importObj.importNodeId;
-    auto name = importObj.req.name;
-    auto copy = importObj;
     if (traits::IsObjExecutionRequest(importObj, currentNodeInfo.nodeId)) {
-        return ShareImportAgentCallBack(copy, name, importNodeId);
+        return ExecuteAgentObj(importObj);
     }
+    return LocalMasterHandleObjResult(importObj);
+}
 
+uint32_t ExecuteAgentObj(const UbseMemShareBorrowImportObj& obj)
+{
+    auto copy = obj;
+    return ShareImportAgentCallBack(copy, obj.req.name, obj.importNodeId);
+}
+
+uint32_t LocalMasterHandleObjResult(const UbseMemShareBorrowImportObj& obj)
+{
+    auto copy = obj;
     return ShareImportMasterCallBack(copy);
 }
 uint32_t DealSendShareUnExportObjFailed(UbseMemShareBorrowExportObj& exportObj, const UbseMemReturnReq& req,

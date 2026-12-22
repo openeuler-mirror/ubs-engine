@@ -16,6 +16,7 @@
 
 #include <mockcpp/mockcpp.hpp>
 
+#include "agent_executor/ubse_mem_obj_call_back.hpp"
 #include "ubse_api_server_module.h"
 #include "ubse_com_module.h"
 #include "ubse_context.h"
@@ -183,10 +184,11 @@ void VerifyObjCbHandlerNonExecRoute(const UbseTaskExecutorPtr& executor, std::op
         MOCKER(&MemoryBorrowRpcObjCheck<ObjType>).stubs().will(returnValue(UBSE_OK));
     }
 
+    MOCKER(Traits::HandleAgent).expects(never());
     if (expectClosForward) {
-        MOCKER(Traits::HandleExecutorOrLocalMaster).expects(never());
+        MOCKER(Traits::HandleLocalMaster).expects(never());
     } else {
-        MOCKER(Traits::HandleExecutorOrLocalMaster).expects(once()).will(returnValue(UBSE_OK));
+        MOCKER(Traits::HandleLocalMaster).expects(once()).will(returnValue(UBSE_OK));
     }
 
     if constexpr (std::is_same_v<ObjType, UbseMemShareBorrowExportObj>) {
@@ -212,6 +214,10 @@ void VerifyObjCbHandlerNonExecRoute(const UbseTaskExecutorPtr& executor, std::op
     }
 
     ObjCbHandler<ObjType> handler{};
+    ObjAgentHandler<ObjType> agent{};
+    EXPECT_EQ(static_cast<uint16_t>(Traits::EXECUTE_OP_CODE), agent.GetOpCode());
+    EXPECT_NE(handler.GetOpCode(), agent.GetOpCode());
+    EXPECT_EQ(UBSE_ERROR_INVAL, agent.Handle(req, rsp.Get(), nullptr));
     EXPECT_EQ(UBSE_OK, handler.Handle(req, rsp.Get(), nullptr));
     EXPECT_EQ(SYNC_SUCCESS, rsp->data);
     GlobalMockObject::verify();
@@ -1525,6 +1531,29 @@ void VerifyObjExecutionRequest()
         EXPECT_TRUE(IsObjExecutionRequest(obj, "agent-node"));
         EXPECT_FALSE(IsObjExecutionRequest(obj, "master-node"));
     }
+}
+
+TEST_F(TestUbseMemRpc, AgentOpCodeExecutesWithoutMasterRouting)
+{
+    using Obj = UbseMemFdBorrowExportObj;
+    auto obj = MakeNonExecCallbackObj<Obj>();
+    obj.status.state = UBSE_MEM_EXPORT_RUNNING;
+    auto executor = UbseTaskExecutor::Create("ubseMemController", 1, 1000);
+    bool (UbseTaskExecutor::*executeFn)(const std::function<void()>&) = &UbseTaskExecutor::Execute;
+    MOCKER_CPP(&GetExecutor).stubs().will(returnValue(executor));
+    MOCKER(executeFn).stubs().will(invoke(ExecuteTaskInline));
+    MOCKER(&MemoryBorrowRpcObjCheck<Obj>).stubs().will(returnValue(UBSE_OK));
+    election::UbseRoleInfo current{};
+    current.nodeId = "agent-node";
+    MOCKER(&ubse::mem::util::GetCurNodeId).stubs().will(returnValue(current.nodeId));
+    MOCKER(election::UbseGetCurrentNodeInfo).stubs().with(outBound(current)).will(returnValue(UBSE_OK));
+    MOCKER(SelectMemRequestRoute).expects(never());
+    using Traits = ubse::mem::traits::ObjTraits<Obj>;
+    MOCKER(Traits::HandleLocalMaster).expects(never());
+    MOCKER(Traits::HandleAgent).expects(once()).will(returnValue(UBSE_OK));
+    ObjAgentHandler<Obj> agent{};
+    const UbseBaseMessagePtr rsp = new (std::nothrow) UbseMemCallbackMessage();
+    EXPECT_EQ(UBSE_OK, agent.Handle(MakeObjCbSimpo(obj), rsp, nullptr));
 }
 
 TEST_F(TestUbseMemRpc, ObjExecutionRequiresTargetNodeAndPendingState)

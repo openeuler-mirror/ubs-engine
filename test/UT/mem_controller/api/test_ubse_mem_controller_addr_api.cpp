@@ -36,7 +36,7 @@ using ubse::mem::scheduler::SchedulerImpl;
 #include "message/ubse_mem_operation_resp_simpo.h"
 #include "message/ubse_mem_simpo_types.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
-#include "traits/ubse_obj_traits.hpp"
+#include "agent_executor/ubse_mem_obj_call_back.hpp"
 #include "flow/ubse_mem_clos_callback_flow.hpp"
 #include "ubse_mem_clos_cb_handler.hpp"
 #include "flow/ubse_mem_clos_object_flow.hpp"
@@ -271,7 +271,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, CoLocatedCascadeLoopCoversBorrowAndDestroy
         EXPECT_EQ(1U, Bridge::masterSendCalls);
         EXPECT_EQ(0U, Probe::calls);
 
-        EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(Bridge::dispatched));
+        EXPECT_EQ(UBSE_OK, ObjCallBack(Bridge::dispatched));
         EXPECT_EQ(1U, Bridge::agentSendCalls);
         EXPECT_EQ(1U, Probe::calls);
         EXPECT_EQ(reqId, Probe::forwarded.req.requestId);
@@ -493,7 +493,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, DestroyWithoutLedgerRepliesAfterUnlock)
     this->obj_.status.expectState = Traits::DESTROYED_STATE;
     MOCKER(&Executor::DoExecute).expects(never());
     MOCKER(ReportObjResultToMaster<TypeParam>).expects(once()).will(invoke(CheckDestroyReply<TypeParam>));
-    EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(this->obj_));
+    EXPECT_EQ(UBSE_OK, ObjCallBack(this->obj_));
 }
 
 TYPED_TEST(TestFdNumaAddrObjCallback, RepeatedBorrowDoesNotExecuteAgain)
@@ -513,7 +513,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, RepeatedBorrowDoesNotExecuteAgain)
         duplicate.req.requestId = requestId;
         duplicate.status.state = Traits::RUNNING_STATE;
         duplicate.status.expectState = Traits::SUCCESS_STATE;
-        EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(duplicate));
+        EXPECT_EQ(UBSE_OK, ObjCallBack(duplicate));
     }
     auto stored = map.GetResource(Traits::GetNodeId(this->obj_), Traits::GetKey(this->obj_));
     ASSERT_NE(nullptr, stored);
@@ -558,7 +558,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, FailedDestroyPreservesLedgerForRetry)
     this->obj_.returnReq.requestId = 77;
     MOCKER(&Executor::DoExecute).expects(once()).will(returnValue(UBSE_ERROR));
     MOCKER(ReportObjResultToMaster<TypeParam>).expects(once()).will(invoke(CheckFailedDestroyReply<TypeParam>));
-    EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(this->obj_));
+    EXPECT_EQ(UBSE_OK, ObjCallBack(this->obj_));
 }
 
 namespace {
@@ -640,7 +640,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, DestroyExecutesInboundObjectAsReceived)
     map.PutResource(Traits::GetNodeId(existing), Traits::GetKey(existing), existing);
     auto inbound = makeObj(true);
 
-    EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(inbound));
+    EXPECT_EQ(UBSE_OK, ObjCallBack(inbound));
     EXPECT_EQ(1U, capture.execCalls);
     EXPECT_EQ(1U, capture.sendCalls);
     EXPECT_EQ(200U, capture.executedObj.req.requestId);
@@ -674,7 +674,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, ErrorCodeAssignedOnlyOnFailure)
     };
     const auto& capture = Probe::ExpectCallback(UBSE_OK);
     auto successObj = makeObj(PRESET_ERROR_CODE);
-    EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(successObj));
+    EXPECT_EQ(UBSE_OK, ObjCallBack(successObj));
     EXPECT_EQ(1U, capture.sendCalls);
     EXPECT_EQ(Traits::SUCCESS_STATE, capture.sentObj.status.state);
     EXPECT_EQ(PRESET_ERROR_CODE, capture.sentObj.errorCode);
@@ -684,7 +684,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, ErrorCodeAssignedOnlyOnFailure)
 
     Probe::ExpectCallback(UBSE_ERR_INTERNAL);
     auto failObj = makeObj(0);
-    EXPECT_EQ(UBSE_OK, Traits::HandleExecutorOrLocalMaster(failObj));
+    EXPECT_EQ(UBSE_OK, ObjCallBack(failObj));
     EXPECT_EQ(1U, capture.sendCalls);
     EXPECT_EQ(Traits::DESTROYED_STATE, capture.sentObj.status.state);
     EXPECT_EQ(UBSE_ERR_INTERNAL, capture.sentObj.errorCode);
@@ -740,7 +740,7 @@ TYPED_TEST(TestFdNumaAddrObjCallback, MismatchedExecStateFallsThroughToMasterCal
             incoming.req.requestId = 701;
             incoming.status.state = mismatchedState;
             incoming.status.expectState = Traits::SUCCESS_STATE;
-            EXPECT_EQ(MASTER_CALLBACK_SENTINEL, Traits::HandleExecutorOrLocalMaster(incoming));
+            EXPECT_EQ(MASTER_CALLBACK_SENTINEL, ObjCallBack(incoming));
 
             auto stored = map.GetResource(nodeId, key);
             if (seedExisting) {

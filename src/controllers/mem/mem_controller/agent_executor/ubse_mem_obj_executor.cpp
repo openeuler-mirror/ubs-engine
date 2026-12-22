@@ -11,7 +11,7 @@
  */
 
 #include "ubse_mem_obj_executor.hpp"
-#include "traits/ubse_mem_obj_executor_traits.hpp"
+#include "traits/ubse_agent_executor_traits.hpp"
 #include "traits/ubse_obj_traits.hpp"
 
 #include <shared_mutex>
@@ -234,7 +234,7 @@ UbseResult ExecuteImportObject(Obj& obj)
                                                                                  obj.req.requestNodeId;
     auto ret = DoUnImport(obj, adviceNodeId, [](auto& current) {
         if constexpr (std::is_same_v<Obj, UbseMemNumaBorrowImportObj>) {
-            // NUMA writes UBSE_MEM_EXPORT_DESTROYING here; ObjCallBackContext sets the final state.
+            // NUMA 在此写入 UBSE_MEM_EXPORT_DESTROYING，最终状态由 AgentObjContext 设置。
             StoreImportState(current, UBSE_MEM_EXPORT_DESTROYING);
         } else if constexpr (std::is_same_v<Obj, UbseMemFdBorrowImportObj> ||
                              std::is_same_v<Obj, UbseMemAddrBorrowImportObj>) {

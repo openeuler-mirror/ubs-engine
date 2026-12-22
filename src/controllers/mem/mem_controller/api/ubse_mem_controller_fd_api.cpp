@@ -617,7 +617,7 @@ void CallbackPolicy<UbseMemFdBorrowImportObj>::AdviceSendFailed(const UbseMemFdB
 
 namespace ubse::mem::controller {
 
-// ==================== 回调入口（RPC handler/UT 使用，内部走 ObjCallBackContext） ====================
+// ==================== 本地回调入口 ====================
 
 uint32_t UbseMemFdBorrowExportObjCallback(const UbseMemFdBorrowExportObj& exportObj)
 {

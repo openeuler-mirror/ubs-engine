@@ -314,7 +314,7 @@ uint32_t AddrExportExpectDestroyMasterCallback(UbseMemAddrBorrowExportObj& expor
 static uint32_t DispatchAddrExportMasterCallback(const std::string&, UbseMemAddrBorrowExportObj& exportObj,
                                                  const std::string& importNodeId, const std::string& name)
 {
-    // ObjCallBackContext holds the resource lock while dispatching master callbacks.
+    // LocalMasterHandleObjResult 已持有资源锁。
     UBSE_LOG_INFO << "Addr export master callback, name=" << name << ", state=" << exportObj.status.state
                   << ", importNodeId=" << importNodeId;
     UbseMemOperationResp resp{.name = exportObj.req.name, .requestNodeId = exportObj.req.requestNodeId};
@@ -451,7 +451,7 @@ uint32_t AddrImportExpectDestroyedMasterCallBack(UbseMemOperationResp& resp, con
 
 static uint32_t DispatchAddrImportMasterCallback(UbseMemAddrBorrowImportObj& importObj, const std::string& name)
 {
-    // ObjCallBackContext holds the resource lock while dispatching master callbacks.
+    // LocalMasterHandleObjResult 已持有资源锁。
     UbseMemOperationResp resp{.name = importObj.req.name, .requestNodeId = importObj.req.requestNodeId};
     UBSE_LOG_INFO << "Addr import master callback name=" << name << ", state=" << importObj.status.state;
     auto exportKey = GenerateExportObjKey(name, importObj.req.importNodeId);

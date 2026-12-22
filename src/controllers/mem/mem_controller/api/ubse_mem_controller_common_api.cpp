@@ -115,7 +115,8 @@ UbseResult AgentSendObj(const std::shared_ptr<com::UbseComModule>& comModule, co
 }
 
 template <class Obj, class Sender>
-UbseResult SendObjMessage(const std::string& nodeId, const Obj& borrowObj, Sender send)
+UbseResult SendObjMessage(const std::string& nodeId, const Obj& borrowObj,
+                          com::UbseMemBorrowCallbackOpCode opCode, Sender send)
 {
     using namespace ubse::mem::traits;
     auto comModule = context::UbseContext::GetInstance().GetModule<com::UbseComModule>();
@@ -124,7 +125,7 @@ UbseResult SendObjMessage(const std::string& nodeId, const Obj& borrowObj, Sende
         return UBSE_ERROR_NULLPTR;
     }
     com::SendParam sendParam(nodeId, static_cast<uint16_t>(ObjTraits<Obj>::MODULE_CODE),
-                             static_cast<uint16_t>(ObjTraits<Obj>::OP_CODE));
+                             static_cast<uint16_t>(opCode));
     auto ptr = MakeRef<typename ObjTraits<Obj>::SimpoType>();
     if (ptr == nullptr) {
         UBSE_LOG_ERROR << "Failed to make ptr, requestId=" << borrowObj.req.requestId;
@@ -143,14 +144,14 @@ UbseResult SendObjMessage(const std::string& nodeId, const Obj& borrowObj, Sende
 template <class Obj>
 UbseResult SendObjToExecutor(const std::string& nodeId, const Obj& borrowObj)
 {
-    return SendObjMessage(nodeId, borrowObj, MasterSendObj<Obj>);
+    return SendObjMessage(nodeId, borrowObj, traits::ObjTraits<Obj>::EXECUTE_OP_CODE, MasterSendObj<Obj>);
 }
 
 template <class Obj>
 UbseResult ReportObjResultToMaster(const Obj& borrowObj)
 {
     // 回告时每次重试前动态解析主节点，选举切换窗口内可跟随新主。
-    return SendObjMessage({}, borrowObj, AgentSendObj<Obj>);
+    return SendObjMessage({}, borrowObj, traits::ObjTraits<Obj>::OP_CODE, AgentSendObj<Obj>);
 }
 
 // 显式实例化：类型清单见 UBSE_MEM_OBJ_TYPES

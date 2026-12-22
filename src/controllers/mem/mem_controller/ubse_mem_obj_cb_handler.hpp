@@ -18,10 +18,19 @@
 #include "traits/ubse_obj_traits.hpp"
 
 // 运行层级：多层共用（Agent / LocalMaster / CascadeMaster）
-// 职责与流向：对象 RPC 入口先按目标节点和状态判断是否由 Agent 履行，否则按拓扑路由至 LocalMaster 或 CascadeMaster。
+// 操作码区分 Agent 履行和结果回告，回告按拓扑路由至 LocalMaster 或 CascadeMaster。
 
 // 入队时仅履行任务需要登记；中心侧任务在执行时选择本地主处理或级联主转发。
 namespace ubse::mem::controller {
+
+template <typename ObjType>
+class ObjAgentHandler : public com::UbseComBaseMessageHandler {
+public:
+    com::UbseResult Handle(const com::UbseBaseMessagePtr& req, const com::UbseBaseMessagePtr& rsp,
+                           com::UbseComBaseMessageHandlerCtxPtr ctx) override;
+    uint16_t GetOpCode() override;
+    uint16_t GetModuleCode() override;
+};
 
 template <typename ObjType>
 class ObjCbHandler : public com::UbseComBaseMessageHandler {
@@ -46,7 +55,9 @@ using UbseMemShareBorrowExportObjCallbackMessageHandler =
 using UbseMemShareBorrowImportObjCallbackMessageHandler =
     ObjCbHandler<adapter_plugins::mmi::UbseMemShareBorrowImportObj>;
 
-#define UBSE_DECLARE_OBJ_CB_HANDLER(ObjType) extern template class ObjCbHandler<ObjType>;
+#define UBSE_DECLARE_OBJ_CB_HANDLER(ObjType)          \
+    extern template class ObjAgentHandler<ObjType>;  \
+    extern template class ObjCbHandler<ObjType>;
 UBSE_MEM_RPC_OBJ_TYPES(UBSE_DECLARE_OBJ_CB_HANDLER)
 #undef UBSE_DECLARE_OBJ_CB_HANDLER
 

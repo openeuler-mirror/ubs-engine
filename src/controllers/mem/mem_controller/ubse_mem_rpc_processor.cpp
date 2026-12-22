@@ -91,16 +91,22 @@ template <typename ObjType>
 UbseResult RegisterObjCbHandler(const std::shared_ptr<UbseComModule>& comModule)
 {
     using Traits = traits::ObjTraits<ObjType>;
-    UbseComBaseMessageHandlerPtr handler = new (std::nothrow) ObjCbHandler<ObjType>();
-    if (handler == nullptr) {
-        UBSE_LOG_WARN << "Unable to allocate " << Traits::OBJ_NAME << " callback handler";
-        return UBSE_ERROR_NULLPTR;
-    }
-    auto ret = comModule->RegRpcService<typename Traits::SimpoType, UbseMemCallbackMessage>(handler);
+    auto registerHandler = [&](UbseComBaseMessageHandlerPtr handler) -> UbseResult {
+        if (handler == nullptr) {
+            UBSE_LOG_WARN << "Unable to allocate " << Traits::OBJ_NAME << " callback handler";
+            return UBSE_ERROR_NULLPTR;
+        }
+        auto ret = comModule->RegRpcService<typename Traits::SimpoType, UbseMemCallbackMessage>(handler);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_WARN << "Unable to register " << Traits::OBJ_NAME << ", opCode=" << handler->GetOpCode();
+        }
+        return ret;
+    };
+    auto ret = registerHandler(new (std::nothrow) ObjCbHandler<ObjType>());
     if (ret != UBSE_OK) {
-        UBSE_LOG_WARN << "Unable to register " << Traits::OBJ_NAME << " callback handler";
+        return ret;
     }
-    return ret;
+    return registerHandler(new (std::nothrow) ObjAgentHandler<ObjType>());
 }
 } // namespace
 
