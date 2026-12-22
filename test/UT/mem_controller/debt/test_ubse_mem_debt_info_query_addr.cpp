@@ -15,7 +15,11 @@
 #include "ubse_common_def.h"
 #include "ubse_election.h"
 #include "ubse_error.h"
+#include "ubse_mem_controller_msg.h"
+#include "ubse_mem_global_ledger_summary_store.h"
+#include "ubse_node_controller.h"
 #include "ubse_node_controller_query_api.h"
+#include "ubse_smbios.h"
 #include "debt/ubse_mem_debt_ledger.h"
 
 namespace ubse::mem::controller::debt {
@@ -38,6 +42,7 @@ void TestUbseMemDebtInfoQueryAddr::SetUp()
 {
     Test::SetUp();
     UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
+    UbseGlobalLedgerSummaryStore::GetInstance().Clear();
 }
 
 void TestUbseMemDebtInfoQueryAddr::TearDown()
@@ -45,6 +50,7 @@ void TestUbseMemDebtInfoQueryAddr::TearDown()
     Test::TearDown();
     GlobalMockObject::verify();
     UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
+    UbseGlobalLedgerSummaryStore::GetInstance().Clear();
 }
 
 static uint32_t MockGetCurrentNodeInfoMaster(UbseRoleInfo& info)
@@ -292,4 +298,162 @@ TEST_F(TestUbseMemDebtInfoQueryAddr, AddrImportObjGet_Success)
     UbseMemAddrBorrowImportObj result = UbseAddrImportObjGet("importNode", "test", false);
     EXPECT_EQ(result.req.name, "test");
 }
+
+// ==================== Hierarchical CLOS UbseMemAddrGet ====================
+
+namespace {
+void StubHierarchicalAddrQueryEnv(bool local = true, bool master = true)
+{
+    MOCKER_CPP(UbseGetCurrentNodeInfo).stubs().will(invoke(MockGetCurrentNodeInfoMaster));
+    if (local) {
+        MOCKER_CPP(UbseNodeGetByNodeId).stubs().will(invoke(MockUbseNodeGetByNodeId));
+    }
+    if (master) {
+        MOCKER_CPP(UbseNodeGetByNodeIdInMaster).stubs().will(invoke(MockUbseNodeGetByNodeId));
+    }
+    MOCKER(&adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
+    MOCKER(&UbseNodeController::IsHierarchical).stubs().will(returnValue(true));
+}
+} // namespace
+
+TEST_F(TestUbseMemDebtInfoQueryAddr, AddrGet_HierarchicalClosSummaryHitPopulatesAllFields)
+{
+    StubHierarchicalAddrQueryEnv(false);
+
+    UbseGlobalLedgerSummaryItem summary{};
+    summary.name = "clos_addr";
+    summary.importNodeId = "importNode";
+    summary.state = UBSE_MEM_IMPORT_SUCCESS;
+    summary.importNumaId = 8;
+    summary.exportPid = 54321;
+    summary.dstSocket = 6;
+    summary.exportAddrList = {{0x2000ULL, 0x1000ULL}, {0x4000ULL, 0x3000ULL}};
+    summary.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "42", .size = 4096});
+    summary.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "42", .size = 8192});
+    UbseGlobalLedgerSummaryStore::GetInstance().PutNodeAddrImportItem("importNode", summary);
+
+    UbseMemDebtQueryRequest req{};
+    req.name = "clos_addr";
+    req.importNodeId = "importNode";
+    UbseMemAddrDesc desc{};
+    EXPECT_EQ(UBSE_OK, UbseMemAddrGet(req, desc));
+    EXPECT_EQ("clos_addr", desc.name);
+    EXPECT_EQ(8, desc.numaId);
+    EXPECT_EQ(10U, desc.importNode.slotId);
+    EXPECT_EQ("testHost", desc.importNode.hostName);
+    EXPECT_EQ(42U, desc.lender.slotId);
+    EXPECT_EQ(54321U, desc.lender.pid);
+    EXPECT_EQ(6, desc.lender.socketId);
+    ASSERT_EQ(2U, desc.lender.vaLists.size());
+    EXPECT_EQ(0x2000ULL, desc.lender.vaLists[0].addr);
+    EXPECT_EQ(0x1000ULL, desc.lender.vaLists[0].size);
+    EXPECT_EQ(0x4000ULL, desc.lender.vaLists[1].addr);
+    EXPECT_EQ(0x3000ULL, desc.lender.vaLists[1].size);
+    EXPECT_EQ(12288U, desc.size);
+}
+
+TEST_F(TestUbseMemDebtInfoQueryAddr, AddrGet_HierarchicalClosEmptyAddrListFallsBackToQueryAddrImport)
+{
+    UbseGlobalLedgerSummaryItem summary{};
+    summary.name = "clos_addr_fallback";
+    summary.importNodeId = "importNode";
+    summary.state = UBSE_MEM_IMPORT_SUCCESS;
+    summary.importNumaId = 5;
+    summary.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "42", .size = 4096});
+    UbseGlobalLedgerSummaryStore::GetInstance().PutNodeAddrImportItem("importNode", summary);
+
+    UbseMemDebtQueryRequest req{};
+    req.name = "clos_addr_fallback";
+    req.importNodeId = "importNode";
+    UbseMemAddrDesc desc{};
+
+    StubHierarchicalAddrQueryEnv(false);
+    auto fullObj = *MakeAddrImportObj("clos_addr_fallback", "42");
+    MOCKER(QueryAddrImport).expects(once()).with(any(), outBound(fullObj), eq(true)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(UBSE_OK, UbseMemAddrGet(req, desc));
+    EXPECT_EQ("clos_addr_fallback", desc.name);
+    EXPECT_EQ(7, desc.numaId);
+    EXPECT_EQ(42U, desc.lender.slotId);
+    EXPECT_EQ(12345U, desc.lender.pid);
+    ASSERT_EQ(1U, desc.lender.vaLists.size());
+    EXPECT_EQ(0x1000ULL, desc.lender.vaLists[0].addr);
+
+    // Fallback RPC failure, empty importResults, empty fullImportObj, and DESTROYED reply handling.
+    auto expectFallbackErr = [&](UbseResult rpcRet, UbseMemAddrBorrowImportObj reply, UbseResult expected) {
+        GlobalMockObject::verify();
+        StubHierarchicalAddrQueryEnv(false, false);
+        MOCKER(QueryAddrImport).expects(once()).with(any(), outBound(reply), eq(true)).will(returnValue(rpcRet));
+        EXPECT_EQ(expected, UbseMemAddrGet(req, desc));
+    };
+    expectFallbackErr(UBSE_ERR_DAEMON_UNREACHABLE, fullObj, UBSE_ERR_DAEMON_UNREACHABLE);
+    auto emptyResObj = fullObj;
+    emptyResObj.status.importResults.clear();
+    expectFallbackErr(UBSE_OK, emptyResObj, UBSE_ERROR);
+    expectFallbackErr(UBSE_OK, UbseMemAddrBorrowImportObj{}, UBSE_ERR_NOT_EXIST);
+    auto destroyedObj = fullObj;
+    destroyedObj.status.state = UBSE_MEM_IMPORT_DESTROYED;
+    expectFallbackErr(UBSE_OK, destroyedObj, UBSE_ERR_NOT_EXIST);
+}
+
+TEST_F(TestUbseMemDebtInfoQueryAddr, AddrGet_HierarchicalClosRejectsInvalidNumaIdBadSlotAndMiss)
+{
+    StubHierarchicalAddrQueryEnv(false, false);
+    MOCKER(QueryAddrImport).expects(never());
+
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    UbseMemDebtQueryRequest req{};
+    req.importNodeId = "importNode";
+    UbseMemAddrDesc desc{};
+
+    // Miss and stale local ledger entry (ignored in hierarchical CLOS) -> UBSE_ERR_NOT_EXIST.
+    req.name = "missing_addr";
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, UbseMemAddrGet(req, desc));
+    UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowImportObj>().PutResource(
+        "importNode", "stale_local_addr", MakeAddrImportObj("stale_local_addr", "42"));
+    req.name = "stale_local_addr";
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, UbseMemAddrGet(req, desc));
+
+    // Invalid importNumaId < 0 -> UBSE_ERROR.
+    UbseGlobalLedgerSummaryItem negNuma{};
+    negNuma.name = "neg_numa_addr";
+    negNuma.importNodeId = "importNode";
+    negNuma.state = UBSE_MEM_IMPORT_SUCCESS;
+    negNuma.importNumaId = -1;
+    negNuma.exportAddrList = {{0x1000ULL, 0x1000ULL}};
+    negNuma.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "42", .size = 4096});
+    store.PutNodeAddrImportItem("importNode", negNuma);
+    req.name = "neg_numa_addr";
+    EXPECT_EQ(UBSE_ERROR, UbseMemAddrGet(req, desc));
+
+    // Non-numeric exportNodeId -> UBSE_ERROR via ConvertStrToUint32 (no throw).
+    UbseGlobalLedgerSummaryItem badSlot = negNuma;
+    badSlot.name = "bad_slot_addr";
+    badSlot.importNumaId = 3;
+    badSlot.exportNumaInfos[0].nodeId = "invalid_node";
+    store.PutNodeAddrImportItem("importNode", badSlot);
+    req.name = "bad_slot_addr";
+    EXPECT_EQ(UBSE_ERROR, UbseMemAddrGet(req, desc));
+
+    // DESTROYED -> UBSE_ERR_NOT_EXIST.
+    UbseGlobalLedgerSummaryItem destroyed = negNuma;
+    destroyed.name = "destroyed_addr";
+    destroyed.importNumaId = 3;
+    destroyed.state = UBSE_MEM_IMPORT_DESTROYED;
+    store.PutNodeAddrImportItem("importNode", destroyed);
+    req.name = "destroyed_addr";
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, UbseMemAddrGet(req, desc));
+
+    // Creating states (EXPORT_RUNNING, IMPORT_RUNNING, EXPORT_SUCCESS) return UBSE_ERROR without QueryAddrImport.
+    for (UbseMemState state : {UBSE_MEM_EXPORT_RUNNING, UBSE_MEM_IMPORT_RUNNING, UBSE_MEM_EXPORT_SUCCESS}) {
+        UbseGlobalLedgerSummaryItem creating = negNuma;
+        creating.name = "creating_addr";
+        creating.importNumaId = 3;
+        creating.state = state;
+        creating.exportAddrList.clear();
+        store.PutNodeAddrImportItem("importNode", creating);
+        req.name = "creating_addr";
+        EXPECT_EQ(UBSE_ERROR, UbseMemAddrGet(req, desc));
+    }
+}
+
 } // namespace ubse::mem_controller::ut

@@ -46,6 +46,34 @@ uint32_t FillFdDesc(UbseMemFdDesc& fdDesc, const UbseMemDebtQueryRequest& reques
     fdDesc.state = memResult.stage;
     return UBSE_OK;
 }
+
+static uint32_t FillFdDescByImportSummary(UbseMemFdDesc& fdDesc, const std::string& name,
+                                          const std::string& importNodeId,
+                                          const UbseGlobalLedgerSummaryItem& importSummary)
+{
+    fdDesc.name = name;
+    fdDesc.memIds.assign(importSummary.memids.begin(), importSummary.memids.end());
+    fdDesc.unitSize = static_cast<uint64_t>(importSummary.blockSize) * MB_TO_BYTE;
+    fdDesc.totalMemSize = importSummary.memids.empty() ? SumSummaryExportSize(importSummary) :
+                                                         importSummary.memids.size() * fdDesc.unitSize;
+    // 填充导入信息
+    ubse::nodeController::UbseNodeGetByNodeIdInMaster(importNodeId, fdDesc.importNode);
+    // 填充导出信息
+    if (!importSummary.exportNumaInfos.empty()) {
+        ubse::nodeController::UbseNodeGetByNodeIdInMaster(importSummary.exportNumaInfos[0].nodeId, fdDesc.exportNode);
+    }
+    bool exportExists = false;
+    if (importSummary.state == UBSE_MEM_IMPORT_SUCCESS || importSummary.state == UBSE_MEM_IMPORT_DESTROYED) {
+        const auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+        const std::string emptyNodeId;
+        const auto& exportHint = importSummary.exportNumaInfos.empty() ? emptyNodeId :
+                                                                         importSummary.exportNumaInfos.front().nodeId;
+        exportExists = store.HasFdExportItem(importSummary.name, importNodeId, exportHint);
+    }
+    fdDesc.state = GetStageByImportSummaryState(importSummary.state, exportExists);
+    return UBSE_OK;
+}
+
 uint32_t UbseMemFdGet(const UbseMemDebtQueryRequest& request, UbseMemFdDesc& fdDesc)
 {
     // 获取当前节点
@@ -62,6 +90,22 @@ uint32_t UbseMemFdGet(const UbseMemDebtQueryRequest& request, UbseMemFdDesc& fdD
     const UbseUdsInfo udsInfo = request.udsInfo;
     const std::string importNodeId = request.importNodeId;
 
+    if (UseClosGlobalSummaryQuery()) {
+        UbseGlobalLedgerSummaryItem importSummary{};
+        if (UbseGlobalLedgerSummaryStore::GetInstance().GetFdImportItem(name, importNodeId, importSummary) != UBSE_OK) {
+            UBSE_LOG_ERROR << "Failed to find import summary, name: " << name << ", importNodeId: " << importNodeId;
+            return UBSE_ERR_NOT_EXIST;
+        }
+        // 校验权限
+        if (!importSummary.userInfo.CheckPermission(udsInfo)) {
+            UBSE_LOG_ERROR << "src udsInfo: username: " << udsInfo.username << ", uid: " << udsInfo.uid
+                           << ", dst udsInfo: username: " << importSummary.userInfo.username
+                           << ", uid: " << importSummary.userInfo.uid;
+            UBSE_LOG_ERROR << "Permission denied. related name: " << name;
+            return UBSE_ERR_AUTH_FAILED;
+        }
+        return FillFdDescByImportSummary(fdDesc, name, importNodeId, importSummary);
+    }
     auto importObjPtr =
         UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemFdBorrowImportObj>().GetResource(importNodeId, name);
     if (!importObjPtr) {
@@ -94,6 +138,23 @@ uint32_t UbseMemFdList(const UbseMemDebtQueryRequest& request, std::vector<UbseM
     const UbseUdsInfo udsInfo = request.udsInfo;
     fdDescs.clear();
 
+    if (UseClosGlobalSummaryQuery()) {
+        UbseGlobalNodeLedgerSummary node{};
+        auto ret = UbseGlobalLedgerSummaryStore::GetInstance().GetNodeSummary(request.importNodeId, node);
+        if (ret != UBSE_OK) {
+            return ret == UBSE_ERR_NODE_NOT_EXIST ? UBSE_OK : ret;
+        }
+        fdDescs.reserve(node.fdSummary.importItems.size());
+        for (const auto& [_, item] : node.fdSummary.importItems) {
+            if (IsDestroyedSummaryState(item.state) || !item.userInfo.CheckPermission(udsInfo)) {
+                continue;
+            }
+            UbseMemFdDesc desc{};
+            FillFdDescByImportSummary(desc, item.name, request.importNodeId, item);
+            fdDescs.push_back(std::move(desc));
+        }
+        return UBSE_OK;
+    }
     auto nodeImportMap =
         UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemFdBorrowImportObj>().FindNodeMap(request.importNodeId);
     if (!nodeImportMap) {
@@ -127,7 +188,9 @@ uint32_t UbseMemFdList(const UbseMemDebtQueryRequest& request, std::vector<UbseM
 
 UbseMemResult GetFdStageByObj(const std::string& name, const std::string& importNodeId)
 {
-    return GetStageByObj<UbseMemFdBorrowImportObj, UbseMemFdBorrowExportObj>(name, importNodeId);
+    return GetStageByObj<UbseMemFdBorrowImportObj, UbseMemFdBorrowExportObj,
+                         &UbseGlobalLedgerSummaryStore::GetFdExportItem,
+                         &UbseGlobalLedgerSummaryStore::GetFdImportItem>(name, importNodeId);
 }
 
 UbseMemFdBorrowExportObj UbseFdExportObjGet(const std::string& nodeId, const std::string& name,
