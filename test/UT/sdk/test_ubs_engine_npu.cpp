@@ -389,7 +389,7 @@ static uint32_t StubInvokeCallCaptureReq(uint16_t modId, uint16_t cmdId, const u
     return UBSE_OK;
 }
 
-// 6. 热复位标志归一化：任意非零值收敛为1
+// 6. 热复位标志归一化：任意非零值收敛为1（打包侧归一化，调用方入参只读）
 TEST_F(TestUbsEngineNpu, UbsNpuDeviceAllocWhenHotResetNonZeroNormalized)
 {
     ubs_ub_devices_type_t devList[1] = {};
@@ -402,8 +402,8 @@ TEST_F(TestUbsEngineNpu, UbsNpuDeviceAllocWhenHotResetNonZeroNormalized)
     MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(invoke(StubInvokeCallCaptureReq));
     int32_t ret = ubs_npu_device_alloc(&allocInfo, newBusInstanceGuid, &deviceList);
     EXPECT_EQ(ret, UBS_SUCCESS);
-    // 归一化结果写回调用方结构体
-    EXPECT_EQ(allocInfo.hot_reset, 1);
+    // 调用方入参保持只读，归一化在打包侧完成
+    EXPECT_EQ(allocInfo.hot_reset, 0x7f);
     // 报文固定部分: upi_str(4) + bus_instance_guid(32) + hot_reset(1)
     constexpr size_t HOT_RESET_OFFSET = MACRO_UBSE_UB_UPI_STR_SIZE + MACRO_UBSE_UB_DEVICE_GUID_SIZE;
     ASSERT_GE(g_capturedReqLen, HOT_RESET_OFFSET + 1);
@@ -425,6 +425,7 @@ TEST_F(TestUbsEngineNpu, UbsNpuDeviceAllocWhenHotResetZero)
     int32_t ret = ubs_npu_device_alloc(&allocInfo, newBusInstanceGuid, &deviceList);
     EXPECT_EQ(ret, UBS_SUCCESS);
     EXPECT_EQ(allocInfo.hot_reset, 0);
+    // 报文固定部分: upi_str(4) + bus_instance_guid(32) + hot_reset(1)
     constexpr size_t HOT_RESET_OFFSET = MACRO_UBSE_UB_UPI_STR_SIZE + MACRO_UBSE_UB_DEVICE_GUID_SIZE;
     ASSERT_GE(g_capturedReqLen, HOT_RESET_OFFSET + 1);
     EXPECT_EQ(g_capturedReq[HOT_RESET_OFFSET], 0);

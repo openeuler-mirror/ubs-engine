@@ -606,7 +606,9 @@ ubs_error_t UbseNpuAllocReqPack(const ubs_ub_alloc_devices_info_t& allocInfo, ui
     if (PackArray(ctx, allocInfo.bus_instance_guid, MACRO_UBSE_UB_DEVICE_GUID_SIZE) != UBS_SUCCESS) {
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
-    if (PackValue(ctx, allocInfo.hot_reset) != UBS_SUCCESS) {
+    // 热复位标志打包时归一化为 0/1：分配与释放路径共用本函数，统一收敛非零值为热复位，调用方入参保持只读
+    const uint8_t hotReset = allocInfo.hot_reset != 0 ? 1 : 0;
+    if (PackValue(ctx, hotReset) != UBS_SUCCESS) {
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
     if (PackValue(ctx, allocInfo.ub_dev_list_count) != UBS_SUCCESS) {
