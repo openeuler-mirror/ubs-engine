@@ -48,6 +48,10 @@ public:
 
     static uint32_t MemoryReturn(const std::string& name);
 
+    // 类式注册归还请求 RPC 处理器(实现位于 process_mem_pid_return_rpc.cpp), Handle 经 ctx->GetDstId()
+    // 取发送方节点Id供中继/目标侧校验; 拆到独立源文件以隔离 framework com 框架依赖
+    static uint32_t RegisterProcessMemReturnRpc();
+
     // 全量下发: smap 约束同一 pid 只能有一个 payload, 多源组按 dest 汇总进同一 inner[](全部组同源
     // 才指定 srcNid, 否则 -1); 不做增量; 迁回 = 对应 dest 迁出量置 0(迁出即迁回); 空 groups 拒绝下发
     static int MigrateOutToNumas(pid_t pid, const def::MigrateOutGroups& groups, const std::string& logCtx = {});
@@ -55,7 +59,9 @@ public:
     static uint32_t SendReturnRequestToNode(const std::string& nodeId,
                                             const std::vector<def::ReturnRequestItem>& items);
 
-    static void ProcessMemReturnRequestHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
+    // peerNodeId 为 RPC 框架解析的发送方节点Id(TLS场景由证书绑定), 供归还请求中继/目标侧校验
+    static void ProcessMemReturnRequestHandler(const UbseByteBuffer& req, UbseByteBuffer& resp,
+                                               const std::string& peerNodeId);
 
     inline static MigrateOut rmrsMigrateOut;
     inline static Remove rmrsRemove;

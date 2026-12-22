@@ -417,19 +417,23 @@ TEST_F(TestUbseMemControllerLedger, HandleAgentDiffNumaExportWithRemoteImportNod
     EXPECT_NO_THROW(HandleAgentDiffNumaExportWithRemoteImportNode(obj, nodeId, remoteImportNodeId, allDebtInfoMap));
 }
 
-TEST_F(TestUbseMemControllerLedger, IsMasterExitsRunningAddrImportObj)
+TEST_F(TestUbseMemControllerLedger, MasterHasRunningOrSuccessfulAddrImport)
 {
     NodeMemDebtInfoMap nodeMemDebtInfoMap;
     const std::string importNodeId = "node1";
     const std::string name = "test1";
-    EXPECT_FALSE(IsMasterExitsRunningAddrImportObj(nodeMemDebtInfoMap, importNodeId, name));
+    EXPECT_FALSE(MasterHasRunningOrSuccessfulAddrImport(nodeMemDebtInfoMap, importNodeId, name));
     NodeMemDebtInfo debtInfo;
     UbseMemAddrBorrowImportObj importObj;
     debtInfo.addrImportObjMap[name] = importObj;
     nodeMemDebtInfoMap[importNodeId] = debtInfo;
-    EXPECT_FALSE(IsMasterExitsRunningAddrImportObj(nodeMemDebtInfoMap, importNodeId, name));
+    EXPECT_FALSE(MasterHasRunningOrSuccessfulAddrImport(nodeMemDebtInfoMap, importNodeId, name));
     nodeMemDebtInfoMap[importNodeId].addrImportObjMap[name].status.state = UbseMemState::UBSE_MEM_IMPORT_RUNNING;
-    EXPECT_TRUE(IsMasterExitsRunningAddrImportObj(nodeMemDebtInfoMap, importNodeId, name));
+    EXPECT_TRUE(MasterHasRunningOrSuccessfulAddrImport(nodeMemDebtInfoMap, importNodeId, name));
+    nodeMemDebtInfoMap[importNodeId].addrImportObjMap[name].status.state = UBSE_MEM_IMPORT_SUCCESS;
+    EXPECT_TRUE(MasterHasRunningOrSuccessfulAddrImport(nodeMemDebtInfoMap, importNodeId, name));
+    nodeMemDebtInfoMap[importNodeId].addrImportObjMap[name].status.state = UBSE_MEM_IMPORT_DESTROYED;
+    EXPECT_FALSE(MasterHasRunningOrSuccessfulAddrImport(nodeMemDebtInfoMap, importNodeId, name));
 }
 
 TEST_F(TestUbseMemControllerLedger, HandleAgentDiffAddrExportWithRemoteImportNode)
@@ -1184,7 +1188,7 @@ TEST_F(TestUbseMemControllerLedger, BothFdExportHandler)
     importObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
     importObj.req.name = "";
     MOCKER_CPP(&QueryFdImportObj).stubs().with(any(), any(), outBound(importObj)).will(returnValue(UBSE_OK));
-    MOCKER_CPP(&IsMasterExitsRunningFdImportObj).stubs().will(returnValue(false));
+    MOCKER_CPP(&MasterHasRunningOrSuccessfulFdImport).stubs().will(returnValue(false));
     EXPECT_EQ(BothFdExportHandler(nodeId, objs, mockDebtMap), UBSE_OK);
 }
 
@@ -1219,11 +1223,11 @@ TEST_F(TestUbseMemControllerLedger, BothNumaExportHandler)
     importObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
     importObj.req.name = "";
     MOCKER_CPP(&QueryNumaImportObj).stubs().with(any(), any(), outBound(importObj)).will(returnValue(UBSE_OK));
-    MOCKER_CPP(&IsMasterExitsRunningNumaImportObj).stubs().will(returnValue(false));
+    MOCKER_CPP(&MasterHasRunningOrSuccessfulNumaImport).stubs().will(returnValue(false));
     EXPECT_EQ(BothNumaExportHandler(nodeId, objs, mockDebtMap), UBSE_OK);
 }
 
-TEST_F(TestUbseMemControllerLedger, IsMasterExitsRunningFdImportObj)
+TEST_F(TestUbseMemControllerLedger, MasterHasRunningOrSuccessfulFdImport)
 {
     NodeMemDebtInfoMap nodeMemDebtInfoMap{};
     std::string importNodeId = "import";
@@ -1231,16 +1235,19 @@ TEST_F(TestUbseMemControllerLedger, IsMasterExitsRunningFdImportObj)
     UbseMemFdImportObjMap ubseMemFdImportObjMap{};
     nodeMemDebtInfoMap[importNodeId].fdImportObjMap[name] = UbseMemFdBorrowImportObj{};
     nodeMemDebtInfoMap[importNodeId].fdImportObjMap[name].status.state = UBSE_MEM_IMPORT_RUNNING;
-    EXPECT_EQ(IsMasterExitsRunningFdImportObj(nodeMemDebtInfoMap, importNodeId, name), true);
+    EXPECT_EQ(MasterHasRunningOrSuccessfulFdImport(nodeMemDebtInfoMap, importNodeId, name), true);
 
     nodeMemDebtInfoMap[importNodeId].fdImportObjMap[name].status.state = UBSE_MEM_IMPORT_SUCCESS;
-    EXPECT_EQ(IsMasterExitsRunningFdImportObj(nodeMemDebtInfoMap, importNodeId, name), false);
+    EXPECT_TRUE(MasterHasRunningOrSuccessfulFdImport(nodeMemDebtInfoMap, importNodeId, name));
+
+    nodeMemDebtInfoMap[importNodeId].fdImportObjMap[name].status.state = UBSE_MEM_IMPORT_DESTROYED;
+    EXPECT_FALSE(MasterHasRunningOrSuccessfulFdImport(nodeMemDebtInfoMap, importNodeId, name));
 
     nodeMemDebtInfoMap.clear();
-    EXPECT_EQ(IsMasterExitsRunningFdImportObj(nodeMemDebtInfoMap, importNodeId, name), false);
+    EXPECT_EQ(MasterHasRunningOrSuccessfulFdImport(nodeMemDebtInfoMap, importNodeId, name), false);
 }
 
-TEST_F(TestUbseMemControllerLedger, IsMasterExitsRunningNumaImportObj)
+TEST_F(TestUbseMemControllerLedger, MasterHasRunningOrSuccessfulNumaImport)
 {
     NodeMemDebtInfoMap nodeMemDebtInfoMap{};
     std::string importNodeId = "import";
@@ -1248,13 +1255,16 @@ TEST_F(TestUbseMemControllerLedger, IsMasterExitsRunningNumaImportObj)
     UbseMemNumaImportObjMap ubseMemFNumaImportObjMap{};
     nodeMemDebtInfoMap[importNodeId].numaImportObjMap[name] = UbseMemNumaBorrowImportObj{};
     nodeMemDebtInfoMap[importNodeId].numaImportObjMap[name].status.state = UBSE_MEM_IMPORT_RUNNING;
-    EXPECT_EQ(IsMasterExitsRunningNumaImportObj(nodeMemDebtInfoMap, importNodeId, name), true);
+    EXPECT_EQ(MasterHasRunningOrSuccessfulNumaImport(nodeMemDebtInfoMap, importNodeId, name), true);
 
     nodeMemDebtInfoMap[importNodeId].numaImportObjMap[name].status.state = UBSE_MEM_IMPORT_SUCCESS;
-    EXPECT_EQ(IsMasterExitsRunningNumaImportObj(nodeMemDebtInfoMap, importNodeId, name), false);
+    EXPECT_TRUE(MasterHasRunningOrSuccessfulNumaImport(nodeMemDebtInfoMap, importNodeId, name));
+
+    nodeMemDebtInfoMap[importNodeId].numaImportObjMap[name].status.state = UBSE_MEM_IMPORT_DESTROYED;
+    EXPECT_FALSE(MasterHasRunningOrSuccessfulNumaImport(nodeMemDebtInfoMap, importNodeId, name));
 
     nodeMemDebtInfoMap.clear();
-    EXPECT_EQ(IsMasterExitsRunningNumaImportObj(nodeMemDebtInfoMap, importNodeId, name), false);
+    EXPECT_EQ(MasterHasRunningOrSuccessfulNumaImport(nodeMemDebtInfoMap, importNodeId, name), false);
 }
 
 TEST_F(TestUbseMemControllerLedger, AgentDiffFdExportHandler)
@@ -1289,7 +1299,7 @@ TEST_F(TestUbseMemControllerLedger, AgentDiffFdExportHandler)
     importObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
     importObj.req.name = "";
     MOCKER_CPP(&QueryFdImportObj).stubs().with(any(), any(), outBound(importObj)).will(returnValue(UBSE_OK));
-    MOCKER_CPP(&IsMasterExitsRunningFdImportObj).stubs().will(returnValue(false));
+    MOCKER_CPP(&MasterHasRunningOrSuccessfulFdImport).stubs().will(returnValue(false));
     EXPECT_EQ(AgentDiffFdExportHandler(nodeId, objs, mockDebtMap), UBSE_OK);
 }
 
@@ -1325,7 +1335,7 @@ TEST_F(TestUbseMemControllerLedger, AgentDiffNumaExportHandler)
     importObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
     importObj.req.name = "";
     MOCKER_CPP(&QueryNumaImportObj).stubs().with(any(), any(), outBound(importObj)).will(returnValue(UBSE_OK));
-    MOCKER_CPP(&IsMasterExitsRunningNumaImportObj).stubs().will(returnValue(false));
+    MOCKER_CPP(&MasterHasRunningOrSuccessfulNumaImport).stubs().will(returnValue(false));
     EXPECT_EQ(AgentDiffNumaExportHandler(nodeId, objs, mockDebtMap), UBSE_OK);
 }
 

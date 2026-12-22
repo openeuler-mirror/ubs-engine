@@ -189,7 +189,7 @@ uint32_t ForwardReturnRequest(const UbseByteBuffer& req, const std::string& targ
     return ret;
 }
 
-uint32_t ProcessReturnRequest(const UbseByteBuffer& req)
+uint32_t ProcessReturnRequest(const UbseByteBuffer& req, const std::string& peerNodeId)
 {
     ubse::serial::UbseDeSerialization deserializer{req.data, req.len};
     std::string targetNodeId;
@@ -202,19 +202,49 @@ uint32_t ProcessReturnRequest(const UbseByteBuffer& req)
         UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: deserialize failed";
         return UBSE_ERROR;
     }
+    // TLS 场景下 peerNodeId 由证书绑定, 为消息真实发送方; 消息级字段缺失即无法核对, 直接拒绝
+    if (targetNodeId.empty()) {
+        UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: empty targetNodeId, reject, peer=" << peerNodeId;
+        return UBSE_ERROR;
+    }
+    if (lenderNodeId.empty()) {
+        UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: empty lenderNodeId, reject, peer=" << peerNodeId;
+        return UBSE_ERROR;
+    }
+    constexpr ubse::serial::common_len MAX_RETURN_ITEMS = 4096;
+    if (itemCount > MAX_RETURN_ITEMS) {
+        // 先于转发校验载荷, 防超限载荷经主节点中继放大
+        UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: invalid itemCount=" << itemCount
+                       << ", max=" << MAX_RETURN_ITEMS;
+        return UBSE_ERROR;
+    }
     // 借出节点非主节点时请求先到主节点, 主节点不是目标借入节点则按消息携带的目标转发
     auto currentNode = ubse::nodeController::UbseNodeController::GetInstance().GetCurrentNodeId();
     if (targetNodeId != currentNode) {
+        // 中继校验: 只有借出节点本人(证书绑定的发送方)能请求归还
+        if (peerNodeId != lenderNodeId) {
+            UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: forward rejected, sender=" << peerNodeId
+                           << ", lender=" << lenderNodeId << ", target=" << targetNodeId;
+            return UBSE_ERROR;
+        }
         return ForwardReturnRequest(req, targetNodeId, itemCount);
     }
     if (itemCount == 0) {
         UBSE_LOG_WARN << "ProcessMemReturnRequestHandler: empty item list, ignore";
         return UBSE_OK;
     }
-    constexpr ubse::serial::common_len MAX_RETURN_ITEMS = 4096;
-    if (itemCount > MAX_RETURN_ITEMS) {
-        UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: invalid itemCount=" << itemCount
-                       << ", max=" << MAX_RETURN_ITEMS;
+    // 目标借入节点校验: 只接受主节点转发或借出节点直发, 防任意节点构造归还请求
+    bool fromTrusted = (peerNodeId == lenderNodeId);
+    if (!fromTrusted) {
+        std::string masterNode;
+        if (ubse::election::UbseGetMasterNodeId(masterNode) == UBSE_OK && !masterNode.empty() &&
+            peerNodeId == masterNode) {
+            fromTrusted = true;
+        }
+    }
+    if (!fromTrusted) {
+        UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: local exec rejected, sender=" << peerNodeId
+                       << ", lender=" << lenderNodeId;
         return UBSE_ERROR;
     }
     std::vector<def::ReturnRequestItem> items;
@@ -236,11 +266,13 @@ uint32_t ProcessReturnRequest(const UbseByteBuffer& req)
     }
     return ret;
 }
+
 } // namespace
 
-void ProcessMemPidBridge::ProcessMemReturnRequestHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
+void ProcessMemPidBridge::ProcessMemReturnRequestHandler(const UbseByteBuffer& req, UbseByteBuffer& resp,
+                                                         const std::string& peerNodeId)
 {
-    FillReturnAck(resp, ProcessReturnRequest(req));
+    FillReturnAck(resp, ProcessReturnRequest(req, peerNodeId));
 }
 
 uint32_t SendPidSetResponse(int successCode, const std::string& errorMsg, uint64_t requestId)
@@ -552,15 +584,9 @@ uint32_t ProcessMemPidBridge::Init()
         return ret;
     }
 
-    auto returnEndpoint = GetProcessMemReturnEndpoint(
-        static_cast<uint16_t>(ubse::com::UbseMemFaultOpCode::UBSE_PROCESS_MEM_RETURN_REQUEST), "");
-    auto rpcRet = ubse::com::UbseRegRpcService(returnEndpoint, ProcessMemPidBridge::ProcessMemReturnRequestHandler);
-    if (rpcRet != UBSE_OK) {
-        UBSE_LOG_ERROR << "Register ProcessMemReturnRequest RPC handler failed, " << ubse::log::FormatRetCode(rpcRet);
-        return rpcRet;
-    }
-
-    return UBSE_OK;
+    // 归还请求采用类式注册(实现见 process_mem_pid_return_rpc.cpp): Handle 中经 ctx->GetDstId()
+    // 获取发送方节点Id(TLS证书绑定)供校验, 功能性 UbseRegRpcService 会丢弃 ctx, 无法获得发送方身份
+    return RegisterProcessMemReturnRpc();
 }
 
 uint32_t ProcessMemPidBridge::UnInit()
