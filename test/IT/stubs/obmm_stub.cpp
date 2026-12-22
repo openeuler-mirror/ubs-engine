@@ -839,6 +839,25 @@ static void ensure_ctrl_loaded()
 
 static bool should_fail(const char* operation)
 {
+    // 1) shm per-op 故障注入（运行时控制，优先级高）
+    ensure_ctrl_loaded();
+    if (g_ctrl != nullptr) {
+        int idx = op_index(operation);
+        if (idx >= 0) {
+            uint32_t bit = 1u << idx;
+            uint32_t mask = g_ctrl->failMask.load(std::memory_order_relaxed);
+            if ((mask & bit) != 0) {
+                // count[idx]: 0 = 持续失败；>0 = 剩余失败次数，耗尽后自动恢复（清 bit）
+                uint32_t cnt = g_ctrl->count[idx].load(std::memory_order_relaxed);
+                if (cnt > 0 && g_ctrl->count[idx].fetch_sub(1, std::memory_order_relaxed) == 1) {
+                    g_ctrl->failMask.fetch_and(~bit, std::memory_order_relaxed);
+                }
+                errno = g_ctrl->errnoVal.load(std::memory_order_relaxed);
+                return true;
+            }
+        }
+    }
+    // 2) env var 回退（向后兼容，全局默认）
     const char* fail_list = getenv("UBSE_OBMM_STUB_FAIL");
     if (fail_list == nullptr || fail_list[0] == '\0') {
         return false;
@@ -1342,6 +1361,11 @@ int obmm_switch_end(mem_id id, int success)
             }
             g_export_records.erase(id);
             g_import_numa_records[id] = importNuma;
+            // 覆盖前释放旧导入占用（同 EXPORT 分支）：多次切换时旧 PA 不滞留 g_occupied_pa
+            auto oldImportMeta = g_import_meta.find(id);
+            if (oldImportMeta != g_import_meta.end()) {
+                FreePa(oldImportMeta->second.addr);
+            }
             // 提交后该 PA 由导入身份持有，登记进 meta 供 obmm_unimport 释放
             g_import_meta[id] = ImportMeta{importPa, DeviceSize(id), 0};
         } else {

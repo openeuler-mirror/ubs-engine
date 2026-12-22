@@ -52,10 +52,13 @@ uint64_t HpaWindowBase(uint32_t window)
 
 // entrySize 只决定表项粒度（单个表项可表达的地址空间 = 1GiB<<n），表实际拥有的地址空间
 // 由 cc/nc 决定（DecoderTableSpace）：可用表项数 = 窗口大小 / entryBytes，再往后的
-// entryIndex 会落进相邻 decoder 表的窗口；entryBytes 超过窗口（entrySize 过大）时表不可用
+// entryIndex 会落进相邻 decoder 表的窗口；entryBytes 超过窗口（entrySize 过大）时表不可用。
+// 表项数上限受 layout_ 第二维 IT_DECODER_ENTRIES_PER_TABLE 约束，entrySize 较小时需截断，
+// 否则 layout_[window][entryIndex] 访问越界。
 uint32_t UsableEntries(uint32_t entrySize, uint64_t tableSpace)
 {
-    return static_cast<uint32_t>(tableSpace / DecoderEntryBytes(entrySize));
+    const uint64_t usable = tableSpace / DecoderEntryBytes(entrySize);
+    return static_cast<uint32_t>(std::min<uint64_t>(usable, IT_DECODER_ENTRIES_PER_TABLE));
 }
 
 bool ParseRoot(const std::string& body, const char* key, rapidjson::Document& doc, const rapidjson::Value** root)

@@ -43,15 +43,6 @@ constexpr uint64_t UB_FEATURE_ALL_MASK = UB_MEM_ALL_MASK | UB_URMA_ALL_MASK;
 // Line 1 is the feature bitmask read by UbseConfModule::LoadUbFeature()
 // (parsed via std::stoull as uint64_t). Remaining lines are human-readable
 // +/- markers. Both are kept in sync by BuildUbFeatureContent().
-const std::string UB_FEATURE_DEFAULT_CONTENT = "0x00ffffff\n"
-                                               "UB Memory Borrowing(Non Cacheable)+\n"
-                                               "UB Memory Borrowing(Cacheable)+\n"
-                                               "UB Memory Sharing(Non Cacheable)+\n"
-                                               "UB Memory Sharing(Cacheable)+\n"
-                                               "URMA RTP-ROI+\nURMA RTP-ROT+\nURMA RTP-ROL+\n"
-                                               "URMA CTP-ROI+\nURMA CTP-ROT+\nURMA CTP-ROL+\n"
-                                               "URMA CTP-UNO+\nURMA UTP-UNO+\n";
-
 std::string BuildUbFeatureContent(bool borrowDisabled, bool shareNcDisabled, bool shareCcDisabled)
 {
     uint64_t mask = UB_FEATURE_ALL_MASK;
@@ -230,7 +221,7 @@ void ItNode::CreateSysfsTree()
     // UB feature flags: default to all features enabled.
     // Read by UbseConfModule::LoadUbFeature() from /sys/bus/ub/ub_feature.
     // Path is redirected to here by RedirectSysfsPath() in ubse_interface_preload.cpp.
-    WriteFile(base + "/sys/bus/ub/ub_feature", UB_FEATURE_DEFAULT_CONTENT);
+    WriteFile(base + "/sys/bus/ub/ub_feature", BuildUbFeatureContent(false, false, false));
 }
 
 NodeProcessConfig ItNode::BuildProcessConfig() const
@@ -490,7 +481,7 @@ void ItNode::SetUbFeatureFault(bool borrowDisabled, bool shareNcDisabled, bool s
 
 void ItNode::RestoreUbFeature()
 {
-    WriteFile(GetUbFeaturePath(), UB_FEATURE_DEFAULT_CONTENT);
+    WriteFile(GetUbFeaturePath(), BuildUbFeatureContent(false, false, false));
 }
 
 void ItNode::RemoveUbFeatureMock()
@@ -537,6 +528,7 @@ void ItNode::InitObmmShm()
     obmmCtrl_->errnoVal.store(ENOMEM, std::memory_order_relaxed);
     for (uint32_t i = 0; i < ObmmStubControl::OP_COUNT; ++i) {
         obmmCtrl_->count[i].store(0, std::memory_order_relaxed);
+        obmmCtrl_->delayMs[i].store(0, std::memory_order_relaxed);
     }
 }
 
@@ -645,9 +637,11 @@ void ItNode::InitComShm()
     comCtrl_->errnoVal.store(UBSE_COM_ERROR_SYNC_CALL_FAIL, std::memory_order_relaxed);
     for (uint32_t i = 0; i < ComStubControl::OP_COUNT; ++i) {
         comCtrl_->count[i].store(0, std::memory_order_relaxed);
+        comCtrl_->delayMs[i].store(0, std::memory_order_relaxed);
     }
     comCtrl_->dstSeq.store(0, std::memory_order_relaxed);
     std::memset(comCtrl_->dstNodeId, 0, ComStubControl::DST_NODE_ID_MAX);
+    comCtrl_->waitExImSendTimeOutMs.store(0, std::memory_order_relaxed);
 }
 
 void ItNode::DestroyComShm()

@@ -513,6 +513,8 @@ extern "C" int open(const char* pathname, int flags, ...)
     std::string redirected = RedirectSysfsPath(pathname);
     // 证书导入(ubsectl import cert)经 open(O_CREAT) 落盘，重定向到节点 cert 目录
     redirected = RedirectUbseCertPath(redirected.c_str());
+    // 插件目录下的文件经 open 读取时同样重定向，UbsePluginLoader 遍历插件目录才找得到重定向路径
+    redirected = RedirectUbsePluginPath(redirected.c_str());
 
     // 模拟设备访问，UBSE 仍执行真实 open/mmap/copy/munmap/close 流程。
     if (IsObmmDevicePath(redirected.c_str())) {

@@ -178,24 +178,16 @@ std::string HostInfoXml(uint32_t slotId)
            "</vbussw-inventory>";
 }
 
-std::string TopologyNodesXml(uint32_t slotId, const std::vector<uint32_t>& /*clusterSlotIds*/)
+std::string TopologyNodesXml(uint32_t slotId, const std::vector<uint32_t>& clusterSlotIds)
 {
     // 真实环境数据规律: 每节点2个ubpu, 各9个physical-port
-    // 端口状态: port 0/2/3/6/7/8=down, port 1/4/5=up
-    // 对称连接: 同一条链路两端使用相同端口号
-    // 连接映射表 (portId -> remoteSlotId):
-    //   slot1: port1->2, port4->3, port5->4
-    //   slot2: port1->1, port4->4, port5->3
-    //   slot3: port1->4, port4->1, port5->2
-    //   slot4: port1->3, port4->2, port5->1
-    static const std::map<uint32_t, std::map<int, uint32_t>> upPortMap = {{1, {{1, 2}, {4, 3}, {5, 4}}},
-                                                                          {2, {{1, 1}, {4, 4}, {5, 3}}},
-                                                                          {3, {{1, 4}, {4, 1}, {5, 2}}},
-                                                                          {4, {{1, 3}, {4, 2}, {5, 1}}}};
+    // 端口状态/连接关系以 mock_lcne_port 的场景连接表为基准(支持按集群规模选择并注入 down 端口)
+    const auto upPortMap = lcne_port::SelectUpPortMap(slotId, clusterSlotIds.size());
 
     std::string xml = "<lingqu-topology xmlns=\"urn:huawei:yang:huawei-lingqu-topology\">\n  <nodes>\n";
     for (uint32_t i = 0; i < IT_CHIPS_PER_NODE; ++i) {
         const uint32_t ubpu = IT_CHIPS[i].chipId;
+        const auto ubpuIt = upPortMap.find(static_cast<int>(ubpu));
         xml += "    <node>\n";
         xml += "      <slot>" + std::to_string(slotId) + "</slot>\n";
         xml += "      <ubpu>" + std::to_string(ubpu) + "</ubpu>\n";
@@ -209,11 +201,18 @@ std::string TopologyNodesXml(uint32_t slotId, const std::vector<uint32_t>& /*clu
                    std::to_string(portId + 1) + "</interface-name>\n";
             xml += "          <physical-port-role>internal-port</physical-port-role>\n";
 
-            auto slotIt = upPortMap.find(slotId);
-            auto portIt = (slotIt != upPortMap.end()) ? slotIt->second.find(portId) : slotIt->second.end();
-            if (portIt != slotIt->second.end()) {
+            bool portUp = false;
+            uint32_t remoteSlot = 0;
+            if (ubpuIt != upPortMap.end()) {
+                const auto portIt = ubpuIt->second.find(portId);
+                if (portIt != ubpuIt->second.end()) {
+                    portUp = true;
+                    remoteSlot = portIt->second;
+                }
+            }
+            if (portUp) {
                 xml += "          <physical-port-status>up</physical-port-status>\n";
-                xml += "          <remote-slot>" + std::to_string(portIt->second) + "</remote-slot>\n";
+                xml += "          <remote-slot>" + std::to_string(remoteSlot) + "</remote-slot>\n";
                 xml += "          <remote-ubpu>" + std::to_string(ubpu) + "</remote-ubpu>\n";
                 xml += "          <remote-iou>1</remote-iou>\n";
                 xml += "          <remote-physical-port-id>" + std::to_string(portId) + "</remote-physical-port-id>\n";
