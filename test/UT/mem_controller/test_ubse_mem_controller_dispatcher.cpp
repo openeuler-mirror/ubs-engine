@@ -21,6 +21,7 @@
 #include "ubse_mem_controller_dispatcher.h"
 #include "ubse_mem_controller_query_api.h"
 #include "ubse_node_api_convert.h"
+#include "ubs_engine_mem.h"
 
 namespace ubse::mem_controller::ut {
 using namespace ubse::mem::controller;
@@ -82,6 +83,22 @@ TEST_F(TestUbseMemControllerDispatcher, RegisterShmSdkDispatcher)
         .stubs()
         .will(returnValue(std::make_shared<UbseApiServerModule>()));
     EXPECT_EQ(UbseMemControllerDispatcher::RegisterShmSdkDispatcher(), UBSE_OK);
+}
+
+TEST_F(TestUbseMemControllerDispatcher, ShmStrongOrderingFlag)
+{
+    UbseMemShmDispatcher input{};
+    UbseMemShareBorrowReq req{};
+    auto& dispatcher = UbseMemControllerDispatcher::GetInstance();
+    input.flag = UBS_MEM_FLAG_SO | UBS_MEM_FLAG_CACHEABLE;
+    ASSERT_EQ(dispatcher.ShmDispatcherToShmReq(input, req), UBSE_OK);
+    EXPECT_TRUE(req.ubseMemPrivData.so);
+    EXPECT_TRUE(req.ubseMemPrivData.cacheableFlag);
+
+    input.flag = UBS_MEM_FLAG_CACHEABLE;
+    ASSERT_EQ(dispatcher.ShmDispatcherToShmReq(input, req), UBSE_OK);
+    EXPECT_FALSE(req.ubseMemPrivData.so);
+    EXPECT_TRUE(req.ubseMemPrivData.cacheableFlag);
 }
 
 TEST_F(TestUbseMemControllerDispatcher, BufferToShmBorrowReq)

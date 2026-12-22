@@ -495,6 +495,8 @@ inline void SetBaseReqInfo(UbseMemBaseBorrowReq& req, const UbseRequestContext& 
 
 inline void fillShmBorrowReqFlag(UbseMemShareBorrowReq& shareBorrowReq, uint64_t flag)
 {
+    UBSE_LOG_INFO << "shm create, name=" << shareBorrowReq.name << ", flag=" << flag
+                  << ", requestId=" << shareBorrowReq.requestId;
     // ubseMemPrivData adTrOchip赋默认值1和cacheableFlag赋默认值0
     shareBorrowReq.ubseMemPrivData.onePth = 1;
     shareBorrowReq.ubseMemPrivData.wrDelayComp = 0;
@@ -515,6 +517,9 @@ inline void fillShmBorrowReqFlag(UbseMemShareBorrowReq& shareBorrowReq, uint64_t
     }
     if ((flag & UBS_MEM_FLAG_CACHEABLE) != 0) {
         shareBorrowReq.ubseMemPrivData.cacheableFlag = 1;
+    }
+    if ((flag & UBS_MEM_FLAG_SO) != 0) {
+        shareBorrowReq.ubseMemPrivData.so = 1;
     }
 }
 
