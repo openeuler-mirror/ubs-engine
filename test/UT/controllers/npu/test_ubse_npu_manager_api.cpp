@@ -1830,6 +1830,30 @@ TEST_F(TestUbseNpuManagerApi, ResetNpuDavidListFailure)
     EXPECT_EQ(result, UBSE_ERROR);
 }
 
+TEST_F(TestUbseNpuManagerApi, ResetNpuDavidListHotReset)
+{
+    MOCKER_CPP(&ubse::npu::vm_monitor::ResetNpu)
+        .stubs()
+        .with(eq(topo_.npuLoc.chipId), eq(true))
+        .will(returnValue(UBSE_OK));
+
+    std::vector<std::shared_ptr<CollectionDeviceDavid>> devList = {topo_.npu};
+    UbseResult result = UbseNpuManagerApi::GetInstance().ResetNpu(devList, true);
+    EXPECT_EQ(result, UBSE_OK);
+}
+
+TEST_F(TestUbseNpuManagerApi, ResetNpuDavidListColdReset)
+{
+    MOCKER_CPP(&ubse::npu::vm_monitor::ResetNpu)
+        .stubs()
+        .with(eq(topo_.npuLoc.chipId), eq(false))
+        .will(returnValue(UBSE_OK));
+
+    std::vector<std::shared_ptr<CollectionDeviceDavid>> devList = {topo_.npu};
+    UbseResult result = UbseNpuManagerApi::GetInstance().ResetNpu(devList, false);
+    EXPECT_EQ(result, UBSE_OK);
+}
+
 TEST_F(TestUbseNpuManagerApi, ResetNpuUbDeviceListSuccess)
 {
     MOCKER_CPP(&ubse::npu::vm_monitor::ResetNpu).stubs().will(returnValue(UBSE_OK));

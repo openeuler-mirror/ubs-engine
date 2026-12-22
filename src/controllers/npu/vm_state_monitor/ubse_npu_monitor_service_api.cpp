@@ -33,19 +33,45 @@ UBSE_DEFINE_THIS_MODULE("ubse");
 static LibvirtMonitor g_monitor("qemu:///system");
 constexpr char NPU_RESET_CMDS[] =
     "ipmitool raw 0x30 0x93 0xdb 0x07 0x00 0x8f 0x5c 0x00 0x00 0x80 0xff 0x%02x 0x00 0x00 0xc0 "
-    "0x00 0x00 0x00 0x01 0xff";
+    "0x00 0x00 0x00 0x01 0x%02x";
 
-UbseResult ResetNpu(const uint8_t& chipId)
+// 判断产品类型是否为 POD 形态：显式枚举 POD 类型，新增产品类型不会被隐式按 POD 处理
+bool IsPodProductType(ProductType productType)
+{
+    return productType == ProductType::POD_16_1825 || productType == ProductType::POD_32_1825;
+}
+
+UbseResult ResetNpu(const uint8_t& chipId, bool hotReset)
 {
     char realCmd[128]; // 128:数组长度
     static_assert(sizeof(NPU_RESET_CMDS) <= sizeof(realCmd) - 1);
-    if (sprintf_s(realCmd, sizeof(realCmd), NPU_RESET_CMDS, chipId) == -1) {
+    const uint8_t resetType = hotReset ? 0x01 : 0xff; // 1:热复位；0xff:冷复位
+    // POD 场景下复位命令中的 chipId 需减 1，SERVER 场景保持不变
+    uint8_t resetChipId = chipId;
+    ProductType productType;
+    const auto productRet = ResourceCollection::GetInstance().GetProductType(productType);
+    if (productRet != UBSE_OK) {
+        // 产品类型未知时无法确定 chipId 语义，拒绝复位避免误伤其他芯片
+        UBSE_LOG_ERROR << "GetProductType failed, reject reset, " << FormatRetCode(productRet);
+        return UBSE_ERROR;
+    }
+    if (IsPodProductType(productType)) {
+        // POD 场景 chipId 为 1 基，需减 1 转 0 基；chipId 为 0 时减 1 会下溢，直接返回错误
+        if (chipId == 0) {
+            UBSE_LOG_ERROR << "Invalid chipId: 0 for POD reset.";
+            return UBSE_ERROR;
+        }
+        resetChipId = static_cast<uint8_t>(chipId - 1);
+    }
+    if (sprintf_s(realCmd, sizeof(realCmd), NPU_RESET_CMDS, resetChipId, resetType) == -1) {
         UBSE_LOG_ERROR << "Failed to generate ipmi command.";
         return UBSE_ERROR;
     }
     std::string result;
     UbseResult ret = UbseOsUtil::Exec(realCmd, result);
-    UBSE_LOG_INFO << "ipmi reset npu ret: " << ret << " ,output: " << result;
+    UBSE_LOG_INFO << "ipmi reset npu, chipId: " << static_cast<uint32_t>(chipId)
+                  << ", resetChipId: " << static_cast<uint32_t>(resetChipId)
+                  << ", hotReset: " << (hotReset ? "true" : "false") << ", ret: " << ret << " ,output: " << result;
     return ret;
 }
 
