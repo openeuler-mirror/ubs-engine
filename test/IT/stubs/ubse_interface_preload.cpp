@@ -53,8 +53,11 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/sysmacros.h>
 #include <sys/un.h>
 #include <unistd.h>
 #include <string>
@@ -74,6 +77,21 @@ constexpr const char* UBSE_DEFAULT_PLUGIN_DIR = "/usr/lib64/ubse_plugin";
 constexpr const char* UBSE_IT_CERT_DIR_ENV = "UBSE_IT_CERT_DIR";
 constexpr const char* UBSE_IT_LCNE_CERT_DIR_ENV = "UBSE_IT_LCNE_CERT_DIR";
 constexpr const char* UBSE_IT_PLUGIN_DIR_ENV = "UBSE_IT_PLUGIN_DIR";
+
+// Early-init guard.
+//
+// When the IT daemon runs under ASAN, libasan calls libc functions (e.g.
+// mkdir) during ITS OWN initialization.  Because libasan is preloaded first,
+// this happens BEFORE this library's constructor runs — i.e. while the
+// dynamic loader is still initializing.  In that window getenv()/std::string
+// are not safe to use (they can fault reading the loader's env area), so the
+// stubs below forward directly to the real libc function without any path
+// redirection until g_runtimeReady is set.
+static volatile bool g_runtimeReady = false;
+__attribute__((constructor)) static void MarkPreloadRuntimeReady()
+{
+    g_runtimeReady = true;
+}
 
 bool IsObmmDevicePath(const char* path)
 {
@@ -387,6 +405,7 @@ std::string RedirectUbseLogPath(const char* path)
 constexpr const char* SYSFS_NODE_PREFIX = "/sys/devices/system/node/";
 constexpr const char* SYSFS_CPU_PREFIX = "/sys/devices/system/cpu/";
 constexpr const char* SYSFS_OBMM_PREFIX = "/sys/kernel/obmm_mempool/";
+constexpr const char* SYSFS_DEVICES_OBMM = "/sys/devices/obmm";
 constexpr const char* SYSFS_UB_PREFIX = "/sys/bus/ub/";
 constexpr const char* PROC_FIB_TRIE = "/proc/net/fib_trie";
 constexpr const char* UBSE_IT_SYSFS_DIR_ENV = "UBSE_IT_SYSFS_DIR";
@@ -410,6 +429,11 @@ std::string RedirectSysfsPath(const char* path)
     if (original.rfind(SYSFS_OBMM_PREFIX, 0) == 0) {
         return std::string(sysfsDir) + original;
     }
+    // obmm 设备元数据树：obmm_stub 落盘的 obmm_shmdev<N>/ 供 daemon 重启恢复账本
+    if (original.rfind(SYSFS_DEVICES_OBMM, 0) == 0 &&
+        (original.size() == strlen(SYSFS_DEVICES_OBMM) || original[strlen(SYSFS_DEVICES_OBMM)] == '/')) {
+        return std::string(sysfsDir) + original;
+    }
     if (original.rfind(SYSFS_UB_PREFIX, 0) == 0) {
         return std::string(sysfsDir) + original;
     }
@@ -419,6 +443,166 @@ std::string RedirectSysfsPath(const char* path)
     return original;
 }
 } // namespace
+
+// ============================================================
+// gethostname stub: 每节点通过 UBSE_IT_HOSTNAME 环境变量上报唯一主机名
+// (it-node-<slotId>)，未设置时回落真实主机名。用于满足
+// group/provider 配置要求的主机名唯一性。
+// ============================================================
+
+typedef int (*gethostname_func_t)(char*, size_t);
+static gethostname_func_t real_gethostname_func = nullptr;
+
+static void init_real_gethostname()
+{
+    if (real_gethostname_func == nullptr) {
+        real_gethostname_func = reinterpret_cast<gethostname_func_t>(dlsym(RTLD_NEXT, "gethostname"));
+    }
+}
+
+extern "C" int gethostname(char* name, size_t len)
+{
+    init_real_gethostname();
+    const char* itHostname = getenv("UBSE_IT_HOSTNAME");
+    if (itHostname != nullptr && itHostname[0] != '\0') {
+        size_t required = strlen(itHostname) + 1;
+        if (len < required) {
+            errno = ENAMETOOLONG;
+            return -1;
+        }
+        memcpy(name, itHostname, required);
+        return 0;
+    }
+    if (real_gethostname_func == nullptr) {
+        errno = ENOSYS;
+        return -1;
+    }
+    return real_gethostname_func(name, len);
+}
+typedef int (*open_func_t)(const char*, int, mode_t);
+static open_func_t real_open_func = nullptr;
+
+static void init_real_open()
+{
+    if (real_open_func == nullptr) {
+        real_open_func = reinterpret_cast<open_func_t>(dlsym(RTLD_NEXT, "open"));
+    }
+}
+
+extern "C" int open(const char* pathname, int flags, ...)
+{
+    init_real_open();
+    if (real_open_func == nullptr) {
+        errno = ENOSYS;
+        return -1;
+    }
+
+    mode_t mode = 0;
+    if ((flags & O_CREAT) != 0) {
+        va_list args;
+        va_start(args, flags);
+        mode = va_arg(args, mode_t);
+        va_end(args);
+    }
+
+    if (!g_runtimeReady) {
+        return real_open_func(pathname, flags, mode);
+    }
+
+    // obmm 设备 priv 等元数据用裸 open 读取，须同样走虚拟 sysfs 树
+    std::string redirected = RedirectSysfsPath(pathname);
+    // 证书导入(ubsectl import cert)经 open(O_CREAT) 落盘，重定向到节点 cert 目录
+    redirected = RedirectUbseCertPath(redirected.c_str());
+
+    // 模拟设备访问，UBSE 仍执行真实 open/mmap/copy/munmap/close 流程。
+    if (IsObmmDevicePath(redirected.c_str())) {
+        return real_open_func("/dev/zero", flags, mode);
+    }
+    const char* seiPath = getenv("UBSE_IT_SEI_FILE_PATH");
+    if (seiPath != nullptr && seiPath[0] != '\0' && pathname != nullptr &&
+        strcmp(pathname, "/proc/sys/kernel/arm64_sync_sei") == 0) {
+        redirected = seiPath;
+        if ((flags & O_CREAT) == 0) {
+            flags |= O_CREAT;
+            mode = 0644;
+        }
+    }
+
+    return real_open_func(redirected.c_str(), flags, mode);
+}
+
+// 仅对模拟 OBMM 设备的 switch 偏移返回可读写零页，不模拟内核切换或数据保真。
+extern "C" void* mmap(void* addr, size_t length, int prot, int flags, int fd, off_t offset)
+{
+    if (g_runtimeReady && (offset == (1LL << 61) || offset == (1LL << 60))) {
+        struct stat info {
+        };
+        if (fstat(fd, &info) == 0 && S_ISCHR(info.st_mode) && info.st_rdev == makedev(1, 5)) {
+            offset = 0;
+        }
+    }
+    return reinterpret_cast<void*>(syscall(SYS_mmap, addr, length, prot, flags, fd, offset));
+}
+
+// ============================================================
+// popen stub: intercept sysctl arm64_sync_sei writes via popen,
+// redirecting to UBSE_IT_SEI_FILE_PATH.  The production code
+// writes SEI via "popen("sudo /usr/sbin/sysctl -w kernel.arm64_sync_sei=X 2>&1")",
+// which bypasses the open() stub (sudo/sysctl ignore LD_PRELOAD).
+// ============================================================
+
+typedef FILE* (*popen_func_t)(const char*, const char*);
+static popen_func_t real_popen_func = nullptr;
+
+static void init_real_popen()
+{
+    if (real_popen_func == nullptr) {
+        real_popen_func = reinterpret_cast<popen_func_t>(dlsym(RTLD_NEXT, "popen"));
+    }
+}
+
+extern "C" FILE* popen(const char* command, const char* mode)
+{
+    init_real_popen();
+    if (real_popen_func == nullptr) {
+        errno = ENOSYS;
+        return nullptr;
+    }
+
+    if (!g_runtimeReady) {
+        return real_popen_func(command, mode);
+    }
+
+    const char* seiPath = getenv("UBSE_IT_SEI_FILE_PATH");
+    if (seiPath != nullptr && seiPath[0] != '\0' && command != nullptr) {
+        const char* key = "arm64_sync_sei=";
+        const char* pos = strstr(command, key);
+        if (pos != nullptr) {
+            pos += strlen(key);
+            if (*pos == '0' || *pos == '1') {
+                FILE* f = fopen(seiPath, "w");
+                if (f != nullptr) {
+                    fputc(*pos, f);
+                    fclose(f);
+                }
+            }
+            return real_popen_func("echo ok", "r");
+        }
+    }
+
+    // sysSentry IT 模拟：生产机上由 sentryctl 查询/配置 sysSentry 服务，
+    // IT 环境无该命令。这里拦截以保证节点健康状态可判定为 ok：
+    //   - "sentryctl status ..." => 输出 RUNNING，使 isSentryMsgMonitorRunning=true
+    //   - "sentryctl set ..."    => 返回成功（exit 0），使 sysSentry 配置成功
+    if (command != nullptr && strstr(command, "sentryctl") != nullptr) {
+        if (strstr(command, "status") != nullptr) {
+            return real_popen_func("echo status: RUNNING", "r");
+        }
+        return real_popen_func("echo ok", "r");
+    }
+
+    return real_popen_func(command, mode);
+}
 
 // ============================================================
 // /etc/ubse path redirection: redirect config directory access
@@ -518,33 +702,8 @@ extern "C" FILE* fopen64(const char* path, const char* mode)
 // fopen and fopen64 are aliased on 64-bit glibc; intercept both to be safe.
 extern "C" FILE* fopen(const char* path, const char* mode) __attribute__((alias("fopen64")));
 
-// open/openat with cert-path and plugin-dir redirection. Needed by
-// "ubsectl import cert", which creates the destination files
-// (/var/lib/ubse/cert/server.pem etc.) via open(O_CREAT): the preload
-// redirect maps them onto this node's workDir/cert so the CLI writes
-// per-node certs without mount namespaces. The plugin-dir redirect is
-// needed because libstdc++'s fs::directory_iterator enumerates via
-// open/openat + fdopendir (not opendir): without it the daemon's
-// UbsePluginLoader cannot see the redirected plugin directory.
-extern "C" int open(const char* pathname, int flags, ...)
-{
-    mode_t mode = 0;
-    if ((flags & O_CREAT) != 0) {
-        va_list ap;
-        va_start(ap, flags);
-        mode = static_cast<mode_t>(va_arg(ap, int));
-        va_end(ap);
-    }
-    init_real_conf_funcs();
-    if (real_open == nullptr) {
-        errno = ENOSYS;
-        return -1;
-    }
-    std::string redirected = RedirectUbseCertPath(pathname);
-    redirected = RedirectUbsePluginPath(redirected.c_str());
-    return real_open(redirected.c_str(), flags, mode);
-}
-
+// open64 aliased on 64-bit glibc; the merged open() above handles both
+// sysfs/obmm/SEI and cert-path redirection.
 extern "C" int open64(const char* pathname, int flags, ...) __attribute__((alias("open")));
 
 extern "C" int openat(int dirfd, const char* pathname, int flags, ...)

@@ -99,6 +99,12 @@ int32_t ItSdkClient::MemFdCreate(const char* name, uint64_t size, const ubs_mem_
     return InvokeSdk([&]() { return ubs_mem_fd_create(name, size, owner, mode, distance, fdDesc); });
 }
 
+int32_t ItSdkClient::MemFdCreateWithLender(const char* name, const ubs_mem_fd_owner_t* owner, mode_t mode,
+                                           const ubs_mem_lender_t* lender, uint32_t lenderCnt, ubs_mem_fd_desc_t* fdDesc)
+{
+    return InvokeSdk([&]() { return ubs_mem_fd_create_with_lender(name, owner, mode, lender, lenderCnt, fdDesc); });
+}
+
 int32_t ItSdkClient::MemFdGet(const char* name, ubs_mem_fd_desc_t* fdDesc)
 {
     return InvokeSdk([&]() { return ubs_mem_fd_get(name, fdDesc); });
@@ -123,6 +129,12 @@ int32_t ItSdkClient::MemNumaCreate(const char* name, uint64_t size, ubs_mem_dist
                                    ubs_mem_numa_desc_t* numaDesc)
 {
     return InvokeSdk([&]() { return ubs_mem_numa_create(name, size, distance, numaDesc); });
+}
+
+int32_t ItSdkClient::MemNumaCreateWithLender(const char* name, const ubs_mem_lender_t* lender, uint32_t lenderCnt,
+                                             ubs_mem_numa_desc_t* numaDesc)
+{
+    return InvokeSdk([&]() { return ubs_mem_numa_create_with_lender(name, lender, lenderCnt, numaDesc); });
 }
 
 int32_t ItSdkClient::MemNumaGet(const char* name, ubs_mem_numa_desc_t* numaDesc)

@@ -12,22 +12,69 @@
 
 #include "it_node.h"
 
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <sstream>
 #include <utility>
 
 #include "ubse_error.h"
 #include "adapter_plugins/mti/ubse_smbios.h"
+#include "it_chip_model.h"
 #include "it_console_log.h"
 
 namespace ubse::it::infra {
 
 namespace {
-constexpr uint32_t DEFAULT_NUMA_COUNT = 2;
-constexpr uint32_t DEFAULT_CPUS_PER_NUMA = 8;
-// socket ID for each NUMA node (real hardware: 36 for socket0, 236 for socket1)
-constexpr uint32_t SOCKET_IDS[] = {36, 236};
+constexpr uint64_t UB_MEM_BORROW_NC_MASK = 1ULL << 0;
+constexpr uint64_t UB_MEM_BORROW_CC_MASK = 1ULL << 1;
+constexpr uint64_t UB_MEM_SHARE_NC_MASK = 1ULL << 2;
+constexpr uint64_t UB_MEM_SHARE_CC_MASK = 1ULL << 3;
+constexpr uint64_t UB_MEM_ALL_MASK = UB_MEM_BORROW_NC_MASK | UB_MEM_BORROW_CC_MASK | UB_MEM_SHARE_NC_MASK |
+                                     UB_MEM_SHARE_CC_MASK;
+constexpr uint64_t UB_URMA_ALL_MASK = 0xffULL << 16;
+constexpr uint64_t UB_FEATURE_ALL_MASK = UB_MEM_ALL_MASK | UB_URMA_ALL_MASK;
+
+// /sys/bus/ub/ub_feature default content: all UB features enabled.
+// Line 1 is the feature bitmask read by UbseConfModule::LoadUbFeature()
+// (parsed via std::stoull as uint64_t). Remaining lines are human-readable
+// +/- markers. Both are kept in sync by BuildUbFeatureContent().
+const std::string UB_FEATURE_DEFAULT_CONTENT = "0x00ffffff\n"
+                                               "UB Memory Borrowing(Non Cacheable)+\n"
+                                               "UB Memory Borrowing(Cacheable)+\n"
+                                               "UB Memory Sharing(Non Cacheable)+\n"
+                                               "UB Memory Sharing(Cacheable)+\n"
+                                               "URMA RTP-ROI+\nURMA RTP-ROT+\nURMA RTP-ROL+\n"
+                                               "URMA CTP-ROI+\nURMA CTP-ROT+\nURMA CTP-ROL+\n"
+                                               "URMA CTP-UNO+\nURMA UTP-UNO+\n";
+
+std::string BuildUbFeatureContent(bool borrowDisabled, bool shareNcDisabled, bool shareCcDisabled)
+{
+    uint64_t mask = UB_FEATURE_ALL_MASK;
+    if (borrowDisabled) {
+        mask &= ~(UB_MEM_BORROW_NC_MASK | UB_MEM_BORROW_CC_MASK);
+    }
+    if (shareNcDisabled) {
+        mask &= ~UB_MEM_SHARE_NC_MASK;
+    }
+    if (shareCcDisabled) {
+        mask &= ~UB_MEM_SHARE_CC_MASK;
+    }
+
+    std::ostringstream oss;
+    oss << "0x" << std::hex << std::setw(8) << std::setfill('0') << mask << "\n";
+    oss << "UB Memory Borrowing(Non Cacheable)" << (borrowDisabled ? "-" : "+") << "\n";
+    oss << "UB Memory Borrowing(Cacheable)" << (borrowDisabled ? "-" : "+") << "\n";
+    oss << "UB Memory Sharing(Non Cacheable)" << (shareNcDisabled ? "-" : "+") << "\n";
+    oss << "UB Memory Sharing(Cacheable)" << (shareCcDisabled ? "-" : "+") << "\n";
+    oss << "URMA RTP-ROI+\nURMA RTP-ROT+\nURMA RTP-ROL+\nURMA CTP-ROI+\n";
+    oss << "URMA CTP-ROT+\nURMA CTP-ROL+\nURMA CTP-UNO+\nURMA UTP-UNO+\n";
+    return oss.str();
+}
 
 void WriteFile(const std::string& path, const std::string& content)
 {
@@ -43,10 +90,8 @@ void WriteFile(const std::string& path, const std::string& content)
 
 std::string BuildMeminfo(uint32_t numa)
 {
-    // Real data from tongsuan 1D environment
-    const uint64_t memTotalKb[] = {65795532, 65502204};
-    const uint64_t memFreeKb[] = {61381892, 61743596};
-    const uint64_t memUsedKb[] = {4413640, 3758608};
+    // 内存总量/可用/已用取自 ItChipSpec（通算 1D 实机），其余字段按 NUMA 给典型值
+    const ItChipSpec& chip = IT_CHIPS[numa];
     const uint64_t fileHugePagesKb[] = {6144, 18432};
     const uint64_t filePmdMappedKb[] = {6144, 4096};
     const uint64_t slabKb[] = {218384, 307076};
@@ -54,9 +99,9 @@ std::string BuildMeminfo(uint32_t numa)
     const uint64_t sUnreclaimKb[] = {161924, 170120};
 
     std::ostringstream oss;
-    oss << "Node " << numa << " MemTotal:\t\t" << memTotalKb[numa] << " kB\n"
-        << "Node " << numa << " MemFree:\t\t" << memFreeKb[numa] << " kB\n"
-        << "Node " << numa << " MemUsed:\t\t" << memUsedKb[numa] << " kB\n"
+    oss << "Node " << numa << " MemTotal:\t\t" << chip.memTotalKb << " kB\n"
+        << "Node " << numa << " MemFree:\t\t" << chip.memFreeKb << " kB\n"
+        << "Node " << numa << " MemUsed:\t\t" << chip.memUsedKb << " kB\n"
         << "Node " << numa << " SwapCached:\t\t\t0 kB\n"
         << "Node " << numa << " Active:\t\t\t443144 kB\n"
         << "Node " << numa << " Inactive:\t\t\t2118908 kB\n"
@@ -123,16 +168,17 @@ void ItNode::CreateWorkDirectories()
 void ItNode::CreateSysfsTree()
 {
     const std::string base = spec_.workDir + "/sysfs";
+    // has_cpu 列出有 CPU 的 NUMA 节点号（非 CPU 号）：采集器按其内容枚举 NUMA
+    const uint32_t lastNumaId = IT_CHIPS[IT_CHIPS_PER_NODE - 1].numaId;
+    WriteFile(base + "/sys/devices/system/node/has_cpu", "0-" + std::to_string(lastNumaId));
 
-    // /sys/devices/system/node/has_cpu -> "0-1"
-    WriteFile(base + "/sys/devices/system/node/has_cpu", "0-1");
-
-    for (uint32_t numa = 0; numa < DEFAULT_NUMA_COUNT; numa++) {
-        const std::string nodeDir = base + "/sys/devices/system/node/node" + std::to_string(numa);
+    for (uint32_t numa = 0; numa < IT_CHIPS_PER_NODE; numa++) {
+        const ItChipSpec& chip = IT_CHIPS[numa];
+        const std::string nodeDir = base + "/sys/devices/system/node/node" + std::to_string(chip.numaId);
 
         // cpulist
-        uint32_t cpuStart = numa * DEFAULT_CPUS_PER_NUMA;
-        uint32_t cpuEnd = cpuStart + DEFAULT_CPUS_PER_NUMA - 1;
+        uint32_t cpuStart = numa * IT_CPUS_PER_NUMA;
+        uint32_t cpuEnd = cpuStart + IT_CPUS_PER_NUMA - 1;
         WriteFile(nodeDir + "/cpulist", std::to_string(cpuStart) + "-" + std::to_string(cpuEnd));
 
         // meminfo (full format from real hardware)
@@ -158,25 +204,33 @@ void ItNode::CreateSysfsTree()
         WriteFile(hp1g + "/nr_hugepages", "0");
         WriteFile(hp1g + "/free_hugepages", "0");
 
-        // OBMM mempool (real hex values)
-        const std::string obmm = base + "/sys/kernel/obmm_mempool/obmm-" + std::to_string(numa);
-        WriteFile(obmm + "/total", "0x20000000");
+        // OBMM mempool (hex, per-chip capacity)
+        std::ostringstream mempoolTotal;
+        mempoolTotal << "0x" << std::hex << chip.mempoolTotalBytes;
+        const std::string obmm = base + "/sys/kernel/obmm_mempool/obmm-" + std::to_string(chip.numaId);
+        WriteFile(obmm + "/total", mempoolTotal.str());
         WriteFile(obmm + "/used", "0x0");
-        WriteFile(obmm + "/available_cleared", "0x20000000");
+        WriteFile(obmm + "/available_cleared", mempoolTotal.str());
         WriteFile(obmm + "/available_uncleared", "0x0");
     }
 
-    // CPU topology: physical_package_id (real hardware socket IDs: 36 for node0, 236 for node1)
-    for (uint32_t numa = 0; numa < DEFAULT_NUMA_COUNT; numa++) {
-        for (uint32_t c = 0; c < DEFAULT_CPUS_PER_NUMA; c++) {
-            uint32_t cpuId = numa * DEFAULT_CPUS_PER_NUMA + c;
+    // CPU topology: physical_package_id = OS socket id (36/236), LCNE chipId 仍为 1/2，
+    // 由 UbseNodeController::UbseSocketIdChange 排序配对映射。
+    for (uint32_t numa = 0; numa < IT_CHIPS_PER_NODE; numa++) {
+        for (uint32_t c = 0; c < IT_CPUS_PER_NUMA; c++) {
+            uint32_t cpuId = numa * IT_CPUS_PER_NUMA + c;
             const std::string topDir = base + "/sys/devices/system/cpu/cpu" + std::to_string(cpuId) + "/topology";
-            WriteFile(topDir + "/physical_package_id", std::to_string(SOCKET_IDS[numa]));
+            WriteFile(topDir + "/physical_package_id", std::to_string(IT_CHIPS[numa].osSocketId));
         }
     }
 
     // /proc/net/fib_trie (empty - IP collection will fail gracefully)
     WriteFile(base + "/proc/net/fib_trie", "");
+
+    // UB feature flags: default to all features enabled.
+    // Read by UbseConfModule::LoadUbFeature() from /sys/bus/ub/ub_feature.
+    // Path is redirected to here by RedirectSysfsPath() in ubse_interface_preload.cpp.
+    WriteFile(base + "/sys/bus/ub/ub_feature", UB_FEATURE_DEFAULT_CONTENT);
 }
 
 NodeProcessConfig ItNode::BuildProcessConfig() const
@@ -202,6 +256,8 @@ NodeProcessConfig ItNode::BuildProcessConfig() const
 UbseResult ItNode::Start()
 {
     CreateWorkDirectories();
+    InitObmmShm();
+    InitComShm();
 
     // Start mock LCNE server (daemon connects to it on startup)
     // CLOS 模式: 根据 meshType 判断，使用 nodeId(=serverIdx+1) 生成 CLOS 专属 XML
@@ -235,6 +291,10 @@ UbseResult ItNode::Start()
         return ret;
     }
 
+    // UBSE HTTP 服务(UDS) socket 在宿主机上的实际路径:
+    // 启动器将 <workDir>/run bind-mount 到 /var/run/ubse, 而 UBSE 监听 UBSE_UBM_UDS_ADDRESS=/var/run/ubse/ubse_ubm.socket
+    mockLcneClient_ = std::make_unique<MockLcneClient>(spec_.workDir + "/run/ubse_ubm.socket");
+
     IT_LOG_INFO << "Node " << spec_.nodeId << " started";
     return UBSE_OK;
 }
@@ -253,12 +313,15 @@ UbseResult ItNode::Stop()
         mockLcneServer_->Stop();
         mockLcneServer_.reset();
     }
+    mockLcneClient_.reset();
 
     // Clean up LCNE UDS socket
     if (!lcneUdsPath_.empty()) {
         unlink(lcneUdsPath_.c_str());
     }
 
+    DestroyObmmShm();
+    DestroyComShm();
     return UBSE_OK;
 }
 
@@ -408,6 +471,303 @@ std::string ItNode::GetConfigFilePath() const
 std::string ItNode::GetLogFilePath() const
 {
     return spec_.workDir + "/log/ubse.log";
+}
+
+std::string ItNode::GetLogFaultFilePath() const
+{
+    return spec_.workDir + "/log/ubse_fault.log";
+}
+
+std::string ItNode::GetUbFeaturePath() const
+{
+    return spec_.workDir + "/sysfs/sys/bus/ub/ub_feature";
+}
+
+void ItNode::SetUbFeatureFault(bool borrowDisabled, bool shareNcDisabled, bool shareCcDisabled)
+{
+    WriteFile(GetUbFeaturePath(), BuildUbFeatureContent(borrowDisabled, shareNcDisabled, shareCcDisabled));
+}
+
+void ItNode::RestoreUbFeature()
+{
+    WriteFile(GetUbFeaturePath(), UB_FEATURE_DEFAULT_CONTENT);
+}
+
+void ItNode::RemoveUbFeatureMock()
+{
+    const std::string path = GetUbFeaturePath();
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    if (ec) {
+        IT_LOG_WARN << "Failed to remove mock ub_feature file: " << path << ", ec=" << ec.message();
+    }
+}
+
+void ItNode::InitObmmShm()
+{
+    if (obmmCtrl_ != nullptr) {
+        return;
+    }
+    // shm name 与 obmm_stub.cpp 约定: /obmm_stub_<nodeId>
+    obmmShmName_ = "/obmm_stub_" + spec_.nodeId;
+    obmmShmFd_ = shm_open(obmmShmName_.c_str(), O_CREAT | O_RDWR, 0600);
+    if (obmmShmFd_ < 0) {
+        IT_LOG_WARN << "Failed to create OBMM shm '" << obmmShmName_ << "': " << strerror(errno);
+        obmmShmName_.clear();
+        return;
+    }
+    if (ftruncate(obmmShmFd_, sizeof(ObmmStubControl)) != 0) {
+        IT_LOG_WARN << "Failed to truncate OBMM shm: " << strerror(errno);
+        close(obmmShmFd_);
+        obmmShmFd_ = -1;
+        obmmShmName_.clear();
+        return;
+    }
+    void* p = mmap(nullptr, sizeof(ObmmStubControl), PROT_READ | PROT_WRITE, MAP_SHARED, obmmShmFd_, 0);
+    if (p == MAP_FAILED) {
+        IT_LOG_WARN << "Failed to mmap OBMM shm: " << strerror(errno);
+        close(obmmShmFd_);
+        obmmShmFd_ = -1;
+        obmmShmName_.clear();
+        return;
+    }
+    obmmCtrl_ = static_cast<ObmmStubControl*>(p);
+    obmmCtrl_->magic.store(ObmmStubControl::MAGIC, std::memory_order_release);
+    obmmCtrl_->failMask.store(0, std::memory_order_relaxed);
+    obmmCtrl_->errnoVal.store(ENOMEM, std::memory_order_relaxed);
+    for (uint32_t i = 0; i < ObmmStubControl::OP_COUNT; ++i) {
+        obmmCtrl_->count[i].store(0, std::memory_order_relaxed);
+    }
+}
+
+void ItNode::DestroyObmmShm()
+{
+    if (obmmCtrl_ != nullptr) {
+        obmmCtrl_->magic.store(0, std::memory_order_release);
+        munmap(obmmCtrl_, sizeof(ObmmStubControl));
+        obmmCtrl_ = nullptr;
+    }
+    if (obmmShmFd_ >= 0) {
+        close(obmmShmFd_);
+        obmmShmFd_ = -1;
+    }
+    if (!obmmShmName_.empty()) {
+        shm_unlink(obmmShmName_.c_str());
+        obmmShmName_.clear();
+    }
+}
+
+UbseResult ItNode::SetObmmFault(uint32_t failMask, int errnoVal, const uint32_t count[ObmmStubControl::OP_COUNT])
+{
+    if (obmmCtrl_ == nullptr) {
+        IT_LOG_ERROR << "OBMM shm not initialized for node " << spec_.nodeId;
+        return UBSE_ERROR_DEF(1);
+    }
+    obmmCtrl_->errnoVal.store(errnoVal, std::memory_order_relaxed);
+    for (uint32_t i = 0; i < ObmmStubControl::OP_COUNT; ++i) {
+        uint32_t c = (count != nullptr) ? count[i] : 0;
+        obmmCtrl_->count[i].store(c, std::memory_order_relaxed);
+    }
+    obmmCtrl_->failMask.store(failMask, std::memory_order_release);
+    IT_LOG_INFO << "OBMM fault set on node " << spec_.nodeId << ", failMask=0x" << std::hex << failMask
+                << ", errno=" << std::dec << errnoVal;
+    return UBSE_OK;
+}
+
+UbseResult ItNode::RestoreObmmFault()
+{
+    if (obmmCtrl_ == nullptr) {
+        return UBSE_OK;
+    }
+    obmmCtrl_->failMask.store(0, std::memory_order_release);
+    IT_LOG_INFO << "OBMM fault cleared on node " << spec_.nodeId;
+    return UBSE_OK;
+}
+
+void ItNode::SetOpFailed(ObmmStubControl::OpBit op, bool fail)
+{
+    if (obmmCtrl_ == nullptr) {
+        return;
+    }
+    uint32_t bit = 1u << op;
+    if (fail) {
+        obmmCtrl_->errnoVal.store(ENOMEM, std::memory_order_relaxed);
+        obmmCtrl_->count[op].store(0, std::memory_order_relaxed);
+        obmmCtrl_->failMask.fetch_or(bit, std::memory_order_release);
+    } else {
+        obmmCtrl_->failMask.fetch_and(~bit, std::memory_order_release);
+    }
+}
+
+void ItNode::SetOpDelay(ObmmStubControl::OpBit op, uint32_t ms)
+{
+    if (obmmCtrl_ == nullptr) {
+        return;
+    }
+    obmmCtrl_->delayMs[op].store(ms, std::memory_order_relaxed);
+    IT_LOG_INFO << "OBMM delay set on node " << spec_.nodeId << ", op=" << op << ", ms=" << ms;
+}
+
+// --- Com (RpcSend) fault injection ---
+// Mirrors InitObmmShm/DestroyObmmShm/SetObmmFault/RestoreObmmFault.
+
+void ItNode::InitComShm()
+{
+    if (comCtrl_ != nullptr) {
+        return;
+    }
+    // shm name 与 ubse_com_engine_it_mock.cpp 约定: /com_stub_<nodeId>
+    comShmName_ = "/com_stub_" + spec_.nodeId;
+    comShmFd_ = shm_open(comShmName_.c_str(), O_CREAT | O_RDWR, 0600);
+    if (comShmFd_ < 0) {
+        IT_LOG_WARN << "Failed to create Com shm '" << comShmName_ << "': " << strerror(errno);
+        comShmName_.clear();
+        return;
+    }
+    if (ftruncate(comShmFd_, sizeof(ComStubControl)) != 0) {
+        IT_LOG_WARN << "Failed to truncate Com shm: " << strerror(errno);
+        close(comShmFd_);
+        comShmFd_ = -1;
+        comShmName_.clear();
+        return;
+    }
+    void* p = mmap(nullptr, sizeof(ComStubControl), PROT_READ | PROT_WRITE, MAP_SHARED, comShmFd_, 0);
+    if (p == MAP_FAILED) {
+        IT_LOG_WARN << "Failed to mmap Com shm: " << strerror(errno);
+        close(comShmFd_);
+        comShmFd_ = -1;
+        comShmName_.clear();
+        return;
+    }
+    comCtrl_ = static_cast<ComStubControl*>(p);
+    comCtrl_->magic.store(ComStubControl::MAGIC, std::memory_order_release);
+    comCtrl_->failMask.store(0, std::memory_order_relaxed);
+    comCtrl_->errnoVal.store(UBSE_COM_ERROR_SYNC_CALL_FAIL, std::memory_order_relaxed);
+    for (uint32_t i = 0; i < ComStubControl::OP_COUNT; ++i) {
+        comCtrl_->count[i].store(0, std::memory_order_relaxed);
+    }
+    comCtrl_->dstSeq.store(0, std::memory_order_relaxed);
+    std::memset(comCtrl_->dstNodeId, 0, ComStubControl::DST_NODE_ID_MAX);
+}
+
+void ItNode::DestroyComShm()
+{
+    if (comCtrl_ != nullptr) {
+        comCtrl_->magic.store(0, std::memory_order_release);
+        munmap(comCtrl_, sizeof(ComStubControl));
+        comCtrl_ = nullptr;
+    }
+    if (comShmFd_ >= 0) {
+        close(comShmFd_);
+        comShmFd_ = -1;
+    }
+    if (!comShmName_.empty()) {
+        shm_unlink(comShmName_.c_str());
+        comShmName_.clear();
+    }
+}
+
+UbseResult ItNode::SetComFault(uint32_t failMask, uint32_t errnoVal, const uint32_t count[2],
+                               const std::string& dstNodeId)
+{
+    if (comCtrl_ == nullptr) {
+        IT_LOG_ERROR << "Com shm not initialized for node " << spec_.nodeId;
+        return UBSE_ERROR_DEF(1);
+    }
+    comCtrl_->errnoVal.store(errnoVal, std::memory_order_relaxed);
+    for (uint32_t i = 0; i < ComStubControl::OP_COUNT; ++i) {
+        uint32_t c = (count != nullptr) ? count[i] : 0;
+        comCtrl_->count[i].store(c, std::memory_order_relaxed);
+    }
+    SetComDstNodeId(*comCtrl_, dstNodeId);
+    comCtrl_->failMask.store(failMask, std::memory_order_release);
+    IT_LOG_INFO << "Com fault set on node " << spec_.nodeId << ", failMask=0x" << std::hex << failMask
+                << ", errno=" << std::dec << errnoVal << ", dstNodeId=" << (dstNodeId.empty() ? "*" : dstNodeId);
+    return UBSE_OK;
+}
+
+UbseResult ItNode::RestoreComFault()
+{
+    if (comCtrl_ == nullptr) {
+        return UBSE_OK;
+    }
+    comCtrl_->failMask.store(0, std::memory_order_release);
+    SetComDstNodeId(*comCtrl_, "");
+    IT_LOG_INFO << "Com fault cleared on node " << spec_.nodeId;
+    return UBSE_OK;
+}
+
+void ItNode::SetComSendFailed(const std::string& dstNodeId, bool fail)
+{
+    if (comCtrl_ == nullptr) {
+        return;
+    }
+    uint32_t bit = 1u << ComStubControl::OP_SYNC_SEND;
+    if (fail) {
+        comCtrl_->errnoVal.store(UBSE_COM_ERROR_SYNC_CALL_FAIL, std::memory_order_relaxed);
+        comCtrl_->count[ComStubControl::OP_SYNC_SEND].store(0, std::memory_order_relaxed);
+        SetComDstNodeId(*comCtrl_, dstNodeId);
+        comCtrl_->failMask.fetch_or(bit, std::memory_order_release);
+    } else {
+        comCtrl_->failMask.fetch_and(~bit, std::memory_order_release);
+    }
+}
+
+void ItNode::SetMemApiWaitTimeOut(uint32_t timeoutMs)
+{
+    if (comCtrl_ == nullptr) {
+        IT_LOG_WARN << "Com shm not initialized for node " << spec_.nodeId << ", cannot set mem API wait timeout";
+        return;
+    }
+    comCtrl_->waitExImSendTimeOutMs.store(timeoutMs, std::memory_order_relaxed);
+    IT_LOG_INFO << "Mem API wait timeout set on node " << spec_.nodeId << ", timeoutMs=" << timeoutMs;
+}
+
+void ItNode::RestoreMemApiWaitTimeOut()
+{
+    SetMemApiWaitTimeOut(0);
+}
+
+void ItNode::MarkLinkDown(const std::string& peerNodeId, const std::set<int>& ubpuIds, const std::set<int>& portIds)
+{
+    // 通过集群上下文将 peerNodeId 映射为 slotId (ctx_.nodeIds 与 ctx_.clusterSlotIds 按序一一对应)
+    bool found = false;
+    uint32_t peerSlotId = 0;
+    if (peerNodeId == "UNKNOWN") {
+        peerSlotId = UINT32_MAX;
+        found = true;
+    } else {
+        for (size_t i = 0; i < ctx_.nodeIds.size(); ++i) {
+            if (ctx_.nodeIds[i] == peerNodeId) {
+                peerSlotId = ctx_.clusterSlotIds[i];
+                found = true;
+                break;
+            }
+        }
+    }
+    if (!found) {
+        IT_LOG_WARN << "MarkLinkDown: unknown peer node " << peerNodeId;
+        return;
+    }
+    if (mockLcneServer_) {
+        mockLcneServer_->MarkLinkDown(peerSlotId, ubpuIds, portIds);
+    }
+}
+
+void ItNode::ClearLinkDowns()
+{
+    if (mockLcneServer_) {
+        mockLcneServer_->ClearLinkDowns();
+    }
+}
+
+UbseResult ItNode::NotifyLinkUpDown(const bool isPortDown, const std::string& interfaceName)
+{
+    if (!mockLcneClient_) {
+        IT_LOG_WARN << "NotifyLinkUpDown: mock lcne client is not initialized on node " << spec_.nodeId;
+        return UBSE_ERROR;
+    }
+    return mockLcneClient_->NotifyLinkUpDown(isPortDown, interfaceName);
 }
 
 } // namespace ubse::it::infra

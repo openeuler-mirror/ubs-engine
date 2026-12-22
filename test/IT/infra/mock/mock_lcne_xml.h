@@ -24,9 +24,9 @@ std::string HostInfoXml(uint32_t slotId);
 std::string IoDieInfoXml(uint32_t slotId);
 std::string TopologyNodesXml(uint32_t slotId, const std::vector<uint32_t>& clusterSlotIds = {});
 std::string TopologyCnaXml(uint32_t slotId);
-std::string UrmaEidXml();
-std::string FeEidXml(uint32_t slotId);
-std::string FeBindingXml(uint32_t slotId);
+std::string UrmaEidXml(uint32_t slotId, const std::vector<uint32_t>& clusterSlotIds = {});
+std::string FeEidXml(uint32_t slotId, uint32_t ubpuId);
+std::string FeBindingXml(uint32_t slotId, uint32_t ubpuId);
 std::string SubscriptionResponseXml();
 
 // ---- CLOS-specific XML generators ----
@@ -45,10 +45,7 @@ std::string ClosTopologyCnaXml(uint32_t nodeId);
 std::string ClosFeEidXml(uint32_t nodeId);
 // ⑧ CLOS mue-ue-binding-info (mue-id 2..9, all PHYSICAL_TYPE, same for all nodes)
 std::string ClosFeBindingXml();
-std::string AddDecoderResponseJson();
-std::string DeleteDecoderResponseJson();
-std::string InvalidateDecoderResponseJson();
-std::string DecoderHandleResponseJson();
+std::string LinkUpDownNotificationXml(const std::string& linkUpDown, const std::string& interfaceName);
 
 } // namespace ubse::it::infra::lcne_xml
 

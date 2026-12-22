@@ -13,8 +13,10 @@
 #ifndef IT_NODE_H
 #define IT_NODE_H
 
+#include <cerrno>
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -22,8 +24,11 @@
 #include "ubse_error.h"
 #include "it_cli_invoker.h"
 #include "it_cluster_spec.h"
+#include "it_com_stub_control.h"
 #include "it_lcne_client.h"
+#include "it_obmm_stub_control.h"
 #include "it_sdk_client.h"
+#include "mock_lcne_client.h"
 #include "mock_lcne_server.h"
 #include "node_process_manager.h"
 
@@ -135,10 +140,140 @@ public:
     /** @brief Path to the daemon's "ubse" module log file (workDir/log/ubse.log). */
     std::string GetLogFilePath() const;
 
+    /** @brief Path to the daemon's "ubse_fault" module log file (workDir/log/ubse_fault.log). */
+    std::string GetLogFaultFilePath() const;
+
+    /** @brief Path to the generated per-node ub_feature file. */
+    std::string GetUbFeaturePath() const;
+
+    /**
+     * @brief Inject UB feature fault by selectively disabling features.
+     *
+     * @param borrowDisabled  true: UB Memory Borrowing 不可用
+     * @param shareNcDisabled true: UB Memory Sharing(Non Cacheable) 不可用
+     * @param shareCcDisabled true: UB Memory Sharing(Cacheable) 不可用
+     */
+    void SetUbFeatureFault(bool borrowDisabled, bool shareNcDisabled, bool shareCcDisabled);
+
+    /** @brief Restore /sys/bus/ub/ub_feature to the default (all features enabled). */
+    void RestoreUbFeature();
+
+    /**
+     * @brief Remove the mock /sys/bus/ub/ub_feature file.
+     *
+     * Simulates the "file not found" fault: UbseConfModule::LoadUbFeature()
+     * falls back to UB_FEATURE_ALL_MASK (all features enabled) when the file
+     * cannot be opened.
+     */
+    void RemoveUbFeatureMock();
+
+    /**
+     * @brief Inject OBMM fault via shared memory (runtime, no restart needed).
+     *
+     * @param failMask  Bitmask of ObmmStubControl::OpBit to indicate which
+     *                  operations should fail.
+     * @param errnoVal  errno value set by stub on failure (default ENOMEM).
+     * @param count     Per-op remaining failure count. nullptr or element 0
+     *                  means persistent failure; >0 means fail N times then
+     *                  auto-recover.
+     */
+    UbseResult SetObmmFault(uint32_t failMask, int errnoVal = ENOMEM,
+                            const uint32_t count[ObmmStubControl::OP_COUNT] = nullptr);
+
+    /** @brief Restore OBMM to normal (clear all fault bits). */
+    UbseResult RestoreObmmFault();
+
+    /**
+     * @brief Convenience: set/clear failure for a specific OBMM operation.
+     *
+     * @param op   Operation bit (see ObmmStubControl::OpBit).
+     * @param fail true: inject failure; false: clear failure.
+     */
+    void SetOpFailed(ObmmStubControl::OpBit op, bool fail);
+
+    /**
+     * @brief Convenience: set/clear delay for a specific OBMM operation.
+     *
+     * @param op  Operation bit (see ObmmStubControl::OpBit).
+     * @param ms  Delay in milliseconds; 0 to clear.
+     */
+    void SetOpDelay(ObmmStubControl::OpBit op, uint32_t ms = 0);
+
+    // --- Com (RpcSend) fault injection via shared memory ---
+    // Mirrors the OBMM stub pattern: per-node shm "/com_stub_<nodeId>",
+    // runtime injectable, no daemon restart needed. Default failMask=0
+    // (no fault at cluster startup); only takes effect when a test case
+    // explicitly calls SetComFault().
+
+    /**
+     * @brief Inject RPC send fault via shared memory (runtime, no restart).
+     *
+     * @param failMask  Bitmask of ComStubControl::OpBit (currently only
+     *                  OP_SYNC_SEND is honored by the mock).
+     * @param errnoVal  UbseResult returned by mock on failure
+     *                  (default UBSE_COM_ERROR_SYNC_CALL_FAIL).
+     * @param count     Per-op remaining failure count. nullptr or element 0
+     *                  means persistent failure; >0 means fail N times then
+     *                  auto-recover.
+     * @param dstNodeId Destination node ID filter. Empty means fail for ALL
+     *                  destinations; non-empty means only fail when sending
+     *                  to this specific node (other nodes' RPCs unaffected).
+     */
+    UbseResult SetComFault(uint32_t failMask, uint32_t errnoVal = UBSE_COM_ERROR_SYNC_CALL_FAIL,
+                           const uint32_t count[2] = nullptr, const std::string& dstNodeId = "");
+
+    /** @brief Restore RPC send to normal (clear all fault bits and dst filter). */
+    UbseResult RestoreComFault();
+
+    /**
+     * @brief Convenience: set/clear failure for synchronous RpcSend to a
+     *        specific destination node.
+     *
+     * @param dstNodeId Destination node ID. Empty means fail for ALL
+     *                  destinations; non-empty means only fail when the RPC
+     *                  targets this node.
+     * @param fail      true: inject failure; false: clear the corresponding bit.
+     */
+    void SetComSendFailed(const std::string& dstNodeId, bool fail);
+
+    /**
+     * @brief Override GetWaitTimeOut() return value to control maxRetryTimes.
+     *
+     * @param timeoutMs  Desired timeout in milliseconds (also = maxRetryTimes).
+     *                   0 restores the default (MAX_WAIT_TIME_MS = 30000).
+     */
+    void SetMemApiWaitTimeOut(uint32_t timeoutMs);
+
+    /** @brief Restore GetWaitTimeOut() to default (MAX_WAIT_TIME_MS = 30000). */
+    void RestoreMemApiWaitTimeOut();
+
+    // --- Link (LCNE topology) fault injection via mock server ---
+    /**
+     * @brief 按链路注入断链(全局状态): 若本节点与 peerNodeId 在场景连接表中存在链路,
+     *        则将本侧相连端口 (对 ubpuIds 指定的 ubpu) 置为 down; 不指定ubpuIds或无链路则 no-op.
+     *        当peernode为"UNKNOWN"时, 对指定的portIds端口均进行断链.
+     *        构造断链后需要调用 NotifyLinkUpDown() 上报端口变化，否则 UBSE 不会感知端口变化。
+     */
+    void MarkLinkDown(const std::string& peerNodeId, const std::set<int>& ubpuIds, const std::set<int>& portIds = {});
+
+    /** @brief 清空本节点注入的 down 端口, 恢复默认(不注入). */
+    void ClearLinkDowns();
+
+    /**
+     * @brief 本节点 LCNE 作为客户端, 向 UBSE 上报端口 link-up/link-down 拓扑变更告警.
+     * @param isPortDown    true: 端口 down; false: 端口 up
+     * @param interfaceName 拓扑中的接口名, 如 "400GUB1/1/1"
+     */
+    UbseResult NotifyLinkUpDown(const bool isPortDown, const std::string& interfaceName);
+
 private:
     void CreateWorkDirectories();
     void CreateSysfsTree();
     NodeProcessConfig BuildProcessConfig() const;
+    void InitObmmShm();
+    void DestroyObmmShm();
+    void InitComShm();
+    void DestroyComShm();
 
     NodeSpec spec_;
     ClusterContext ctx_;
@@ -146,9 +281,18 @@ private:
     std::string udsSocketPath_;
     ItCliInvoker cliInvoker_;
     std::unique_ptr<MockLcneServer> mockLcneServer_;
+    std::unique_ptr<MockLcneClient> mockLcneClient_;
     std::unique_ptr<NodeProcessManager> process_;
     std::unique_ptr<ItSdkClient> sdkClient_;
     std::unique_ptr<ItLcneClient> lcneClient_;
+
+    std::string obmmShmName_;
+    int obmmShmFd_{-1};
+    ObmmStubControl* obmmCtrl_{nullptr};
+
+    std::string comShmName_;
+    int comShmFd_{-1};
+    ComStubControl* comCtrl_{nullptr};
 };
 
 } // namespace ubse::it::infra

@@ -11,6 +11,8 @@
  */
 
 #include "mock_lcne_xml.h"
+#include "it_chip_model.h"
+#include "mock_lcne_port.h"
 
 #include <map>
 
@@ -95,27 +97,24 @@ std::string BusInstanceXml(uint32_t slotId)
     uint32_t eid = 0x10000 + (slotId - 1) * 0x40 + 0x0A;
     char eidStr[16];
     snprintf(eidStr, sizeof(eidStr), "0x%05X", eid);
+
+    std::string mappings;
+    for (uint32_t i = 0; i < IT_CHIPS_PER_NODE; ++i) {
+        mappings += "        <physical-entity-mapping>\n";
+        mappings += "          <slot-id>" + std::to_string(slotId) + "</slot-id>\n";
+        mappings += "          <chip-id>" + std::to_string(IT_CHIPS[i].chipId) + "</chip-id>\n";
+        mappings += "          <die-id>" + std::to_string(IT_CHIPS[i].dieId) + "</die-id>\n";
+        mappings += "        </physical-entity-mapping>\n";
+    }
+
     return "<vbussw-inventory xmlns=\"urn:huawei:yang:huawei-vbussw-inventory\">\n"
            "  <logic-entity-mappings>\n"
            "    <logic-entity-mapping>\n"
            "      <host-bus-instance-eid>" +
            std::string(eidStr) +
            "</host-bus-instance-eid>\n"
-           "      <physical-entity-mappings>\n"
-           "        <physical-entity-mapping>\n"
-           "          <slot-id>" +
-           std::to_string(slotId) +
-           "</slot-id>\n"
-           "          <chip-id>1</chip-id>\n"
-           "          <die-id>1</die-id>\n"
-           "        </physical-entity-mapping>\n"
-           "        <physical-entity-mapping>\n"
-           "          <slot-id>" +
-           std::to_string(slotId) +
-           "</slot-id>\n"
-           "          <chip-id>2</chip-id>\n"
-           "          <die-id>1</die-id>\n"
-           "        </physical-entity-mapping>\n"
+           "      <physical-entity-mappings>\n" +
+           mappings +
            "      </physical-entity-mappings>\n"
            "    </logic-entity-mapping>\n"
            "  </logic-entity-mappings>\n"
@@ -125,12 +124,12 @@ std::string BusInstanceXml(uint32_t slotId)
 std::string IoDieInfoXml(uint32_t slotId)
 {
     std::string xml = "<vbussw-service xmlns=\"urn:huawei:yang:huawei-vbussw-service\">\n  <iou-infos>\n";
-    for (int ubpu = 1; ubpu <= 2; ++ubpu) {
-        uint32_t ctrlEid = (ubpu == 1 ? 0x40000 : 0x40400) + (slotId - 1) * 0x40 + 0x0A;
+    for (uint32_t i = 0; i < IT_CHIPS_PER_NODE; ++i) {
+        const ItChipSpec& chip = IT_CHIPS[i];
+        const uint32_t ctrlEid = ItBusControllerEid(i, slotId);
         uint32_t upi = 0x7C00 + (slotId - 1) * 0x20 + 0x1F;
-        uint32_t primaryCna = (ubpu == 1 ? 0x0000 : 0x0400) + (slotId - 1) * 0x40 + 0x0A;
-        const char* guid = (ubpu == 1) ? "cc08-a000-0-2-000000-0000000000000000" :
-                                         "cc08-a000-0-2-000000-0000000000000100";
+        uint32_t primaryCna = ItBusControllerCna(i, slotId);
+        const char* guid = (i == 0) ? "cc08-a000-0-2-000000-0000000000000000" : "cc08-a000-0-2-000000-0000000000000100";
         char ctrlEidStr[16];
         char upiStr[16];
         char cnaStr[16];
@@ -139,8 +138,8 @@ std::string IoDieInfoXml(uint32_t slotId)
         snprintf(cnaStr, sizeof(cnaStr), "0x%04X", primaryCna);
         xml += "    <iou-info>\n";
         xml += "      <slot-id>" + std::to_string(slotId) + "</slot-id>\n";
-        xml += "      <ubpu-id>" + std::to_string(ubpu) + "</ubpu-id>\n";
-        xml += "      <iou-id>1</iou-id>\n";
+        xml += "      <ubpu-id>" + std::to_string(chip.chipId) + "</ubpu-id>\n";
+        xml += "      <iou-id>" + std::to_string(chip.dieId) + "</iou-id>\n";
         xml += "      <bus-controller-eid>" + std::string(ctrlEidStr) + "</bus-controller-eid>\n";
         xml += "      <guid>" + std::string(guid) + "</guid>\n";
         xml += "      <upi>" + std::string(upiStr) + "</upi>\n";
@@ -195,11 +194,12 @@ std::string TopologyNodesXml(uint32_t slotId, const std::vector<uint32_t>& /*clu
                                                                           {4, {{1, 3}, {4, 2}, {5, 1}}}};
 
     std::string xml = "<lingqu-topology xmlns=\"urn:huawei:yang:huawei-lingqu-topology\">\n  <nodes>\n";
-    for (int ubpu = 1; ubpu <= 2; ++ubpu) {
+    for (uint32_t i = 0; i < IT_CHIPS_PER_NODE; ++i) {
+        const uint32_t ubpu = IT_CHIPS[i].chipId;
         xml += "    <node>\n";
         xml += "      <slot>" + std::to_string(slotId) + "</slot>\n";
         xml += "      <ubpu>" + std::to_string(ubpu) + "</ubpu>\n";
-        xml += "      <iou>1</iou>\n";
+        xml += "      <iou>" + std::to_string(IT_CHIPS[i].dieId) + "</iou>\n";
         xml += "      <ubpu-type>CPU-LINK</ubpu-type>\n";
         xml += "      <physical-ports>\n";
         for (int portId = 0; portId < 9; ++portId) {
@@ -236,10 +236,11 @@ std::string TopologyNodesXml(uint32_t slotId, const std::vector<uint32_t>& /*clu
 std::string TopologyCnaXml(uint32_t slotId)
 {
     std::string xml = "<lingqu-topology xmlns=\"urn:huawei:yang:huawei-lingqu-topology\">\n  <addresses>\n";
-    for (int ubpu = 1; ubpu <= 2; ++ubpu) {
-        uint32_t baseCna = (ubpu == 1 ? 0x0000 : 0x0400) + (slotId - 1) * 0x40;
-        uint32_t primaryCna = baseCna + 0x0A;
-        uint32_t nodeCna = (ubpu == 1 ? 0xDF0000 : 0xDF0400) + (slotId - 1) * 0x40 + 0x0A;
+    for (uint32_t i = 0; i < IT_CHIPS_PER_NODE; ++i) {
+        const uint32_t ubpu = IT_CHIPS[i].chipId;
+        uint32_t baseCna = (i == 0 ? 0x0000 : 0x0400) + (slotId - 1) * 0x40;
+        uint32_t primaryCna = ItBusControllerCna(i, slotId);
+        uint32_t nodeCna = (i == 0 ? 0xDF0000 : 0xDF0400) + (slotId - 1) * 0x40 + 0x0A;
         char primaryCnaStr[16];
         char nodeCnaStr[16];
         snprintf(primaryCnaStr, sizeof(primaryCnaStr), "0x%04x", primaryCna);
@@ -247,14 +248,14 @@ std::string TopologyCnaXml(uint32_t slotId)
         xml += "    <address>\n";
         xml += "      <slot>" + std::to_string(slotId) + "</slot>\n";
         xml += "      <ubpu>" + std::to_string(ubpu) + "</ubpu>\n";
-        xml += "      <iou>1</iou>\n";
+        xml += "      <iou>" + std::to_string(IT_CHIPS[i].dieId) + "</iou>\n";
         xml += "      <bus-primary-cna>" + std::string(primaryCnaStr) + "</bus-primary-cna>\n";
         xml += "      <node-cna>" + std::string(nodeCnaStr) + "</node-cna>\n";
         xml += "      <node-ip>-</node-ip>\n";
         xml += "      <physical-ports>\n";
         for (int port = 0; port < 9; ++port) {
             uint32_t busPortCna = baseCna + port + 1;
-            uint32_t portCna = (ubpu == 1 ? 0xDF0000 : 0xDF0400) + (slotId - 1) * 0x40 + port + 1;
+            uint32_t portCna = (i == 0 ? 0xDF0000 : 0xDF0400) + (slotId - 1) * 0x40 + port + 1;
             char busPortCnaStr[16];
             char portCnaStr[16];
             snprintf(busPortCnaStr, sizeof(busPortCnaStr), "0x%04x", busPortCna);
@@ -275,11 +276,16 @@ std::string TopologyCnaXml(uint32_t slotId)
     return xml;
 }
 
-std::string UrmaEidXml()
+std::string UrmaEidXml(uint32_t slotId, const std::vector<uint32_t>& clusterSlotIds)
 {
+    std::vector<uint32_t> slots = clusterSlotIds;
+    if (slots.empty()) {
+        slots.push_back(slotId);
+    }
     std::string xml = "<vbussw-service xmlns=\"urn:huawei:yang:huawei-vbussw-service\">\n    <static-urma-eids>\n";
-    for (int slot = 1; slot <= 4; ++slot) {
-        for (int ubpu = 1; ubpu <= 2; ++ubpu) {
+    for (const auto slot : slots) {
+        for (uint32_t i = 0; i < IT_CHIPS_PER_NODE; ++i) {
+            const int ubpu = static_cast<int>(IT_CHIPS[i].chipId);
             xml += BuildStaticUrmaEidXml(slot, ubpu, 2, "lable", "host-urma-entity",
                                          GenerateUrmaEidInfosXml(slot, ubpu, 2));
             xml += BuildStaticUrmaEidXml(slot, ubpu, 3, "label", "other", GenerateUrmaEidInfosXml(slot, ubpu, 3));
@@ -290,27 +296,46 @@ std::string UrmaEidXml()
     return xml;
 }
 
-std::string FeEidXml(uint32_t slotId)
+std::string FeEidXml(uint32_t slotId, uint32_t ubpuId)
 {
+    // FE EID 低 16 位按 (slot, ubpu) 变化，保证各芯片通信 EID 不重复
+    uint32_t primary = 0x0003 + (slotId - 1) * 0x40 + (ubpuId - 1) * 0x20;
+    char primaryStr[48];
+    char portStr[48];
+    snprintf(primaryStr, sizeof(primaryStr), "0000:0000:0000:0000:0000:0000:%04X:%04X", primary >> 16,
+             primary & 0xFFFF);
+    snprintf(portStr, sizeof(portStr), "0000:0000:0000:0000:0000:0000:%04X:%04X", (primary + 1) >> 16,
+             (primary + 1) & 0xFFFF);
+
     return "<vbussw-service xmlns=\"urn:huawei:yang:huawei-vbussw-service\">\n"
            "  <entity-urma-communication-infos>\n"
            "    <entity-urma-communication-info>\n"
            "      <slot-id>" +
            std::to_string(slotId) +
            "</slot-id>\n"
-           "      <ubpu-id>1</ubpu-id>\n"
-           "      <iou-id>1</iou-id>\n"
+           "      <ubpu-id>" +
+           std::to_string(ubpuId) +
+           "</ubpu-id>\n"
+           "      <iou-id>" +
+           std::to_string(IT_CHIPS[0].dieId) +
+           "</iou-id>\n"
            "      <urma-communication-entity-ids>\n"
            "        <urma-communication-entity-id>\n"
            "          <entity-id>1</entity-id>\n"
            "          <urma-communication-infos>\n"
            "            <urma-communication-info>\n"
-           "              <urma-eid>0000:0000:0000:0000:0000:0000:0000:0003</urma-eid>\n"
+           "              <urma-eid>" +
+           std::string(primaryStr) +
+           "</urma-eid>\n"
            "              <port-group-id>0</port-group-id>\n"
            "            </urma-communication-info>\n"
            "            <urma-communication-info>\n"
-           "              <urma-eid>0000:0000:0000:0000:0000:0000:0000:0004</urma-eid>\n"
-           "              <interface-name>400GUB8/1/4</interface-name>\n"
+           "              <urma-eid>" +
+           std::string(portStr) +
+           "</urma-eid>\n"
+           "              <interface-name>400GUB" +
+           std::to_string(slotId) + "/" + std::to_string(ubpuId) +
+           "/4</interface-name>\n"
            "            </urma-communication-info>\n"
            "          </urma-communication-infos>\n"
            "        </urma-communication-entity-id>\n"
@@ -320,7 +345,7 @@ std::string FeEidXml(uint32_t slotId)
            "</vbussw-service>";
 }
 
-std::string FeBindingXml(uint32_t slotId)
+std::string FeBindingXml(uint32_t slotId, uint32_t ubpuId)
 {
     return "<vbussw-service xmlns=\"urn:huawei:yang:huawei-vbussw-service\">\n"
            "  <mue-ue-binding-infos>\n"
@@ -328,8 +353,12 @@ std::string FeBindingXml(uint32_t slotId)
            "      <slot-id>" +
            std::to_string(slotId) +
            "</slot-id>\n"
-           "      <ubpu-id>1</ubpu-id>\n"
-           "      <iou-id>1</iou-id>\n"
+           "      <ubpu-id>" +
+           std::to_string(ubpuId) +
+           "</ubpu-id>\n"
+           "      <iou-id>" +
+           std::to_string(IT_CHIPS[0].dieId) +
+           "</iou-id>\n"
            "      <mue-ue-bindings>\n"
            "        <mue-ue-binding>\n"
            "          <mue-id>1</mue-id>\n"
@@ -528,8 +557,10 @@ std::string ClosFeEidXml(uint32_t nodeId)
     xml += "              <urma-eid>" + std::string(eidBuf) + "</urma-eid>\n";
     xml += "              <interface-name>400GUB1/1/5</interface-name>\n";
     xml += "            </urma-communication-info>\n";
-    // port-group-id entry: g3=0x003F, g7=0x1000, g8=0x0A80+offset
-    snprintf(eidBuf, sizeof(eidBuf), "0000:0000:003F:0200:0010:0000:1000:%04X", 0x0A80 + offset);
+    // port-group-id entry: g3=0x003F, g7=0x1000, g8=0x0700+offset
+    // g8 低字节与 interface 条目一致(同 EID 组), 保证该组同时携带 primaryEid 与 portEids,
+    // 否则 GetComEidInfo 按字典序最小 primaryEid 选择时空组(""最小)胜出, primaryEid 为空导致节点无法 READY
+    snprintf(eidBuf, sizeof(eidBuf), "0000:0000:003F:0200:0010:0000:1000:%04X", 0x0700 + offset);
     xml += "            <urma-communication-info>\n";
     xml += "              <urma-eid>" + std::string(eidBuf) + "</urma-eid>\n";
     xml += "              <port-group-id>1</port-group-id>\n";
@@ -573,50 +604,23 @@ std::string SubscriptionResponseXml()
            "</restconf>";
 }
 
-std::string AddDecoderResponseJson()
+std::string LinkUpDownNotificationXml(const std::string& linkUpDown, const std::string& interfaceName)
 {
-    return "{\n"
-           "  \"huawei-vbussw-service:ub-memory-decoder\": {\n"
-           "    \"huawei-vbussw-service:output\": {\n"
-           "      \"result\": \"success\",\n"
-           "      \"hpa\": \"0\",\n"
-           "      \"handle\": \"0\"\n"
-           "    }\n"
-           "  }\n"
-           "}";
-}
-
-std::string DeleteDecoderResponseJson()
-{
-    return "{\n"
-           "  \"huawei-vbussw-service:ub-memory-decoder-delete\": {\n"
-           "    \"huawei-vbussw-service:output\": {\n"
-           "      \"result\": \"success\"\n"
-           "    }\n"
-           "  }\n"
-           "}";
-}
-
-std::string InvalidateDecoderResponseJson()
-{
-    return "{\n"
-           "  \"huawei-vbussw-service:ub-memory-decoder-invalid\": {\n"
-           "    \"huawei-vbussw-service:output\": {\n"
-           "      \"result\": \"success\"\n"
-           "    }\n"
-           "  }\n"
-           "}";
-}
-
-std::string DecoderHandleResponseJson()
-{
-    return "{\n"
-           "  \"huawei-vbussw-service:ub-memory-handle\": {\n"
-           "    \"huawei-vbussw-service:output\": {\n"
-           "      \"ub-memory-handles\": {}\n"
-           "    }\n"
-           "  }\n"
-           "}";
+    const std::string operStatus = (linkUpDown == "link-down") ? "down" : "up";
+    return "<notification xmlns=\"urn:ietf:params:xml:ns:netconf:notification:1.0\">\n"
+           "  <" +
+           linkUpDown +
+           ">\n"
+           "    <oper-status>" +
+           operStatus +
+           "</oper-status>\n"
+           "    <main-if-name>" +
+           interfaceName +
+           "</main-if-name>\n"
+           "  </" +
+           linkUpDown +
+           ">\n"
+           "</notification>";
 }
 
 } // namespace ubse::it::infra::lcne_xml
