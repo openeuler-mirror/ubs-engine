@@ -22,7 +22,7 @@
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_controller_helper.h"
 #include "ubse_mem_controller_msg.h"
-#include "ubse_mem_fd_forward.h"
+#include "rpc/forward/ubse_mem_fd_forward.h"
 #include "ubse_mem_global_ledger_summary_store.h"
 #include "ubse_mem_scheduler_impl.h"
 #include "ubse_mem_sign_verifier.h"
@@ -36,7 +36,7 @@
 #include "src/adapter_plugins/mti/lcne/ubse_lcne_decoder_entry.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
 #include "ubse_mem_controller_common_api.hpp"
-#include "ubse_mem_obj_executor.hpp"
+#include "agent_executor/ubse_mem_obj_executor.hpp"
 
 namespace ubse::mem::controller {
 common::def::UbseResult CycleCheckDecoderHandle();

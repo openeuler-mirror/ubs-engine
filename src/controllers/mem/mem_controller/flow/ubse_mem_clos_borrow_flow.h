@@ -208,12 +208,10 @@ uint32_t GlobalMasterStartImportAfterExport(const ExportObj& exportObj, const st
                       << ", importNodeId=" << importNodeId << ", requestId=" << exportObj.req.requestId;
         return rollbackExportOnly(importObj, exportNodeId);
     }
-    if constexpr (type == MemType::ADDR) {
-        if (exportObj.status.exportObmmInfo.empty()) {
-            UBSE_LOG_ERROR << "Invalid ADDR export result, name=" << name;
-            importObj.errorCode = UBSE_ERR_INTERNAL;
-            return rollback(importObj, exportNodeId);
-        }
+    if (exportObj.status.exportObmmInfo.empty()) {
+        UBSE_LOG_ERROR << "Invalid export result, name=" << name;
+        importObj.errorCode = UBSE_ERR_INTERNAL;
+        return rollback(importObj, exportNodeId);
     }
     SummaryAccess::UpdateExport(store, exportObj, exportNodeId);
     if (prepareImport(exportObj, importObj, exportNodeId, importSummary) != UBSE_OK) {

@@ -52,10 +52,8 @@ public:
         using Policy = traits::CallbackPolicy<Obj>;
         election::UbseRoleInfo currentNodeInfo{};
         auto ret = election::UbseGetCurrentNodeInfo(currentNodeInfo);
-        if constexpr (Policy::CHECK_CURRENT_NODE_RESULT) {
-            if (ret != UBSE_OK) {
-                return ret;
-            }
+        if (ret != UBSE_OK) {
+            return ret;
         }
         // RPC 入队时的判断用于任务跟踪，实际履行前仍需复核当前节点。
         if (ret == UBSE_OK && traits::IsObjExecutionRequest(driveObj_, currentNodeInfo.nodeId)) {

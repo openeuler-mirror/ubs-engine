@@ -1,4 +1,4 @@
-// Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+// Copyright (c) Huawei Technologies Co., Ltd. 2026-2026. All rights reserved.
 
 #include "ubse_mem_rpc_processor.h"
 
@@ -14,7 +14,7 @@
 #include "ubse_str_util.h"
 #include "message/ubse_mem_operation_resp_simpo.h"
 #include "message/ubse_mem_simpo_types.h"
-#include "ubse_mem_obj_call_back.hpp"
+#include "agent_executor/ubse_mem_obj_call_back.hpp"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");

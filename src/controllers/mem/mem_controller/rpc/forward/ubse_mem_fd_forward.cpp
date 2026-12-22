@@ -16,8 +16,8 @@
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_mem_forward_base.h"
-#include "../message/ubse_mem_return_req_simpo.h"
-#include "../message/ubse_mem_simpo_types.h"
+#include "message/ubse_mem_return_req_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");

@@ -25,7 +25,7 @@
 #include "ubse_logger.h"
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_controller_helper.h"
-#include "../ubse_mem_rpc_processor.h"
+#include "ubse_mem_rpc_processor.h"
 
 #define MODULE_LOG_NAME "ubse"
 

@@ -1,6 +1,19 @@
-file(GLOB UBSE_API_SOURCES *.h *.cpp)
-
-add_library(ubse_controller_api STATIC ${UBSE_API_SOURCES})
+add_library(ubse_controller_api STATIC
+        ubse_mem_controller_addr_api.cpp
+        ubse_mem_controller_api_common.cpp
+        ubse_mem_controller_common_api.cpp
+        ubse_mem_controller_fd_api.cpp
+        ubse_mem_controller_helper.cpp
+        ubse_mem_controller_numa_api.cpp
+        ubse_mem_controller_share_api.cpp
+        ../flow/ubse_mem_share_capabilities.cpp
+        ../agent_executor/ubse_mem_obj_executor.cpp
+        ../rpc/forward/ubse_mem_addr_forward.cpp
+        ../rpc/forward/ubse_mem_fd_forward.cpp
+        ../rpc/forward/ubse_mem_numa_forward.cpp
+        ../rpc/forward/ubse_mem_share_forward.cpp
+        ../ubse_mem_share_store.cpp
+)
 target_link_libraries(ubse_controller_api PUBLIC ubse_controller_rpc ubse_controller_message PRIVATE ubse_mem_scheduler ubse_mem_controller_debt)
 target_include_directories(ubse_controller_api PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}

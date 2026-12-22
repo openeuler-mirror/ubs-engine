@@ -18,7 +18,7 @@
 #include "ubse_com_base.h"
 #include "ubse_com_op_code.h"
 #include "ubse_mmi_interface.h"
-#include "api/ubse_mem_addr_forward.h"
+#include "rpc/forward/ubse_mem_addr_forward.h"
 #include "api/ubse_mem_controller_addr_api.h"
 #include "api/ubse_mem_controller_api_common.h"
 #include "api/ubse_mem_controller_fd_api.h"
@@ -94,12 +94,6 @@ void DispatchMemRequest(const Req& req, UbseMemOperationResp& resp, MemOperation
             forward();
             break;
         case controller::MemRequestRoute::ERROR:
-            // Preserve the SHARE fallback: retry master lookup and keep operation-specific failure handling.
-            if (operation == MemOperationType::SHARED_BORROW || operation == MemOperationType::SHARED_ATTACH ||
-                operation == MemOperationType::SHARED_DETACH || operation == MemOperationType::SHARED_RETURN) {
-                forward();
-                break;
-            }
             controller::BuildOperationRespWhenFail(resp, req.name, req.requestNodeId,
                                                    "Failed to get memory request topology", UBSE_ERR_INTERNAL,
                                                    operation);

@@ -19,7 +19,7 @@
 using ubse::mem::scheduler::SchedulerImpl;
 #include "ubse_election.h"
 #include "ubse_mem_account.h"
-#include "ubse_mem_addr_forward.h"
+#include "rpc/forward/ubse_mem_addr_forward.h"
 #include "ubse_mem_advice.h"
 #include "ubse_mem_controller.h"
 #include "ubse_mem_controller_addr_api.h"
@@ -37,11 +37,11 @@ using ubse::mem::scheduler::SchedulerImpl;
 #include "message/ubse_mem_simpo_types.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
 #include "traits/ubse_obj_traits.hpp"
-#include "ubse_mem_clos_callback_flow.hpp"
+#include "flow/ubse_mem_clos_callback_flow.hpp"
 #include "ubse_mem_clos_cb_handler.hpp"
-#include "ubse_mem_clos_object_flow.hpp"
+#include "flow/ubse_mem_clos_object_flow.hpp"
 #include "ubse_mem_controller_common_api.hpp"
-#include "ubse_mem_obj_executor.hpp"
+#include "agent_executor/ubse_mem_obj_executor.hpp"
 
 namespace ubse::mem::controller {
 bool NodeControllerTryReadLock(const UbseMemAddrBorrowReq& req);

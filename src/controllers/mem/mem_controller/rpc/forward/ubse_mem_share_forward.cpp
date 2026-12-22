@@ -1,5 +1,5 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
+ * Copyright (c) Huawei Technologies Co., Ltd. 2026-2026. All rights reserved.
  * ubs-engine is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
@@ -27,14 +27,14 @@
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_controller_helper.h"
 #include "ubse_mem_forward_base.h"
-#include "../message/ubse_mem_return_req_simpo.h"
-#include "../message/ubse_mem_share_attach_req_simpo.h"
-#include "../message/ubse_mem_share_borrow_exportobj_simpo.h"
-#include "../message/ubse_mem_share_borrow_importobj_simpo.h"
-#include "../message/ubse_mem_share_borrow_req_simpo.h"
-#include "../message/ubse_mem_share_delete_import_ledger_req_simpo.h"
-#include "../message/ubse_mem_share_detach_req_simpo.h"
-#include "../ubse_mem_rpc_processor.h"
+#include "message/ubse_mem_return_req_simpo.h"
+#include "message/ubse_mem_share_attach_req_simpo.h"
+#include "message/ubse_mem_share_borrow_exportobj_simpo.h"
+#include "message/ubse_mem_share_borrow_importobj_simpo.h"
+#include "message/ubse_mem_share_borrow_req_simpo.h"
+#include "message/ubse_mem_share_delete_import_ledger_req_simpo.h"
+#include "message/ubse_mem_share_detach_req_simpo.h"
+#include "ubse_mem_rpc_processor.h"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");

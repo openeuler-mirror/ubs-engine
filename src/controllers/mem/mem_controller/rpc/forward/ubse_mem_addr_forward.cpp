@@ -21,9 +21,9 @@
 #include "ubse_mem_controller_addr_api.h"
 #include "ubse_mem_controller_msg.h"
 #include "ubse_mem_forward_base.h"
-#include "../message/ubse_mem_return_req_simpo.h"
-#include "../message/ubse_mem_simpo_types.h"
-#include "ubse_mem_clos_callback_flow.hpp"
+#include "message/ubse_mem_return_req_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
+#include "flow/ubse_mem_clos_callback_flow.hpp"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");

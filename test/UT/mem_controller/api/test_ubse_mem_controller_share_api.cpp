@@ -23,7 +23,7 @@ using ubse::mem::scheduler::SchedulerImpl;
 #include "ubse_mem_global_ledger_summary.h"
 #include "ubse_mem_global_ledger_summary_store.h"
 #include "ubse_mem_rpc_processor.h"
-#include "ubse_mem_share_capabilities.h"
+#include "flow/ubse_mem_share_capabilities.h"
 #include "ubse_mem_share_store.h"
 #include "ubse_mem_sign_verifier.h"
 #include "ubse_node.h"

@@ -27,7 +27,7 @@
 
 #include "api/ubse_mem_controller_helper.h"
 #include "api/ubse_mem_controller_share_api.h"
-#include "api/ubse_mem_share_forward.h"
+#include "rpc/forward/ubse_mem_share_forward.h"
 #include "logging_lock_guard.h"
 #include "ubse_context.h"
 #include "ubse_election_module.h"

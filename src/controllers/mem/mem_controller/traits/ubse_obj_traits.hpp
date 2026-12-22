@@ -17,7 +17,7 @@
 #include "ubse_mem_advice.h"
 #include "ubse_mem_util.h"
 #include "ubse_mmi_def.h"
-#include "api/ubse_mem_obj_executor.hpp"
+#include "agent_executor/ubse_mem_obj_executor.hpp"
 #include "message/ubse_mem_share_borrow_exportobj_simpo.h"
 #include "message/ubse_mem_share_borrow_importobj_simpo.h"
 #include "message/ubse_mem_simpo_types.h"
@@ -471,7 +471,6 @@ struct CallbackPolicyBase {
     // agent 侧钩子
     using Ledger = StoredBeforeExecutionLedgerPolicy;
     static constexpr bool DESTROYED_IS_IDEMPOTENT = true;
-    static constexpr bool CHECK_CURRENT_NODE_RESULT = false;
 
     // 回告 master 失败时的告警（默认无）
     static void AdviceSendFailed(const Obj&, UbseMemState) {}
@@ -546,7 +545,6 @@ struct ExportCallbackPolicy : CallbackPolicyBase<Obj> {
 
 template <>
 struct CallbackPolicy<UbseMemNumaBorrowImportObj> : detail::ImportCallbackPolicy<UbseMemNumaBorrowImportObj> {
-    static constexpr bool CHECK_CURRENT_NODE_RESULT = true;
     static common::def::UbseResult MasterCallback(UbseMemNumaBorrowImportObj& obj, const std::string& execNodeId);
     static void AdviceSendFailed(const UbseMemNumaBorrowImportObj& obj, UbseMemState driveState);
 };
