@@ -100,7 +100,8 @@ int32_t ItSdkClient::MemFdCreate(const char* name, uint64_t size, const ubs_mem_
 }
 
 int32_t ItSdkClient::MemFdCreateWithLender(const char* name, const ubs_mem_fd_owner_t* owner, mode_t mode,
-                                           const ubs_mem_lender_t* lender, uint32_t lenderCnt, ubs_mem_fd_desc_t* fdDesc)
+                                           const ubs_mem_lender_t* lender, uint32_t lenderCnt,
+                                           ubs_mem_fd_desc_t* fdDesc)
 {
     return InvokeSdk([&]() { return ubs_mem_fd_create_with_lender(name, owner, mode, lender, lenderCnt, fdDesc); });
 }

@@ -239,9 +239,9 @@ static int OccupyPa(uint64_t pa, uint64_t length)
 // 内核 free_pa_range 查不到报 EFAULT；stub 宽松处理，按起点匹配即可
 static void FreePa(uint64_t pa)
 {
-    g_occupied_pa.erase(std::remove_if(g_occupied_pa.begin(), g_occupied_pa.end(),
-                                       [pa](const PaRange& r) { return r.pa == pa; }),
-                        g_occupied_pa.end());
+    g_occupied_pa.erase(
+        std::remove_if(g_occupied_pa.begin(), g_occupied_pa.end(), [pa](const PaRange& r) { return r.pa == pa; }),
+        g_occupied_pa.end());
 }
 
 // 内核 IOVA 分配：per-export 独立 domain，自顶向下、按 roundup_pow2(size) 对齐（4K 粒度）。

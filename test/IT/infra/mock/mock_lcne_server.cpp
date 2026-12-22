@@ -58,8 +58,8 @@ void ParseIouPath(const std::string& path, uint32_t defaultSlot, uint32_t& slot,
 }
 } // namespace
 
-MockLcneServer::MockLcneServer(const std::string& udsPath, uint32_t slotId,
-                               const std::vector<uint32_t>& clusterSlotIds, bool isClos, uint32_t nodeId)
+MockLcneServer::MockLcneServer(const std::string& udsPath, uint32_t slotId, const std::vector<uint32_t>& clusterSlotIds,
+                               bool isClos, uint32_t nodeId)
     : udsPath_(udsPath),
       slotId_(slotId),
       nodeId_(isClos ? nodeId : slotId),
