@@ -102,9 +102,6 @@ int32_t ubs_npu_device_alloc(ubs_ub_alloc_devices_info_t* alloc_info, uint8_t* n
         return static_cast<int32_t>(ret);
     }
 
-    // 归一化热复位标志：任意非零值视为热复位(1)，0 为冷复位，避免调用方未清零初始化导致的行为不确定
-    alloc_info->hot_reset = alloc_info->hot_reset != 0 ? 1 : 0;
-
     ubse_api_buffer_t requestBuffer;
     ret = UbseNpuAllocReqBuild(requestBuffer, *alloc_info);
     if (ret != UBS_SUCCESS) {
