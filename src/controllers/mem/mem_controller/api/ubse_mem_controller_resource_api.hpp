@@ -24,8 +24,8 @@
 
 namespace ubse::mem::controller {
 
-// RequireExportNumaInfo=true (FD/NUMA): an export object without exportNumaInfos is not stored.
-// ADDR passes false; its export node comes from req.exportNodeId.
+// RequireExportNumaInfo=true（FD/NUMA）：不含 exportNumaInfos 的导出对象不落账。
+// ADDR 传 false；其导出节点取自 req.exportNodeId。
 template <bool RequireExportNumaInfo = true, class Obj>
 void UpdateResourceObjState(Obj& obj, UbseMemState state)
 {

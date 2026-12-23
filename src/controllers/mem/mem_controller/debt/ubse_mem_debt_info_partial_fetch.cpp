@@ -206,8 +206,8 @@ void HandleImportType(const DebtFetchInfo& debtFetchInfo, PartialFetchRes& parti
     }
 }
 
-// Rebuild FD ledger objects from the global summary store fdSummary
-// (written by the global master and refreshed by cascade master reports).
+// 从全局摘要存储 fdSummary 重建 FD 账本对象
+// （由全局主写入，并由级联主上报刷新）。
 static void BuildFdDebtInfoFromGlobalStore(const UbseGlobalNodeLedgerSummary& summary, bool filterDestroyed,
                                            UbseNodeMemDebtInfo& info)
 {

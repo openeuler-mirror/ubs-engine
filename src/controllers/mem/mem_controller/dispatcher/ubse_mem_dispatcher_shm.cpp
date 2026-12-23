@@ -10,7 +10,7 @@
  * See the Mulan PSL v2 for more details.
  */
 
-// SHM(share) SDK dispatcher implementation.
+// SHM(share) SDK 分发器实现。
 #include "../ubse_mem_controller_dispatcher.h"
 
 #include <cstdint>

@@ -18,7 +18,7 @@ using namespace ubse::com;
 using namespace ubse::utils;
 using namespace ubse::adapter_plugins::mmi;
 
-// SHARE request handler aliases are in ubse_mem_req_cb_handler.hpp.
+// SHARE 请求处理器别名位于 ubse_mem_req_cb_handler.hpp。
 
 inline const std::string SYNC_SUCCESS = "sync_success";
 inline const std::string SYNC_FAILED = "sync_failed";
@@ -38,7 +38,7 @@ public:
 
 using UbseMemCallbackMessagePtr = Ref<UbseMemCallbackMessage>;
 
-// SHARE object callback handler aliases are in ubse_mem_obj_cb_handler.hpp.
+// SHARE 对象回调处理器别名位于 ubse_mem_obj_cb_handler.hpp。
 
 class UbseMemFdBorrowImportObjForPermissionCallbackMessageHandler : public UbseComBaseMessageHandler {
 public:
@@ -190,7 +190,7 @@ public:
     uint16_t GetModuleCode() override;
 };
 
-// CLOS FD/NUMA/ADDR flow handlers: ClosCbHandler<Flow>, declared in ubse_mem_clos_cb_handler.hpp.
+// CLOS FD/NUMA/ADDR 流程处理器：ClosCbHandler<Flow>，声明于 ubse_mem_clos_cb_handler.hpp。
 
 class UbseMemShmCreateRespMessageHandler : public UbseComBaseMessageHandler {
 public:

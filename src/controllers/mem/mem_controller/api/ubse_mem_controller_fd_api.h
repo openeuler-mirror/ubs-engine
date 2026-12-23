@@ -58,8 +58,8 @@ uint32_t CascadeMasterHandlerGlobalFdExportObj(const UbseMemFdBorrowExportObj& e
 uint32_t CascadeMasterHandlerGlobalFdImportObj(const UbseMemFdBorrowImportObj& importObj);
 
 /* *
- * Cascade master stores the FD export/import result reported by the agent in the local ledger,
- * then forwards it to the global master; a failed forward restores the previous ledger object.
+ * 级联主将 Agent 上报的 FD 导出/导入结果存入本地账本，
+ * 再转发给全局主；转发失败则恢复之前的账本对象。
  */
 uint32_t CascadeMasterForwardFdExportCallback(const UbseMemFdBorrowExportObj& exportObj);
 uint32_t CascadeMasterForwardFdImportCallback(const UbseMemFdBorrowImportObj& importObj);

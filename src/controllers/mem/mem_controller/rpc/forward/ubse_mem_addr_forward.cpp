@@ -109,7 +109,7 @@ void CascadeMasterSendAddrBorrowReqToGlobalMaster(const UbseMemAddrBorrowReq& re
 {
     resp.requestId = req.requestId;
     resp.name = req.name;
-    // Comparing exportNodeId with requestNodeId checks only the payload, not the transport sender's identity.
+    // 比较 exportNodeId 与 requestNodeId 只能校验报文体，无法校验传输层发送方的身份。
     if (req.exportNodeId.empty() || req.exportNodeId != req.requestNodeId) {
         UBSE_LOG_ERROR << "Addr borrow rejected due to inconsistent exportNodeId: exportNodeId=" << req.exportNodeId
                        << ", requestNodeId=" << req.requestNodeId << ", name=" << req.name
@@ -119,8 +119,8 @@ void CascadeMasterSendAddrBorrowReqToGlobalMaster(const UbseMemAddrBorrowReq& re
                                    MemOperationType::ADDR_BORROW);
         return;
     }
-    // The node receiving the agent request fills dstNuma and dstSocket via GetNumaInfoFromAgent:
-    // the Global Master over multi-hop COM for direct requests, or the local cascade master for local requests.
+    // 接收 Agent 请求的节点通过 GetNumaInfoFromAgent 填充 dstNuma 和 dstSocket：
+    // 直连请求由全局主经多跳 COM 完成，本地请求由本地级联主完成。
     uint32_t dstNuma{};
     uint32_t dstSocket{};
     if (GetNumaInfoFromAgent(req.exportNodeId, req.exportPid, dstNuma, dstSocket) != UBSE_OK) {

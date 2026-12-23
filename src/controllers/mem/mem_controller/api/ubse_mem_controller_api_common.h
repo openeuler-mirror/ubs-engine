@@ -97,10 +97,10 @@ uint32_t BuildMemFeatureNotSupportedResp(UbseMemOperationResp& resp, const std::
                                          const std::string& requestNodeId,
                                          MemOperationType type = MemOperationType::FD_BORROW);
 
-// Return the duplicate-borrow result for the common import/export state machine.
-// The local and CLOS paths use different stores, but their state semantics are
-// identical.  Keep the state transition policy here and leave store lookup to
-// each borrow-mode adapter.
+// 返回公共导入/导出状态机的重复借用结果。
+// 本地路径与 CLOS 路径使用不同的存储，但两者的状态语义
+// 完全一致。状态迁移策略统一放在这里，存储查找则交给
+// 各借用模式适配器。
 inline UbseResult GetErrorCodeByObjState(const UbseMemState state, const bool exportObjExist)
 {
     if (state == UBSE_MEM_IMPORT_RUNNING || state == UBSE_MEM_EXPORT_RUNNING || state == UBSE_MEM_EXPORT_SUCCESS) {

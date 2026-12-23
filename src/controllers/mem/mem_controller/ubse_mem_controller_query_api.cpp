@@ -428,7 +428,7 @@ uint32_t UbseNodeInfoGet(const std::string& nodeId, ubse::adapter_plugins::mmi::
 
 int32_t UbseMemAddrGet(const std::string& name, const std::string& importNodeId, UbseMemAddrDesc& desc)
 {
-    // In CLOS, ADDR borrow is scheduled cross-cabinet like FD/SHARE borrow, so the query is not blocked.
+    // 在 CLOS 中，ADDR 借用与 FD/SHARE 借用一样跨机柜调度，因此查询不会被阻塞。
     if (!IsMemBorrowFeatureSupported()) {
         return UBSE_ERR_NOT_SUPPORTED;
     }

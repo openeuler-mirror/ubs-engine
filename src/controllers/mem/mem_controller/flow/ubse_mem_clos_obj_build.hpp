@@ -20,7 +20,7 @@
 
 namespace ubse::mem::controller {
 
-// Borrow starts with the import object waiting for export completion (FD/NUMA/ADDR).
+// 借用开始时，导入对象处于等待导出完成的状态（FD/NUMA/ADDR）。
 template <class ImportObj, class ExportObj, class Req>
 void ConstructBorrowObjs(ImportObj& importObj, ExportObj& exportObj, const Req& req)
 {

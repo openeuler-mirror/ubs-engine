@@ -868,8 +868,8 @@ uint32_t AddFdExport(const UbseMemFdBorrowExportObj& exportObj)
 // ==================== CLOS 组网适配（全局主摘要账本 + 级联主落全量账） ====================
 
 namespace {
-// Pre-borrow state check by (name, importNodeId), same semantics as the non-CLOS local ledger
-// (NOT_EXIST means borrowable).
+// 按 (name, importNodeId) 做借用前状态检查，语义与非 CLOS 本地账本一致
+// （NOT_EXIST 表示可借用）。
 static uint32_t GlobalMasterCheckFdBorrowState(const std::string& name, const std::string& importNodeId)
 {
     return GlobalMasterCheckBorrowState<&UbseGlobalLedgerSummaryStore::GetFdExportItem,

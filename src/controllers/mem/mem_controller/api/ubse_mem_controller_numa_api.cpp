@@ -212,7 +212,7 @@ static bool ValidClosSpecifiedLink(const UbseMemNumaBorrowReq& req, int* resolve
         return false;
     }
 
-    // Reuse share attach's authoritative CLOS port-pair lookup before scheduling/export.
+    // 调度/导出前复用 share attach 的权威 CLOS 端口对查询。
     UbseMemNumaBorrowImportObj linkCheckObj{};
     linkCheckObj.algoResult.exportNumaInfos.push_back(
         {.nodeId = req.linkInfo.lenderNode, .socketId = req.linkInfo.lenderSocketId});
@@ -834,8 +834,8 @@ uint32_t AddNumaExport(const UbseMemNumaBorrowExportObj& exportObj)
 // ==================== CLOS 组网适配（全局主摘要账本 + 级联主落全量账） ====================
 
 namespace {
-// Pre-borrow state check by (name, importNodeId), same semantics as the non-CLOS local ledger
-// (NOT_EXIST means borrowable).
+// 按 (name, importNodeId) 做借用前状态检查，语义与非 CLOS 本地账本一致
+// （NOT_EXIST 表示可借用）。
 static uint32_t GlobalMasterCheckNumaBorrowState(const std::string& name, const std::string& importNodeId)
 {
     return GlobalMasterCheckBorrowState<&UbseGlobalLedgerSummaryStore::GetNumaExportItem,
@@ -872,7 +872,7 @@ uint32_t UbseMemNumaBorrowClos(const UbseMemNumaBorrowReq& req, UbseMemOperation
 {
     UBSE_LOG_INFO << "Clos numa borrow begins, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", requestId=" << req.requestId;
-    // Acquire after WaitInitLedgerSuccess and hold through scheduling and summary updates.
+    // 在 WaitInitLedgerSuccess 之后加锁，并在调度与摘要更新期间保持持有。
     std::optional<LoggingLockGuard> lock;
     int resolvedAttachSocketId = INVALID_SOCKET_ID;
     auto validate = [&resolvedAttachSocketId](const auto& request, auto& response) {
@@ -1038,7 +1038,7 @@ static uint32_t GlobalMasterNumaImportSuccessHandle(const UbseMemNumaBorrowImpor
         return {true, UBSE_OK};
     };
     auto updateSummary = [](auto& store, const auto& obj, const auto& nodeId) {
-        // NUMA keeps the remote numaId in the summary for borrow_detail.
+        // NUMA 在摘要中保留远端 numaId，供 borrow_detail 使用。
         store.UpdateNodeNumaImportSuccess(nodeId, obj.req.name, nodeId, obj.status.importResults[0].numaId,
                                           ClosMemIdsOf(obj.status.importResults));
     };

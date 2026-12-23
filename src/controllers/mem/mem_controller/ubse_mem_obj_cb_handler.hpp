@@ -43,7 +43,7 @@ public:
     uint16_t GetModuleCode() override;
 };
 
-// Aliases used by UT; registration uses RegisterObjCbHandler<ObjType> in ubse_mem_rpc_processor.cpp.
+// UT 使用的别名；注册在 ubse_mem_rpc_processor.cpp 中使用 RegisterObjCbHandler<ObjType>。
 using UbseMemFdBorrowExportObjCallbackMessageHandler = ObjCbHandler<adapter_plugins::mmi::UbseMemFdBorrowExportObj>;
 using UbseMemFdBorrowImportObjCallbackMessageHandler = ObjCbHandler<adapter_plugins::mmi::UbseMemFdBorrowImportObj>;
 using UbseMemNumaBorrowExportObjCallbackMessageHandler = ObjCbHandler<adapter_plugins::mmi::UbseMemNumaBorrowExportObj>;

@@ -72,9 +72,7 @@ void LocalMasterAdvanceImportAfterExport(ExportObj& exportObj, ImportObj& import
     }
 }
 
-// Store both sides before forwarding the export. A send failure removes both
-// ledger entries and releases the scheduler allocation. The mode supplies its
-// send operation and response semantics.
+// 转发导出前先存储两侧对象。下发失败会删除两条账本记录并释放调度器占位。
 template <class ImportObj, class ExportObj, class SendExport, class OnSendFailure>
 uint32_t LocalMasterStartBorrowExport(const ImportObj& importObj, ExportObj& exportObj, const std::string& exportNodeId,
                                       const std::string& exportKey, MemType type, size_t size, SendExport sendExport,
@@ -98,8 +96,7 @@ uint32_t LocalMasterStartBorrowExport(const ImportObj& importObj, ExportObj& exp
     return onSendFailure(ret, exportNodeId);
 }
 
-// The response fields can be filled before or after the ledger update. The
-// caller owns the mode-specific response and failure advice.
+// 响应字段可以在账本更新之前或之后填充。调用方负责模式特定的响应和失败告警。
 template <bool FillBeforeUpdate, class ImportObj, class FillResponse, class UpdateImport, class SendResponse,
           class OnFillFailure, class OnSendFailure>
 uint32_t LocalMasterCompleteImportSuccess(ImportObj& importObj, FillResponse fillResponse, UpdateImport updateImport,
@@ -182,8 +179,7 @@ uint32_t LocalMasterRollbackOrphanExport(ExportObj& exportObj, const std::string
     return UBSE_OK;
 }
 
-// The caller decides when to notify the scheduler and how to respond after a
-// failed import. Only the export ledger transition and rollback send are shared.
+// 由调用方决定何时通知调度器以及导入失败后如何响应。仅共享导出账本状态迁移和回滚下发。
 template <class ExportObj, class PrepareExport, class SendExport, class OnSendFailure, class OnStored = std::nullptr_t>
 std::optional<ExportObj> LocalMasterRollbackExportAfterImportFailure(const std::string& exportNodeId,
                                                                      const std::string& exportKey,
@@ -225,8 +221,8 @@ uint32_t LocalMasterRollbackBorrowAfterExport(ExportObj& exportObj, ImportObj& i
     return SendObjToExecutor(exportNodeId, exportObj);
 }
 
-// Shared defaults for FD/NUMA; each API supplies its state helpers, metadata
-// and connection setup. ADDR overrides the ordering and failure notification.
+// FD/NUMA 共用的默认实现；各 API 提供自己的状态辅助函数、元数据和连接准备。
+// ADDR 覆盖顺序和失败通知。
 struct LocalMasterBorrowOps {
     static constexpr bool STORE_EXPORT_BEFORE_PREPARE = false;
     static constexpr bool NOTIFY_AFTER_IMPORT_UPDATE = false;
@@ -307,8 +303,7 @@ uint32_t LocalMasterCompleteBorrowExport(ExportObj& exportObj, ImportObj& import
     return LocalMasterRollbackBorrowAfterExport<Ops>(exportObj, importObj, exportNodeId, resp);
 }
 
-// Called after the import ledger entry has been removed and the export node
-// has passed its maintenance check. An empty result means a single import.
+// 在导入账本记录已删除且导出节点已通过维护检查后调用。结果为空表示只有单个导入。
 template <class ExportObj, class ReturnReq, class PrepareExport, class SendExport, class OnSendFailure>
 std::optional<uint32_t> LocalMasterSendExportDestroyAfterImport(const std::string& exportNodeId,
                                                                 const std::string& exportKey, const ReturnReq& req,
@@ -333,8 +328,7 @@ std::optional<uint32_t> LocalMasterSendExportDestroyAfterImport(const std::strin
     return UBSE_OK;
 }
 
-// ADDR keeps the existing request ID during local return; SetRequestId is false
-// for that mode.
+// ADDR 在本地归还时保留已有请求 ID；该模式下 SetRequestId 为 false。
 template <bool SetRequestId = true, class ImportObj, class ReturnReq, class UpdateImport, class SendImport,
           class OnSendFailure>
 uint32_t LocalMasterSendUnimport(ImportObj& importObj, const ReturnReq& req, UpdateImport updateImport,

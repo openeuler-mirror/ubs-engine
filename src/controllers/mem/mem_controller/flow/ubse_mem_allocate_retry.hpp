@@ -28,7 +28,7 @@
 
 namespace ubse::mem::controller {
 
-// Each attempt owns its node locks and releases them before returning, so retries sleep without holding a lock.
+// 每次尝试各自持有节点锁并在返回前释放，因此重试休眠时不持有锁。
 template <class Allocate>
 UbseResult AllocateWithRetry(Allocate&& allocate)
 {

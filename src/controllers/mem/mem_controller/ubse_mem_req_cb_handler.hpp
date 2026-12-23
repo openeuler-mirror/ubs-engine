@@ -35,7 +35,7 @@ public:
     uint16_t GetModuleCode() override;
 };
 
-// Handler aliases used by registration and UT.
+// 注册与 UT 使用的处理器别名。
 using UbseMemFdBorrowMessageHandler = ReqCbHandler<traits::FdBorrowReqFlow>;
 using UbseMemNumaBorrowMessageHandler = ReqCbHandler<traits::NumaBorrowReqFlow>;
 using UbseMemAddrBorrowMessageHandler = ReqCbHandler<traits::AddrBorrowReqFlow>;

@@ -15,7 +15,7 @@ using namespace ubse::com;
 using namespace ubse::context;
 using namespace ubse::mem::util;
 
-// ReqCbHandler member definitions and explicit instantiations (declared in ubse_mem_req_cb_handler.hpp).
+// ReqCbHandler 成员定义与显式实例化（声明位于 ubse_mem_req_cb_handler.hpp）。
 template <typename Flow>
 UbseResult ReqCbHandler<Flow>::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                                       UbseComBaseMessageHandlerCtxPtr ctx)
@@ -114,7 +114,7 @@ uint16_t ClosCbHandler<Flow>::GetModuleCode()
     return static_cast<uint16_t>(Flow::MODULE_CODE);
 }
 
-// Explicit instantiation: flow lists UBSE_CLOS_FD_FLOWS / UBSE_CLOS_NUMA_FLOWS / UBSE_CLOS_ADDR_FLOWS
+// 显式实例化：flow 列表为 UBSE_CLOS_FD_FLOWS / UBSE_CLOS_NUMA_FLOWS / UBSE_CLOS_ADDR_FLOWS
 #define UBSE_INSTANTIATE_CLOS_FLOW(Flow) template class ClosCbHandler<traits::Flow>;
 UBSE_CLOS_FD_FLOWS(UBSE_INSTANTIATE_CLOS_FLOW)
 UBSE_CLOS_NUMA_FLOWS(UBSE_INSTANTIATE_CLOS_FLOW)

@@ -91,8 +91,8 @@ public:
     bool ContainsBorrowName(const std::string& name) const;
     bool ContainsAttachName(const std::string& targetNodeId, const std::string& name) const;
 
-    // ---- FD summary (written by the global master, refreshed by cascade master reports;
-    // key is name_importNodeId) ----
+    // ---- FD 摘要（由全局主写入，由级联主上报刷新；
+    // 键为 name_importNodeId）----
     void PutNodeFdExportItem(const std::string& targetNodeId, const UbseGlobalLedgerSummaryItem& item);
     void PutNodeFdImportItem(const std::string& targetNodeId, const UbseGlobalLedgerSummaryItem& item);
     void RemoveNodeFdExportItem(const std::string& targetNodeId, const std::string& name,
@@ -107,7 +107,7 @@ public:
                                    const std::vector<uint16_t>& memIds);
     bool UpdateNodeFdImportSuccess(const std::string& nodeId, const std::string& name, const std::string& importNodeId,
                                    const std::vector<uint16_t>& memIds);
-    // Look up an FD export summary by (name, importNodeId); export summaries are bucketed by export node.
+    // 按 (name, importNodeId) 查找 FD 导出摘要；导出摘要按导出节点分桶。
     UbseResult GetFdExportItem(const std::string& name, const std::string& importNodeId,
                                UbseGlobalLedgerSummaryItem& item) const;
     bool HasFdExportItem(const std::string& name, const std::string& importNodeId,
@@ -115,8 +115,8 @@ public:
     UbseResult GetFdImportItem(const std::string& name, const std::string& importNodeId,
                                UbseGlobalLedgerSummaryItem& item) const;
 
-    // ---- NUMA summary (written by the global master, refreshed by cascade master reports;
-    // key is name_importNodeId) ----
+    // ---- NUMA 摘要（由全局主写入，由级联主上报刷新；
+    // 键为 name_importNodeId）----
     void PutNodeNumaExportItem(const std::string& targetNodeId, const UbseGlobalLedgerSummaryItem& item);
     void PutNodeNumaImportItem(const std::string& targetNodeId, const UbseGlobalLedgerSummaryItem& item);
     void RemoveNodeNumaExportItem(const std::string& targetNodeId, const std::string& name,
@@ -140,8 +140,8 @@ public:
     UbseResult GetNumaImportItem(const std::string& name, const std::string& importNodeId,
                                  UbseGlobalLedgerSummaryItem& item) const;
 
-    // ---- ADDR summary (written by the global master, refreshed by cascade master reports;
-    // key is name_importNodeId) ----
+    // ---- ADDR 摘要（由全局主写入，由级联主上报刷新；
+    // 键为 name_importNodeId）----
     void PutNodeAddrExportItem(const std::string& targetNodeId, const UbseGlobalLedgerSummaryItem& item);
     void PutNodeAddrImportItem(const std::string& targetNodeId, const UbseGlobalLedgerSummaryItem& item);
     void RemoveNodeAddrExportItem(const std::string& targetNodeId, const std::string& name,

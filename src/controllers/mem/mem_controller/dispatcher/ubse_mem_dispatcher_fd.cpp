@@ -10,7 +10,7 @@
  * See the Mulan PSL v2 for more details.
  */
 
-// FD SDK dispatcher implementation.
+// FD SDK 分发器实现。
 #include "../ubse_mem_controller_dispatcher.h"
 
 #include <string>
@@ -301,7 +301,7 @@ uint32_t UbseMemControllerDispatcher::UbseMemFdPermissionDispatch(const UbseIpcM
     std::string masterNodeId{};
     std::string localNodeId{};
     if (UbseSmbios::GetInstance().IsClosType()) {
-        // The local cascade master holds the full FD import object needed for permission checks.
+        // 本地级联主持有权限校验所需的完整 FD 导入对象。
         ubse::election::UbseRoleInfo currentRoleInfo{};
         if (auto ret = ubse::election::UbseGetCurrentNodeInfo(currentRoleInfo); ret != UBSE_OK) {
             UBSE_LOG_ERROR << "failed to get current node info, " << FormatRetCode(ret)

@@ -204,8 +204,8 @@ UbseResult DoUnExport(Obj& exportObj)
                                << Traits::GetAuditSizeText(exportObj) << Traits::AUDIT_SUFFIX;
     return UBSE_OK;
 }
-// All import types (FD/NUMA/ADDR) persist staged ledger state inside GetDecoderImportMutex()
-// immediately after decoder entry installation, and clean it up on MMI failure.
+// 所有导入类型（FD/NUMA/ADDR）都在 GetDecoderImportMutex() 内、decoder 表项安装完成后立即持久化暂存账本状态，
+// 并在 MMI 失败时清理该状态。
 template <class Obj>
 void StoreImportState(Obj& obj, UbseMemState state)
 {

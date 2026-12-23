@@ -30,7 +30,6 @@ using ubse::adapter_plugins::mmi::UbseMemReturnReq;
 //
 // 对齐 FD 转发层：每个原子只负责"把某对象/请求发到给定目标角色节点"，
 // 内部选定 opCode、组装 simpo、走统一的重试发送底座。
-// The cascade master keeps its full local ledger; these atoms only send the object or request.
 
 // ---- 级联主请求上转到全局主（内部解析全局主节点） ----
 UbseResult ForwardNumaBorrowReqToGlobal(const UbseMemNumaBorrowReq& req);

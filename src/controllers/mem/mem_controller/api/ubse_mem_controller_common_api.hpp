@@ -20,8 +20,8 @@
 // 运行层级：多层共用（LocalMaster / CascadeMaster 与 Agent）
 // 职责与流向：主节点向执行侧下发对象，执行侧向主节点回告执行结果。
 
-// Borrow object send template: opCode, module code and message type come from ObjTraits.
-// Definitions and explicit instantiations are in ubse_mem_controller_common_api.cpp so the log module name stays local.
+// 借用对象下发模板：opCode、模块编码和消息类型均取自 ObjTraits。
+// 定义与显式实例化放在 ubse_mem_controller_common_api.cpp 中，使日志模块名保持局部。
 namespace ubse::mem::controller {
 
 template <class Obj>

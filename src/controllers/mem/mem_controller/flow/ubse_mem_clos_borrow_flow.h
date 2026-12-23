@@ -79,7 +79,7 @@ uint32_t GlobalMasterRollbackExport(const ImportObj& importObj, const std::strin
     notifyFailed(failedObj);
 
     auto exportObj = BuildClosExportDestroyObj<ExportObj>(importObj);
-    // Rollback is internal: a second fault must not turn the original borrow into a client return failure.
+    // 回滚是内部行为：第二次故障不得把原本的借用变成客户端归还失败。
     store.UpdateClosTransition(traits::ObjTraits<ExportObj>::MEM_TYPE, true, exportNodeId, importObj.req.name,
                                importNodeId, UBSE_MEM_EXPORT_DESTROYING, importObj.req.requestId, "");
     auto ret = forwardExport(exportObj);
@@ -232,7 +232,7 @@ struct ClosImportSuccessPreparation {
     uint32_t result{UBSE_OK};
 };
 
-// Preserve each mode's result validation and response fields before changing the summary to success.
+// 在把摘要改为成功之前，先保留各模式的结果校验与响应字段。
 template <class ImportObj, class PrepareResponse, class UpdateSummary, class SendResponse>
 uint32_t GlobalMasterCompleteImportSuccess(const ImportObj& importObj, const std::string& importNodeId,
                                            const std::string& exportNodeId, MemType type, size_t size,
@@ -258,15 +258,15 @@ uint32_t GlobalMasterCompleteImportSuccess(const ImportObj& importObj, const std
     return ret;
 }
 
-// All three modes persist both summaries before forwarding the export. A send failure
-// must remove both entries and release the scheduler's allocation.
+// 三种模式都在转发导出之前先持久化两条摘要。发送失败时
+// 必须删除这两条记录并释放调度器的占位。
 template <class Req, class ExportObj, class ImportObj>
 uint32_t GlobalMasterStartBorrowExport(const GlobalMasterBorrowOps<ExportObj>& mode, const Req& req,
                                        const std::string& exportNodeId, size_t size, ExportObj& exportObj,
                                        const ImportObj& importObj, UbseMemOperationResp& resp)
 {
     auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
-    // ConstructBorrowObjs gives both objects the same algoResult and initial state.
+    // ConstructBorrowObjs 为两个对象设置相同的 algoResult 和初始状态。
     auto summary = GlobalMasterBuildBorrowSummary(req, exportObj.algoResult, exportObj.status.state);
     (store.*mode.putExport)(exportNodeId, summary);
     if (importObj.status.state != exportObj.status.state) {

@@ -26,8 +26,8 @@ struct BorrowAdmission {
     uint32_t result{UBSE_OK};
 };
 
-// The caller supplies validation and the resource lookup for its ledger.
-// Local FD and NUMA initialize only requestId; CLOS also initializes the response name.
+// 调用方提供校验逻辑以及其账本的资源查找。
+// 本地 FD 和 NUMA 只初始化 requestId；CLOS 还会初始化响应中的 name。
 template <bool SetResponseName = true, class Req, class Validate, class CheckResource>
 BorrowAdmission CheckBorrowAdmission(const Req& req, UbseMemOperationResp& resp, MemType type,
                                      MemOperationType operation, size_t size, const std::string& exportNodeId,
@@ -61,7 +61,7 @@ BorrowAdmission CheckBorrowAdmission(const Req& req, UbseMemOperationResp& resp,
     return {true, UBSE_OK};
 }
 
-// The caller supplies its scheduling policy, including retries and node locks.
+// 调用方提供其调度策略，包括重试和节点锁。
 template <class Req, class ImportObj, class Allocate, class LogFailure>
 BorrowAdmission ScheduleBorrowImport(const Req& req, ImportObj& importObj, UbseMemOperationResp& resp, MemType type,
                                      MemOperationType operation, size_t size, const std::string& exportNodeId,

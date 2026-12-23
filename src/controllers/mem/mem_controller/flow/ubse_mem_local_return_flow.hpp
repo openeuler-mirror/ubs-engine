@@ -22,8 +22,8 @@
 
 namespace ubse::mem::controller {
 
-// FD and NUMA wait for import reconciliation here. ADDR performs no wait and
-// sets WaitForLedger to false.
+// FD 和 NUMA 在此等待导入对账。
+// ADDR 不等待，并将 WaitForLedger 设为 false。
 template <bool WaitForLedger, class ImportObj, class ExportObj, class Req, class OnWaitFailure, class OnMissing,
           class OnConflict>
 uint32_t LocalMasterLoadReturnObjects(const Req& req, UbseMemBorrowStatus& status, ImportObj& importObj,
@@ -59,8 +59,8 @@ enum class ExportInfoCheck
     AFTER_STATE,
 };
 
-// NUMA checks location after setting the destroy state, ADDR and FD before it.
-// ADDR also persists the destroy state before send.
+// NUMA 在设置销毁状态之后检查位置信息，ADDR 和 FD 在此之前检查。
+// ADDR 还会在下发前持久化销毁状态。
 template <ExportInfoCheck CheckInfo, bool PersistDestroying, class ExportObj, class Req, class UpdateExport,
           class SendExport, class OnDestroyed, class OnSendFailure, class OnMissingInfo>
 uint32_t LocalMasterStartSingleExportReturn(const Req& req, ExportObj& exportObj, UpdateExport updateExport,
@@ -128,8 +128,8 @@ uint32_t LocalMasterCompleteExportDestroy(ExportObj& exportObj, const std::strin
     return requestNodeId.empty() ? UBSE_OK : onSuccess(requestNodeId);
 }
 
-// A send failure restores the previous success state before reporting it.
-// NUMA also copies requestId to the response; FD and ADDR leave it unchanged.
+// 下发失败时先恢复为之前的成功状态，再上报该失败。
+// NUMA 还会把 requestId 拷贝到响应中；FD 和 ADDR 保持不变。
 template <bool SetResponseRequestId = false, class Obj, class Req, class Update>
 uint32_t LocalMasterRestoreReturnAfterSendFailure(Obj& obj, const Req& req, UbseMemOperationResp& resp,
                                                   const std::string& name,

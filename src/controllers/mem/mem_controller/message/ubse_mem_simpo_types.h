@@ -17,9 +17,9 @@
 #include "ubse_mmi_interface.h"
 #include "src/framework/misc/ubse_auto_simpo.hpp"
 
-// FD/NUMA/ADDR borrow SIMPOs use UbseAutoSimpo (field reflection in ubse_mem_auto_serial.h);
-// access the payload with SetUbseMesgInfo() / GetUbseMesgInfo().
-// These RPC payloads prepend mErrCode. Legacy hand-written SIMPOs did not, so peers must use the same wire version.
+// FD/NUMA/ADDR 借用 SIMPO 使用 UbseAutoSimpo（字段反射见 ubse_mem_auto_serial.h）；
+// 通过 SetUbseMesgInfo() / GetUbseMesgInfo() 访问载荷。
+// 这些 RPC 载荷在头部预置 mErrCode。旧的手写 SIMPO 没有该字段，因此对端必须使用相同的报文版本。
 namespace ubse::mem::controller::message {
 
 template <typename T>

@@ -73,8 +73,8 @@ uint32_t CascadeMasterHandlerGlobalNumaExportObj(const UbseMemNumaBorrowExportOb
 uint32_t CascadeMasterHandlerGlobalNumaImportObj(const UbseMemNumaBorrowImportObj& importObj);
 
 /* *
- * Cascade master stores the NUMA export/import result reported by the agent in the local ledger,
- * then forwards it to the global master; a failed forward restores the previous ledger object.
+ * 级联主将 Agent 上报的 NUMA 导出/导入结果存入本地账本，
+ * 再转发给全局主；转发失败则恢复之前的账本对象。
  */
 uint32_t CascadeMasterForwardNumaExportCallback(const UbseMemNumaBorrowExportObj& exportObj);
 uint32_t CascadeMasterForwardNumaImportCallback(const UbseMemNumaBorrowImportObj& importObj);

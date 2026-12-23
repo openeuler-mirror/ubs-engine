@@ -27,7 +27,7 @@ using namespace ubse::adapter_plugins::mmi;
 
 struct UbseGlobalLedgerSummaryItem {
     std::string name{};
-    // Import node of FD/NUMA/ADDR summaries (key is name_importNodeId); empty for shared-memory summaries
+    // FD/NUMA/ADDR 摘要的导入节点（key 为 name_importNodeId）；共享内存摘要为空
     std::string importNodeId{};
     uint64_t requestId{0}; // CLOS 借用请求 ID，用于过滤旧轮次回调
     uint32_t blockSize{128};
@@ -65,7 +65,7 @@ inline bool IsDestroyedSummaryState(UbseMemState state)
 
 using UbseGlobalLedgerSummaryMap = std::map<std::string, UbseGlobalLedgerSummaryItem>;
 
-// FD/NUMA/ADDR summary key: same format as the local ledger export key (name_importNodeId), globally unique
+// FD/NUMA/ADDR 摘要 key：与本地账本导出 key 格式相同（name_importNodeId），全局唯一
 inline std::string GenerateFdSummaryKey(const std::string& name, const std::string& importNodeId)
 {
     return name + "_" + importNodeId;

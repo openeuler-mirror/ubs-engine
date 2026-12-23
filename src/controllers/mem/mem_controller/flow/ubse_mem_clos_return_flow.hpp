@@ -93,8 +93,8 @@ bool GlobalMasterUpdateSummary(UbseGlobalLedgerSummaryStore& store, const std::s
     return (store.*Update)(nodeId, name, importNodeId, state, ExtraArgs...);
 }
 
-// The caller (GlobalMasterDispatchCallback) holds the borrow key lock and has verified
-// that the summary is DESTROYING with a matching requestId.
+// 调用方（GlobalMasterDispatchCallback）已持有借用键锁，并已校验
+// 摘要为 DESTROYING 状态且 requestId 匹配。
 template <auto RemoveExport, class ExportObj, class UpdateExport>
 uint32_t GlobalMasterHandleExportDestroy(const ExportObj& exportObj, const std::string& exportNodeId, MemType type,
                                          MemOperationType operation, const char* modeName, UpdateExport updateExport)

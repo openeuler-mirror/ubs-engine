@@ -26,8 +26,7 @@ using ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq;
 using ubse::adapter_plugins::mmi::UbseMemOperationResp;
 using ubse::adapter_plugins::mmi::UbseMemShareBorrowReq;
 
-// Internal helpers shared by ubse_mem_controller_dispatcher.cpp and dispatcher/ubse_mem_dispatcher_{fd,numa,shm}.cpp
-// (defined in ubse_mem_controller_dispatcher.cpp).
+// 定义在 ubse_mem_controller_dispatcher.cpp，由该文件及 dispatcher/ubse_mem_dispatcher_{fd,numa,shm}.cpp 共用。
 void SetBaseReqInfo(adapter_plugins::mmi::UbseMemBaseBorrowReq& req, const UbseRequestContext& context);
 uint32_t UbseMemGetMemIdByImportDispatch(const UbseIpcMessage& buffer, const UbseRequestContext& context,
                                          const uint32_t& borrowType);

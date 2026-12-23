@@ -676,8 +676,8 @@ uint32_t AddAddrExport(const UbseMemAddrBorrowExportObj& exportObj)
 // ==================== CLOS 组网适配（全局主摘要账本 + 级联主落全量账） ====================
 
 namespace {
-// Pre-borrow state check by (name, importNodeId), same semantics as the non-CLOS local ledger
-// (NOT_EXIST means borrowable).
+// 按 (name, importNodeId) 做借用前状态检查，语义与非 CLOS 本地账本一致
+// （NOT_EXIST 表示可借用）。
 static uint32_t GlobalMasterCheckAddrBorrowState(const std::string& name, const std::string& importNodeId)
 {
     return GlobalMasterCheckBorrowState<&UbseGlobalLedgerSummaryStore::GetAddrExportItem,
@@ -715,7 +715,7 @@ uint32_t UbseMemAddrBorrowClos(const UbseMemAddrBorrowReq& req, UbseMemOperation
     UBSE_LOG_INFO << "Clos addr borrow begins, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", requestId=" << req.requestId << ", exportNodeId=" << req.exportNodeId
                   << ", importNodeId=" << req.importNodeId;
-    // Acquire after WaitInitLedgerSuccess and hold through scheduling and summary updates.
+    // 在 WaitInitLedgerSuccess 之后加锁，并在调度与摘要更新期间保持持有。
     std::optional<LoggingLockGuard> lock;
     auto admission = CheckBorrowAdmission(
         req, resp, MemType::ADDR, MemOperationType::ADDR_BORROW, GetAddrReqSize(req), req.exportNodeId,
