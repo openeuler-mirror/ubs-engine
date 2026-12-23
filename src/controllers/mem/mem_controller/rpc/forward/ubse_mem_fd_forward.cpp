@@ -30,40 +30,10 @@ using ubse::mem::controller::message::UbseMemReturnReqSimpo;
 
 namespace {
 
-constexpr uint16_t FdBorrowReqToGlobalOpCode()
+// 操作码统一转 uint16_t：收发双方与流向由枚举名表达，调用点不再包一层转发函数。
+constexpr uint16_t OpCode(UbseMemBorrowCallbackOpCode opCode)
 {
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER);
-}
-
-constexpr uint16_t FdReturnReqToGlobalOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_RETURN_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER);
-}
-
-constexpr uint16_t FdExportObjToCascadeOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_GLOBAL_MASTER_TO_EXPORT_CASCADE_MASTER);
-}
-
-constexpr uint16_t FdImportObjToCascadeOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_GLOBAL_MASTER_TO_IMPORT_CASCADE_MASTER);
-}
-
-constexpr uint16_t FdExportCallbackToGlobalOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_EXPORT_CASCADE_MASTER_TO_GLOBAL_MASTER);
-}
-
-constexpr uint16_t FdImportCallbackToGlobalOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_IMPORT_CASCADE_MASTER_TO_GLOBAL_MASTER);
+    return static_cast<uint16_t>(opCode);
 }
 
 void SetFdExportObj(UbseMemFdBorrowExportobjSimpo* simpo, const UbseMemFdBorrowExportObj& obj)
@@ -93,13 +63,15 @@ void SetFdReturnReq(UbseMemReturnReqSimpo* simpo, const UbseMemReturnReq& req)
 UbseResult ForwardFdBorrowReqToGlobal(const UbseMemFdBorrowReq& req)
 {
     return SendToGlobalMasterWithRetry<UbseMemFdBorrowReqSimpo, UbseMemFdBorrowReq>(
-        FdBorrowReqToGlobalOpCode(), req, SetFdBorrowReq, BuildReqLogTag("fd borrow req to Global Master", req));
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER), req,
+        SetFdBorrowReq, BuildReqLogTag("fd borrow req to Global Master", req));
 }
 
 UbseResult ForwardFdReturnReqToGlobal(const UbseMemReturnReq& req)
 {
     return SendToGlobalMasterWithRetry<UbseMemReturnReqSimpo, UbseMemReturnReq>(
-        FdReturnReqToGlobalOpCode(), req, SetFdReturnReq, BuildReqLogTag("fd return req to Global Master", req));
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_RETURN_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER), req,
+        SetFdReturnReq, BuildReqLogTag("fd return req to Global Master", req));
 }
 
 // ==================== 全局主下发对象到级联主 ====================
@@ -111,15 +83,17 @@ UbseResult ForwardFdExportObjToCascade(const UbseMemFdBorrowExportObj& exportObj
         return UBSE_ERROR;
     }
     return SendToCascadeMasterWithRetry<UbseMemFdBorrowExportobjSimpo, UbseMemFdBorrowExportObj>(
-        exportObj.algoResult.exportNumaInfos[0].nodeId, FdExportObjToCascadeOpCode(), exportObj, SetFdExportObj,
-        BuildLogTag("fd exportObj to export cascade master", exportObj), "export");
+        exportObj.algoResult.exportNumaInfos[0].nodeId,
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_GLOBAL_MASTER_TO_EXPORT_CASCADE_MASTER), exportObj,
+        SetFdExportObj, BuildLogTag("fd exportObj to export cascade master", exportObj), "export");
 }
 
 UbseResult ForwardFdImportObjToCascade(const UbseMemFdBorrowImportObj& importObj)
 {
     return SendToCascadeMasterWithRetry<UbseMemFdBorrowImportobjSimpo, UbseMemFdBorrowImportObj>(
-        importObj.req.importNodeId, FdImportObjToCascadeOpCode(), importObj, SetFdImportObj,
-        BuildLogTag("fd importObj to import cascade master", importObj), "import");
+        importObj.req.importNodeId,
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_GLOBAL_MASTER_TO_IMPORT_CASCADE_MASTER), importObj,
+        SetFdImportObj, BuildLogTag("fd importObj to import cascade master", importObj), "import");
 }
 
 // ==================== 级联主回调上报到全局主 ====================
@@ -127,15 +101,15 @@ UbseResult ForwardFdImportObjToCascade(const UbseMemFdBorrowImportObj& importObj
 UbseResult ForwardFdExportCallbackToGlobal(const UbseMemFdBorrowExportObj& exportObj)
 {
     return SendToGlobalMasterWithRetry<UbseMemFdBorrowExportobjSimpo, UbseMemFdBorrowExportObj>(
-        FdExportCallbackToGlobalOpCode(), exportObj, SetFdExportObj,
-        BuildLogTag("fd export callback to Global Master", exportObj));
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_EXPORT_CASCADE_MASTER_TO_GLOBAL_MASTER), exportObj,
+        SetFdExportObj, BuildLogTag("fd export callback to Global Master", exportObj));
 }
 
 UbseResult ForwardFdImportCallbackToGlobal(const UbseMemFdBorrowImportObj& importObj)
 {
     return SendToGlobalMasterWithRetry<UbseMemFdBorrowImportobjSimpo, UbseMemFdBorrowImportObj>(
-        FdImportCallbackToGlobalOpCode(), importObj, SetFdImportObj,
-        BuildLogTag("fd import callback to Global Master", importObj));
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_FD_BORROW_IMPORT_CASCADE_MASTER_TO_GLOBAL_MASTER), importObj,
+        SetFdImportObj, BuildLogTag("fd import callback to Global Master", importObj));
 }
 
 } // namespace ubse::mem::controller

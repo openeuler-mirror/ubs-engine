@@ -87,26 +87,29 @@ UbseResult MemScheduleHandler::RegHandler()
 }
 
 namespace {
+// 每个对象类型注册两个处理器：结果回告（OBJ_CALLBACK）与 Agent 履行（OBJ_EXECUTE）。
 template <typename ObjType>
-UbseResult RegisterObjCbHandler(const std::shared_ptr<UbseComModule>& comModule)
+UbseResult RegisterObjHandlers(const std::shared_ptr<UbseComModule>& comModule)
 {
     using Traits = traits::ObjTraits<ObjType>;
-    auto registerHandler = [&](UbseComBaseMessageHandlerPtr handler) -> UbseResult {
+    // handlerKind 仅用于日志，区分两类处理器的注册失败。
+    auto registerHandler = [&](UbseComBaseMessageHandlerPtr handler, const char* handlerKind) -> UbseResult {
         if (handler == nullptr) {
-            UBSE_LOG_WARN << "Unable to allocate " << Traits::OBJ_NAME << " callback handler";
+            UBSE_LOG_WARN << "Unable to allocate " << Traits::OBJ_NAME << " " << handlerKind << " handler";
             return UBSE_ERROR_NULLPTR;
         }
         auto ret = comModule->RegRpcService<typename Traits::SimpoType, UbseMemCallbackMessage>(handler);
         if (ret != UBSE_OK) {
-            UBSE_LOG_WARN << "Unable to register " << Traits::OBJ_NAME << ", opCode=" << handler->GetOpCode();
+            UBSE_LOG_WARN << "Unable to register " << Traits::OBJ_NAME << " " << handlerKind
+                          << " handler, opCode=" << handler->GetOpCode();
         }
         return ret;
     };
-    auto ret = registerHandler(new (std::nothrow) ObjCbHandler<ObjType>());
+    auto ret = registerHandler(new (std::nothrow) ObjCbHandler<ObjType>(), "callback");
     if (ret != UBSE_OK) {
         return ret;
     }
-    return registerHandler(new (std::nothrow) ObjAgentHandler<ObjType>());
+    return registerHandler(new (std::nothrow) ObjAgentHandler<ObjType>(), "agent");
 }
 } // namespace
 
@@ -120,10 +123,10 @@ UbseResult MemScheduleHandler::RegisterFdBorrowHandlers(const std::shared_ptr<Ub
         return ret;
     }
 
-    if (ret = RegisterObjCbHandler<UbseMemFdBorrowExportObj>(comModule); ret != UBSE_OK) {
+    if (ret = RegisterObjHandlers<UbseMemFdBorrowExportObj>(comModule); ret != UBSE_OK) {
         return ret;
     }
-    if (ret = RegisterObjCbHandler<UbseMemFdBorrowImportObj>(comModule); ret != UBSE_OK) {
+    if (ret = RegisterObjHandlers<UbseMemFdBorrowImportObj>(comModule); ret != UBSE_OK) {
         return ret;
     }
 
@@ -169,10 +172,10 @@ UbseResult MemScheduleHandler::RegisterNumaBorrowHandlers(const std::shared_ptr<
         return ret;
     }
 
-    if (ret = RegisterObjCbHandler<UbseMemNumaBorrowExportObj>(comModule); ret != UBSE_OK) {
+    if (ret = RegisterObjHandlers<UbseMemNumaBorrowExportObj>(comModule); ret != UBSE_OK) {
         return ret;
     }
-    if (ret = RegisterObjCbHandler<UbseMemNumaBorrowImportObj>(comModule); ret != UBSE_OK) {
+    if (ret = RegisterObjHandlers<UbseMemNumaBorrowImportObj>(comModule); ret != UBSE_OK) {
         return ret;
     }
 
@@ -201,10 +204,10 @@ UbseResult MemScheduleHandler::RegisterAddrBorrowHandlers(const std::shared_ptr<
         return ret;
     }
 
-    if (ret = RegisterObjCbHandler<UbseMemAddrBorrowExportObj>(comModule); ret != UBSE_OK) {
+    if (ret = RegisterObjHandlers<UbseMemAddrBorrowExportObj>(comModule); ret != UBSE_OK) {
         return ret;
     }
-    if (ret = RegisterObjCbHandler<UbseMemAddrBorrowImportObj>(comModule); ret != UBSE_OK) {
+    if (ret = RegisterObjHandlers<UbseMemAddrBorrowImportObj>(comModule); ret != UBSE_OK) {
         return ret;
     }
 
@@ -234,11 +237,11 @@ UbseResult MemScheduleHandler::RegisterShareBorrowHandlers(const std::shared_ptr
         return ret;
     }
 
-    if (ret = RegisterObjCbHandler<UbseMemShareBorrowExportObj>(comModule); ret != UBSE_OK) {
+    if (ret = RegisterObjHandlers<UbseMemShareBorrowExportObj>(comModule); ret != UBSE_OK) {
         return ret;
     }
 
-    if (ret = RegisterObjCbHandler<UbseMemShareBorrowImportObj>(comModule); ret != UBSE_OK) {
+    if (ret = RegisterObjHandlers<UbseMemShareBorrowImportObj>(comModule); ret != UBSE_OK) {
         return ret;
     }
 

@@ -1,6 +1,6 @@
 // Copyright (c) Huawei Technologies Co., Ltd. 2026-2026. All rights reserved.
 
-#include "ubse_mem_rpc_processor.h"
+#include "ubse_mem_obj_cb_handler.hpp"
 
 #include <memory>
 #include <string>
@@ -9,11 +9,11 @@
 #include "ubse_election.h"
 #include "ubse_mem_agent_task_manager.h"
 #include "ubse_mem_controller_api_common.h"
+#include "ubse_mem_rpc_processor.h"
+#include "agent_executor/ubse_mem_obj_call_back.hpp"
 #include "api/ubse_mem_controller_helper.h"
 #include "trace_context.h"
 #include "traits/ubse_obj_traits.hpp"
-#include "agent_executor/ubse_mem_obj_call_back.hpp"
-#include "ubse_mem_obj_cb_handler.hpp"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -60,16 +60,18 @@ UbseResult ObjAgentHandler<ObjType>::Handle(const UbseBaseMessagePtr& req, const
 {
     using Traits = traits::ObjTraits<ObjType>;
     return HandleObjMessage<ObjType>(req, rsp, [](const auto& executor, auto obj) -> UbseResult {
-        if (Traits::GetNodeId(*obj).empty() || !traits::IsObjExecutionRequest(*obj, GetCurNodeId())) {
+        if (!traits::IsCurrentNodeTarget(*obj, GetCurNodeId())) {
+            UBSE_LOG_ERROR << "Invalid execution target for " << Traits::OBJ_NAME;
             return UBSE_ERROR_INVAL;
         }
         auto taskId = UbseMemAgentTaskManager::GenerateTaskId();
         UbseMemAgentTaskManager::AddTaskObj(taskId, *obj);
         auto submitted = executor->Execute([traceId = TraceContext::GetTraceId(), obj = std::move(obj), taskId]() {
             TraceContext::SetTraceId(traceId);
+            // 入队到执行之间节点角色可能变化，执行前按最新节点信息复核一次。
             UbseRoleInfo currentNodeInfo{};
             if (UbseGetCurrentNodeInfo(currentNodeInfo) == UBSE_OK &&
-                traits::IsObjExecutionRequest(*obj, currentNodeInfo.nodeId)) {
+                traits::IsCurrentNodeTarget(*obj, currentNodeInfo.nodeId)) {
                 Traits::HandleAgent(*obj);
             } else {
                 UBSE_LOG_ERROR << "Invalid execution target for " << Traits::OBJ_NAME;

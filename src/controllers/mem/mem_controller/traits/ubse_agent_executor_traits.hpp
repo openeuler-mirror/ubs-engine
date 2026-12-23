@@ -10,8 +10,8 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#ifndef UBSE_MEM_OBJ_EXECUTOR_TRAITS_HPP
-#define UBSE_MEM_OBJ_EXECUTOR_TRAITS_HPP
+#ifndef UBSE_AGENT_EXECUTOR_TRAITS_HPP
+#define UBSE_AGENT_EXECUTOR_TRAITS_HPP
 
 #include <atomic>
 #include <string>
@@ -139,6 +139,54 @@ struct ImportTraits<UbseMemNumaBorrowImportObj> {
     }
 };
 
+template <>
+struct ImportTraits<UbseMemAddrBorrowImportObj> {
+    static constexpr MemType MEM_TYPE = MemType::ADDR;
+    static constexpr auto DECODER_TYPE = mem::decoder::utils::DecoderBorrowType::ADDR;
+    static constexpr const char* MISSING_NUMA_MESSAGE = "Addr import has no export numa info, name=";
+    static constexpr const char* SUCCESS_MESSAGE = "Success to import addr, name=";
+    static constexpr const char* AUDIT_NAME = "AddrMemory Import ";
+    static constexpr const char* AUDIT_SUFFIX = "Success";
+
+    static size_t GetSize(const UbseMemAddrBorrowImportObj& obj)
+    {
+        return GetAddrSize(obj.req);
+    }
+    static const std::string& GetExportNodeId(const UbseMemAddrBorrowImportObj& obj)
+    {
+        return obj.req.exportNodeId;
+    }
+    static const std::string& GetAdviceImportNodeId(const UbseMemAddrBorrowImportObj& obj, const std::string&)
+    {
+        return obj.req.importNodeId;
+    }
+    static const std::string& GetAdviceRequestNodeId(const UbseMemAddrBorrowImportObj&, const std::string& nodeId)
+    {
+        return nodeId;
+    }
+    static void ConfigureDecoder(mem::decoder::utils::ImportDecoderParam& param, const UbseMemAddrBorrowImportObj& obj)
+    {
+        mem::decoder::utils::MemDecoderUtils::SetImportDecoderParam(param, obj.req.ubseMemPrivData.wrDelayComp);
+    }
+    static std::string GetAuditSizeText(const UbseMemAddrBorrowImportObj&)
+    {
+        return "";
+    }
+    // 与 FD/NUMA 复用 GetAdviceRequestNodeId 不同：MMI 导入失败告警直接取导入节点，保持既有告警语义。
+    static const std::string& GetMmiFailureRequestNodeId(const UbseMemAddrBorrowImportObj& obj, const std::string&)
+    {
+        return obj.req.importNodeId;
+    }
+    static std::atomic<uint64_t>& FailedCount()
+    {
+        return mem::controller::g_addrUnimportFailedCount;
+    }
+    static UbseResult GetMmiResult(UbseMemAddrBorrowImportObj& obj)
+    {
+        return UbseMmiInterface::GetInstance().AddrImportExecutor(obj);
+    }
+};
+
 template <class Obj>
 struct UnImportTraits;
 
@@ -210,6 +258,41 @@ struct UnImportTraits<UbseMemNumaBorrowImportObj> {
     }
 };
 
+template <>
+struct UnImportTraits<UbseMemAddrBorrowImportObj> {
+    static constexpr MemType MEM_TYPE = MemType::ADDR;
+    static constexpr MemFault SOCKET_FAILURE_FAULT = MemFault::RETURN_FAULT_INTERNAL;
+    static constexpr const char* SUCCESS_MESSAGE = "Success to unimport addr, name=";
+    static constexpr const char* AUDIT_NAME = "AddrMemory UnImport ";
+    static constexpr const char* AUDIT_SUFFIX = "Success";
+
+    static const std::string& GetExportNodeId(const UbseMemAddrBorrowImportObj& obj)
+    {
+        return obj.req.exportNodeId;
+    }
+    static size_t GetAdviceSize(const UbseMemAddrBorrowImportObj& obj)
+    {
+        return GetAddrSize(obj.req);
+    }
+    static const std::string& GetAdviceImportNodeId(const UbseMemAddrBorrowImportObj& obj, const std::string&)
+    {
+        return obj.req.importNodeId;
+    }
+    // 与 FD/NUMA 取 requestNodeId 不同：ADDR 卸载告警的请求节点取导入节点，保持既有告警语义。
+    static const std::string& GetAdviceRequestNodeId(const UbseMemAddrBorrowImportObj& obj, const std::string&)
+    {
+        return obj.req.importNodeId;
+    }
+    static std::string GetAuditSizeText(const UbseMemAddrBorrowImportObj&)
+    {
+        return "";
+    }
+    static UbseResult GetMmiResult(const UbseMemAddrBorrowImportObj& obj)
+    {
+        return UbseMmiInterface::GetInstance().AddrUnImportExecutor(obj);
+    }
+};
+
 template <class Obj>
 struct ExportTraits;
 
@@ -261,7 +344,7 @@ struct ExportTraits<UbseMemNumaBorrowExportObj> {
     static constexpr const char* MISSING_NUMA_MESSAGE = "Numa export has no export numa info, name=";
     static constexpr const char* SUCCESS_MESSAGE = "Success to export numa, name=";
     static constexpr const char* AUDIT_NAME = "NumaMemory Export ";
-    static constexpr const char* AUDIT_SUFFIX = "Bytes Success";
+    static constexpr const char* AUDIT_SUFFIX = " Bytes Success";
     static constexpr const char* SIGN_TYPE = "numa";
 
     static size_t GetSize(const UbseMemNumaBorrowExportObj& obj)
@@ -276,6 +359,7 @@ struct ExportTraits<UbseMemNumaBorrowExportObj> {
     {
         return obj.req.importNodeId;
     }
+    // 与 FD 取 requestNodeId 不同：NUMA 导出告警的请求节点取导入节点，保持既有告警语义。
     static const std::string& GetAdviceRequestNodeId(const UbseMemNumaBorrowExportObj& obj)
     {
         return obj.req.importNodeId;
@@ -289,6 +373,45 @@ struct ExportTraits<UbseMemNumaBorrowExportObj> {
         return UbseMmiInterface::GetInstance().NumaExportExecutor(obj);
     }
     static UbseResult OnSignFailure(UbseMemNumaBorrowExportObj&, UbseResult ret)
+    {
+        return ret;
+    }
+};
+
+template <>
+struct ExportTraits<UbseMemAddrBorrowExportObj> {
+    static constexpr bool CHECK_EXPORT_NUMA_INFO = false;
+    static constexpr MemType MEM_TYPE = MemType::ADDR;
+    static constexpr const char* SUCCESS_MESSAGE = "Success to export addr, name=";
+    static constexpr const char* AUDIT_NAME = "AddrMemory Export ";
+    static constexpr const char* AUDIT_SUFFIX = "Success";
+    static constexpr const char* SIGN_TYPE = "addr";
+
+    static size_t GetSize(const UbseMemAddrBorrowExportObj& obj)
+    {
+        return GetAddrSize(obj.req);
+    }
+    static const std::string& GetExportNodeId(const UbseMemAddrBorrowExportObj& obj)
+    {
+        return obj.req.exportNodeId;
+    }
+    static const std::string& GetAdviceImportNodeId(const UbseMemAddrBorrowExportObj& obj)
+    {
+        return obj.req.importNodeId;
+    }
+    static const std::string& GetAdviceRequestNodeId(const UbseMemAddrBorrowExportObj& obj)
+    {
+        return obj.req.requestNodeId;
+    }
+    static std::string GetAuditSizeText(const UbseMemAddrBorrowExportObj&)
+    {
+        return "";
+    }
+    static UbseResult GetMmiResult(UbseMemAddrBorrowExportObj& obj)
+    {
+        return UbseMmiInterface::GetInstance().AddrExportExecutor(obj);
+    }
+    static UbseResult OnSignFailure(UbseMemAddrBorrowExportObj&, UbseResult ret)
     {
         return ret;
     }
@@ -349,6 +472,7 @@ struct UnExportTraits<UbseMemNumaBorrowExportObj> {
     {
         return 0;
     }
+    // 与 FD 取 importNodeId 不同：NUMA 卸载导出告警的导入节点取请求节点，保持既有告警语义。
     static const std::string& GetAdviceImportNodeId(const UbseMemNumaBorrowExportObj& obj)
     {
         return obj.req.requestNodeId;
@@ -368,125 +492,6 @@ struct UnExportTraits<UbseMemNumaBorrowExportObj> {
     static UbseResult GetMmiResult(const UbseMemNumaBorrowExportObj& obj)
     {
         return UbseMmiInterface::GetInstance().NumaUnExportExecutor(obj);
-    }
-};
-template <>
-struct ImportTraits<UbseMemAddrBorrowImportObj> {
-    static constexpr MemType MEM_TYPE = MemType::ADDR;
-    static constexpr auto DECODER_TYPE = mem::decoder::utils::DecoderBorrowType::ADDR;
-    static constexpr const char* MISSING_NUMA_MESSAGE = "Addr import has no export numa info, name=";
-    static constexpr const char* SUCCESS_MESSAGE = "Success to import, name=";
-    static constexpr const char* AUDIT_NAME = "AddrMemory Import ";
-    static constexpr const char* AUDIT_SUFFIX = "Success";
-
-    static size_t GetSize(const UbseMemAddrBorrowImportObj& obj)
-    {
-        return GetAddrSize(obj.req);
-    }
-    static const std::string& GetExportNodeId(const UbseMemAddrBorrowImportObj& obj)
-    {
-        return obj.req.exportNodeId;
-    }
-    static const std::string& GetAdviceImportNodeId(const UbseMemAddrBorrowImportObj& obj, const std::string&)
-    {
-        return obj.req.importNodeId;
-    }
-    static const std::string& GetAdviceRequestNodeId(const UbseMemAddrBorrowImportObj&, const std::string& nodeId)
-    {
-        return nodeId;
-    }
-    static const std::string& GetMmiFailureRequestNodeId(const UbseMemAddrBorrowImportObj& obj, const std::string&)
-    {
-        return obj.req.importNodeId;
-    }
-    static std::atomic<uint64_t>& FailedCount()
-    {
-        return mem::controller::g_addrUnimportFailedCount;
-    }
-    static std::string GetAuditSizeText(const UbseMemAddrBorrowImportObj&)
-    {
-        return "";
-    }
-    static void ConfigureDecoder(mem::decoder::utils::ImportDecoderParam& param, const UbseMemAddrBorrowImportObj& obj)
-    {
-        mem::decoder::utils::MemDecoderUtils::SetImportDecoderParam(param, obj.req.ubseMemPrivData.wrDelayComp);
-    }
-    static UbseResult GetMmiResult(UbseMemAddrBorrowImportObj& obj)
-    {
-        return UbseMmiInterface::GetInstance().AddrImportExecutor(obj);
-    }
-};
-
-template <>
-struct UnImportTraits<UbseMemAddrBorrowImportObj> {
-    static constexpr MemType MEM_TYPE = MemType::ADDR;
-    static constexpr MemFault SOCKET_FAILURE_FAULT = MemFault::RETURN_FAULT_INTERNAL;
-    static constexpr const char* SUCCESS_MESSAGE = "Success to unimport addr, name=";
-    static constexpr const char* AUDIT_NAME = "AddrMemory UnImport ";
-    static constexpr const char* AUDIT_SUFFIX = "Success";
-
-    static const std::string& GetExportNodeId(const UbseMemAddrBorrowImportObj& obj)
-    {
-        return obj.req.exportNodeId;
-    }
-    static size_t GetAdviceSize(const UbseMemAddrBorrowImportObj& obj)
-    {
-        return GetAddrSize(obj.req);
-    }
-    static const std::string& GetAdviceImportNodeId(const UbseMemAddrBorrowImportObj& obj, const std::string&)
-    {
-        return obj.req.importNodeId;
-    }
-    static const std::string& GetAdviceRequestNodeId(const UbseMemAddrBorrowImportObj& obj, const std::string&)
-    {
-        return obj.req.importNodeId;
-    }
-    static std::string GetAuditSizeText(const UbseMemAddrBorrowImportObj&)
-    {
-        return "";
-    }
-    static UbseResult GetMmiResult(const UbseMemAddrBorrowImportObj& obj)
-    {
-        return UbseMmiInterface::GetInstance().AddrUnImportExecutor(obj);
-    }
-};
-
-template <>
-struct ExportTraits<UbseMemAddrBorrowExportObj> {
-    static constexpr bool CHECK_EXPORT_NUMA_INFO = false;
-    static constexpr MemType MEM_TYPE = MemType::ADDR;
-    static constexpr const char* SUCCESS_MESSAGE = "Success to export addr, name=";
-    static constexpr const char* AUDIT_NAME = "AddrMemory Export ";
-    static constexpr const char* AUDIT_SUFFIX = "Success";
-    static constexpr const char* SIGN_TYPE = "addr";
-
-    static size_t GetSize(const UbseMemAddrBorrowExportObj& obj)
-    {
-        return GetAddrSize(obj.req);
-    }
-    static const std::string& GetExportNodeId(const UbseMemAddrBorrowExportObj& obj)
-    {
-        return obj.req.exportNodeId;
-    }
-    static const std::string& GetAdviceImportNodeId(const UbseMemAddrBorrowExportObj& obj)
-    {
-        return obj.req.importNodeId;
-    }
-    static const std::string& GetAdviceRequestNodeId(const UbseMemAddrBorrowExportObj& obj)
-    {
-        return obj.req.requestNodeId;
-    }
-    static std::string GetAuditSizeText(const UbseMemAddrBorrowExportObj&)
-    {
-        return "";
-    }
-    static UbseResult GetMmiResult(UbseMemAddrBorrowExportObj& obj)
-    {
-        return UbseMmiInterface::GetInstance().AddrExportExecutor(obj);
-    }
-    static UbseResult OnSignFailure(UbseMemAddrBorrowExportObj&, UbseResult ret)
-    {
-        return ret;
     }
 };
 
@@ -509,6 +514,7 @@ struct UnExportTraits<UbseMemAddrBorrowExportObj> {
     {
         return obj.req.importNodeId;
     }
+    // 与 FD/NUMA 取 requestNodeId 不同：ADDR 卸载导出告警的请求节点取导入节点，保持既有告警语义。
     static const std::string& GetAdviceRequestNodeId(const UbseMemAddrBorrowExportObj& obj)
     {
         return obj.req.importNodeId;
@@ -517,6 +523,7 @@ struct UnExportTraits<UbseMemAddrBorrowExportObj> {
     {
         return "";
     }
+    // 与 FD/NUMA 取 req.requestId 不同：ADDR 卸载导出的请求号记录在 returnReq 上。
     static uint64_t GetLogRequestId(const UbseMemAddrBorrowExportObj& obj)
     {
         return obj.returnReq.requestId;
@@ -528,4 +535,4 @@ struct UnExportTraits<UbseMemAddrBorrowExportObj> {
 };
 } // namespace ubse::obj::executor::traits
 
-#endif // UBSE_MEM_OBJ_EXECUTOR_TRAITS_HPP
+#endif // UBSE_AGENT_EXECUTOR_TRAITS_HPP

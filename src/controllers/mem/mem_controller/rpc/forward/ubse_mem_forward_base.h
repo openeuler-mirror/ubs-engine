@@ -29,7 +29,7 @@
 
 #define MODULE_LOG_NAME "ubse"
 
-// 运行层级：多层共用（CascadeMaster、Manage Master 和 GlobalMaster），由 SendWithRetry 统一重试
+// 运行层级：多层共用（CascadeMaster、Manage Master 和 GlobalMaster），由 SendWithRetryCore 统一重试
 // 职责与流向：级联主和管理主用 SendToGlobalMasterWithRetry 上行，全局主用 SendToCascadeMasterWithRetry 下行。
 
 namespace ubse::mem::controller {
@@ -41,17 +41,23 @@ using ubse::context::UbseContext;
 using ubse::log::FormatRetCode;
 using ubse::utils::Ref;
 
-// 定点发送：目标节点已知，固定次数重试。
-template <typename TSimpo, typename TPayload, typename TSetter>
-UbseResult SendWithRetry(const std::string& remoteNodeId, uint16_t opCode, const TPayload& payload, TSetter&& setter,
-                         const std::string& logTag = {})
+// 发送重试策略：定点发送与上报本地主的差异集中在这里，避免两处重试循环各自漂移。
+struct SendRetryPolicy {
+    uint32_t maxRetryTimes = SEND_RETRY_TIMES; // 最大尝试次数
+    bool requireSyncSuccess = true;            // 是否要求回包 data == SYNC_SUCCESS 才算成功
+};
+
+// 统一发送底座：每次尝试前由 resolveTarget 解析目标节点，解析失败按一次失败尝试计数。
+// 定点发送传常量解析器；上报本地主传动态解析器，本地主可能在重试期间变化。
+template <typename TSimpo, typename TPayload, typename TSetter, typename TResolver>
+UbseResult SendWithRetryCore(TResolver&& resolveTarget, uint16_t opCode, const TPayload& payload, TSetter&& setter,
+                             const std::string& logTag, const SendRetryPolicy& policy = {})
 {
     auto comModule = UbseContext::GetInstance().GetModule<UbseComModule>();
     if (comModule == nullptr) {
         UBSE_LOG_ERROR << "Failed to get comModule, tag=" << logTag;
         return UBSE_ERROR_NULLPTR;
     }
-    SendParam sendParam(remoteNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_BORROW), opCode);
     Ref<TSimpo> ptr = new (std::nothrow) TSimpo();
     if (ptr == nullptr) {
         UBSE_LOG_ERROR << "Failed to new simpo, tag=" << logTag;
@@ -64,26 +70,48 @@ UbseResult SendWithRetry(const std::string& remoteNodeId, uint16_t opCode, const
         return UBSE_ERROR_NULLPTR;
     }
     auto rspPtr = UbseBaseMessage::Convert<UbseMemCallbackMessage>(callbackRsp);
+    SendParam sendParam("", static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_BORROW), opCode);
     UbseResult ret = UBSE_ERROR;
-    for (uint32_t i = 0; i < SEND_RETRY_TIMES; i++) {
-        callbackRsp->data.clear();
-        ret = comModule->RpcSend(sendParam, ptr, rspPtr);
-        if (ret == UBSE_OK && callbackRsp->data == SYNC_SUCCESS) {
-            UBSE_LOG_INFO << "Success to send " << logTag << ", remoteNodeId=" << sendParam.GetRemoteId();
-            return UBSE_OK;
-        }
-        if (ret == UBSE_OK) {
-            UBSE_LOG_ERROR << "Rejected " << logTag << ", remoteNodeId=" << sendParam.GetRemoteId()
-                           << ", respData=" << callbackRsp->data;
-            ret = UBSE_ERROR;
+    for (uint32_t i = 0; i < policy.maxRetryTimes; i++) {
+        std::string remoteNodeId;
+        ret = resolveTarget(remoteNodeId);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "Failed to resolve target for " << logTag << ", " << FormatRetCode(ret);
         } else {
-            UBSE_LOG_ERROR << "Failed to send " << logTag << ", " << FormatRetCode(ret);
+            sendParam.SetRemoteId(remoteNodeId);
+            callbackRsp->data.clear();
+            ret = comModule->RpcSend(sendParam, ptr, rspPtr);
+            if (ret == UBSE_OK && (!policy.requireSyncSuccess || callbackRsp->data == SYNC_SUCCESS)) {
+                UBSE_LOG_INFO << "Success to send " << logTag << ", remoteNodeId=" << sendParam.GetRemoteId();
+                return UBSE_OK;
+            }
+            if (ret == UBSE_OK) {
+                UBSE_LOG_ERROR << "Rejected " << logTag << ", remoteNodeId=" << sendParam.GetRemoteId()
+                               << ", respData=" << callbackRsp->data;
+                ret = UBSE_ERROR;
+            } else {
+                UBSE_LOG_ERROR << "Failed to send " << logTag << ", remoteNodeId=" << sendParam.GetRemoteId() << ", "
+                               << FormatRetCode(ret);
+            }
         }
-        if (i + 1 < SEND_RETRY_TIMES) {
+        if (i + 1 < policy.maxRetryTimes) {
             std::this_thread::sleep_for(std::chrono::seconds(SEND_RETRY_DURATION));
         }
     }
     return ret;
+}
+
+// 定点发送：目标节点已知，固定次数重试。
+template <typename TSimpo, typename TPayload, typename TSetter>
+UbseResult SendWithRetry(const std::string& remoteNodeId, uint16_t opCode, const TPayload& payload, TSetter&& setter,
+                         const std::string& logTag = {})
+{
+    return SendWithRetryCore<TSimpo, TPayload>(
+        [&remoteNodeId](std::string& nodeId) -> UbseResult {
+            nodeId = remoteNodeId;
+            return UBSE_OK;
+        },
+        opCode, payload, std::forward<TSetter>(setter), logTag);
 }
 
 // 级联主向全局主转发：先解析目标节点，再复用定点发送与重试策略。

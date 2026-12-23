@@ -21,9 +21,9 @@
 #include "ubse_mem_controller_addr_api.h"
 #include "ubse_mem_controller_msg.h"
 #include "ubse_mem_forward_base.h"
+#include "flow/ubse_mem_clos_callback_flow.hpp"
 #include "message/ubse_mem_return_req_simpo.h"
 #include "message/ubse_mem_simpo_types.h"
-#include "flow/ubse_mem_clos_callback_flow.hpp"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -36,40 +36,10 @@ using ubse::mem::controller::message::UbseMemReturnReqSimpo;
 
 namespace {
 
-constexpr uint16_t AddrBorrowReqToGlobalOpCode()
+// 操作码统一转 uint16_t：收发双方与流向由枚举名表达，调用点不再包一层转发函数。
+constexpr uint16_t OpCode(UbseMemBorrowCallbackOpCode opCode)
 {
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER);
-}
-
-constexpr uint16_t AddrReturnReqToGlobalOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_RETURN_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER);
-}
-
-constexpr uint16_t AddrExportObjToCascadeOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_GLOBAL_MASTER_TO_EXPORT_CASCADE_MASTER);
-}
-
-constexpr uint16_t AddrImportObjToCascadeOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_GLOBAL_MASTER_TO_IMPORT_CASCADE_MASTER);
-}
-
-constexpr uint16_t AddrExportCallbackToGlobalOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_EXPORT_CASCADE_MASTER_TO_GLOBAL_MASTER);
-}
-
-constexpr uint16_t AddrImportCallbackToGlobalOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_IMPORT_CASCADE_MASTER_TO_GLOBAL_MASTER);
+    return static_cast<uint16_t>(opCode);
 }
 
 void SetAddrExportObj(UbseMemAddrBorrowExportobjSimpo* simpo, const UbseMemAddrBorrowExportObj& obj)
@@ -99,13 +69,15 @@ void SetAddrReturnReq(UbseMemReturnReqSimpo* simpo, const UbseMemReturnReq& req)
 UbseResult ForwardAddrBorrowReqToGlobal(const UbseMemAddrBorrowReq& req)
 {
     return SendToGlobalMasterWithRetry<UbseMemAddrBorrowReqSimpo, UbseMemAddrBorrowReq>(
-        AddrBorrowReqToGlobalOpCode(), req, SetAddrBorrowReq, BuildReqLogTag("addr borrow req to Global Master", req));
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER), req,
+        SetAddrBorrowReq, BuildReqLogTag("addr borrow req to Global Master", req));
 }
 
 UbseResult ForwardAddrReturnReqToGlobal(const UbseMemReturnReq& req)
 {
     return SendToGlobalMasterWithRetry<UbseMemReturnReqSimpo, UbseMemReturnReq>(
-        AddrReturnReqToGlobalOpCode(), req, SetAddrReturnReq, BuildReqLogTag("addr return req to Global Master", req));
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_RETURN_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER), req,
+        SetAddrReturnReq, BuildReqLogTag("addr return req to Global Master", req));
 }
 
 namespace {
@@ -175,16 +147,18 @@ void CascadeMasterSendAddrReturnReqToGlobalMaster(const UbseMemReturnReq& req, U
 UbseResult ForwardAddrExportObjToCascade(const UbseMemAddrBorrowExportObj& exportObj)
 {
     auto ret = SendToCascadeMasterWithRetry<UbseMemAddrBorrowExportobjSimpo, UbseMemAddrBorrowExportObj>(
-        exportObj.req.exportNodeId, AddrExportObjToCascadeOpCode(), exportObj, SetAddrExportObj,
-        BuildLogTag("addr exportObj to export cascade master", exportObj), "export");
+        exportObj.req.exportNodeId,
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_GLOBAL_MASTER_TO_EXPORT_CASCADE_MASTER), exportObj,
+        SetAddrExportObj, BuildLogTag("addr exportObj to export cascade master", exportObj), "export");
     return ret;
 }
 
 UbseResult ForwardAddrImportObjToCascade(const UbseMemAddrBorrowImportObj& importObj)
 {
     auto ret = SendToCascadeMasterWithRetry<UbseMemAddrBorrowImportobjSimpo, UbseMemAddrBorrowImportObj>(
-        importObj.req.importNodeId, AddrImportObjToCascadeOpCode(), importObj, SetAddrImportObj,
-        BuildLogTag("addr importObj to import cascade master", importObj), "import");
+        importObj.req.importNodeId,
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_GLOBAL_MASTER_TO_IMPORT_CASCADE_MASTER), importObj,
+        SetAddrImportObj, BuildLogTag("addr importObj to import cascade master", importObj), "import");
     return ret;
 }
 
@@ -193,15 +167,15 @@ UbseResult ForwardAddrImportObjToCascade(const UbseMemAddrBorrowImportObj& impor
 UbseResult ForwardAddrExportCallbackToGlobal(const UbseMemAddrBorrowExportObj& exportObj)
 {
     return SendToGlobalMasterWithRetry<UbseMemAddrBorrowExportobjSimpo, UbseMemAddrBorrowExportObj>(
-        AddrExportCallbackToGlobalOpCode(), exportObj, SetAddrExportObj,
-        BuildLogTag("addr export callback to Global Master", exportObj));
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_EXPORT_CASCADE_MASTER_TO_GLOBAL_MASTER), exportObj,
+        SetAddrExportObj, BuildLogTag("addr export callback to Global Master", exportObj));
 }
 
 UbseResult ForwardAddrImportCallbackToGlobal(const UbseMemAddrBorrowImportObj& importObj)
 {
     return SendToGlobalMasterWithRetry<UbseMemAddrBorrowImportobjSimpo, UbseMemAddrBorrowImportObj>(
-        AddrImportCallbackToGlobalOpCode(), importObj, SetAddrImportObj,
-        BuildLogTag("addr import callback to Global Master", importObj));
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_ADDR_BORROW_IMPORT_CASCADE_MASTER_TO_GLOBAL_MASTER), importObj,
+        SetAddrImportObj, BuildLogTag("addr import callback to Global Master", importObj));
 }
 
 } // namespace ubse::mem::controller

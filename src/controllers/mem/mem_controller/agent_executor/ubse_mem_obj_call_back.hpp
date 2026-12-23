@@ -119,7 +119,7 @@ private:
             return false;
         }
 
-        Policy::Ledger::Before(debtMap, execNodeId_, name_, driveObj_);
+        Policy::Ledger::BeforeExecute(debtMap, execNodeId_, name_, driveObj_);
         typename traits::ObjTraits<Obj>::ExecutorType executor;
         const auto ret = executor.Execute(driveObj_);
         if (ret != UBSE_OK) {
@@ -127,17 +127,17 @@ private:
         }
         driveObj_.status.state = (ret != UBSE_OK) ? FailedState(driveState_) : completedState;
 
-        const bool runFailed = ret != UBSE_OK && !isDestroying; // 执行失败 且 不是销毁方向（借用/归还方向失败）
-        const bool destroyed = ret == UBSE_OK && isDestroying; // 执行成功 且 销毁方向（销毁真正完成）
+        const bool borrowFailed = ret != UBSE_OK && !isDestroying;
+        const bool destroySucceeded = ret == UBSE_OK && isDestroying;
         if (ret != UBSE_OK && isDestroying) {
             // 归还失败时本地恢复借用成功态，回告仍保留归还上下文。
             Obj storedObj = driveObj_;
             storedObj.returnReq = {};
             storedObj.status.expectState = driveObj_.status.state;
             storedObj.errorCode = UBSE_OK;
-            Policy::Ledger::After(debtMap, execNodeId_, name_, storedObj, runFailed, destroyed);
+            Policy::Ledger::AfterExecute(debtMap, execNodeId_, name_, storedObj, borrowFailed, destroySucceeded);
         } else {
-            Policy::Ledger::After(debtMap, execNodeId_, name_, driveObj_, runFailed, destroyed);
+            Policy::Ledger::AfterExecute(debtMap, execNodeId_, name_, driveObj_, borrowFailed, destroySucceeded);
         }
         return true;
     }
@@ -163,9 +163,12 @@ common::def::UbseResult LocalMasterHandleObjResult(const Obj& obj)
     return traits::CallbackPolicy<Obj>::MasterCallback(result, Traits::GetNodeId(obj));
 }
 
+// 本地公开回调的统一分流入口：当前节点是履行目标则由 Agent 履行，否则交本地主节点处理。
+// FD/NUMA/ADDR/SHARE 的公开回调共用；RPC 侧的 EXECUTE 操作码路径见 ObjAgentHandler。
 template <class Obj>
 common::def::UbseResult ObjCallBack(const Obj& obj)
 {
+    // 空履行节点直接拒绝，避免落到本地主分支（保持既有错误码）。
     if (traits::ObjTraits<Obj>::GetNodeId(obj).empty()) {
         return UBSE_ERROR_INVAL;
     }
@@ -174,8 +177,10 @@ common::def::UbseResult ObjCallBack(const Obj& obj)
     if (ret != UBSE_OK) {
         return ret;
     }
-    return traits::IsObjExecutionRequest(obj, currentNodeInfo.nodeId) ? ExecuteAgentObj(obj) :
-                                                                       LocalMasterHandleObjResult(obj);
+    if (traits::IsCurrentNodeTarget(obj, currentNodeInfo.nodeId)) {
+        return ExecuteAgentObj(obj);
+    }
+    return LocalMasterHandleObjResult(obj);
 }
 
 } // namespace ubse::mem::controller

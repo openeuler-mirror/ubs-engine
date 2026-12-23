@@ -30,40 +30,10 @@ using ubse::mem::controller::message::UbseMemReturnReqSimpo;
 
 namespace {
 
-constexpr uint16_t NumaBorrowReqToGlobalOpCode()
+// 操作码统一转 uint16_t：收发双方与流向由枚举名表达，调用点不再包一层转发函数。
+constexpr uint16_t OpCode(UbseMemBorrowCallbackOpCode opCode)
 {
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER);
-}
-
-constexpr uint16_t NumaReturnReqToGlobalOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_RETURN_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER);
-}
-
-constexpr uint16_t NumaExportObjToCascadeOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_GLOBAL_MASTER_TO_EXPORT_CASCADE_MASTER);
-}
-
-constexpr uint16_t NumaImportObjToCascadeOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_GLOBAL_MASTER_TO_IMPORT_CASCADE_MASTER);
-}
-
-constexpr uint16_t NumaExportCallbackToGlobalOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_EXPORT_CASCADE_MASTER_TO_GLOBAL_MASTER);
-}
-
-constexpr uint16_t NumaImportCallbackToGlobalOpCode()
-{
-    return static_cast<uint16_t>(
-        UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_IMPORT_CASCADE_MASTER_TO_GLOBAL_MASTER);
+    return static_cast<uint16_t>(opCode);
 }
 
 void SetNumaExportObj(UbseMemNumaBorrowExportobjSimpo* simpo, const UbseMemNumaBorrowExportObj& obj)
@@ -93,13 +63,15 @@ void SetNumaReturnReq(UbseMemReturnReqSimpo* simpo, const UbseMemReturnReq& req)
 UbseResult ForwardNumaBorrowReqToGlobal(const UbseMemNumaBorrowReq& req)
 {
     return SendToGlobalMasterWithRetry<UbseMemNumaBorrowReqSimpo, UbseMemNumaBorrowReq>(
-        NumaBorrowReqToGlobalOpCode(), req, SetNumaBorrowReq, BuildReqLogTag("numa borrow req to Global Master", req));
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER), req,
+        SetNumaBorrowReq, BuildReqLogTag("numa borrow req to Global Master", req));
 }
 
 UbseResult ForwardNumaReturnReqToGlobal(const UbseMemReturnReq& req)
 {
     return SendToGlobalMasterWithRetry<UbseMemReturnReqSimpo, UbseMemReturnReq>(
-        NumaReturnReqToGlobalOpCode(), req, SetNumaReturnReq, BuildReqLogTag("numa return req to Global Master", req));
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_RETURN_FORWARD_CASCADE_MASTER_TO_GLOBAL_MASTER), req,
+        SetNumaReturnReq, BuildReqLogTag("numa return req to Global Master", req));
 }
 
 // ==================== 全局主下发对象到级联主 ====================
@@ -111,15 +83,17 @@ UbseResult ForwardNumaExportObjToCascade(const UbseMemNumaBorrowExportObj& expor
         return UBSE_ERROR;
     }
     return SendToCascadeMasterWithRetry<UbseMemNumaBorrowExportobjSimpo, UbseMemNumaBorrowExportObj>(
-        exportObj.algoResult.exportNumaInfos[0].nodeId, NumaExportObjToCascadeOpCode(), exportObj, SetNumaExportObj,
-        BuildLogTag("numa exportObj to export cascade master", exportObj), "export");
+        exportObj.algoResult.exportNumaInfos[0].nodeId,
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_GLOBAL_MASTER_TO_EXPORT_CASCADE_MASTER), exportObj,
+        SetNumaExportObj, BuildLogTag("numa exportObj to export cascade master", exportObj), "export");
 }
 
 UbseResult ForwardNumaImportObjToCascade(const UbseMemNumaBorrowImportObj& importObj)
 {
     return SendToCascadeMasterWithRetry<UbseMemNumaBorrowImportobjSimpo, UbseMemNumaBorrowImportObj>(
-        importObj.req.importNodeId, NumaImportObjToCascadeOpCode(), importObj, SetNumaImportObj,
-        BuildLogTag("numa importObj to import cascade master", importObj), "import");
+        importObj.req.importNodeId,
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_GLOBAL_MASTER_TO_IMPORT_CASCADE_MASTER), importObj,
+        SetNumaImportObj, BuildLogTag("numa importObj to import cascade master", importObj), "import");
 }
 
 // ==================== 级联主回调上报到全局主 ====================
@@ -127,15 +101,15 @@ UbseResult ForwardNumaImportObjToCascade(const UbseMemNumaBorrowImportObj& impor
 UbseResult ForwardNumaExportCallbackToGlobal(const UbseMemNumaBorrowExportObj& exportObj)
 {
     return SendToGlobalMasterWithRetry<UbseMemNumaBorrowExportobjSimpo, UbseMemNumaBorrowExportObj>(
-        NumaExportCallbackToGlobalOpCode(), exportObj, SetNumaExportObj,
-        BuildLogTag("numa export callback to Global Master", exportObj));
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_EXPORT_CASCADE_MASTER_TO_GLOBAL_MASTER), exportObj,
+        SetNumaExportObj, BuildLogTag("numa export callback to Global Master", exportObj));
 }
 
 UbseResult ForwardNumaImportCallbackToGlobal(const UbseMemNumaBorrowImportObj& importObj)
 {
     return SendToGlobalMasterWithRetry<UbseMemNumaBorrowImportobjSimpo, UbseMemNumaBorrowImportObj>(
-        NumaImportCallbackToGlobalOpCode(), importObj, SetNumaImportObj,
-        BuildLogTag("numa import callback to Global Master", importObj));
+        OpCode(UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_IMPORT_CASCADE_MASTER_TO_GLOBAL_MASTER), importObj,
+        SetNumaImportObj, BuildLogTag("numa import callback to Global Master", importObj));
 }
 
 } // namespace ubse::mem::controller

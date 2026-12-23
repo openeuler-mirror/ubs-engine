@@ -17,7 +17,6 @@
 #include <string>
 #include <utility>
 
-#include "traits/ubse_obj_traits.hpp"
 #include "ubse_election.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
@@ -29,8 +28,6 @@
 #include "ubse_mem_debt_ledger.h"
 #include "ubse_mem_global_ledger_summary_store.h"
 #include "ubse_mem_scheduler_impl.h"
-#include "flow/ubse_mem_share_capabilities.h"
-#include "rpc/forward/ubse_mem_share_forward.h"
 #include "ubse_mem_share_store.h"
 #include "ubse_mem_sign_verifier.h"
 #include "ubse_mem_util.h"
@@ -41,6 +38,10 @@
 #include "../ubse_mem_controller_def.h"
 #include "../ubse_mem_controller_ledger.h"
 #include "../ubse_mem_controller_msg.h"
+#include "agent_executor/ubse_mem_obj_call_back.hpp"
+#include "flow/ubse_mem_share_capabilities.h"
+#include "rpc/forward/ubse_mem_share_forward.h"
+#include "traits/ubse_obj_traits.hpp"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -657,16 +658,11 @@ uint32_t ShareExportMasterCallback(const std::string& exportNodeId, UbseMemShare
 
 uint32_t UbseMemShareBorrowExportObjCallback(const UbseMemShareBorrowExportObj& exportObj)
 {
-    UbseRoleInfo currentNodeInfo{};
-    UbseGetCurrentNodeInfo(currentNodeInfo);
     if (exportObj.algoResult.exportNumaInfos.empty()) {
         UBSE_LOG_WARN << "The exportObj with no export numa info will be ignored.";
         return UBSE_ERROR;
     }
-    if (traits::IsObjExecutionRequest(exportObj, currentNodeInfo.nodeId)) {
-        return ExecuteAgentObj(exportObj);
-    }
-    return LocalMasterHandleObjResult(exportObj);
+    return ObjCallBack(exportObj);
 }
 
 uint32_t ExecuteAgentObj(const UbseMemShareBorrowExportObj& obj)
@@ -961,13 +957,7 @@ uint32_t ShareImportMasterCallBack(UbseMemShareBorrowImportObj& importObj)
 
 uint32_t UbseMemShareBorrowImportObjCallback(const UbseMemShareBorrowImportObj& importObj)
 {
-    UbseRoleInfo currentNodeInfo{};
-    UbseGetCurrentNodeInfo(currentNodeInfo);
-
-    if (traits::IsObjExecutionRequest(importObj, currentNodeInfo.nodeId)) {
-        return ExecuteAgentObj(importObj);
-    }
-    return LocalMasterHandleObjResult(importObj);
+    return ObjCallBack(importObj);
 }
 
 uint32_t ExecuteAgentObj(const UbseMemShareBorrowImportObj& obj)

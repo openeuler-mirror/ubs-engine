@@ -40,10 +40,9 @@
     X(::ubse::adapter_plugins::mmi::UbseMemShareBorrowExportObj) \
     X(::ubse::adapter_plugins::mmi::UbseMemShareBorrowImportObj)
 
-// SHARE export and import objects use the same RPC handler template;
-// each type's callback owns its state machine.
-// Callback and CLOS cascade-forward entry points referenced by the traits below;
-// defined in the per-type API .cpp files.
+// 以下为 traits 引用的入口函数声明，定义在各类型的 API .cpp 中：
+//   ExecuteAgentObj / LocalMasterHandleObjResult：Agent 履行与本地主处理（SHARE 为非模板重载）；
+//   CascadeMasterForward*Callback / CascadeMasterHandlerAgent*：级联主转发。
 namespace ubse::mem::controller {
 common::def::UbseResult CascadeMasterForwardFdExportCallback(
     const adapter_plugins::mmi::UbseMemFdBorrowExportObj& exportObj);
@@ -95,6 +94,15 @@ bool IsObjExecutionRequest(const Obj& obj, const std::string& currentNodeId)
            (obj.status.state == Traits::RUNNING_STATE || obj.status.state == Traits::DESTROYING_STATE);
 }
 
+// 对象是否应由 currentNodeId 所在节点履行：履行节点非空、等于当前节点，且处于执行态。
+// Agent 履行入口（EXECUTE 处理、公开回调分流）统一走这里，避免各处判定口径不一致。
+template <typename Obj>
+bool IsCurrentNodeTarget(const Obj& obj, const std::string& currentNodeId)
+{
+    return !ObjTraits<Obj>::GetNodeId(obj).empty() && IsObjExecutionRequest(obj, currentNodeId);
+}
+
+// ObjTraits 特化成员顺序约定：常量与类型别名 → simpo 转换 → 键/节点/大小/锁键 → 级联主入口 → 校验。
 template <>
 struct ObjTraits<UbseMemFdBorrowImportObj> : ObjHandlers<UbseMemFdBorrowImportObj> {
     static constexpr UbseModuleCode MODULE_CODE = UbseModuleCode::UBSE_MEM_BORROW;
@@ -133,8 +141,7 @@ struct ObjTraits<UbseMemFdBorrowImportObj> : ObjHandlers<UbseMemFdBorrowImportOb
         return obj.req.name + "_" + obj.req.importNodeId;
     }
     static constexpr auto* CascadeMasterHandleObjResult = &CascadeMasterForwardFdImportCallback;
-    template <typename T>
-    static common::def::UbseResult Validate(const T& obj)
+    static common::def::UbseResult Validate(const UbseMemFdBorrowImportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
     }
@@ -183,8 +190,7 @@ struct ObjTraits<UbseMemFdBorrowExportObj> : ObjHandlers<UbseMemFdBorrowExportOb
         return obj.req.name + "_" + obj.req.importNodeId;
     }
     static constexpr auto* CascadeMasterHandleObjResult = &CascadeMasterForwardFdExportCallback;
-    template <typename T>
-    static common::def::UbseResult Validate(const T& obj)
+    static common::def::UbseResult Validate(const UbseMemFdBorrowExportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
     }
@@ -206,10 +212,6 @@ struct ObjTraits<UbseMemNumaBorrowImportObj> : ObjHandlers<UbseMemNumaBorrowImpo
     static constexpr UbseMemState SUCCESS_STATE = UBSE_MEM_IMPORT_SUCCESS;
     static constexpr UbseMemState DESTROYING_STATE = UBSE_MEM_IMPORT_DESTROYING;
     static constexpr UbseMemState DESTROYED_STATE = UBSE_MEM_IMPORT_DESTROYED;
-    static std::string GetKey(const UbseMemNumaBorrowImportObj& obj)
-    {
-        return obj.req.name;
-    }
     static UbseMemNumaBorrowImportObj FromSimpo(UbseMemNumaBorrowImportobjSimpo& simpo)
     {
         return simpo.GetUbseMesgInfo();
@@ -218,18 +220,22 @@ struct ObjTraits<UbseMemNumaBorrowImportObj> : ObjHandlers<UbseMemNumaBorrowImpo
     {
         simpo.SetUbseMesgInfo(obj);
     }
+    static std::string GetKey(const UbseMemNumaBorrowImportObj& obj)
+    {
+        return obj.req.name;
+    }
     static const std::string& GetNodeId(const UbseMemNumaBorrowImportObj& obj)
     {
         return obj.req.importNodeId;
+    }
+    static std::string GetLockKey(const UbseMemNumaBorrowImportObj& obj)
+    {
+        return obj.req.name + "_" + obj.req.importNodeId;
     }
     static constexpr auto* CascadeMasterHandleObjResult = &controller::CascadeMasterForwardNumaImportCallback;
     static common::def::UbseResult Validate(const UbseMemNumaBorrowImportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
-    }
-    static std::string GetLockKey(const UbseMemNumaBorrowImportObj& obj)
-    {
-        return obj.req.name + "_" + obj.req.importNodeId;
     }
 };
 
@@ -249,10 +255,6 @@ struct ObjTraits<UbseMemNumaBorrowExportObj> : ObjHandlers<UbseMemNumaBorrowExpo
     static constexpr UbseMemState SUCCESS_STATE = UBSE_MEM_EXPORT_SUCCESS;
     static constexpr UbseMemState DESTROYING_STATE = UBSE_MEM_EXPORT_DESTROYING;
     static constexpr UbseMemState DESTROYED_STATE = UBSE_MEM_EXPORT_DESTROYED;
-    static std::string GetKey(const UbseMemNumaBorrowExportObj& obj)
-    {
-        return obj.req.name + "_" + obj.req.importNodeId;
-    }
     static UbseMemNumaBorrowExportObj FromSimpo(UbseMemNumaBorrowExportobjSimpo& simpo)
     {
         return simpo.GetUbseMesgInfo();
@@ -260,6 +262,10 @@ struct ObjTraits<UbseMemNumaBorrowExportObj> : ObjHandlers<UbseMemNumaBorrowExpo
     static void ToSimpo(UbseMemNumaBorrowExportobjSimpo& simpo, const UbseMemNumaBorrowExportObj& obj)
     {
         simpo.SetUbseMesgInfo(obj);
+    }
+    static std::string GetKey(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return obj.req.name + "_" + obj.req.importNodeId;
     }
     static const std::string& GetNodeId(const UbseMemNumaBorrowExportObj& obj)
     {
@@ -270,14 +276,14 @@ struct ObjTraits<UbseMemNumaBorrowExportObj> : ObjHandlers<UbseMemNumaBorrowExpo
     {
         return obj.req.size;
     }
+    static std::string GetLockKey(const UbseMemNumaBorrowExportObj& obj)
+    {
+        return obj.req.name + "_" + obj.req.importNodeId;
+    }
     static constexpr auto* CascadeMasterHandleObjResult = &controller::CascadeMasterForwardNumaExportCallback;
     static common::def::UbseResult Validate(const UbseMemNumaBorrowExportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
-    }
-    static std::string GetLockKey(const UbseMemNumaBorrowExportObj& obj)
-    {
-        return obj.req.name + "_" + obj.req.importNodeId;
     }
 };
 
@@ -297,10 +303,6 @@ struct ObjTraits<UbseMemAddrBorrowImportObj> : ObjHandlers<UbseMemAddrBorrowImpo
     static constexpr UbseMemState SUCCESS_STATE = UBSE_MEM_IMPORT_SUCCESS;
     static constexpr UbseMemState DESTROYING_STATE = UBSE_MEM_IMPORT_DESTROYING;
     static constexpr UbseMemState DESTROYED_STATE = UBSE_MEM_IMPORT_DESTROYED;
-    static std::string GetKey(const UbseMemAddrBorrowImportObj& obj)
-    {
-        return obj.req.name;
-    }
     static UbseMemAddrBorrowImportObj FromSimpo(UbseMemAddrBorrowImportobjSimpo& simpo)
     {
         return simpo.GetUbseMesgInfo();
@@ -309,18 +311,22 @@ struct ObjTraits<UbseMemAddrBorrowImportObj> : ObjHandlers<UbseMemAddrBorrowImpo
     {
         simpo.SetUbseMesgInfo(obj);
     }
+    static std::string GetKey(const UbseMemAddrBorrowImportObj& obj)
+    {
+        return obj.req.name;
+    }
     static const std::string& GetNodeId(const UbseMemAddrBorrowImportObj& obj)
     {
         return obj.req.importNodeId;
+    }
+    static std::string GetLockKey(const UbseMemAddrBorrowImportObj& obj)
+    {
+        return obj.req.name + "_" + obj.req.importNodeId;
     }
     static constexpr auto* CascadeMasterHandleObjResult = &controller::CascadeMasterForwardAddrImportCallback;
     static common::def::UbseResult Validate(const UbseMemAddrBorrowImportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
-    }
-    static std::string GetLockKey(const UbseMemAddrBorrowImportObj& obj)
-    {
-        return obj.req.name + "_" + obj.req.importNodeId;
     }
 };
 
@@ -340,10 +346,6 @@ struct ObjTraits<UbseMemAddrBorrowExportObj> : ObjHandlers<UbseMemAddrBorrowExpo
     static constexpr UbseMemState SUCCESS_STATE = UBSE_MEM_EXPORT_SUCCESS;
     static constexpr UbseMemState DESTROYING_STATE = UBSE_MEM_EXPORT_DESTROYING;
     static constexpr UbseMemState DESTROYED_STATE = UBSE_MEM_EXPORT_DESTROYED;
-    static std::string GetKey(const UbseMemAddrBorrowExportObj& obj)
-    {
-        return obj.req.name + "_" + obj.req.importNodeId;
-    }
     static UbseMemAddrBorrowExportObj FromSimpo(UbseMemAddrBorrowExportobjSimpo& simpo)
     {
         return simpo.GetUbseMesgInfo();
@@ -351,6 +353,10 @@ struct ObjTraits<UbseMemAddrBorrowExportObj> : ObjHandlers<UbseMemAddrBorrowExpo
     static void ToSimpo(UbseMemAddrBorrowExportobjSimpo& simpo, const UbseMemAddrBorrowExportObj& obj)
     {
         simpo.SetUbseMesgInfo(obj);
+    }
+    static std::string GetKey(const UbseMemAddrBorrowExportObj& obj)
+    {
+        return obj.req.name + "_" + obj.req.importNodeId;
     }
     static const std::string& GetNodeId(const UbseMemAddrBorrowExportObj& obj)
     {
@@ -360,14 +366,14 @@ struct ObjTraits<UbseMemAddrBorrowExportObj> : ObjHandlers<UbseMemAddrBorrowExpo
     {
         return util::GetAddrSize(obj.req);
     }
+    static std::string GetLockKey(const UbseMemAddrBorrowExportObj& obj)
+    {
+        return obj.req.name + "_" + obj.req.importNodeId;
+    }
     static constexpr auto* CascadeMasterHandleObjResult = &controller::CascadeMasterForwardAddrExportCallback;
     static common::def::UbseResult Validate(const UbseMemAddrBorrowExportObj& obj)
     {
         return ubse::mem::util::MemoryBorrowRpcObjCheck(obj);
-    }
-    static std::string GetLockKey(const UbseMemAddrBorrowExportObj& obj)
-    {
-        return obj.req.name + "_" + obj.req.importNodeId;
     }
 };
 
@@ -391,15 +397,15 @@ struct ObjTraits<UbseMemShareBorrowExportObj> : ObjHandlers<UbseMemShareBorrowEx
         static const std::string EMPTY_NODE_ID;
         return obj.algoResult.exportNumaInfos.empty() ? EMPTY_NODE_ID : obj.algoResult.exportNumaInfos[0].nodeId;
     }
-    static common::def::UbseResult Validate(const UbseMemShareBorrowExportObj& obj)
-    {
-        return ubse::mem::util::ShareBorrowRpcObjCheck(obj);
-    }
     static common::def::UbseResult CascadeMasterHandleObjResult(const UbseMemShareBorrowExportObj& obj)
     {
         return obj.status.expectState == UBSE_MEM_EXPORT_DESTROYED ?
                    controller::CascadeMasterHandlerAgentDeleteExportCallback(obj) :
                    controller::CascadeMasterHandlerAgentBorrowExportCallback(obj);
+    }
+    static common::def::UbseResult Validate(const UbseMemShareBorrowExportObj& obj)
+    {
+        return ubse::mem::util::ShareBorrowRpcObjCheck(obj);
     }
 };
 
@@ -421,54 +427,56 @@ struct ObjTraits<UbseMemShareBorrowImportObj> : ObjHandlers<UbseMemShareBorrowIm
     {
         return obj.importNodeId;
     }
-    static common::def::UbseResult Validate(const UbseMemShareBorrowImportObj& obj)
-    {
-        return ubse::mem::util::ShareBorrowRpcObjCheck(obj);
-    }
     static common::def::UbseResult CascadeMasterHandleObjResult(const UbseMemShareBorrowImportObj& obj)
     {
         return obj.status.expectState == UBSE_MEM_IMPORT_DESTROYED ?
                    controller::CascadeMasterHandlerAgentDetachImportCallback(obj) :
                    controller::CascadeMasterHandlerAgentAttachImportCallback(obj);
     }
+    static common::def::UbseResult Validate(const UbseMemShareBorrowImportObj& obj)
+    {
+        return ubse::mem::util::ShareBorrowRpcObjCheck(obj);
+    }
 };
 
 // CallbackPolicy: 将 FD 与其他类型的回调行为差异收拢到 Policy 特化中，
 // AgentObjContext 使用账本策略，LocalMasterHandleObjResult 调用 MasterCallback。
 namespace detail {
-struct StoredBeforeExecutionLedgerPolicy {
-    template <class Map, class Obj>
-    static void Before(Map& map, const std::string& nodeId, const std::string& key, const Obj& obj)
+// 导出对象执行前落账，借用失败或销毁成功时删除账本记录。
+struct ExportLedgerPolicy {
+    template <class DebtMap, class Obj>
+    static void BeforeExecute(DebtMap& debtMap, const std::string& nodeId, const std::string& key, const Obj& obj)
     {
-        map.PutResource(nodeId, key, obj);
+        debtMap.PutResource(nodeId, key, obj);
     }
 
-    template <class Map, class Obj>
-    static void After(Map& map, const std::string& nodeId, const std::string& key, const Obj& obj, bool runFailed,
-                      bool destroyed)
+    template <class DebtMap, class Obj>
+    static void AfterExecute(DebtMap& debtMap, const std::string& nodeId, const std::string& key, const Obj& obj,
+                             bool borrowFailed, bool destroySucceeded)
     {
-        if (runFailed || destroyed) {
-            map.RemoveResource(nodeId, key);
+        if (borrowFailed || destroySucceeded) {
+            debtMap.RemoveResource(nodeId, key);
         } else {
-            map.PutResource(nodeId, key, obj);
+            debtMap.PutResource(nodeId, key, obj);
         }
     }
 };
 
-struct DecoderStagedImportLedgerPolicy {
-    template <class Map, class Obj>
-    static void Before(Map&, const std::string&, const std::string&, const Obj&)
+// 执行器在 Decoder 锁内安装后立即落账，防止巡检误删活跃表项，并负责 MMI 导入失败时的清理。
+struct ImportLedgerPolicy {
+    template <class DebtMap, class Obj>
+    static void BeforeExecute(DebtMap&, const std::string&, const std::string&, const Obj&)
     {
     }
 
-    template <class Map, class Obj>
-    static void After(Map& map, const std::string& nodeId, const std::string& key, const Obj& obj, bool runFailed,
-                      bool destroyed)
+    template <class DebtMap, class Obj>
+    static void AfterExecute(DebtMap& debtMap, const std::string& nodeId, const std::string& key, const Obj& obj,
+                             bool borrowFailed, bool destroySucceeded)
     {
-        if (destroyed) {
-            map.RemoveResource(nodeId, key);
-        } else if (!runFailed) {
-            map.PutResource(nodeId, key, obj);
+        if (destroySucceeded) {
+            debtMap.RemoveResource(nodeId, key);
+        } else if (!borrowFailed) {
+            debtMap.PutResource(nodeId, key, obj);
         }
     }
 };
@@ -476,7 +484,7 @@ struct DecoderStagedImportLedgerPolicy {
 template <class Obj>
 struct CallbackPolicyBase {
     // agent 侧钩子
-    using Ledger = StoredBeforeExecutionLedgerPolicy;
+    using Ledger = ExportLedgerPolicy;
     static constexpr bool DESTROYED_IS_IDEMPOTENT = true;
 
     // 回告 master 失败时的告警（默认无）
@@ -527,27 +535,24 @@ struct CallbackPolicy<UbseMemFdBorrowExportObj> : detail::CallbackPolicyBase<Ubs
     static void AdviceSendFailed(const UbseMemFdBorrowExportObj& obj, UbseMemState driveState);
 };
 
-// FD 导入对象回调策略：与 NUMA/ADDR 对齐，采用 DecoderStagedImportLedgerPolicy，
-// 在 GetDecoderImportMutex() 锁内完成 Decoder 安装后立即落账，防止周期巡检误删活跃表项。
+// FD 导入对象回调策略
 template <>
 struct CallbackPolicy<UbseMemFdBorrowImportObj> : detail::CallbackPolicyBase<UbseMemFdBorrowImportObj> {
-    using Ledger = detail::DecoderStagedImportLedgerPolicy;
+    using Ledger = detail::ImportLedgerPolicy;
 
     static common::def::UbseResult ImportExpectSuccess(UbseMemFdBorrowImportObj& obj, const std::string& execNodeId);
     static common::def::UbseResult ImportExpectDestroy(UbseMemFdBorrowImportObj& obj, const std::string& execNodeId);
     static void AdviceSendFailed(const UbseMemFdBorrowImportObj& obj, UbseMemState driveState);
 };
 
-// 导入对象统一在 Decoder 锁内落账、MMI 失败时清理；导出对象在执行前落账、失败与销毁成功删除本地账本。
 namespace detail {
 template <class Obj>
 struct ImportCallbackPolicy : CallbackPolicyBase<Obj> {
-    using Ledger = DecoderStagedImportLedgerPolicy;
+    using Ledger = ImportLedgerPolicy;
 };
 
 template <class Obj>
-struct ExportCallbackPolicy : CallbackPolicyBase<Obj> {
-};
+struct ExportCallbackPolicy : CallbackPolicyBase<Obj> {};
 } // namespace detail
 
 template <>
