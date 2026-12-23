@@ -45,9 +45,11 @@ uint64_t HpaWindowBase(uint32_t window)
 {
     const uint32_t marWindow = window / IT_DECODERS_PER_MAR;
     const uint32_t decoderIndex = window % IT_DECODERS_PER_MAR;
+    const uint32_t chipIndex = marWindow / IT_MAR_PER_CHIP;
+    const uint32_t marId = marWindow % IT_MAR_PER_CHIP;
     // nc 表从 cc 表地址空间之后起：mar 窗口内 cc 占低 2TB、nc 占高 32TB
     const uint64_t decoderOffset = decoderIndex == 0 ? 0 : IT_HPA_CC_DECODER_SPACE;
-    return IT_HPA_BASE + static_cast<uint64_t>(marWindow) * IT_HPA_MAR_STRIDE + decoderOffset;
+    return ChipHpaWindowBase(chipIndex, marId) + decoderOffset;
 }
 
 // entrySize 只决定表项粒度（单个表项可表达的地址空间 = 1GiB<<n），表实际拥有的地址空间

@@ -49,6 +49,7 @@
 #include "it_chip_model.h"
 #include "it_obmm_stub_control.h"
 
+using ubse::it::infra::ChipCoversPa;
 using ubse::it::infra::IT_CHIPS;
 using ubse::it::infra::IT_CHIPS_PER_NODE;
 using ubse::it::infra::IT_DECODER_TOKEN_ID_MAX;
@@ -389,6 +390,25 @@ static bool SeidMatchesScna(uint32_t scna, const uint8_t* seid)
         }
     }
     return false;
+}
+
+// 与内核 ub_memory_validate_pa 一致：导入 PA 须整体落在 scna 对应芯片的 UBMEM 地址空间内，
+// 否则 EINVAL。scna 芯片归属复用 SeidMatchesScna 的同一映射（本机 bus cna 或 CLOS 远端 cna）。
+// 槽位由 IT 进程环境传入，非 IT 环境无从推算，跳过校验。
+static int PaBelongsToScna(uint32_t scna, uint64_t pa, uint64_t len)
+{
+    const char* slotEnv = getenv("UBSE_IT_SLOT_ID");
+    if (slotEnv == nullptr || slotEnv[0] == '\0') {
+        return 0;
+    }
+    const uint32_t slotId = static_cast<uint32_t>(atoi(slotEnv));
+    const uint32_t nodeId = ClosNodeId();
+    for (uint32_t i = 0; i < IT_CHIPS_PER_NODE; ++i) {
+        if (scna == ItBusControllerCna(i, slotId) || (nodeId > 0 && scna == ClosCna(i, nodeId))) {
+            return ChipCoversPa(i, pa, len) ? 0 : EINVAL;
+        }
+    }
+    return 0;
 }
 
 // 内核 per-export 独立 iova_domain，卸载即丢，uba 无需回收
@@ -1019,6 +1039,11 @@ mem_id obmm_import(const struct obmm_mem_desc* desc, unsigned long flags, int ba
     }
     if (!SeidMatchesScna(desc->scna, desc->seid)) {
         errno = ENODEV;
+        return 0;
+    }
+    // 内核 get_pa_range_mem_cap → ub_memory_validate_pa：PA 须属 scna 芯片 UBMEM 地址空间
+    if (PaBelongsToScna(desc->scna, desc->addr, desc->length) != 0) {
+        errno = EINVAL;
         return 0;
     }
 

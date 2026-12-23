@@ -17,6 +17,8 @@
 
 namespace ubse::it::infra {
 
+constexpr uint32_t IT_MAR_PER_CHIP = 2;
+
 // 每个节点两芯片的统一数据源：sysfs、LCNE mock、decoder mock、obmm stub 共用。
 // chipId(LCNE ubpu) 与 osSocketId(physical_package_id) 是两个 ID 空间，
 // UbseNodeController::UbseSocketIdChange 按排序位置配对，故 chip1 必须对应 socket 36、
@@ -26,6 +28,9 @@ struct ItChipSpec {
     uint32_t dieId;
     uint32_t numaId;
     uint32_t osSocketId;
+    // 芯片 HPA 地址空间：本芯片拥有的 mar 窗口基址（IT_MAR_PER_CHIP 个），
+    // 每个窗口大小为 IT_HPA_MAR_SPACE。decoder 分配与 obmm import 校验共用此属性。
+    uint64_t hpaBase[IT_MAR_PER_CHIP];
     // 以下取自通算 1D 实机
     uint64_t memTotalKb;
     uint64_t memFreeKb;
@@ -37,8 +42,8 @@ constexpr uint32_t IT_CHIPS_PER_NODE = 2;
 constexpr uint32_t IT_CPUS_PER_NUMA = 8;
 
 constexpr ItChipSpec IT_CHIPS[IT_CHIPS_PER_NODE] = {
-    {1, 1, 0, 36, 65795532, 61381892, 4413640, 0x20000000},
-    {2, 1, 1, 236, 65502204, 61743596, 3758608, 0x20000000},
+    {1, 1, 0, 36, {0x8000000000000000ULL, 0xA000000000000000ULL}, 65795532, 61381892, 4413640, 0x20000000},
+    {2, 1, 1, 236, {0xC000000000000000ULL, 0xE000000000000000ULL}, 65502204, 61743596, 3758608, 0x20000000},
 };
 
 // 每芯片 bus controller EID：LCNE mock 下发与 obmm stub 校验 deid 共用同一来源
@@ -83,7 +88,6 @@ constexpr uint64_t DecoderAlignBytes(uint32_t aligned)
 // 每张表 512 个 entry。entrySize 决定 entry 粒度：
 // entry 表示 1GiB<<entrySize（0→1GiB … 10→1TiB），最小映射粒度 = entry/512。
 // 每个 entry 至多分 4 个 block（映射片段，可跨 handle 共享），4 块用尽后 entry 剩余空间不能再用。
-constexpr uint32_t IT_MAR_PER_CHIP = 2;
 constexpr uint32_t IT_DECODERS_PER_MAR = 2;
 constexpr uint32_t IT_DECODER_ENTRIES_PER_TABLE = 512;
 constexpr uint32_t IT_DECODER_BLOCKS_PER_ENTRY = 4;
@@ -108,6 +112,26 @@ constexpr uint64_t DecoderTableSpace(uint32_t decoderId)
 }
 constexpr uint64_t IT_HPA_MAR_SPACE = IT_HPA_CC_DECODER_SPACE + IT_HPA_NC_DECODER_SPACE; // 每个 mar 窗口 34TB
 constexpr uint32_t IT_HPA_WINDOW_COUNT = IT_CHIPS_PER_NODE * IT_MAR_PER_CHIP * IT_DECODERS_PER_MAR;
+
+// 芯片地址空间归属：PA 范围须整体落在该芯片某一 mar 窗口内。
+// 与内核 obmm import 的 ub_memory_validate_pa（PA 须属该 scna 的 UBMEM 地址空间）对应，
+// 供 obmm stub import 校验与 decoder store 分配共用。
+constexpr bool ChipCoversPa(uint32_t chipIndex, uint64_t pa, uint64_t len)
+{
+    for (uint32_t marId = 0; marId < IT_MAR_PER_CHIP; ++marId) {
+        const uint64_t base = IT_CHIPS[chipIndex].hpaBase[marId];
+        if (pa >= base && len > 0 && pa + len <= base + IT_HPA_MAR_SPACE) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 芯片第 marId 个 mar 窗口的 HPA 基址（decoder store 分配 HPA 的统一来源）
+constexpr uint64_t ChipHpaWindowBase(uint32_t chipIndex, uint32_t marId)
+{
+    return IT_CHIPS[chipIndex].hpaBase[marId];
+}
 
 // 每张表的 entrySize 由表地址空间/表项数推导：取能覆盖单个表项空间的最小 1GiB<<n。
 // cc 表 2TB/512 = 4GiB → entrySize=2（最小映射粒度 8MiB）；
