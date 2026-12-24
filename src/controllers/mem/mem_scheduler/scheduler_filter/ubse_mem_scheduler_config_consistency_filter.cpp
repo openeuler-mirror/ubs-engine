@@ -55,9 +55,9 @@ UbseResult ConfigConsistencyFilter::FilterNodes(std::vector<NodeInfo>& nodes, co
     if (!foundFirst) {
         return UBSE_OK;
     }
-    if (firstBlockSize < 4 || firstBlockSize > 4096 || firstBlockSize % 2 != 0) {
+    if (firstBlockSize < 4 || firstBlockSize > 256 * 1024 || firstBlockSize % 2 != 0) {
         RecordError(std::string("blockSize invalid: ") + std::to_string(firstBlockSize) +
-                    std::string(", range [4, 4096], must be multiple of 2"));
+                    std::string(", range [4, 262144], must be multiple of 2"));
         return UBSE_ERROR_CONF_INVALID;
     }
     return UBSE_OK;

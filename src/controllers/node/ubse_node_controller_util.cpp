@@ -403,7 +403,7 @@ uint32_t GetBlockSize(UbseAllocator allocator)
     auto ret = GetUbseConf("ubse.memory", "obmm.memory.block.size", value);
     if (ret == UBSE_OK && !value.empty()) {
         uint32_t parsed = 0;
-        if (ubse::utils::ConvertStrToUint32(value, parsed) == UBSE_OK && parsed >= MB_4M && parsed <= MB_4096M &&
+        if (ubse::utils::ConvertStrToUint32(value, parsed) == UBSE_OK && parsed >= MB_4M && parsed <= MB_256G &&
             parsed % ubse::common::def::NO_2 == 0) {
             blockSize = parsed;
             return blockSize;
