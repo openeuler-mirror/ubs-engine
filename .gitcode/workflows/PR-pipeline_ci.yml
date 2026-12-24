@@ -57,12 +57,17 @@ jobs:
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
         uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: ccache config
+        uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+        with:
+          ccache_dir: ubs_engine
+          ccache_base_dir: ${{ atomgit.workspace }}
       - name: Build process_mem
         run: | 
             set -eux
             ls -al
-            echo "inputs: ${{ inputs }}"
             bash build.sh process_mem -j 2
+            ccache -s
   UT_process_mem_ut:
     name: UT_process_mem_ut
     if: ${{ inputs.process_mem == true }}
@@ -79,11 +84,17 @@ jobs:
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
         uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: ccache config
+        uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+        with:
+          ccache_dir: ubs_engine
+          ccache_base_dir: ${{ atomgit.workspace }}
       - name: UT process_mem
         run: | 
             set -eux
             ls -al
             bash build.sh ubs-engine_process_mem_ut_independent_ut -C -j 8
+            ccache -s
   Build_rmrs_compile:
     name: Build_rmrs_compile
     if: ${{ inputs.rmrs == true }}
@@ -100,11 +111,17 @@ jobs:
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
         uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: ccache config
+        uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+        with:
+          ccache_dir: ubs_engine
+          ccache_base_dir: ${{ atomgit.workspace }}
       - name: Build rmrs
         run: | 
             set -eux
             ls -al
             bash build.sh mempooling -j 4
+            ccache -s
   UT_rmrs_ut:
     name: UT_rmrs_ut
     if: ${{ inputs.rmrs == true }}
@@ -121,11 +138,17 @@ jobs:
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
         uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: ccache config
+        uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+        with:
+          ccache_dir: ubs_engine
+          ccache_base_dir: ${{ atomgit.workspace }}
       - name: UT rmrs
         run: | 
             set -eux
             ls -al
             bash build.sh ubs-engine_rmrs_plugin_ut_independent_ut -C -j 8
+            ccache -s
   Build_ubs_engine_compile:
     name: Build_ubs_engine_compile
     if: ${{ inputs.ubs_engine == true || inputs.ubs_engine_src == true || inputs.ubs_engine_test == true }}
@@ -142,13 +165,21 @@ jobs:
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
         uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: ccache config
+        uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+        with:
+          ccache_dir: ubs_engine
+          ccache_base_dir: ${{ atomgit.workspace }}
       - name: Build ubs-engine
         run: | 
             set -eux
             ls -al
             bash build.sh ubse -j 8
+            ccache -s
             bash build.sh ubsectl -j 8
+            ccache -s
             bash build.sh ubse_sdk -j 8
+            ccache -s
   UT_ubs_engine_ut:
     name: UT_ubs_engine_ut
     if: ${{ inputs.ubs_engine == true || inputs.ubs_engine_src == true || inputs.ubs_engine_test == true }}
@@ -165,11 +196,17 @@ jobs:
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
         uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: ccache config
+        uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+        with:
+          ccache_dir: ubs_engine
+          ccache_base_dir: ${{ atomgit.workspace }}
       - name: UT ubs-engine
         run: | 
             set -eux
             ls -al
             bash build.sh ubs-engine_ut_independent_ut -C -j 8
+            ccache -s
   ubs_engine_it:
     name: ubs_engine_it
     if: ${{ inputs.ubs_engine == true || inputs.ubs_engine_src == true || inputs.ubs_engine_test == true }}
@@ -186,11 +223,17 @@ jobs:
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
         uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: ccache config
+        uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+        with:
+          ccache_dir: ubs_engine
+          ccache_base_dir: ${{ atomgit.workspace }}
       - name: IT ubs-engine
         run: | 
             set -eux
             ls -al
             bash build.sh it -C -j 8
+            ccache -s
   Build_ucache_compile:
     name: Build_ucache_compile
     if: ${{ inputs.ucache == true }}
@@ -207,11 +250,17 @@ jobs:
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
         uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: ccache config
+        uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+        with:
+          ccache_dir: ubs_engine
+          ccache_base_dir: ${{ atomgit.workspace }}
       - name: Build ucache
         run: | 
             set -eux
             ls -al
             bash build.sh ucache_plugin -j 2
+            ccache -s
   UT_ucache_ut:
     name: UT_ucache_ut
     if: ${{ inputs.ucache == true }}
@@ -228,11 +277,17 @@ jobs:
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
         uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: ccache config
+        uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+        with:
+          ccache_dir: ubs_engine
+          ccache_base_dir: ${{ atomgit.workspace }}
       - name: UT ucache
         run: | 
             set -eux
             ls -al
             bash build.sh ubs-engine_ucache_plugin_ut_independent_ut -C -j 8
+            ccache -s
   Build_virtagent_compile:
     name: Build_virtagent_compile
     if: ${{ inputs.virtagent == true }}
@@ -249,11 +304,17 @@ jobs:
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
         uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: ccache config
+        uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+        with:
+          ccache_dir: ubs_engine
+          ccache_base_dir: ${{ atomgit.workspace }}
       - name: Build virtagent
         run: | 
             set -eux
             ls -al
             bash build.sh virtagent -j 2
+            ccache -s
   UT_virtagent_ut:
     name: UT_virtagent_ut
     if: ${{ inputs.virtagent == true }}
@@ -270,8 +331,14 @@ jobs:
           allow-unsafe-pr-checkout: true
       - name: install ubs-comm
         uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: ccache config
+        uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+        with:
+          ccache_dir: ubs_engine
+          ccache_base_dir: ${{ atomgit.workspace }}
       - name: UT virtagent
         run: | 
             set -eux
             ls -al
             bash build.sh ubs-engine_virtagent_ut_independent_ut -C -j 8
+            ccache -s
