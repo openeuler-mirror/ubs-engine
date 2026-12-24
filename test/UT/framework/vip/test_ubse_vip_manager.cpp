@@ -10,18 +10,18 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include "gtest/gtest.h"
 #include "gmock/gmock.h"
+#include "gtest/gtest.h"
 #include "mockcpp/mockcpp.hpp"
 
 #include "ubse_vip_manager.h"
 
+#include "ubse_cert_def.h"
+#include "ubse_cert_validator.h"
 #include "ubse_error.h"
 #include "ubse_http_server.h"
 #include "ubse_net_util.h"
 #include "ubse_os_util.h"
-#include "ubse_cert_def.h"
-#include "ubse_cert_validator.h"
 #include "framework/vip/ubse_vip_http_server.h"
 
 using namespace ubse::vip;
@@ -31,7 +31,7 @@ using namespace ubse::cert;
 namespace ubse::ut::vip {
 
 namespace {
-constexpr const char *kTestIface = "enp0s1";
+constexpr const char* kTestIface = "enp0s1";
 
 UbseVipConfig MakeValidConfig()
 {
@@ -327,8 +327,11 @@ TEST_F(TestUbseVipManager, RegisterRoute_WhenServerNotRunning_StoresPending)
     UbseVipConfig cfg;
     cfg.enable = false;
     ASSERT_EQ(UBSE_OK, UbseVipManager::GetInstance().Init(cfg));
-    auto handler = [](const UbseHttpRequest &, UbseHttpResponse &) { return UBSE_OK; };
-    EXPECT_NO_THROW(UbseVipManager::GetInstance().RegisterRoute("/test", UbseHttpMethod::UBSE_HTTP_METHOD_GET, handler));
+    auto handler = [](const UbseHttpRequest&, UbseHttpResponse&) {
+        return UBSE_OK;
+    };
+    EXPECT_NO_THROW(
+        UbseVipManager::GetInstance().RegisterRoute("/test", UbseHttpMethod::UBSE_HTTP_METHOD_GET, handler));
 }
 
 /*
@@ -344,8 +347,11 @@ TEST_F(TestUbseVipManager, RegisterRoute_WhenServerRunning_RegistersDirectly)
     MOCKER_CPP(&UbseHttpServer::Start).stubs().will(returnValue(true));
     ASSERT_EQ(UBSE_OK, UbseVipManager::GetInstance().Init(cfg));
     ASSERT_EQ(UBSE_OK, UbseVipManager::GetInstance().BindVip());
-    auto handler = [](const UbseHttpRequest &, UbseHttpResponse &) { return UBSE_OK; };
-    EXPECT_NO_THROW(UbseVipManager::GetInstance().RegisterRoute("/test", UbseHttpMethod::UBSE_HTTP_METHOD_GET, handler));
+    auto handler = [](const UbseHttpRequest&, UbseHttpResponse&) {
+        return UBSE_OK;
+    };
+    EXPECT_NO_THROW(
+        UbseVipManager::GetInstance().RegisterRoute("/test", UbseHttpMethod::UBSE_HTTP_METHOD_GET, handler));
 }
 
 /*
@@ -468,7 +474,9 @@ TEST_F(TestUbseVipManager, RegVipHttpService_Normal)
     UbseVipConfig cfg;
     cfg.enable = false;
     ASSERT_EQ(UBSE_OK, UbseVipManager::GetInstance().Init(cfg));
-    auto handler = [](const UbseHttpRequest &, UbseHttpResponse &) { return UBSE_OK; };
+    auto handler = [](const UbseHttpRequest&, UbseHttpResponse&) {
+        return UBSE_OK;
+    };
     EXPECT_EQ(UBSE_OK, RegVipHttpService(UbseHttpMethod::UBSE_HTTP_METHOD_GET, "/health", handler));
 }
 

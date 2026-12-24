@@ -63,7 +63,7 @@ public:
 
 class MockUbseRpcMessage : public UbseRpcMessage {
 public:
-    uint32_t Serialize(std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize) const override
+    uint32_t Serialize(std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize) const override
     {
         if (serializeRet == UBSE_OK) {
             bufferSize = 4;
@@ -75,7 +75,7 @@ public:
         return serializeRet;
     }
 
-    uint32_t Deserialize(const uint8_t *data, uint32_t size) override
+    uint32_t Deserialize(const uint8_t* data, uint32_t size) override
     {
         return deserializeRet;
     }
@@ -86,7 +86,7 @@ public:
 
 class MockUbseRpcAsyncCallBack : public UbseRpcAsyncCallBack {
 public:
-    uint32_t CallBackFunc(const uint8_t *respData, uint32_t respSize, int32_t retCode) override
+    uint32_t CallBackFunc(const uint8_t* respData, uint32_t respSize, int32_t retCode) override
     {
         return UBSE_OK;
     }

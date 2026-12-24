@@ -20,7 +20,7 @@ public:
     GlobalInitializer();
     ~GlobalInitializer();
     void ProcTimer() override;
-    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply) override;
+    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply) override;
 
     UBSE_ID_TYPE GetGlobalMasterNode() override;
 
@@ -57,11 +57,12 @@ public:
     std::vector<GroupTopology> GetManagingGroupNodeIds() override;
 
 private:
-    void ProcRoleSwitch(const std::vector<Node> &masterIds);
-    void CheckAndSwitchMaster(const Node &myself, const std::vector<Node> &allNodes, RoleContext ctx);
+    void ProcRoleSwitch(const std::vector<Node>& masterIds);
+    void CheckAndSwitchMaster(const Node& myself, const std::vector<Node>& allNodes, RoleContext ctx);
     void RegisterTimers();
-    UbseResult SendCascadeInformation(UBSE_ID_TYPE destId, const InterGroupInfo &cascadeRepo);
+    UbseResult SendCascadeInformation(UBSE_ID_TYPE destId, const InterGroupInfo& cascadeRepo);
     void ReportCascadeGroupToManagingGroup();
+
 private:
     uint64_t startTimeMs_;
     uint64_t lastTimeMs_;
@@ -72,11 +73,11 @@ private:
     uint8_t standbyStatus_ = 0;
     bool isStartTimeSet_ = false;
     std::mutex cascadeMtx_{};
-    UBSE_ID_TYPE globalMasterId_; // 当前节点为global_cascade时，记录global_master节点
-    UBSE_ID_TYPE globalStandbyId_; // 当前节点为global_cascade时，记录global_standby节点
+    UBSE_ID_TYPE globalMasterId_;    // 当前节点为global_cascade时，记录global_master节点
+    UBSE_ID_TYPE globalStandbyId_;   // 当前节点为global_cascade时，记录global_standby节点
     UBSE_ID_TYPE upstreamNextHopId_; // 上行默认路由的nextHop节点ID
     InterGroupInfo managingGroupInfo_;
 };
-}
+} // namespace ubse::election
 
 #endif // UBS_ENGINE_UBSE_ELECTION_ROLE_GLOBAL_INITIALIZER_H

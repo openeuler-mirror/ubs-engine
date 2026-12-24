@@ -14,33 +14,33 @@
 #include "ham_migrate.h"
 
 #include <climits>
-#include <regex>
 #include <fstream>
+#include <regex>
 #include <set>
 
-#include <ubse_election.h>
 #include <ubse_api_server.h>
 #include <ubse_api_server_def.h>
-#include <ubse_logger.h>
 #include <ubse_com.h>
+#include <ubse_election.h>
 #include <ubse_error.h>
-#include <ubse_node.h>
+#include <ubse_logger.h>
 #include <ubse_mem_controller.h>
+#include <ubse_node.h>
 
-#include "ubs_virt_agent_object_def.h"
+#include "ham_migrate_dst_info_message.h"
 #include "ham_migrate_vm_info_storage.h"
-#include "libvirt_helper.h"
 #include "libvirt_handler.h"
+#include "libvirt_helper.h"
+#include "migrate_strategy.h"
 #include "resource_query.h"
 #include "response_info_message.h"
+#include "ubs_virt_agent_object_def.h"
 #include "vm_configuration.h"
 #include "vm_http_util.h"
 #include "vm_json_util.h"
 #include "vm_migrate_handler.h"
-#include "vm_string_util.h"
 #include "vm_sdk_def.h"
-#include "migrate_strategy.h"
-#include "ham_migrate_dst_info_message.h"
+#include "vm_string_util.h"
 
 namespace vm {
 UBSE_DEFINE_THIS_MODULE("virt_agent_plugin");
@@ -182,8 +182,8 @@ void HamMigrate::ClearQueueOperation()
     }
 }
 
-VmResult HamMigrate::HandleHamMigrateBorrow(const Document& msgJson, RespInfo& respInfo,
-                                            UbseIpcMessage& resp, const UbseRequestContext& context)
+VmResult HamMigrate::HandleHamMigrateBorrow(const Document& msgJson, RespInfo& respInfo, UbseIpcMessage& resp,
+                                            const UbseRequestContext& context)
 {
     BorrowInfo borrowInfo;
     auto ret = ConvertToBorrow(msgJson, borrowInfo);
@@ -201,8 +201,8 @@ VmResult HamMigrate::HandleHamMigrateBorrow(const Document& msgJson, RespInfo& r
     return LibvirtHandler::ProcessResponse(respInfo, resp, context.requestId);
 }
 
-VmResult HamMigrate::HandleHamMigrateClear(const Document& msgJson, RespInfo& respInfo,
-                                           UbseIpcMessage& resp, const UbseRequestContext& context)
+VmResult HamMigrate::HandleHamMigrateClear(const Document& msgJson, RespInfo& respInfo, UbseIpcMessage& resp,
+                                           const UbseRequestContext& context)
 {
     ClearInfo clearInfo;
     auto ret = ConvertToClear(msgJson, clearInfo);
@@ -264,7 +264,7 @@ void HamMigrate::SrcNodeInfoReplyHandler(void* ctx, const UbseByteBuffer& respDa
         UBSE_LOG_ERROR << "ctx is nullptr.";
         return;
     }
-    auto result = static_cast<UbseMemAddrDesc *>(ctx);
+    auto result = static_cast<UbseMemAddrDesc*>(ctx);
     result->numaId = -1;
     if (resCode != VM_OK) {
         UBSE_LOG_ERROR << "error, " << FormatRetCode(resCode);
@@ -281,13 +281,12 @@ void HamMigrate::SrcNodeInfoReplyHandler(void* ctx, const UbseByteBuffer& respDa
     if (code == VM_OK) {
         try {
             result->numaId = std::stoll(message);
-        } catch (const std::exception &e) {
+        } catch (const std::exception& e) {
             UBSE_LOG_ERROR << "stoll error";
             return;
         }
     }
-    UBSE_LOG_INFO << "SrcNodeInfoReplyHandler end, result.code="
-                  << code << ", result.message=" << result->numaId;
+    UBSE_LOG_INFO << "SrcNodeInfoReplyHandler end, result.code=" << code << ", result.message=" << result->numaId;
 }
 
 void HamMigrate::MasterDstInfoHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
@@ -311,9 +310,9 @@ void HamMigrate::MasterDstInfoHandler(const UbseByteBuffer& req, UbseByteBuffer&
     const ubse::com::UbseComEndpoint endpoint = {
         .moduleId = VM_MODULE_CODE, .serviceId = HAM_MIGRATE_MESSAGE_TO_AGENT, .address = hamMigrateDstInfo.dstNodeId};
     hamMigrateDstInfoMessage.Serialize();
-    const UbseByteBuffer reqData = {
-        .data = hamMigrateDstInfoMessage.SerializedData(), .len = hamMigrateDstInfoMessage.SerializedDataSize(),
-        .freeFunc = nullptr};
+    const UbseByteBuffer reqData = {.data = hamMigrateDstInfoMessage.SerializedData(),
+                                    .len = hamMigrateDstInfoMessage.SerializedDataSize(),
+                                    .freeFunc = nullptr};
     ResponseInfo responseInfo;
     ret = UbseRpcSend(endpoint, reqData, &responseInfo, MasterDstInfoReplyHandler);
     if (ret != VM_OK) {
@@ -332,7 +331,7 @@ void HamMigrate::MasterDstInfoReplyHandler(void* ctx, const UbseByteBuffer& resp
         UBSE_LOG_ERROR << "ctx is nullptr.";
         return;
     }
-    auto result = static_cast<ResponseInfo *>(ctx);
+    auto result = static_cast<ResponseInfo*>(ctx);
     result->code = VM_ERROR;
     if (resCode != VM_OK) {
         UBSE_LOG_ERROR << "error, " << FormatRetCode(resCode);
@@ -350,8 +349,8 @@ void HamMigrate::MasterDstInfoReplyHandler(void* ctx, const UbseByteBuffer& resp
         result->code = VM_OK;
         result->message = message;
     }
-    UBSE_LOG_INFO << "MasterDstInfoReplyHandler end, result.code="
-                  << result->code << ", result.message=" << result->message;
+    UBSE_LOG_INFO << "MasterDstInfoReplyHandler end, result.code=" << result->code
+                  << ", result.message=" << result->message;
 }
 
 void HamMigrate::AgentDstInfoHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
@@ -386,27 +385,27 @@ void HamMigrate::AgentDstInfoHandler(const UbseByteBuffer& req, UbseByteBuffer& 
     UBSE_LOG_INFO << "[AgentDstInfoHandler] req end.";
 }
 
-void HamMigrate::LendMemInDstNode(UbseByteBuffer &resp, const HamMigrateDstInfo& hamMigrateVmInfo)
+void HamMigrate::LendMemInDstNode(UbseByteBuffer& resp, const HamMigrateDstInfo& hamMigrateVmInfo)
 {
     UbseMemBorrower borrower{.nodeId = hamMigrateVmInfo.srcNodeId};
     uint32_t slotId;
     try {
         slotId = VmStringUtil::SafeStoul(hamMigrateVmInfo.dstNodeId);
-    } catch (const std::exception &e) {
+    } catch (const std::exception& e) {
         UBSE_LOG_ERROR << "[ham migrate] [borrow] invalid soltId = " << hamMigrateVmInfo.dstNodeId;
         HttpUtil::SetResp(resp, VM_ERROR, "");
         return;
     }
-    UbseMemProcessLender lender{
-        .slotId = slotId, .socketId =  static_cast<int>(hamMigrateVmInfo.srcSocket),
-        .pid = static_cast<uint64_t>(hamMigrateVmInfo.dstPid)};
-    for (const auto &[start, length] : hamMigrateVmInfo.vaLists) {
+    UbseMemProcessLender lender{.slotId = slotId,
+                                .socketId = static_cast<int>(hamMigrateVmInfo.srcSocket),
+                                .pid = static_cast<uint64_t>(hamMigrateVmInfo.dstPid)};
+    for (const auto& [start, length] : hamMigrateVmInfo.vaLists) {
         lender.vaLists.emplace_back(UbseMemAddrBorrowLocAndSizeByPid{.addr = start, .size = length});
     }
     UbseMemAddrDesc desc;
     int flag = vm::NO_1; // Non-relay
-    auto ubsRet = UbseMemAddrCreate(hamMigrateVmInfo.borrowName, borrower,
-                                    lender, flag, hamMigrateVmInfo.exportAccessMode, desc);
+    auto ubsRet =
+        UbseMemAddrCreate(hamMigrateVmInfo.borrowName, borrower, lender, flag, hamMigrateVmInfo.exportAccessMode, desc);
     if (ubsRet != UBSE_OK) {
         UBSE_LOG_ERROR << "[ham migrate] [borrow] ubse mem addr borrow return error. "
                        << FormatRetCode(static_cast<uint32_t>(ubsRet));
@@ -488,10 +487,7 @@ VmResult HamMigrate::PanicEventHandler(ALARM_FAULT_TYPE alarmFaultEvent, std::st
     bool isFail = false;
     for (auto& srcNode : srcNodes) {
         const UbseComEndpoint endpoint = {
-            .moduleId = VM_MODULE_CODE,
-            .serviceId = HAM_MIGRATE_CANCEL,
-            .address = srcNode
-        };
+            .moduleId = VM_MODULE_CODE, .serviceId = HAM_MIGRATE_CANCEL, .address = srcNode};
         UbseByteBuffer reqData;
         auto ret = HttpUtil::ToUbseByteBuffer(dstNodeId, reqData);
         if (ret != VM_OK) {
@@ -554,7 +550,7 @@ VmResult HamMigrate::ConvertToBorrow(const Value& msgJson, BorrowInfo& borrowInf
     return VM_OK;
 }
 
-VmResult HamMigrate::ConvertToClear(const Value &msgJson, ClearInfo &clearInfo)
+VmResult HamMigrate::ConvertToClear(const Value& msgJson, ClearInfo& clearInfo)
 {
     double type;
     double srcPid = 0;
@@ -605,7 +601,7 @@ std::string HamMigrate::GetMasterNodeId()
     return masterNode.nodeId;
 }
 
-void HamMigrate::HandleBorrowFailure(HamMigrateVmInfo &hamMigrateVmInfo)
+void HamMigrate::HandleBorrowFailure(HamMigrateVmInfo& hamMigrateVmInfo)
 {
     hamMigrateVmInfo.timeout = time_point<system_clock>();
     HamMigrateVmInfoStorage::SetHamMigrateVmInfo(hamMigrateVmInfo);
@@ -867,10 +863,9 @@ VmResult HamMigrate::DoUbseBorrowAddress(const BorrowInfo& borrowInfo, BorrowRes
         UBSE_LOG_ERROR << "[ham migrate] [borrow] hamMigrateDstInfoMessage Serialize Failed, ret=" << ret;
         return ret;
     }
-    const UbseByteBuffer reqData = {
-        .data = hamMigrateDstInfoMessage.SerializedData(), .len = hamMigrateDstInfoMessage.SerializedDataSize(),
-        .freeFunc = nullptr
-    };
+    const UbseByteBuffer reqData = {.data = hamMigrateDstInfoMessage.SerializedData(),
+                                    .len = hamMigrateDstInfoMessage.SerializedDataSize(),
+                                    .freeFunc = nullptr};
     UbseMemAddrDesc desc;
     desc.numaId = -1;
     ret = UbseRpcSend(endpoint, reqData, &desc, SrcNodeInfoReplyHandler);
@@ -939,7 +934,7 @@ VmResult HamMigrate::UbseRollbackBorrowAddress(const HamMigrateVmInfo& hamMigrat
     auto ubsRet = UbseMemAddrDelete(hamMigrateVmInfo.borrowName, borrower);
     if (ubsRet != UBSE_OK) {
         UBSE_LOG_WARN << "[ham migrate] [return] ubse mem return is not OK. "
-                       << FormatRetCode(static_cast<uint32_t>(ubsRet));
+                      << FormatRetCode(static_cast<uint32_t>(ubsRet));
         return ubsRet;
     }
 

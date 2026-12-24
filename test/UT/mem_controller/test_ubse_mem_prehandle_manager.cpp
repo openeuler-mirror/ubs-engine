@@ -16,9 +16,9 @@
 
 #include "ubse_error.h"
 #include "ubse_logger.h"
+#include "plugin_services/mem/ubse_mem_service_def.h"
 #include "src/adapter_plugins/mti/lcne/ubse_lcne_decoder_entry.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_prehandle_manager.h"
-#include "plugin_services/mem/ubse_mem_service_def.h"
 
 #include "ubse_mem_configuration.h"
 

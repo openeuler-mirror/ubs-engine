@@ -17,8 +17,8 @@
 #include <string>
 #include <vector>
 
-#include "lock/ubse_lock.h"
 #include "ubse_common_def.h"
+#include "lock/ubse_lock.h"
 
 namespace ubse::com {
 using namespace ubse::common::def;
@@ -48,7 +48,7 @@ public:
      * @param[in] dstNodeId 目标节点 ID
      * @return 下一跳节点 ID，无路由则返回空字符串
      */
-    std::string Lookup(const std::string &dstNodeId) const;
+    std::string Lookup(const std::string& dstNodeId) const;
 
     /**
      * @brief 添加路由表项，用于多跳转发路径配置
@@ -70,7 +70,7 @@ public:
      *         UBSE_COM_ERROR_ROUTE_EXISTED — 键相同但值不同
      *         UBSE_COM_ERROR_ROUTE_INVAL  — 表项无效（dstNodeId为空、priority超范围、capacity非2的幂等）
      */
-    UbseResult AddRoute(const RouteEntry &entry);
+    UbseResult AddRoute(const RouteEntry& entry);
 
     /**
      * @brief 删除目的节点的路由表项
@@ -78,21 +78,21 @@ public:
      *         不会删除 priority=0 的直连路由（链路断开时由通信框架自动清理）。
      * @param[in] nodeId 目的节点 ID
      */
-    void DelRoute(const std::string &nodeId);
+    void DelRoute(const std::string& nodeId);
 
     /**
      * @brief 添加直连路由（内部接口，priority=0）
      *        链路建立时自动调用
      * @param nodeId 直连节点ID
      */
-    void AddDirectRoute(const std::string &nodeId);
+    void AddDirectRoute(const std::string& nodeId);
 
     /**
      * @brief 删除直连路由（内部接口，priority=0）
      *        链路断开时自动调用
      * @param nodeId 直连节点ID
      */
-    void DelDirectRoute(const std::string &nodeId);
+    void DelDirectRoute(const std::string& nodeId);
 
 private:
     std::vector<RouteEntry> entries_;

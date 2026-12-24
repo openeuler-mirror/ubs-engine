@@ -15,7 +15,6 @@
 
 #include <sys/stat.h>
 #include <csignal>
-#include "rpc/ubse_rpc_server.h"
 #include "ubse_conf.h"
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
@@ -30,6 +29,7 @@
 #include "ubse_str_util.h"
 #include "ubse_thread_pool_module.h"
 #include "adapter_plugins/mti/ubse_mti_interface.h"
+#include "rpc/ubse_rpc_server.h"
 
 namespace ubse::com {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -176,7 +176,7 @@ UbseResult GetBondingEidByNodeId(std::string& bondingEid, const std::string& nod
     return UBSE_OK;
 }
 
-QueryEidByNodeIdCb queryCb = [](std::string nodeId, std::string &eid) {
+QueryEidByNodeIdCb queryCb = [](std::string nodeId, std::string& eid) {
     bool ubEnable = nodeMgr::IsUrma();
     if (ubEnable) {
         if (GetBondingEidByNodeId(eid, nodeId) != UBSE_OK) {
@@ -252,7 +252,7 @@ void UbseComModule::RegisterVerifyMsgCb(VerifyMsgCb cb)
         UBSE_LOG_WARN << "rpcServer is null, cannot register verify callback";
         return;
     }
-    auto *engine = UbseComEngineManager::GetEngine(rpcServer_->GetName());
+    auto* engine = UbseComEngineManager::GetEngine(rpcServer_->GetName());
     if (engine != nullptr) {
         engine->RegisterVerifyMsgCb(cb);
     }

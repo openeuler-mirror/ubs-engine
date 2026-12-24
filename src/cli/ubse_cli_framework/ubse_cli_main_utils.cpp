@@ -33,7 +33,7 @@ constexpr size_t CHECK_PARAM_NUMS = 2;
 constexpr size_t ODD_CHECK_INTERVAL = 2;
 } // namespace
 
-int UbseCliValidateStartupConditions(int argc, char *argv[])
+int UbseCliValidateStartupConditions(int argc, char* argv[])
 {
     if (static_cast<size_t>(argc) < MIN_NUM_PARAMS || static_cast<size_t>(argc) > MAX_NUM_PARAMS) {
         UbseCliDisplayOnScreen::UbseCliDisplayWordsWithoutSeparation("ERROR: Unsupported number of parameters");
@@ -46,7 +46,7 @@ int UbseCliValidateStartupConditions(int argc, char *argv[])
     return UBSE_OK;
 }
 
-std::vector<std::string> UbseCliBuildArgs(int argc, char *argv[], size_t extraReserve)
+std::vector<std::string> UbseCliBuildArgs(int argc, char* argv[], size_t extraReserve)
 {
     std::vector<std::string> args;
     if (argc <= 0 || argv == nullptr) {
@@ -60,7 +60,7 @@ std::vector<std::string> UbseCliBuildArgs(int argc, char *argv[], size_t extraRe
     return args;
 }
 
-int UbseCliValidateArgsByWhitelist(const std::vector<std::string> &args)
+int UbseCliValidateArgsByWhitelist(const std::vector<std::string>& args)
 {
     UbseCliWhitelist whitelist;
     for (size_t i = 0; i < args.size(); ++i) {
@@ -75,7 +75,7 @@ int UbseCliValidateArgsByWhitelist(const std::vector<std::string> &args)
     return UBSE_OK;
 }
 
-int UbseCliValidateCommandArgsCount(const std::vector<std::string> &args, const std::string &programName)
+int UbseCliValidateCommandArgsCount(const std::vector<std::string>& args, const std::string& programName)
 {
     if (args.size() < CHECK_PARAM_NUMS) {
         UbseCliDisplayOnScreen::UbseCliDisplayWordsWithoutSeparation("ERROR: Unrecognized command.Please try '" +
@@ -92,7 +92,8 @@ int UbseCliStartTimeoutTimer()
         return UBSE_ERROR;
     }
 
-    struct itimerval timer {};
+    struct itimerval timer {
+    };
     timer.it_value.tv_sec = TIMEOUT_SECONDS;
     if (setitimer(ITIMER_REAL, &timer, nullptr) != 0) {
         UbseCliDisplayOnScreen::UbseCliDisplayWordsWithoutSeparation("ERROR: Set timer failed. " +
@@ -105,7 +106,8 @@ int UbseCliStartTimeoutTimer()
 int UbseCliStopTimeoutTimer()
 {
     // 全零itimerval用于关闭ITIMER_REAL。
-    struct itimerval timer {};
+    struct itimerval timer {
+    };
     if (setitimer(ITIMER_REAL, &timer, nullptr) != 0) {
         UbseCliDisplayOnScreen::UbseCliDisplayWordsWithoutSeparation("ERROR: Set timer failed. " +
                                                                      std::string(strerror(errno)) + "\n");
@@ -116,10 +118,10 @@ int UbseCliStopTimeoutTimer()
 
 void UbseCliDisableIpcLog()
 {
-    ubse::ipc::UbseIpcLog::SetLogFunc([]([[maybe_unused]] uint32_t level, [[maybe_unused]] const char *message) {});
+    ubse::ipc::UbseIpcLog::SetLogFunc([]([[maybe_unused]] uint32_t level, [[maybe_unused]] const char* message) {});
 }
 
-void UbseCliExecuteMatchedCommand(ubse::cli::reg::UbseCliModuleRegistry &registry)
+void UbseCliExecuteMatchedCommand(ubse::cli::reg::UbseCliModuleRegistry& registry)
 {
     registry.UbseCliGetMatchCommand()
         .commandFunc(registry.UbseCliGetParseTool().UbseCliGetInputOptionMap())

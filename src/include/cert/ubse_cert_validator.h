@@ -46,7 +46,7 @@ public:
      * @param ctx SSL上下文
      * @return 配置吊销列表是否成功
      */
-    bool ConfigureCrlValidation(SSL_CTX *ctx);
+    bool ConfigureCrlValidation(SSL_CTX* ctx);
 
     /**
      * @brief 检查对应路径文件是否完整
@@ -56,10 +56,10 @@ public:
     bool CheckAllFileExist();
 
 private:
-    X509 *LoadAndValidateCert(const char *path, const char *name);
-    EVP_PKEY *LoadAndValidatePrivateKey(const char *keyPath, const char *password, const char *name);
-    X509_STORE *LoadAndValidateCaStore(const char *caPath);
-    bool VerifyCertAndKeyMatch(X509 *cert, EVP_PKEY *pkey, const char *certName, const char *keyName);
+    X509* LoadAndValidateCert(const char* path, const char* name);
+    EVP_PKEY* LoadAndValidatePrivateKey(const char* keyPath, const char* password, const char* name);
+    X509_STORE* LoadAndValidateCaStore(const char* caPath);
+    bool VerifyCertAndKeyMatch(X509* cert, EVP_PKEY* pkey, const char* certName, const char* keyName);
     bool ValidateCRLIfExists();
 
     UbseCertPaths paths_;

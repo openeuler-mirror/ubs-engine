@@ -17,31 +17,31 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "util/ubs_engine_pack_util.h"
-#include "ubs_engine_ssu.h"
-#include "ubs_error.h"
 #include "ubse_ipc_client.h"
 #include "ubse_ipc_log.h"
+#include "ubs_engine_ssu.h"
+#include "ubs_error.h"
+#include "util/ubs_engine_pack_util.h"
 
 namespace ubs::ssu {
 
 using namespace ubs::sdk;
-static ubs_error_t unpack_host_nqn_list(UnpackCtx *ctx, ubs_ssu_namespace_info_t *ns);
-static void free_namespace_info(ubs_ssu_namespace_info_t *ns);
-static ubs_error_t unpack_namespace_info(UnpackCtx *ctx, ubs_ssu_namespace_info_t *ns);
-static ubs_error_t unpack_namespace_info_list(UnpackCtx *ctx, ubs_ssu_namespace_info_t **ns_list, uint32_t ns_count);
-static ubs_error_t unpack_alloc_result(UnpackCtx *ctx, ubs_ssu_alloc_result_t *result);
-static ubs_error_t unpack_ns_stats(UnpackCtx *ctx, ubs_ssu_ns_stats_t *ns);
-static ubs_error_t unpack_ns_stats_list(UnpackCtx *ctx, ubs_ssu_ns_stats_t **ns_stats_list, uint32_t *ns_stats_cnt);
-static ubs_error_t unpack_connect_info(UnpackCtx *ctx, ubs_ssu_connect_info_t *info);
-static ubs_error_t unpack_connect_info_list(UnpackCtx *ctx, ubs_ssu_connect_info_t **connect_info_list,
-                                            uint32_t *connect_info_cnt);
-static ubs_error_t unpack_vfe(UnpackCtx *ctx, ubs_ub_vfe_t *vfe);
-static ubs_error_t unpack_vfe_list(UnpackCtx *ctx, ubs_ub_vfe_t **vfe_list, uint32_t vfe_count);
-static ubs_error_t unpack_fe_device(UnpackCtx *ctx, ubs_ub_fe_t *fe);
-static ubs_error_t unpack_fe_device_list(UnpackCtx *ctx, ubs_ub_fe_t **fe_list, uint32_t *fe_cnt);
-static ubs_error_t pack_vfe(PackCtx &ctx, const ubs_ub_vfe_t *vfe);
-static void free_buffer(ubse_api_buffer_t &buffer);
+static ubs_error_t unpack_host_nqn_list(UnpackCtx* ctx, ubs_ssu_namespace_info_t* ns);
+static void free_namespace_info(ubs_ssu_namespace_info_t* ns);
+static ubs_error_t unpack_namespace_info(UnpackCtx* ctx, ubs_ssu_namespace_info_t* ns);
+static ubs_error_t unpack_namespace_info_list(UnpackCtx* ctx, ubs_ssu_namespace_info_t** ns_list, uint32_t ns_count);
+static ubs_error_t unpack_alloc_result(UnpackCtx* ctx, ubs_ssu_alloc_result_t* result);
+static ubs_error_t unpack_ns_stats(UnpackCtx* ctx, ubs_ssu_ns_stats_t* ns);
+static ubs_error_t unpack_ns_stats_list(UnpackCtx* ctx, ubs_ssu_ns_stats_t** ns_stats_list, uint32_t* ns_stats_cnt);
+static ubs_error_t unpack_connect_info(UnpackCtx* ctx, ubs_ssu_connect_info_t* info);
+static ubs_error_t unpack_connect_info_list(UnpackCtx* ctx, ubs_ssu_connect_info_t** connect_info_list,
+                                            uint32_t* connect_info_cnt);
+static ubs_error_t unpack_vfe(UnpackCtx* ctx, ubs_ub_vfe_t* vfe);
+static ubs_error_t unpack_vfe_list(UnpackCtx* ctx, ubs_ub_vfe_t** vfe_list, uint32_t vfe_count);
+static ubs_error_t unpack_fe_device(UnpackCtx* ctx, ubs_ub_fe_t* fe);
+static ubs_error_t unpack_fe_device_list(UnpackCtx* ctx, ubs_ub_fe_t** fe_list, uint32_t* fe_cnt);
+static ubs_error_t pack_vfe(PackCtx& ctx, const ubs_ub_vfe_t* vfe);
+static void free_buffer(ubse_api_buffer_t& buffer);
 
 // ============================================================================
 // 内存分配大小校验(G.RES.02-CPP: malloc/new 前必须校验申请大小合法性)
@@ -93,7 +93,7 @@ static ubs_error_t check_list_count(uint32_t count)
  * @param max_len 字符串内容最大长度(不含'\0'), 调用方传 MAX_LENGTH - 1
  * @return 字符串的打包大小
  */
-static size_t ubse_string_calc_size(const char *str, size_t max_len)
+static size_t ubse_string_calc_size(const char* str, size_t max_len)
 {
     size_t len = 0;
     len += sizeof(uint32_t);
@@ -110,7 +110,7 @@ static size_t ubse_string_calc_size(const char *str, size_t max_len)
  * @param req 分配空间请求指针
  * @return 分配空间请求的打包大小
  */
-static size_t calc_alloc_space_req_size(const ubs_ssu_alloc_space_req_t *req)
+static size_t calc_alloc_space_req_size(const ubs_ssu_alloc_space_req_t* req)
 {
     size_t total = 0;
     // name: uint32(len) + len bytes
@@ -134,7 +134,7 @@ static size_t calc_alloc_space_req_size(const ubs_ssu_alloc_space_req_t *req)
  * @param req 挂载/卸载空间请求指针
  * @return 挂载/卸载空间请求的打包大小
  */
-static size_t calc_space_req_size(const ubs_ssu_space_req_t *req)
+static size_t calc_space_req_size(const ubs_ssu_space_req_t* req)
 {
     size_t total = 0;
     total += ubse_string_calc_size(req->name, UBS_SSU_MAX_NAME_LENGTH - 1);
@@ -149,7 +149,7 @@ static size_t calc_space_req_size(const ubs_ssu_space_req_t *req)
  * @param req 线性空间操作请求指针
  * @return 线性空间操作请求的打包大小
  */
-static size_t calc_linear_space_req_size(const ubs_ssu_linear_space_req_t *req)
+static size_t calc_linear_space_req_size(const ubs_ssu_linear_space_req_t* req)
 {
     size_t total = 0;
     total += ubse_string_calc_size(req->name, UBS_SSU_MAX_NAME_LENGTH - 1);
@@ -166,7 +166,7 @@ static size_t calc_linear_space_req_size(const ubs_ssu_linear_space_req_t *req)
  * @param req 条带化空间操作请求指针
  * @return 条带化空间操作请求的打包大小
  */
-static size_t calc_striped_space_req_size(const ubs_ssu_striped_space_req_t *req)
+static size_t calc_striped_space_req_size(const ubs_ssu_striped_space_req_t* req)
 {
     size_t total = 0;
     total += ubse_string_calc_size(req->name, UBS_SSU_MAX_NAME_LENGTH - 1);
@@ -174,7 +174,7 @@ static size_t calc_striped_space_req_size(const ubs_ssu_striped_space_req_t *req
     total += ubse_string_calc_size(req->nqn, UBS_SSU_MAX_NQN_LENGTH - 1);
     total += ubse_string_calc_size(req->src_eid, UBS_SSU_MAX_EID_LENGTH - 1);
     total += ubse_string_calc_size(req->dev_name, UBS_SSU_MAX_DEV_NAME_LENGTH - 1);
-    total += sizeof(uint8_t); // level
+    total += sizeof(uint8_t);  // level
     total += sizeof(uint32_t); // chunk_size
     return total;
 }
@@ -185,7 +185,7 @@ static size_t calc_striped_space_req_size(const ubs_ssu_striped_space_req_t *req
  * @param name 空间名称
  * @return 空间释放请求的打包大小
  */
-static size_t calc_free_space_req_size(const char *name)
+static size_t calc_free_space_req_size(const char* name)
 {
     return ubse_string_calc_size(name, UBS_SSU_MAX_NAME_LENGTH - 1);
 }
@@ -197,7 +197,7 @@ static size_t calc_free_space_req_size(const char *name)
  * @param nqn NQN
  * @return 添加/移除权限请求的打包大小
  */
-static size_t calc_access_permission_req_size(const char *name, const char *nqn)
+static size_t calc_access_permission_req_size(const char* name, const char* nqn)
 {
     size_t total = ubse_string_calc_size(name, UBS_SSU_MAX_NAME_LENGTH - 1);
     total += ubse_string_calc_size(nqn, UBS_SSU_MAX_NQN_LENGTH - 1);
@@ -210,21 +210,21 @@ static size_t calc_access_permission_req_size(const char *name, const char *nqn)
  * @param name 空间名称
  * @return 获取命名空间统计请求的打包大小
  */
-static size_t calc_ns_stats_req_size(const char *name)
+static size_t calc_ns_stats_req_size(const char* name)
 {
     return ubse_string_calc_size(name, UBS_SSU_MAX_NAME_LENGTH - 1);
 }
-static size_t calc_vfe_pack_size(const ubs_ub_vfe_t *vfe)
+static size_t calc_vfe_pack_size(const ubs_ub_vfe_t* vfe)
 {
     if (vfe == nullptr) {
         return 0;
     }
     size_t total = 0;
-    total += sizeof(uint8_t);  // slot_id
-    total += sizeof(uint8_t);  // chip_id
-    total += sizeof(uint8_t);  // die_id
-    total += sizeof(uint16_t); // pfe_id
-    total += sizeof(uint16_t); // vfe_id
+    total += sizeof(uint8_t);     // slot_id
+    total += sizeof(uint8_t);     // chip_id
+    total += sizeof(uint8_t);     // die_id
+    total += sizeof(uint16_t);    // pfe_id
+    total += sizeof(uint16_t);    // vfe_id
     total += UBS_SSU_GUID_LENGTH; // vfe_guid (定长字节数组)
     total += UBS_SSU_GUID_LENGTH; // bind_bus_instance_guid (定长字节数组)
     return total;
@@ -234,7 +234,7 @@ static size_t calc_vfe_pack_size(const ubs_ub_vfe_t *vfe)
  * 对应服务端 SsuGetConnectInfoUnpack: name(string) + hasVfe(uint8) [+ vfe(VfePack)]
  * VfePack: slotId(uint8) + chipId(uint8) + dieId(uint8) + pfeId(uint16) + vfeId(uint16) + vfeGuid(string) + bindBusInstanceGuid(string)
  */
-static size_t calc_connect_info_req_size(const char *name, const ubs_ub_vfe_t *vfe)
+static size_t calc_connect_info_req_size(const char* name, const ubs_ub_vfe_t* vfe)
 {
     size_t total = ubse_string_calc_size(name, UBS_SSU_MAX_NAME_LENGTH - 1);
     uint8_t hasVfe = (vfe != nullptr) ? 1 : 0;
@@ -250,7 +250,7 @@ static size_t calc_connect_info_req_size(const char *name, const ubs_ub_vfe_t *v
  * 对应服务端 SsuFeDeviceAllocUnpack: upi(uint32_t) + vfe(VfePack) + busInstanceGuid(string)
  * @return FE设备分配请求的打包大小
  */
-static size_t calc_fe_device_alloc_req_size(const ubs_ub_vfe_t *vfe, const uint8_t *bus_instance_guid)
+static size_t calc_fe_device_alloc_req_size(const ubs_ub_vfe_t* vfe, const uint8_t* bus_instance_guid)
 {
     size_t total = sizeof(uint32_t);
     // VfePack
@@ -259,7 +259,7 @@ static size_t calc_fe_device_alloc_req_size(const ubs_ub_vfe_t *vfe, const uint8
     total += UBS_SSU_GUID_LENGTH;
     return total;
 }
-static void free_buffer(ubse_api_buffer_t &buffer)
+static void free_buffer(ubse_api_buffer_t& buffer)
 {
     if (buffer.buffer != nullptr) {
         free(buffer.buffer);
@@ -279,7 +279,7 @@ static void free_buffer(ubse_api_buffer_t &buffer)
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_space_alloc_pack(const ubs_ssu_alloc_space_req_t *req, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_space_alloc_pack(const ubs_ssu_alloc_space_req_t* req, ubse_api_buffer_t& buffer)
 {
     if (req == nullptr) {
         return UBS_ERR_NULL_POINTER;
@@ -288,7 +288,7 @@ ubs_error_t ubs_ssu_space_alloc_pack(const ubs_ssu_alloc_space_req_t *req, ubse_
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -340,7 +340,7 @@ ubs_error_t ubs_ssu_space_alloc_pack(const ubs_ssu_alloc_space_req_t *req, ubse_
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_space_attach_pack(const ubs_ssu_space_req_t *req, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_space_attach_pack(const ubs_ssu_space_req_t* req, ubse_api_buffer_t& buffer)
 {
     if (req == nullptr) {
         return UBS_ERR_NULL_POINTER;
@@ -350,7 +350,7 @@ ubs_error_t ubs_ssu_space_attach_pack(const ubs_ssu_space_req_t *req, ubse_api_b
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -385,7 +385,7 @@ ubs_error_t ubs_ssu_space_attach_pack(const ubs_ssu_space_req_t *req, ubse_api_b
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_space_detach_pack(const ubs_ssu_space_req_t *req, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_space_detach_pack(const ubs_ssu_space_req_t* req, ubse_api_buffer_t& buffer)
 {
     return ubs_ssu_space_attach_pack(req, buffer);
 }
@@ -398,8 +398,8 @@ ubs_error_t ubs_ssu_space_detach_pack(const ubs_ssu_space_req_t *req, ubse_api_b
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_space_detach_by_resource_uuid_pack(const ubs_ssu_space_req_t *req, const char *resource_uuid,
-                                                       ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_space_detach_by_resource_uuid_pack(const ubs_ssu_space_req_t* req, const char* resource_uuid,
+                                                       ubse_api_buffer_t& buffer)
 {
     if (req == nullptr || resource_uuid == nullptr) {
         return UBS_ERR_NULL_POINTER;
@@ -409,7 +409,7 @@ ubs_error_t ubs_ssu_space_detach_by_resource_uuid_pack(const ubs_ssu_space_req_t
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -450,7 +450,7 @@ ubs_error_t ubs_ssu_space_detach_by_resource_uuid_pack(const ubs_ssu_space_req_t
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_linear_space_attach_pack(const ubs_ssu_linear_space_req_t *req, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_linear_space_attach_pack(const ubs_ssu_linear_space_req_t* req, ubse_api_buffer_t& buffer)
 {
     if (req == nullptr) {
         return UBS_ERR_NULL_POINTER;
@@ -460,7 +460,7 @@ ubs_error_t ubs_ssu_linear_space_attach_pack(const ubs_ssu_linear_space_req_t *r
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -501,7 +501,7 @@ ubs_error_t ubs_ssu_linear_space_attach_pack(const ubs_ssu_linear_space_req_t *r
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_linear_space_detach_pack(const ubs_ssu_linear_space_req_t *req, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_linear_space_detach_pack(const ubs_ssu_linear_space_req_t* req, ubse_api_buffer_t& buffer)
 {
     return ubs_ssu_linear_space_attach_pack(req, buffer);
 }
@@ -514,19 +514,19 @@ ubs_error_t ubs_ssu_linear_space_detach_pack(const ubs_ssu_linear_space_req_t *r
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_linear_space_detach_by_resource_uuid_pack(const ubs_ssu_linear_space_req_t *req,
-                                                              const char *resource_uuid, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_linear_space_detach_by_resource_uuid_pack(const ubs_ssu_linear_space_req_t* req,
+                                                              const char* resource_uuid, ubse_api_buffer_t& buffer)
 {
     if (req == nullptr || resource_uuid == nullptr) {
         return UBS_ERR_NULL_POINTER;
     }
 
-    size_t total_len = calc_linear_space_req_size(req) +
-                       ubse_string_calc_size(resource_uuid, UBS_SSU_MAX_UUID_LENGTH - 1);
+    size_t total_len =
+        calc_linear_space_req_size(req) + ubse_string_calc_size(resource_uuid, UBS_SSU_MAX_UUID_LENGTH - 1);
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -574,7 +574,7 @@ ubs_error_t ubs_ssu_linear_space_detach_by_resource_uuid_pack(const ubs_ssu_line
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_striped_space_attach_pack(const ubs_ssu_striped_space_req_t *req, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_striped_space_attach_pack(const ubs_ssu_striped_space_req_t* req, ubse_api_buffer_t& buffer)
 {
     if (req == nullptr) {
         return UBS_ERR_NULL_POINTER;
@@ -584,7 +584,7 @@ ubs_error_t ubs_ssu_striped_space_attach_pack(const ubs_ssu_striped_space_req_t 
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -637,7 +637,7 @@ ubs_error_t ubs_ssu_striped_space_attach_pack(const ubs_ssu_striped_space_req_t 
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_striped_space_detach_pack(const ubs_ssu_striped_space_req_t *req, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_striped_space_detach_pack(const ubs_ssu_striped_space_req_t* req, ubse_api_buffer_t& buffer)
 {
     return ubs_ssu_striped_space_attach_pack(req, buffer);
 }
@@ -652,20 +652,20 @@ ubs_error_t ubs_ssu_striped_space_detach_pack(const ubs_ssu_striped_space_req_t 
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_striped_space_detach_by_resource_uuid_pack(const ubs_ssu_striped_space_req_t *req,
-                                                               const char *resource_uuid, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_striped_space_detach_by_resource_uuid_pack(const ubs_ssu_striped_space_req_t* req,
+                                                               const char* resource_uuid, ubse_api_buffer_t& buffer)
 {
     if (req == nullptr || resource_uuid == nullptr) {
         return UBS_ERR_NULL_POINTER;
     }
 
     // 与原striped卸载格式一致：striped字段（含level/chunkSize）+ 尾部resourceUuid
-    size_t total_len = calc_striped_space_req_size(req) +
-                       ubse_string_calc_size(resource_uuid, UBS_SSU_MAX_UUID_LENGTH - 1);
+    size_t total_len =
+        calc_striped_space_req_size(req) + ubse_string_calc_size(resource_uuid, UBS_SSU_MAX_UUID_LENGTH - 1);
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -725,7 +725,7 @@ ubs_error_t ubs_ssu_striped_space_detach_by_resource_uuid_pack(const ubs_ssu_str
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_space_free_pack(const char *name, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_space_free_pack(const char* name, ubse_api_buffer_t& buffer)
 {
     if (name == nullptr) {
         return UBS_ERR_NULL_POINTER;
@@ -735,7 +735,7 @@ ubs_error_t ubs_ssu_space_free_pack(const char *name, ubse_api_buffer_t &buffer)
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -759,19 +759,19 @@ ubs_error_t ubs_ssu_space_free_pack(const char *name, ubse_api_buffer_t &buffer)
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_space_free_by_resource_uuid_pack(const char *name, const char *resource_uuid,
-                                                     ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_space_free_by_resource_uuid_pack(const char* name, const char* resource_uuid,
+                                                     ubse_api_buffer_t& buffer)
 {
     if (name == nullptr || resource_uuid == nullptr) {
         return UBS_ERR_NULL_POINTER;
     }
 
-    size_t total_len = calc_free_space_req_size(name) +
-                       ubse_string_calc_size(resource_uuid, UBS_SSU_MAX_UUID_LENGTH - 1);
+    size_t total_len =
+        calc_free_space_req_size(name) + ubse_string_calc_size(resource_uuid, UBS_SSU_MAX_UUID_LENGTH - 1);
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -801,7 +801,7 @@ ubs_error_t ubs_ssu_space_free_by_resource_uuid_pack(const char *name, const cha
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_access_permission_pack(const char *name, const char *nqn, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_access_permission_pack(const char* name, const char* nqn, ubse_api_buffer_t& buffer)
 {
     if (name == nullptr || nqn == nullptr) {
         return UBS_ERR_NULL_POINTER;
@@ -811,7 +811,7 @@ ubs_error_t ubs_ssu_access_permission_pack(const char *name, const char *nqn, ub
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -840,7 +840,7 @@ ubs_error_t ubs_ssu_access_permission_pack(const char *name, const char *nqn, ub
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_access_permission_add_pack(const char *name, const char *nqn, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_access_permission_add_pack(const char* name, const char* nqn, ubse_api_buffer_t& buffer)
 {
     return ubs_ssu_access_permission_pack(name, nqn, buffer);
 }
@@ -853,7 +853,7 @@ ubs_error_t ubs_ssu_access_permission_add_pack(const char *name, const char *nqn
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_access_permission_remove_pack(const char *name, const char *nqn, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_access_permission_remove_pack(const char* name, const char* nqn, ubse_api_buffer_t& buffer)
 {
     return ubs_ssu_access_permission_pack(name, nqn, buffer);
 }
@@ -865,7 +865,7 @@ ubs_error_t ubs_ssu_access_permission_remove_pack(const char *name, const char *
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_ns_stats_get_pack(const char *name, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_ns_stats_get_pack(const char* name, ubse_api_buffer_t& buffer)
 {
     if (name == nullptr) {
         return UBS_ERR_NULL_POINTER;
@@ -875,7 +875,7 @@ ubs_error_t ubs_ssu_ns_stats_get_pack(const char *name, ubse_api_buffer_t &buffe
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -890,7 +890,7 @@ ubs_error_t ubs_ssu_ns_stats_get_pack(const char *name, ubse_api_buffer_t &buffe
     }
     return UBS_SUCCESS;
 }
-static ubs_error_t pack_vfe(PackCtx &ctx, const ubs_ub_vfe_t *vfe)
+static ubs_error_t pack_vfe(PackCtx& ctx, const ubs_ub_vfe_t* vfe)
 {
     if (vfe != nullptr) {
         auto ret = packValue(ctx, vfe->slot_id);
@@ -939,7 +939,7 @@ static ubs_error_t pack_vfe(PackCtx &ctx, const ubs_ub_vfe_t *vfe)
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_connect_info_get_pack(const char *name, const ubs_ub_vfe_t *vfe, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_connect_info_get_pack(const char* name, const ubs_ub_vfe_t* vfe, ubse_api_buffer_t& buffer)
 {
     if (name == nullptr) {
         return UBS_ERR_NULL_POINTER;
@@ -949,7 +949,7 @@ ubs_error_t ubs_ssu_connect_info_get_pack(const char *name, const ubs_ub_vfe_t *
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -988,8 +988,8 @@ ubs_error_t ubs_ssu_connect_info_get_pack(const char *name, const ubs_ub_vfe_t *
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_fe_device_alloc_pack(uint32_t upi, const ubs_ub_vfe_t *vfe, const uint8_t *bus_instance_guid,
-                                         ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_fe_device_alloc_pack(uint32_t upi, const ubs_ub_vfe_t* vfe, const uint8_t* bus_instance_guid,
+                                         ubse_api_buffer_t& buffer)
 {
     if (vfe == nullptr || bus_instance_guid == nullptr) {
         return UBS_ERR_NULL_POINTER;
@@ -999,7 +999,7 @@ ubs_error_t ubs_ssu_fe_device_alloc_pack(uint32_t upi, const ubs_ub_vfe_t *vfe, 
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -1038,7 +1038,7 @@ ubs_error_t ubs_ssu_fe_device_alloc_pack(uint32_t upi, const ubs_ub_vfe_t *vfe, 
  * @param buffer 输出缓冲区
  * @return ubs_error_t 错误码
  */
-ubs_error_t ubs_ssu_fe_device_free_pack(uint32_t upi, const ubs_ub_vfe_t *vfe, ubse_api_buffer_t &buffer)
+ubs_error_t ubs_ssu_fe_device_free_pack(uint32_t upi, const ubs_ub_vfe_t* vfe, ubse_api_buffer_t& buffer)
 {
     if (vfe == nullptr) {
         return UBS_ERR_NULL_POINTER;
@@ -1048,7 +1048,7 @@ ubs_error_t ubs_ssu_fe_device_free_pack(uint32_t upi, const ubs_ub_vfe_t *vfe, u
     if (check_alloc_size(total_len) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    buffer.buffer = static_cast<uint8_t *>(malloc(total_len));
+    buffer.buffer = static_cast<uint8_t*>(malloc(total_len));
     if (buffer.buffer == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -1083,7 +1083,7 @@ ubs_error_t ubs_ssu_fe_device_free_pack(uint32_t upi, const ubs_ub_vfe_t *vfe, u
  * @param ns  已分配并零初始化的命名空间信息结构体指针，调用方负责其生命周期
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-static ubs_error_t unpack_namespace_info(UnpackCtx *ctx, ubs_ssu_namespace_info_t *ns)
+static ubs_error_t unpack_namespace_info(UnpackCtx* ctx, ubs_ssu_namespace_info_t* ns)
 {
     ubs_error_t ret = unpackString(*ctx, ns->tgt_eid, UBS_SSU_MAX_EID_LENGTH - 1);
     if (ret != UBS_SUCCESS) {
@@ -1131,7 +1131,7 @@ static ubs_error_t unpack_namespace_info(UnpackCtx *ctx, ubs_ssu_namespace_info_
  * 释放 ubs_ssu_namespace_info_t 内部分配的 hostNqn 列表
  * @param ns 命名空间信息结构体指针
  */
-static void free_namespace_info(ubs_ssu_namespace_info_t *ns)
+static void free_namespace_info(ubs_ssu_namespace_info_t* ns)
 {
     if (ns->host_nqns != nullptr) {
         for (uint32_t i = 0; i < ns->nqn_count; i++) {
@@ -1149,7 +1149,7 @@ static void free_namespace_info(ubs_ssu_namespace_info_t *ns)
  * @param nqns   指针数组,可为 nullptr
  * @param count  数组元素个数(仅释放前 count 个非空槽位)
  */
-static void free_host_nqn_array(char **nqns, uint32_t count)
+static void free_host_nqn_array(char** nqns, uint32_t count)
 {
     if (nqns == nullptr) {
         return;
@@ -1166,13 +1166,13 @@ static void free_host_nqn_array(char **nqns, uint32_t count)
  * @param count 元素个数,必须 > 0
  * @return 成功返回数组首地址,失败返回 nullptr
  */
-static char **alloc_host_nqn_array(uint32_t count)
+static char** alloc_host_nqn_array(uint32_t count)
 {
     if (count == 0 || count > UBS_SSU_MAX_LIST_COUNT) {
         IPC_LOG_ERROR << "Invalid hostNqn count: " << count;
         return nullptr;
     }
-    char **nqns = new (std::nothrow) char *[count];
+    char** nqns = new (std::nothrow) char*[count];
     if (nqns == nullptr) {
         return nullptr;
     }
@@ -1196,7 +1196,7 @@ static char **alloc_host_nqn_array(uint32_t count)
  * @param ns  命名空间信息结构体指针，nqn_count 和 host_nqns 字段将被填充
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-static ubs_error_t unpack_host_nqn_list(UnpackCtx *ctx, ubs_ssu_namespace_info_t *ns)
+static ubs_error_t unpack_host_nqn_list(UnpackCtx* ctx, ubs_ssu_namespace_info_t* ns)
 {
     uint32_t nqn_count = 0;
     ubs_error_t ret = unpackValue(*ctx, nqn_count);
@@ -1216,7 +1216,7 @@ static ubs_error_t unpack_host_nqn_list(UnpackCtx *ctx, ubs_ssu_namespace_info_t
     }
 
     // 分配与解包分离:alloc 只管内存,unpack 只管数据
-    char **nqns = alloc_host_nqn_array(nqn_count);
+    char** nqns = alloc_host_nqn_array(nqn_count);
     if (nqns == nullptr) {
         IPC_LOG_ERROR << "Failed to allocate memory for hostNqn list";
         return UBS_ERR_OUT_OF_MEMORY;
@@ -1247,7 +1247,7 @@ static ubs_error_t unpack_host_nqn_list(UnpackCtx *ctx, ubs_ssu_namespace_info_t
  * @param ns_count 命名空间数量
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-static ubs_error_t unpack_namespace_info_list(UnpackCtx *ctx, ubs_ssu_namespace_info_t **ns_list, uint32_t ns_count)
+static ubs_error_t unpack_namespace_info_list(UnpackCtx* ctx, ubs_ssu_namespace_info_t** ns_list, uint32_t ns_count)
 {
     if (ns_count == 0) {
         IPC_LOG_DEBUG << "namespace count is 0";
@@ -1269,7 +1269,7 @@ static ubs_error_t unpack_namespace_info_list(UnpackCtx *ctx, ubs_ssu_namespace_
             for (uint32_t j = 0; j < i; j++) {
                 free_namespace_info(&(*ns_list)[j]);
             }
-            delete[] *ns_list;
+            delete[] * ns_list;
             *ns_list = nullptr;
             IPC_LOG_ERROR << "Failed to unpack namespace info";
             return ret;
@@ -1287,7 +1287,7 @@ static ubs_error_t unpack_namespace_info_list(UnpackCtx *ctx, ubs_ssu_namespace_
  *       失败时 result->namespaces 已内部清理（设为 nullptr）
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-static ubs_error_t unpack_alloc_result(UnpackCtx *ctx, ubs_ssu_alloc_result_t *result)
+static ubs_error_t unpack_alloc_result(UnpackCtx* ctx, ubs_ssu_alloc_result_t* result)
 {
     ubs_error_t ret = unpackString(*ctx, result->name, UBS_SSU_MAX_NAME_LENGTH - 1);
     if (ret != UBS_SUCCESS) {
@@ -1340,7 +1340,7 @@ static ubs_error_t unpack_alloc_result(UnpackCtx *ctx, ubs_ssu_alloc_result_t *r
  * @param result 成功时指向新分配的分配结果结构体指针，调用方负责释放
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-ubs_error_t ubs_ssu_space_alloc_unpack(ubse_api_buffer_t &buffer, ubs_ssu_alloc_result_t **result)
+ubs_error_t ubs_ssu_space_alloc_unpack(ubse_api_buffer_t& buffer, ubs_ssu_alloc_result_t** result)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         IPC_LOG_ERROR << "Invalid buffer";
@@ -1374,7 +1374,7 @@ ubs_error_t ubs_ssu_space_alloc_unpack(ubse_api_buffer_t &buffer, ubs_ssu_alloc_
  * @param ns_dev_path_cnt 命名空间设备路径数量
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-static ubs_error_t unpack_ns_dev_paths_list(UnpackCtx *ctx, char ***ns_dev_paths, uint32_t *ns_dev_path_cnt)
+static ubs_error_t unpack_ns_dev_paths_list(UnpackCtx* ctx, char*** ns_dev_paths, uint32_t* ns_dev_path_cnt)
 {
     ubs_error_t ret = unpackValue(*ctx, *ns_dev_path_cnt);
     if (ret != UBS_SUCCESS) {
@@ -1388,7 +1388,7 @@ static ubs_error_t unpack_ns_dev_paths_list(UnpackCtx *ctx, char ***ns_dev_paths
     if (check_list_count(*ns_dev_path_cnt) != UBS_SUCCESS) {
         return UBS_ERR_OUT_OF_RANGE;
     }
-    char **paths = new (std::nothrow) char *[*ns_dev_path_cnt];
+    char** paths = new (std::nothrow) char*[*ns_dev_path_cnt];
     if (paths == nullptr) {
         return UBS_ERR_OUT_OF_MEMORY;
     }
@@ -1423,8 +1423,7 @@ static ubs_error_t unpack_ns_dev_paths_list(UnpackCtx *ctx, char ***ns_dev_paths
  * @param ns_dev_path_cnt 命名空间设备路径数量
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-ubs_error_t ubs_ssu_space_attach_unpack(ubse_api_buffer_t &buffer, char ***ns_dev_paths,
-                                        uint32_t *ns_dev_path_cnt)
+ubs_error_t ubs_ssu_space_attach_unpack(ubse_api_buffer_t& buffer, char*** ns_dev_paths, uint32_t* ns_dev_path_cnt)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         IPC_LOG_ERROR << "Invalid buffer";
@@ -1446,8 +1445,8 @@ ubs_error_t ubs_ssu_space_attach_unpack(ubse_api_buffer_t &buffer, char ***ns_de
  * @param dev_path 挂载路径，调用方需分配不小于UBS_SSU_MAX_DEV_PATH_LENGTH字节的缓冲区
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-ubs_error_t ubs_ssu_linear_space_attach_unpack(ubse_api_buffer_t &buffer, char ***ns_dev_paths,
-                                               uint32_t *ns_dev_path_cnt, char *dev_path)
+ubs_error_t ubs_ssu_linear_space_attach_unpack(ubse_api_buffer_t& buffer, char*** ns_dev_paths,
+                                               uint32_t* ns_dev_path_cnt, char* dev_path)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         IPC_LOG_ERROR << "Invalid buffer";
@@ -1473,8 +1472,8 @@ ubs_error_t ubs_ssu_linear_space_attach_unpack(ubse_api_buffer_t &buffer, char *
  * @param dev_path 挂载路径，调用方需分配不小于UBS_SSU_MAX_DEV_PATH_LENGTH字节的缓冲区
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-ubs_error_t ubs_ssu_striped_space_attach_unpack(ubse_api_buffer_t &buffer, char ***ns_dev_paths,
-                                                uint32_t *ns_dev_path_cnt, char *dev_path)
+ubs_error_t ubs_ssu_striped_space_attach_unpack(ubse_api_buffer_t& buffer, char*** ns_dev_paths,
+                                                uint32_t* ns_dev_path_cnt, char* dev_path)
 {
     return ubs_ssu_linear_space_attach_unpack(buffer, ns_dev_paths, ns_dev_path_cnt, dev_path);
 }
@@ -1486,7 +1485,7 @@ ubs_error_t ubs_ssu_striped_space_attach_unpack(ubse_api_buffer_t &buffer, char 
  * @param ns  已分配并零初始化的 ns_stats 结构体指针
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-static ubs_error_t unpack_ns_stats(UnpackCtx *ctx, ubs_ssu_ns_stats_t *ns)
+static ubs_error_t unpack_ns_stats(UnpackCtx* ctx, ubs_ssu_ns_stats_t* ns)
 {
     ubs_error_t ret = unpackString(*ctx, ns->ns_uuid, UBS_SSU_MAX_UUID_LENGTH - 1);
     if (ret != UBS_SUCCESS) {
@@ -1520,7 +1519,7 @@ static ubs_error_t unpack_ns_stats(UnpackCtx *ctx, ubs_ssu_ns_stats_t *ns)
  * @param ns_stats_cnt  命名空间统计数量
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-static ubs_error_t unpack_ns_stats_list(UnpackCtx *ctx, ubs_ssu_ns_stats_t **ns_stats_list, uint32_t *ns_stats_cnt)
+static ubs_error_t unpack_ns_stats_list(UnpackCtx* ctx, ubs_ssu_ns_stats_t** ns_stats_list, uint32_t* ns_stats_cnt)
 {
     uint32_t list_size = 0;
     ubs_error_t ret = unpackValue(*ctx, list_size);
@@ -1544,7 +1543,7 @@ static ubs_error_t unpack_ns_stats_list(UnpackCtx *ctx, ubs_ssu_ns_stats_t **ns_
     for (uint32_t i = 0; i < list_size; i++) {
         ret = unpack_ns_stats(ctx, &(*ns_stats_list)[i]);
         if (ret != UBS_SUCCESS) {
-            delete[] *ns_stats_list;
+            delete[] * ns_stats_list;
             *ns_stats_list = nullptr;
             *ns_stats_cnt = 0;
             IPC_LOG_ERROR << "Failed to unpack NsStats";
@@ -1562,8 +1561,8 @@ static ubs_error_t unpack_ns_stats_list(UnpackCtx *ctx, ubs_ssu_ns_stats_t **ns_
  * @param ns_stats_cnt  命名空间统计数量
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-ubs_error_t ubs_ssu_ns_stats_get_unpack(ubse_api_buffer_t &buffer, ubs_ssu_ns_stats_t **ns_stats_list,
-                                        uint32_t *ns_stats_cnt)
+ubs_error_t ubs_ssu_ns_stats_get_unpack(ubse_api_buffer_t& buffer, ubs_ssu_ns_stats_t** ns_stats_list,
+                                        uint32_t* ns_stats_cnt)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         IPC_LOG_ERROR << "Invalid buffer";
@@ -1584,7 +1583,7 @@ ubs_error_t ubs_ssu_ns_stats_get_unpack(ubse_api_buffer_t &buffer, ubs_ssu_ns_st
  * @param info 已分配并零初始化的 connect_info 结构体指针
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-static ubs_error_t unpack_connect_info(UnpackCtx *ctx, ubs_ssu_connect_info_t *info)
+static ubs_error_t unpack_connect_info(UnpackCtx* ctx, ubs_ssu_connect_info_t* info)
 {
     ubs_error_t ret = unpackString(*ctx, info->src_eid, UBS_SSU_MAX_EID_LENGTH - 1);
     if (ret != UBS_SUCCESS) {
@@ -1628,8 +1627,8 @@ static ubs_error_t unpack_connect_info(UnpackCtx *ctx, ubs_ssu_connect_info_t *i
  * @param connect_info_cnt  连接信息数量
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-static ubs_error_t unpack_connect_info_list(UnpackCtx *ctx, ubs_ssu_connect_info_t **connect_info_list,
-                                            uint32_t *connect_info_cnt)
+static ubs_error_t unpack_connect_info_list(UnpackCtx* ctx, ubs_ssu_connect_info_t** connect_info_list,
+                                            uint32_t* connect_info_cnt)
 {
     uint32_t list_size = 0;
     ubs_error_t ret = unpackValue(*ctx, list_size);
@@ -1654,7 +1653,7 @@ static ubs_error_t unpack_connect_info_list(UnpackCtx *ctx, ubs_ssu_connect_info
     for (uint32_t i = 0; i < list_size; i++) {
         ret = unpack_connect_info(ctx, &(*connect_info_list)[i]);
         if (ret != UBS_SUCCESS) {
-            delete[] *connect_info_list;
+            delete[] * connect_info_list;
             *connect_info_list = nullptr;
             *connect_info_cnt = 0;
             IPC_LOG_ERROR << "Failed to unpack ConnectInfo";
@@ -1671,8 +1670,8 @@ static ubs_error_t unpack_connect_info_list(UnpackCtx *ctx, ubs_ssu_connect_info
  * @param connect_info_cnt  连接信息数量
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-ubs_error_t ubs_ssu_connect_info_get_unpack(ubse_api_buffer_t &buffer, ubs_ssu_connect_info_t **connect_info_list,
-                                            uint32_t *connect_info_cnt)
+ubs_error_t ubs_ssu_connect_info_get_unpack(ubse_api_buffer_t& buffer, ubs_ssu_connect_info_t** connect_info_list,
+                                            uint32_t* connect_info_cnt)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         IPC_LOG_ERROR << "Invalid buffer";
@@ -1690,7 +1689,7 @@ ubs_error_t ubs_ssu_connect_info_get_unpack(ubse_api_buffer_t &buffer, ubs_ssu_c
  * 释放单个 ubs_ssu_alloc_result_t 内部分配的 namespaces 列表
  * @param r 分配结果结构体指针,r->namespaces 与 r->namespace_cnt 将被清零
  */
-static void free_alloc_result(ubs_ssu_alloc_result_t *r)
+static void free_alloc_result(ubs_ssu_alloc_result_t* r)
 {
     if (r->namespaces != nullptr) {
         for (uint32_t i = 0; i < r->namespace_cnt; i++) {
@@ -1707,7 +1706,7 @@ static void free_alloc_result(ubs_ssu_alloc_result_t *r)
  * @param results 待释放的数组指针,可为 nullptr
  * @param count   数组元素个数
  */
-static void free_alloc_result_list(ubs_ssu_alloc_result_t *results, uint32_t count)
+static void free_alloc_result_list(ubs_ssu_alloc_result_t* results, uint32_t count)
 {
     if (results == nullptr) {
         return;
@@ -1726,8 +1725,8 @@ static void free_alloc_result_list(ubs_ssu_alloc_result_t *results, uint32_t cou
  * @param result_cnt 分配结果数量
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-ubs_error_t ubs_ssu_alloc_info_list_unpack(ubse_api_buffer_t &buffer, ubs_ssu_alloc_result_t **results,
-                                           uint32_t *result_cnt)
+ubs_error_t ubs_ssu_alloc_info_list_unpack(ubse_api_buffer_t& buffer, ubs_ssu_alloc_result_t** results,
+                                           uint32_t* result_cnt)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         IPC_LOG_ERROR << "Invalid buffer";
@@ -1778,7 +1777,7 @@ ubs_error_t ubs_ssu_alloc_info_list_unpack(ubse_api_buffer_t &buffer, ubs_ssu_al
  * @param vfe 已分配并零初始化的 VFE 结构体指针
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-static ubs_error_t unpack_vfe(UnpackCtx *ctx, ubs_ub_vfe_t *vfe)
+static ubs_error_t unpack_vfe(UnpackCtx* ctx, ubs_ub_vfe_t* vfe)
 {
     ubs_error_t ret = unpackValue(*ctx, vfe->slot_id);
     if (ret != UBS_SUCCESS) {
@@ -1827,7 +1826,7 @@ static ubs_error_t unpack_vfe(UnpackCtx *ctx, ubs_ub_vfe_t *vfe)
  * @param vfe_count VFE 数量
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-static ubs_error_t unpack_vfe_list(UnpackCtx *ctx, ubs_ub_vfe_t **vfe_list, uint32_t vfe_count)
+static ubs_error_t unpack_vfe_list(UnpackCtx* ctx, ubs_ub_vfe_t** vfe_list, uint32_t vfe_count)
 {
     if (vfe_count == 0) {
         *vfe_list = nullptr;
@@ -1844,7 +1843,7 @@ static ubs_error_t unpack_vfe_list(UnpackCtx *ctx, ubs_ub_vfe_t **vfe_list, uint
     for (uint32_t i = 0; i < vfe_count; i++) {
         ubs_error_t ret = unpack_vfe(ctx, &(*vfe_list)[i]);
         if (ret != UBS_SUCCESS) {
-            delete[] *vfe_list;
+            delete[] * vfe_list;
             *vfe_list = nullptr;
             return ret;
         }
@@ -1861,7 +1860,7 @@ static ubs_error_t unpack_vfe_list(UnpackCtx *ctx, ubs_ub_vfe_t **vfe_list, uint
  *            失败时 fe->vfe_list 已内部清理（设为 nullptr）
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-static ubs_error_t unpack_fe_device(UnpackCtx *ctx, ubs_ub_fe_t *fe)
+static ubs_error_t unpack_fe_device(UnpackCtx* ctx, ubs_ub_fe_t* fe)
 {
     ubs_error_t ret = unpackValue(*ctx, fe->slot_id);
     if (ret != UBS_SUCCESS) {
@@ -1917,7 +1916,7 @@ static ubs_error_t unpack_fe_device(UnpackCtx *ctx, ubs_ub_fe_t *fe)
  * @param fe_cnt  FE 设备数量
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-static ubs_error_t unpack_fe_device_list(UnpackCtx *ctx, ubs_ub_fe_t **fe_list, uint32_t *fe_cnt)
+static ubs_error_t unpack_fe_device_list(UnpackCtx* ctx, ubs_ub_fe_t** fe_list, uint32_t* fe_cnt)
 {
     uint32_t list_size = 0;
     ubs_error_t ret = unpackValue(*ctx, list_size);
@@ -1942,10 +1941,10 @@ static ubs_error_t unpack_fe_device_list(UnpackCtx *ctx, ubs_ub_fe_t **fe_list, 
             // 清理已解包的 FE 设备（包括 VFE 列表）
             for (uint32_t j = 0; j < i; j++) {
                 if ((*fe_list)[j].vfe_list != nullptr) {
-                    delete[] (*fe_list)[j].vfe_list;
+                    delete[](*fe_list)[j].vfe_list;
                 }
             }
-            delete[] *fe_list;
+            delete[] * fe_list;
             *fe_list = nullptr;
             *fe_cnt = 0;
             return ret;
@@ -1954,7 +1953,7 @@ static ubs_error_t unpack_fe_device_list(UnpackCtx *ctx, ubs_ub_fe_t **fe_list, 
     return UBS_SUCCESS;
 }
 
-ubs_error_t ubs_ssu_fe_device_list_unpack(ubse_api_buffer_t &buffer, ubs_ub_fe_t **fe_list, uint32_t *fe_cnt)
+ubs_error_t ubs_ssu_fe_device_list_unpack(ubse_api_buffer_t& buffer, ubs_ub_fe_t** fe_list, uint32_t* fe_cnt)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         IPC_LOG_ERROR << "Invalid buffer";
@@ -1974,7 +1973,7 @@ ubs_error_t ubs_ssu_fe_device_list_unpack(ubse_api_buffer_t &buffer, ubs_ub_fe_t
  * @param bus_instance_guid [OUT] 分配的总线实例 GUID, 定长字节数组, 调用方需保证缓冲区至少 UBS_SSU_GUID_LENGTH 字节
  * @return UBS_SUCCESS 成功，其他值为错误码
  */
-ubs_error_t ubs_ssu_fe_device_alloc_unpack(ubse_api_buffer_t &buffer, uint8_t *bus_instance_guid)
+ubs_error_t ubs_ssu_fe_device_alloc_unpack(ubse_api_buffer_t& buffer, uint8_t* bus_instance_guid)
 {
     if (buffer.buffer == nullptr || buffer.length == 0) {
         IPC_LOG_ERROR << "Invalid buffer";

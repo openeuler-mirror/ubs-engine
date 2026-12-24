@@ -10,12 +10,13 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include "gtest/gtest.h"
 #include "gmock/gmock.h"
+#include "gtest/gtest.h"
 #include "mockcpp/mockcpp.hpp"
 
 #include "ubse_vip_module.h"
 
+#include "ubse_cert_validator.h"
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
 #include "ubse_election.h"
@@ -23,7 +24,6 @@
 #include "ubse_http_server.h"
 #include "ubse_net_util.h"
 #include "ubse_os_util.h"
-#include "ubse_cert_validator.h"
 
 using namespace ubse::vip;
 using namespace ubse::election;
@@ -35,7 +35,7 @@ using namespace ubse::cert;
 namespace ubse::ut::vip {
 
 namespace {
-constexpr const char *kTestIface = "enp0s1";
+constexpr const char* kTestIface = "enp0s1";
 
 // 设置 enabled=true 的完整配置 mock（Init 阶段 Exec 全部成功，无残留 VIP）
 void SetupEnabledConfigMocks()
@@ -441,7 +441,8 @@ TEST_F(TestUbseVipModule, LoadConfig_MaxQueuedRequests_OutOfRange)
     SetupEnabledConfigMocksWithUint(100001);
     UbseVipModule module;
     ASSERT_EQ(UBSE_OK, module.LoadConfig());
-    EXPECT_EQ(module.config_.maxQueuedRequests, 512u) << "Out-of-range maxQueuedRequests should fall back to default 512";
+    EXPECT_EQ(module.config_.maxQueuedRequests, 512u)
+        << "Out-of-range maxQueuedRequests should fall back to default 512";
 }
 
 /*

@@ -21,9 +21,9 @@ class UbseElectionGroupInfoSimpo : public UbseBaseMessage {
 public:
     UbseElectionGroupInfoSimpo() = default;
 
-    explicit UbseElectionGroupInfoSimpo(const InterGroupInfo &);
+    explicit UbseElectionGroupInfoSimpo(const InterGroupInfo&);
 
-    explicit UbseElectionGroupInfoSimpo(uint8_t *rawDev, uint32_t size)
+    explicit UbseElectionGroupInfoSimpo(uint8_t* rawDev, uint32_t size)
     {
         SetInputRawData(rawDev, size);
     }
@@ -33,7 +33,7 @@ public:
         return interGroupInfo_;
     }
 
-    inline void SetResponse(InterGroupInfo &replyInfo)
+    inline void SetResponse(InterGroupInfo& replyInfo)
     {
         interGroupInfo_ = replyInfo;
     }
@@ -48,6 +48,6 @@ private:
     InterGroupInfo interGroupInfo_{};
 };
 using UbseElectionGroupInfoSimpoPtr = Ref<UbseElectionGroupInfoSimpo>;
-}
+} // namespace ubse::election::message
 
 #endif //UBS_ENGINE_UBSE_ELECTION_CASCADE_REPO_SIMPO_H

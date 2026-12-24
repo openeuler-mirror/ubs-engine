@@ -18,8 +18,8 @@
 #include <string>
 #include <vector>
 
-#include "adapter_plugins/mti/ubse_mti_mami_def.h"
 #include "ubse_mem_controller.h"
+#include "adapter_plugins/mti/ubse_mti_mami_def.h"
 
 namespace ubse::service::mem {
 
@@ -71,7 +71,7 @@ struct DecoderEntryLoc {
     uint8_t decoderId{};
 
     struct Hash {
-        std::size_t operator()(const DecoderEntryLoc &loc) const
+        std::size_t operator()(const DecoderEntryLoc& loc) const
         {
             std::size_t seed = 0;
             auto hashUint32 = std::hash<uint32_t>{};
@@ -87,7 +87,7 @@ struct DecoderEntryLoc {
         }
     };
     struct Equal {
-        bool operator()(const DecoderEntryLoc &lhs, const DecoderEntryLoc &rhs) const
+        bool operator()(const DecoderEntryLoc& lhs, const DecoderEntryLoc& rhs) const
         {
             return lhs.ubpuId == rhs.ubpuId && lhs.iouId == rhs.iouId && lhs.marId == rhs.marId &&
                    lhs.decoderId == rhs.decoderId;
@@ -96,10 +96,10 @@ struct DecoderEntryLoc {
 };
 
 struct UbseMemAddrCreateOpt {
-    ubse::mem::controller::UbseMemBorrower borrower;      // 借用方信息
-    ubse::mem::controller::UbseMemProcessLender lender;   // 借出进程信息
-    uint32_t flag{0};              // 标志位，如 UBSE_MEM_FLAG_NO_WR_DELAY
-    uint8_t exportAccessMode{0};   // 导出访问模式
+    ubse::mem::controller::UbseMemBorrower borrower;    // 借用方信息
+    ubse::mem::controller::UbseMemProcessLender lender; // 借出进程信息
+    uint32_t flag{0};                                   // 标志位，如 UBSE_MEM_FLAG_NO_WR_DELAY
+    uint8_t exportAccessMode{0};                        // 导出访问模式
 };
-};
+}; // namespace ubse::service::mem
 #endif

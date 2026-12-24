@@ -19,7 +19,7 @@ using namespace ubse::utils;
 std::mutex NodeDiscoveryLockGuard::mutex_;
 std::unordered_map<std::string, std::shared_ptr<std::shared_mutex>> NodeDiscoveryLockGuard::locks_{};
 
-std::shared_ptr<std::shared_mutex> NodeDiscoveryLockGuard::GetLock(const std::string &key)
+std::shared_ptr<std::shared_mutex> NodeDiscoveryLockGuard::GetLock(const std::string& key)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = locks_.find(key);
@@ -31,7 +31,7 @@ std::shared_ptr<std::shared_mutex> NodeDiscoveryLockGuard::GetLock(const std::st
     return lockPtr;
 }
 
-NodeDiscoveryLockGuard::NodeDiscoveryLockGuard(const std::string &key) : lock_(GetLock(key))
+NodeDiscoveryLockGuard::NodeDiscoveryLockGuard(const std::string& key) : lock_(GetLock(key))
 {
     lock_->lock();
 }
@@ -43,12 +43,12 @@ NodeDiscoveryLockGuard::~NodeDiscoveryLockGuard()
 
 constexpr size_t FIELDS_COUNT = 4;
 constexpr size_t PAIR_SIZE = 2;
-std::vector<NodeState> UbseNodeMgrRootModeUtils::ParseNodeStateEventMessage(const std::string &eventMessage)
+std::vector<NodeState> UbseNodeMgrRootModeUtils::ParseNodeStateEventMessage(const std::string& eventMessage)
 {
     std::vector<NodeState> linkList;
     std::vector<std::string> linkBlocks;
     Split(eventMessage, ";", linkBlocks);
-    for (const auto &block : linkBlocks) {
+    for (const auto& block : linkBlocks) {
         if (block.empty()) {
             continue;
         }
@@ -68,7 +68,7 @@ std::vector<NodeState> UbseNodeMgrRootModeUtils::ParseNodeStateEventMessage(cons
         if (nodeId.size() != PAIR_SIZE || state.size() != PAIR_SIZE || timeStamp.size() != PAIR_SIZE ||
             channelType.size() != PAIR_SIZE) {
             continue;
-            }
+        }
         uint32_t ubseLinkState = 0;
         if (ConvertStrToUint32(state[1], ubseLinkState) != UBSE_OK) {
             continue;
@@ -77,4 +77,4 @@ std::vector<NodeState> UbseNodeMgrRootModeUtils::ParseNodeStateEventMessage(cons
     }
     return linkList;
 }
-}
+} // namespace ubse::nodeMgr::utils

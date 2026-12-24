@@ -276,8 +276,8 @@ UbseResult ItConfigBuilder::GenerateConfig(const NodeSpec& nodeSpec, const std::
     // (e.g. ubse_plugin_admission.conf with all plugins commented out).
     if (mockPluginEnabled_ || !pluginConfDir_.empty()) {
         std::filesystem::path stubConfDir =
-            pluginConfDir_.empty() ? (std::filesystem::path(IT_DIRECTORY) / "stubs" / "mock_plugin" / "conf")
-                                   : std::filesystem::path(pluginConfDir_);
+            pluginConfDir_.empty() ? (std::filesystem::path(IT_DIRECTORY) / "stubs" / "mock_plugin" / "conf") :
+                                     std::filesystem::path(pluginConfDir_);
         if (std::filesystem::exists(stubConfDir)) {
             CopyAuxiliaryConfigs(stubConfDir, outputDir);
         }

@@ -13,7 +13,7 @@
 #include "libubse_helper.h"
 
 namespace ubs::sdk {
-ubs_error_t packString(PackCtx &ctx, const char *str, uint32_t max_len)
+ubs_error_t packString(PackCtx& ctx, const char* str, uint32_t max_len)
 {
     // max_len 为字符串内容最大长度(不含'\0'), 调用方传 MAX_LENGTH - 1
     size_t strLen = str ? strlen(str) : 0;
@@ -37,7 +37,7 @@ ubs_error_t packString(PackCtx &ctx, const char *str, uint32_t max_len)
     }
     return UBS_SUCCESS;
 }
-ubs_error_t unpackString(UnpackCtx &ctx, char *str, size_t maxLen)
+ubs_error_t unpackString(UnpackCtx& ctx, char* str, size_t maxLen)
 {
     // maxLen 为字符串内容最大长度(不含'\0'), 调用方传 MAX_LENGTH - 1; 实际缓冲区大小为 maxLen + 1
     uint32_t len;

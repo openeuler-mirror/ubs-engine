@@ -64,7 +64,7 @@ VmResult LibvirtHandler::Start()
 *   {"action":"clear","type":1,"srcHostname":"computer01","name":"xxx","srcPid":xxx,
 *      "dstHostname":"computer02","dstPid":xxx}
 */
-uint32_t LibvirtHandler::HamMigrateNorth(const UbseIpcMessage &req, const UbseRequestContext &context)
+uint32_t LibvirtHandler::HamMigrateNorth(const UbseIpcMessage& req, const UbseRequestContext& context)
 {
     UbseIpcMessage resp{};
     Document msgJson;
@@ -97,7 +97,7 @@ uint32_t LibvirtHandler::HamMigrateNorth(const UbseIpcMessage &req, const UbseRe
     return ret;
 }
 
-VmResult LibvirtHandler::ConvertToVaList(const Value &msgJson, std::vector<VirtualAddress> &valist)
+VmResult LibvirtHandler::ConvertToVaList(const Value& msgJson, std::vector<VirtualAddress>& valist)
 {
     VirtualAddress tmpItem{};
     if (!msgJson.IsArray()) {
@@ -106,7 +106,7 @@ VmResult LibvirtHandler::ConvertToVaList(const Value &msgJson, std::vector<Virtu
     }
     auto i = 0;
     double numVal;
-    for (auto &item : msgJson.GetArray()) {
+    for (auto& item : msgJson.GetArray()) {
         if (item.IsNull()) {
             UBSE_LOG_ERROR << "Failed to get array item[" << i << "].";
             return VM_ERROR;
@@ -125,13 +125,13 @@ VmResult LibvirtHandler::ConvertToVaList(const Value &msgJson, std::vector<Virtu
     return VM_OK;
 }
 
-VmResult LibvirtHandler::ValidateAndParseRequest(const UbseIpcMessage &req, Document &msgJson, std::string &scene,
-                                                 std::string &action)
+VmResult LibvirtHandler::ValidateAndParseRequest(const UbseIpcMessage& req, Document& msgJson, std::string& scene,
+                                                 std::string& action)
 {
     if (req.buffer == nullptr) {
         return VM_ERROR;
     }
-    std::string body(reinterpret_cast<char *>(req.buffer), req.length);
+    std::string body(reinterpret_cast<char*>(req.buffer), req.length);
     UBSE_LOG_INFO << "HamMigrate request: " << body;
     msgJson.Parse(body.c_str());
     if (msgJson.HasParseError()) {
@@ -146,10 +146,10 @@ VmResult LibvirtHandler::ValidateAndParseRequest(const UbseIpcMessage &req, Docu
     return VM_OK;
 }
 
-VmResult LibvirtHandler::ProcessResponse(const RespInfo &respInfo, UbseIpcMessage &resp, uint64_t requestId)
+VmResult LibvirtHandler::ProcessResponse(const RespInfo& respInfo, UbseIpcMessage& resp, uint64_t requestId)
 {
     std::string respJson = respInfo.ToJson();
-    const char *res = respJson.c_str();
+    const char* res = respJson.c_str();
     size_t nodeIdLen = strlen(res);
     resp.length = static_cast<uint32_t>(nodeIdLen + 1);
     resp.buffer = new (std::nothrow) uint8_t[resp.length];

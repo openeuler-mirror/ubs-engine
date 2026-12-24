@@ -287,17 +287,17 @@ void UbseComBase::SetHandlerExecutor(const HandlerExecutor& handlerExecutor)
     gHandlerExecutor_ = handlerExecutor;
 }
 
-const HandlerExecutor &UbseComBase::GetHandlerExecutor()
+const HandlerExecutor& UbseComBase::GetHandlerExecutor()
 {
     return gHandlerExecutor_;
 }
 
-const HandlerExecutor &UbseComBase::GetIpcHandlerExecutor()
+const HandlerExecutor& UbseComBase::GetIpcHandlerExecutor()
 {
     return gIpcHandlerExecutor_;
 }
 
-void UbseComBase::SetLinkEventHandler(const LinkEventHandler &handler)
+void UbseComBase::SetLinkEventHandler(const LinkEventHandler& handler)
 {
     gLinkEventHandler_ = handler;
 }

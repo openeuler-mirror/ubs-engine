@@ -50,9 +50,7 @@ ItNode::ClusterContext ItCluster::BuildClusterContext() const
     ctx.meshType = clusterSpec_.meshType;
     ctx.certResourceDir = clusterSpec_.certResourceDir;
     // Centralized signing: one shared CA database for the whole cluster.
-    ctx.certAuthorityDir = clusterSpec_.certResourceDir.empty()
-                               ? ""
-                               : clusterSpec_.baseWorkDir + "/cert_authority";
+    ctx.certAuthorityDir = clusterSpec_.certResourceDir.empty() ? "" : clusterSpec_.baseWorkDir + "/cert_authority";
     return ctx;
 }
 

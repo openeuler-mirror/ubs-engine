@@ -14,13 +14,13 @@
 
 #include <securec.h>
 
-#include "plugin_services/mem/ubse_mem_service.h"
-#include "ubs_engine.h"
 #include "ubse_common_def.h"
 #include "ubse_error.h"
 #include "ubse_logger_module.h"
 #include "ubse_node_controller.h"
 #include "ubse_node_controller_def.h"
+#include "plugin_services/mem/ubse_mem_service.h"
+#include "ubs_engine.h"
 
 UBSE_DEFINE_THIS_MODULE("ubse");
 namespace ubse::nodeController {
@@ -207,7 +207,7 @@ void UbseNodeCpuTopoList(std::vector<def::UbseCpuLink>& linkList)
     }
 }
 
-uint32_t UbseNodeNumaMemGet(const std::string &nodeId, std::vector<service::mem::UbseNumaNodeInfo> &nodeNumaMemList)
+uint32_t UbseNodeNumaMemGet(const std::string& nodeId, std::vector<service::mem::UbseNumaNodeInfo>& nodeNumaMemList)
 {
     nodeNumaMemList.clear();
     std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> nodeInfos =

@@ -30,10 +30,12 @@ using ubse::utils::UbseUnpackUtil;
 
 namespace {
 template <typename T, typename = void>
-struct HasIdentityInfo : std::false_type {};
+struct HasIdentityInfo : std::false_type {
+};
 
 template <typename T>
-struct HasIdentityInfo<T, std::void_t<decltype(std::declval<T>().identityInfo)>> : std::true_type {};
+struct HasIdentityInfo<T, std::void_t<decltype(std::declval<T>().identityInfo)>> : std::true_type {
+};
 
 static_assert(!HasIdentityInfo<UbseCliSsuAllocDetailReq>::value);
 static_assert(!HasIdentityInfo<UbseCliSsuAllocCreateReq>::value);

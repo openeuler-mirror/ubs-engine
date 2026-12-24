@@ -17,8 +17,8 @@
 #include "ubse_context.h"
 #include "ubse_election.h"
 #include "ubse_error.h"
-#include "src/adapter_plugins/mti/ubse_lcne_module.h"
 #include "lcne/ubse_lcne_decoder_handle.h"
+#include "src/adapter_plugins/mti/ubse_lcne_module.h"
 #include "src/framework/http/ubse_http_module.h"
 
 namespace ubse::ut::lcne {
@@ -113,7 +113,9 @@ TEST_F(TestUbseLcneDecoderHandle, GetAllMemHandlesEmptySuccess)
 
 TEST_F(TestUbseLcneDecoderHandle, GetAllMemHandlesGetInfoFailed)
 {
-    MOCKER_CPP(&UbseContext::GetModule<ubse::mti::UbseLcneModule>).stubs().will(returnValue(static_cast<std::shared_ptr<ubse::mti::UbseLcneModule>>(nullptr)));
+    MOCKER_CPP(&UbseContext::GetModule<ubse::mti::UbseLcneModule>)
+        .stubs()
+        .will(returnValue(static_cast<std::shared_ptr<ubse::mti::UbseLcneModule>>(nullptr)));
     UbseMamiMemHandleQueryInfo queryInfo{};
     std::vector<UbseMamiMemHandleValue> handleValues;
     auto ret = UbseLcneDecoderHandle::GetInstance().GetAllMemHandles(queryInfo, handleValues);

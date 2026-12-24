@@ -102,7 +102,7 @@ void UbseCabinetInvalidateForwardRespSerialization(UbseSerialization& out,
 
 bool UbseCabinetInvalidateForwardRespDeserialization(UbseDeSerialization& in, UbseCabinetInvalidateForwardResp& data);
 
- /**
+/**
  * @brief 把序列化结果拷贝到 com 层响应缓冲区，freeFunc 由 com 框架在回包后回调释放
  * @param out [in] 已完成的序列化对象
  * @param resp [out] com 层响应缓冲区

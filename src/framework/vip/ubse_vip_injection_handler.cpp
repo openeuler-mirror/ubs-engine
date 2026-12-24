@@ -12,9 +12,9 @@
 
 #include "ubse_vip_injection_handler.h"
 
+#include <securec.h>
 #include <cstring>
 #include <string>
-#include <securec.h>
 
 #include "ubse_error.h"
 #include "ubse_logger.h"

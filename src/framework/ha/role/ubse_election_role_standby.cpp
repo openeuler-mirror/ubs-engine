@@ -105,7 +105,7 @@ uint32_t Standby::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, Election
     return 0;
 }
 
-void Standby::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo)
+void Standby::RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo)
 {
     if (rcvInfo.type == ELECTION_GROUP_INFO_TYPE_QUERY_LOCAL_MASTER) {
         replyInfo.groupId = groupId_;
@@ -117,7 +117,7 @@ void Standby::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &
     }
 }
 
-void Standby::RecvPktForHeart(const ElectionPkt &rcvPkt, ElectionReplyPkt &reply)
+void Standby::RecvPktForHeart(const ElectionPkt& rcvPkt, ElectionReplyPkt& reply)
 {
     if (rcvPkt.masterId == masterId_) {
         if (rcvPkt.standbyId == standbyId_) {
@@ -218,7 +218,7 @@ bool Standby::IsStandbyHeartBeatTimeout(uint32_t heartbeatMultiplier) const
     return timeSinceLastHeartbeat > maxAllowedHeartbeatInterval;
 }
 
-void Standby::AddDefaultRouteToCom(const UBSE_ID_TYPE &nextHopNodeId)
+void Standby::AddDefaultRouteToCom(const UBSE_ID_TYPE& nextHopNodeId)
 {
     auto comModule = ubse::context::UbseContext::GetInstance().GetModule<UbseComModule>();
     if (comModule == nullptr) {

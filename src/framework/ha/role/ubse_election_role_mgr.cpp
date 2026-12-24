@@ -57,14 +57,14 @@ void RoleMgr::GlobalProcTimer()
     }
 }
 
-uint32_t RoleMgr::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt &rcvPkt, ElectionReplyPkt &reply)
+uint32_t RoleMgr::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt& rcvPkt, ElectionReplyPkt& reply)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     uint32_t ret;
     if (rcvPkt.type == ELECTION_PKT_TYPE_SELECT || rcvPkt.type == ELECTION_PKT_TYPE_HEART) {
         ret = GetRole()->RecvPkt(srcID, rcvPkt, reply);
     } else if (GetGlobalRole() != nullptr &&
-        (rcvPkt.type == ELECTION_PKT_TYPE_GLOBAL_SELECT || rcvPkt.type == ELECTION_PKT_TYPE_GLOBAL_HEART)) {
+               (rcvPkt.type == ELECTION_PKT_TYPE_GLOBAL_SELECT || rcvPkt.type == ELECTION_PKT_TYPE_GLOBAL_HEART)) {
         ret = GetGlobalRole()->RecvPkt(srcID, rcvPkt, reply);
     } else {
         UBSE_LOG_ERROR << "[ELECTION] Received unknown layer.";
@@ -73,7 +73,7 @@ uint32_t RoleMgr::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt &rcvPkt, Electio
     return ret;
 }
 
-void RoleMgr::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo)
+void RoleMgr::RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (rcvInfo.type == ELECTION_GROUP_INFO_TYPE_QUERY_LOCAL_MASTER) {
@@ -92,8 +92,8 @@ void RoleMgr::SwitchRole(RoleType roleType, RoleContext& ctx)
         globalCurrentRole_->CleanupRoutes();
     }
     // 分层选举下所有角色都需要管理组数量
-    if (UbseElectionNodeMgr::GetInstance().IsHierarchicalElection()
-        && !UbseElectionNodeMgr::GetInstance().IsRootEnable()) {
+    if (UbseElectionNodeMgr::GetInstance().IsHierarchicalElection() &&
+        !UbseElectionNodeMgr::GetInstance().IsRootEnable()) {
         InitManagingGroupCount();
     }
     RoleType role;
@@ -113,17 +113,18 @@ void RoleMgr::SwitchRole(RoleType roleType, RoleContext& ctx)
                 RoleChangeNotifyAsync(UbseElectionEventType::CHANGE_TO_MASTER, ctx.masterId);
             }
             RoleChangeNotifyAsync(UbseElectionEventType::MASTER_ONLINE_NOTIFICATION, ctx.masterId);
-            if (UbseElectionNodeMgr::GetInstance().IsHierarchicalElection()
-                && !UbseElectionNodeMgr::GetInstance().IsRootEnable()) {
+            if (UbseElectionNodeMgr::GetInstance().IsHierarchicalElection() &&
+                !UbseElectionNodeMgr::GetInstance().IsRootEnable()) {
                 auto curNodeInfo = nodeMgr::GetCurrentNode();
                 UBSE_ID_TYPE curNodeId = curNodeInfo.nodeId;
                 std::string curNodeGrpId = std::to_string(curNodeInfo.groupId);
                 std::unordered_map<uint16_t, std::vector<nodeMgr::UbseNodeStaticInfo>> nodeMap =
                     nodeMgr::GetAllNodesStoredByGroup();
                 auto discoveryTargetMap = ComputeDiscoveryTargets(curNodeId, nodeMap);
-                for (const auto &kv : discoveryTargetMap) {
+                for (const auto& kv : discoveryTargetMap) {
                     if (kv.first != curNodeGrpId) {
-                        UBSE_LOG_INFO << "[ELECTION] discoveryTargetMap:group Id = " << kv.first << ", node id = " << kv.second;
+                        UBSE_LOG_INFO << "[ELECTION] discoveryTargetMap:group Id = " << kv.first
+                                      << ", node id = " << kv.second;
                         discoveryTargetByGroup[kv.first] = kv.second;
                     }
                 }
@@ -173,7 +174,7 @@ void RoleMgr::SwitchRole(RoleType roleType, RoleContext& ctx)
     }
 }
 
-void RoleMgr::SwitchGlobalRole(GlobalRoleType globalRoleType, RoleContext &ctx)
+void RoleMgr::SwitchGlobalRole(GlobalRoleType globalRoleType, RoleContext& ctx)
 {
     if (globalCurrentRole_) {
         globalCurrentRole_->CleanupRoutes();
@@ -206,7 +207,7 @@ void RoleMgr::SwitchGlobalRole(GlobalRoleType globalRoleType, RoleContext &ctx)
             UBSE_LOG_INFO << "[ELECTION] SwitchRole Global Agent.";
             RoleChangeNotifyAsync(UbseElectionEventType::GLOBAL_MASTER_ONLINE_NOTIFICATION, ctx.masterId);
             UBSE_LOG_INFO << "[ELECTION] The Global Master is online: " << ctx.masterId
-            << ", global turnId is: " << ctx.turnId;
+                          << ", global turnId is: " << ctx.turnId;
             break;
         case GlobalRoleType::GLOBAL_INITIALIZER:
             globalCurrentRole_ = SafeMakeShared<GlobalInitializer>();
@@ -335,10 +336,10 @@ void RoleMgr::RoleChangeNotifyAsync(UbseElectionEventType type, UBSE_ID_TYPE new
     return;
 }
 
-std::string RoleMgr::GetIpById(const UBSE_ID_TYPE &id)
+std::string RoleMgr::GetIpById(const UBSE_ID_TYPE& id)
 {
     auto node = nodeMgr::GetUbseNodeById(id);
-    std::string ipStr =  nodeMgr::IsUrma()? node.bonding0Eid : node.addr;
+    std::string ipStr = nodeMgr::IsUrma() ? node.bonding0Eid : node.addr;
     if (ipStr.empty()) {
         UBSE_LOG_ERROR << "[ELECTION] Failed to get ip by id, id = " << id;
         return "";
@@ -347,7 +348,7 @@ std::string RoleMgr::GetIpById(const UBSE_ID_TYPE &id)
     return ipStr;
 }
 
-static std::string NextNodeInGroup(const std::string &nodeStr)
+static std::string NextNodeInGroup(const std::string& nodeStr)
 {
     auto nodeInfo = nodeMgr::GetUbseNodeById(nodeStr);
     auto groupNodes = nodeMgr::GetNodesByGroupId(nodeInfo.groupId);
@@ -383,13 +384,13 @@ void RoleMgr::ConnectInterManagingGroup()
         std::lock_guard<std::mutex> lock(discoveryMtx_);
         targets = discoveryTargetByGroup;
     }
-    for (const auto &kv : targets) {
-        const std::string &groupId = kv.first;
-        const std::string &targetNodeId = kv.second;
+    for (const auto& kv : targets) {
+        const std::string& groupId = kv.first;
+        const std::string& targetNodeId = kv.second;
 
         std::string ip = GetIpById(targetNodeId);
-        UBSE_LOG_INFO << "[ELECTION] Discovery Connections for group " << groupId
-        << "node=" << targetNodeId << " ip=" << ip;
+        UBSE_LOG_INFO << "[ELECTION] Discovery Connections for group " << groupId << "node=" << targetNodeId
+                      << " ip=" << ip;
         auto ret = RoleMgr::GetInstance().GetCommMgr()->ConnectForGroupMaster(targetNodeId, ip);
         if (ret == UBSE_OK) {
             std::lock_guard<std::mutex> lock(discoveryMtx_);
@@ -397,16 +398,16 @@ void RoleMgr::ConnectInterManagingGroup()
             continue;
         }
         std::lock_guard<std::mutex> lock(discoveryMtx_);
-        connFailedCntByGroup[groupId] ++;
-        UBSE_LOG_WARN << "[ELECTION] Connect failed：group=" << groupId
-        << " node=" << targetNodeId << " failCnt=" << connFailedCntByGroup[groupId];
+        connFailedCntByGroup[groupId]++;
+        UBSE_LOG_WARN << "[ELECTION] Connect failed：group=" << groupId << " node=" << targetNodeId
+                      << " failCnt=" << connFailedCntByGroup[groupId];
         if (connFailedCntByGroup[groupId] >= NO_3) {
             std::string newNode = NextNodeInGroup(targetNodeId);
             connFailedCntByGroup[groupId] = 0;
             discoveryTargetByGroup[groupId] = newNode;
             std::string ip2 = GetIpById(newNode);
-            UBSE_LOG_INFO << "[ELECTION] 3 consecutive connection failures, switching target: group="
-            << groupId << ", from=" << targetNodeId << ", to=" << newNode << ", ip=" << ip2;
+            UBSE_LOG_INFO << "[ELECTION] 3 consecutive connection failures, switching target: group=" << groupId
+                          << ", from=" << targetNodeId << ", to=" << newNode << ", ip=" << ip2;
         }
     }
 }
@@ -417,7 +418,7 @@ void RoleMgr::QueryManagingMaster()
     pkt.type = ELECTION_GROUP_INFO_TYPE_QUERY_LOCAL_MASTER;
     std::unordered_map<UBSE_ID_TYPE, UBSE_ID_TYPE> discoveryNodes =
         RoleMgr::GetInstance().GetCommMgr()->GetInterManagementGroupLinkMap();
-    for (const auto &item : discoveryNodes) {
+    for (const auto& item : discoveryNodes) {
         auto sendRet = SendQueryInformation(item.second, pkt);
         if (sendRet != UBSE_OK) {
             UBSE_LOG_INFO << "[ELECTION] SendQueryInformation failed." << item.second;
@@ -485,22 +486,22 @@ void AsyncDealQueryReply(void* ctx, void* recv, uint32_t len, int32_t result)
     }
     InterGroupInfo reply = replyMsg->GetInterGroupInfo();
     if (reply.type == ELECTION_PKT_REPLY_GLOBAL_STOP) {
-        UBSE_LOG_DEBUG << "[ELECTION] node = " << nodeId <<"stopped.";
+        UBSE_LOG_DEBUG << "[ELECTION] node = " << nodeId << "stopped.";
         return;
     }
     UpdateGroupStateAndRedirect(reply, queryMtx, groupStates);
     SafeDelete(context);
 }
 
-UbseResult RoleMgr::SendQueryInformation(UBSE_ID_TYPE destId, const InterGroupInfo &pkt)
+UbseResult RoleMgr::SendQueryInformation(UBSE_ID_TYPE destId, const InterGroupInfo& pkt)
 {
-    UbseContext &ubseContext = UbseContext::GetInstance();
+    UbseContext& ubseContext = UbseContext::GetInstance();
     auto rackComModule = ubseContext.GetModule<UbseComModule>();
     if (rackComModule == nullptr) {
         UBSE_LOG_ERROR << "[ELECTION] get rackComModule failed";
         return UBSE_ERROR;
     }
-    InterGroupInfo electionPkt{ pkt };
+    InterGroupInfo electionPkt{pkt};
     UbseBaseMessagePtr electionSimpoPtr = new (std::nothrow) UbseElectionGroupInfoSimpo(electionPkt);
     if (electionSimpoPtr == nullptr) {
         UBSE_LOG_ERROR << "[ELECTION] Newing RackElectionPktSimpo failed.";
@@ -520,7 +521,7 @@ UbseResult RoleMgr::SendQueryInformation(UBSE_ID_TYPE destId, const InterGroupIn
     context->queryMtx = &queryMutex_;
     ubse::com::UbseComCallback callback;
     callback.cb = AsyncDealQueryReply;
-    callback.cbCtx = reinterpret_cast<void *>(context);
+    callback.cbCtx = reinterpret_cast<void*>(context);
     lock.unlock();
     auto retCode = rackComModule->RpcAsyncSend(sendParam, electionSimpoPtr, callback);
     if (retCode != UBSE_OK) {
@@ -535,13 +536,13 @@ std::vector<UBSE_ID_TYPE> RoleMgr::GetManagingGroupMasterIds()
 {
     std::vector<UBSE_ID_TYPE> pdGroupMasterIds{};
     std::unique_lock<std::mutex> lock(queryMutex_);
-    for (const auto &kv : groupStates) {
+    for (const auto& kv : groupStates) {
         pdGroupMasterIds.push_back(kv.second.groupMasterId);
     }
     return pdGroupMasterIds;
 }
 
-UbseResult RoleMgr::GetGroupState(const UBSE_ID_TYPE &groupId, GroupSummaryInfo &state)
+UbseResult RoleMgr::GetGroupState(const UBSE_ID_TYPE& groupId, GroupSummaryInfo& state)
 {
     std::lock_guard<std::mutex> lock(queryMutex_);
     auto it = groupStates.find(groupId);
@@ -559,11 +560,11 @@ std::unordered_map<UBSE_ID_TYPE, GroupSummaryInfo> RoleMgr::GetAllGroupStates()
     return groupStates;
 }
 
-void RoleMgr::UpdateDiscoveryTarget(const UBSE_ID_TYPE &groupId, const UBSE_ID_TYPE &targetNodeId)
+void RoleMgr::UpdateDiscoveryTarget(const UBSE_ID_TYPE& groupId, const UBSE_ID_TYPE& targetNodeId)
 {
     if (groupId.empty() || targetNodeId.empty()) {
         UBSE_LOG_WARN << "[ELECTION] UpdateDiscoveryTarget invalid: groupId=" << groupId
-        << ", targetNodeId=" << targetNodeId;
+                      << ", targetNodeId=" << targetNodeId;
         return;
     }
 
@@ -571,7 +572,7 @@ void RoleMgr::UpdateDiscoveryTarget(const UBSE_ID_TYPE &groupId, const UBSE_ID_T
     discoveryTargetByGroup[groupId] = targetNodeId;
     connFailedCntByGroup[groupId] = 0;
     UBSE_LOG_INFO << "[ELECTION] Update discovered connection target: groupId=" << groupId
-    << ", targetNodeId=" << targetNodeId;
+                  << ", targetNodeId=" << targetNodeId;
 }
 
 void RoleMgr::InitManagingGroupCount()
@@ -596,7 +597,7 @@ void RoleMgr::InitManagingGroupCount()
                   << ", totalGroupCount=" << totalGroupCount;
 }
 
-bool RoleMgr::IsManagingGroup(const UBSE_ID_TYPE &groupId)
+bool RoleMgr::IsManagingGroup(const UBSE_ID_TYPE& groupId)
 {
     if (managingGroupCount_ == 0) {
         return false;
@@ -606,12 +607,12 @@ bool RoleMgr::IsManagingGroup(const UBSE_ID_TYPE &groupId)
     return groupIdInt <= managingGroupCount_;
 }
 
-std::unordered_map<std::string, std::string> RoleMgr::ComputeDiscoveryTargets(const std::string &myNodeId,
-    const std::unordered_map<uint16_t, std::vector<nodeMgr::UbseNodeStaticInfo>> &nodeMap)
+std::unordered_map<std::string, std::string> RoleMgr::ComputeDiscoveryTargets(
+    const std::string& myNodeId, const std::unordered_map<uint16_t, std::vector<nodeMgr::UbseNodeStaticInfo>>& nodeMap)
 {
     std::unordered_map<std::string, std::string> result;
     std::vector<uint16_t> sortedGroupIds;
-    for (const auto &kv : nodeMap) {
+    for (const auto& kv : nodeMap) {
         sortedGroupIds.push_back(kv.first);
     }
     std::sort(sortedGroupIds.begin(), sortedGroupIds.end());
@@ -622,10 +623,12 @@ std::unordered_map<std::string, std::string> RoleMgr::ComputeDiscoveryTargets(co
     }
     auto getFirstNodeId = [&nodeMap](uint16_t groupId) -> std::string {
         auto it = nodeMap.find(groupId);
-        if (it == nodeMap.end() || it->second.empty()) { return ""; }
+        if (it == nodeMap.end() || it->second.empty()) {
+            return "";
+        }
         std::string firstId = it->second[0].nodeId;
         uint16_t firstVal = static_cast<uint16_t>(std::stoi(firstId));
-        for (const auto &node : it->second) {
+        for (const auto& node : it->second) {
             uint16_t nodeVal = static_cast<uint16_t>(std::stoi(node.nodeId));
             if (nodeVal < firstVal) {
                 firstId = node.nodeId;

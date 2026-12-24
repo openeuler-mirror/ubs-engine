@@ -16,8 +16,8 @@
 #include "ubse_error.h"
 #include "ubse_mem_controller_handler.h"
 #include "ubse_mmi_interface.h"
-#include "message/ubse_mem_operation_resp_simpo.h"
 #include "framework/misc/ubse_future_mgr.h"
+#include "message/ubse_mem_operation_resp_simpo.h"
 namespace ubse::mem_controller::ut {
 using namespace ubse::mem_controller;
 using namespace ubse::adapter_plugins::mmi;

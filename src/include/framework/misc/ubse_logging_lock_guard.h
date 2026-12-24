@@ -22,16 +22,16 @@ namespace ubse::utils {
 
 class UbseLoggingLockGuard {
 public:
-    explicit UbseLoggingLockGuard(const std::string &name);
+    explicit UbseLoggingLockGuard(const std::string& name);
     ~UbseLoggingLockGuard();
 
     // 禁止复制
-    UbseLoggingLockGuard(const UbseLoggingLockGuard &) = delete;
-    UbseLoggingLockGuard &operator=(const UbseLoggingLockGuard &) = delete;
+    UbseLoggingLockGuard(const UbseLoggingLockGuard&) = delete;
+    UbseLoggingLockGuard& operator=(const UbseLoggingLockGuard&) = delete;
 
 private:
-    std::shared_ptr<std::mutex> GetObjMutex(const std::string &objId);
-    void RemoveObjMutex(const std::string &objId);
+    std::shared_ptr<std::mutex> GetObjMutex(const std::string& objId);
+    void RemoveObjMutex(const std::string& objId);
 
     std::shared_ptr<std::mutex> mutex_;
     std::string name_;

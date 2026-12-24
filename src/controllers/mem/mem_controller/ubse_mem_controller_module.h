@@ -13,10 +13,10 @@
 #ifndef UBSE_MEM_CONTROLLER_MODULE_H
 #define UBSE_MEM_CONTROLLER_MODULE_H
 
-#include "ubse_context.h" // for context
-#include "ubse_mmi_interface.h"
-#include "ubse_mem_service_impl.h"
 #include "ubse_common_def.h"
+#include "ubse_context.h" // for context
+#include "ubse_mem_service_impl.h"
+#include "ubse_mmi_interface.h"
 namespace ubse::mem::controller {
 using ubse::adapter_plugins::mmi::NodeMemDebtInfoMap;
 using ubse::common::def::UbseResult;
@@ -25,7 +25,7 @@ using namespace ubse::context;
 
 class UbseMemControllerModule : public UbseModule {
 public:
-    static constexpr const char *kModuleName = "UbseMemControllerModule";
+    static constexpr const char* kModuleName = "UbseMemControllerModule";
     std::string Name() const override
     {
         return kModuleName;
@@ -42,7 +42,6 @@ private:
     bool enabled_ = true;
     std::shared_ptr<service::mem::UbseMemServiceImpl> memService_;
 };
-
 
 } // namespace ubse::mem::controller
 

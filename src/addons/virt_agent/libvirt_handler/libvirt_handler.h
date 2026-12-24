@@ -15,19 +15,19 @@
 #define VM_LIBVIRT_HANDLER_H
 
 #include <dynamic_priority_queue.h>
+#include <rapidjson/document.h>
+#include <ubse_api_server_def.h>
 #include <ubse_ras.h>
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
 #include <vector>
-#include <rapidjson/document.h>
-#include <ubse_api_server_def.h>
+#include "ham_migrate_dst_info_message.h"
 #include "ham_migrate_vm_info.h"
 #include "vm_error.h"
 #include "vm_http_util.h"
 #include "vm_info.h"
 #include "vm_strategy_struct.h"
-#include "ham_migrate_dst_info_message.h"
 
 namespace vm {
 using namespace ubse::ras;
@@ -48,13 +48,15 @@ struct RespInfo {
     }
 };
 
-enum class ClearType {
-    NODE = 0,                    // Current node
-    MIGRATED_CLEAR = 1,          // Migration successful cleanup
-    NOMIGRATE_CLEAR = 2,         // Migration failed cleanup
+enum class ClearType
+{
+    NODE = 0,            // Current node
+    MIGRATED_CLEAR = 1,  // Migration successful cleanup
+    NOMIGRATE_CLEAR = 2, // Migration failed cleanup
 };
 
-enum class ExportAccessMode : uint8_t {
+enum class ExportAccessMode : uint8_t
+{
     HAM_MIGRATE_MODE = 0,
     FAST_RECOVERY_MODE = 1,
 };
@@ -71,12 +73,13 @@ struct ClearInfo {
 class LibvirtHandler {
 public:
     static VmResult Start();
-    static uint32_t HamMigrateNorth(const UbseIpcMessage &req, const UbseRequestContext &context);
-    static VmResult ConvertToVaList(const Value &msgJson, std::vector<VirtualAddress> &valist);
+    static uint32_t HamMigrateNorth(const UbseIpcMessage& req, const UbseRequestContext& context);
+    static VmResult ConvertToVaList(const Value& msgJson, std::vector<VirtualAddress>& valist);
     static VmResult ProcessResponse(const RespInfo& respInfo, UbseIpcMessage& resp, uint64_t requestId);
+
 private:
-    static VmResult ValidateAndParseRequest(const UbseIpcMessage& req, Document& msgJson,
-                                            std::string& scene, std::string& action);
+    static VmResult ValidateAndParseRequest(const UbseIpcMessage& req, Document& msgJson, std::string& scene,
+                                            std::string& action);
 };
 } // namespace vm
 

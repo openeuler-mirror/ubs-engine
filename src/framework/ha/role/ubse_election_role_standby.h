@@ -21,8 +21,8 @@ class Standby : public ElectionRole {
 public:
     explicit Standby(RoleContext& ctx);
     void ProcTimer() override;
-    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply) override;
-    void RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo) override;
+    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply) override;
+    void RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo) override;
     UBSE_ID_TYPE GetMasterNode() override;
     UBSE_ID_TYPE GetStandbyNode() override;
     UBSE_ID_TYPE GetGlobalMasterNode() override;
@@ -58,7 +58,7 @@ private:
     void SwitchMaster();
     void RecvPktForHeart(const ElectionPkt& rcvPkt, ElectionReplyPkt& reply);
     bool IsStandbyHeartBeatTimeout(uint32_t heartbeatMultiplier) const;
-    void AddDefaultRouteToCom(const UBSE_ID_TYPE &nextHopNodeId);
+    void AddDefaultRouteToCom(const UBSE_ID_TYPE& nextHopNodeId);
     void DeleteDefaultRouteToCom();
 };
 } // namespace ubse::election

@@ -26,7 +26,10 @@ using ubse::module::UbseModule;
 
 class UbseEventModule : public UbseModule {
 public:
-    std::string Name() const override { return kModuleName; }
+    std::string Name() const override
+    {
+        return kModuleName;
+    }
     UbseEventModule();
     ~UbseEventModule() override;
 
@@ -64,9 +67,11 @@ public:
      * @param [in] registerFunc: 事件响应处理函数
      * @return NA
      */
-    UbseResult UbseUnSubEvent(const std::string &eventId, UbseEventHandler registerFunc);
+    UbseResult UbseUnSubEvent(const std::string& eventId, UbseEventHandler registerFunc);
+
 public:
     static constexpr const char* kModuleName = "UbseEventModule";
+
 private:
     class Impl;
     std::unique_ptr<Impl> pImpl_;

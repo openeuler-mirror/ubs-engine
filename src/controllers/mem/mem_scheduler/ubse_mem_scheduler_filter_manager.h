@@ -20,10 +20,10 @@
 #include "ubse_mem_scheduler_account_manager.h"
 #include "ubse_mem_scheduler_node_manager.h"
 #include "ubse_mem_scheduler_request.h"
+#include "ubse_mem_scheduler_sub_health_mode.h"
 #include "ubse_mem_types.h"
 #include "ubse_noncopyable.h"
 #include "scheduler_filter/ubse_mem_scheduler_filter.h"
-#include "ubse_mem_scheduler_sub_health_mode.h"
 
 namespace ubse::mem::scheduler {
 

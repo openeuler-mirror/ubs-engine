@@ -31,7 +31,7 @@ public:
         nodeList_ = nodes;
     }
 
-    explicit UbseNodeDiscoveryListSerial(uint8_t *data, size_t size)
+    explicit UbseNodeDiscoveryListSerial(uint8_t* data, size_t size)
     {
         SetInputRawData(data, size);
     }

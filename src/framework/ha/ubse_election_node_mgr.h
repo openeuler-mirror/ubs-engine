@@ -101,16 +101,17 @@ public:
     uint32_t GetHeartBeatLost() const;
 
     // 获取组内节点
-    UbseResult GetGroupNodes(std::vector<Node> &groupNodes);
+    UbseResult GetGroupNodes(std::vector<Node>& groupNodes);
     // 获取建链节点的groupId
-    UbseResult GetGroupIdByNodeId(const std::string &nodeId, std::string &groupId);
+    UbseResult GetGroupIdByNodeId(const std::string& nodeId, std::string& groupId);
     // 获取当前节点的groupId
-    UbseResult GetGroupId(std::string &groupId);
+    UbseResult GetGroupId(std::string& groupId);
     bool IsHierarchicalElection() const;
     bool IsRootEnable() const;
     uint32_t GetCapability();
-    UbseResult HandleNodeDiscoveryEvent(const std::string &eventId, const std::string &eventMessage);
+    UbseResult HandleNodeDiscoveryEvent(const std::string& eventId, const std::string& eventMessage);
     UbseResult ElectionSubNodeDiscoveryEvent();
+
 private:
     // 本地节点信息
     Node currentNode_;

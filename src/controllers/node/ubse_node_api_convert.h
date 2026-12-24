@@ -14,11 +14,11 @@
 #define UBSE_NODE_API_CONVERT_H
 
 #include <vector>
-#include "plugin_services/mem/ubse_mem_service_def.h"
 #include "ubse_ipc_server.h"
 #include "ubse_node_controller.h"
 #include "ubse_node_controller_def.h"
 #include "ubse_pack_util.h"
+#include "plugin_services/mem/ubse_mem_service_def.h"
 
 namespace ubse::node::api {
 using ubse::nodeController::def::UbseCpuLink;
@@ -52,8 +52,8 @@ uint32_t UbseNodeListPack(const std::vector<UbseNode>& ubseNodeList, ipc::UbseIp
 
 uint32_t UbseCpuLinkListPack(const std::vector<UbseCpuLink>& cpuLinkList, ipc::UbseIpcMessage& buffer);
 
-uint32_t UbseNumaInfoListPack(const std::vector<service::mem::UbseNumaNodeInfo> &numaInfoList,
-                              ipc::UbseIpcMessage &buffer);
+uint32_t UbseNumaInfoListPack(const std::vector<service::mem::UbseNumaNodeInfo>& numaInfoList,
+                              ipc::UbseIpcMessage& buffer);
 } // namespace ubse::node::api
 
 #endif // UBSE_NODE_API_CONVERT_H

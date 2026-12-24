@@ -17,18 +17,21 @@
 #include "ubse_service_registry.h"
 namespace ubse::plugin::service::ssu {
 using ubse::service::UbseIService;
-enum class UbseSsuLBAFormat : uint32_t {
+enum class UbseSsuLBAFormat : uint32_t
+{
     LBA_FORMAT_512 = 512, // 512B
     LBA_FORMAT_4K = 4096, // 4K
 };
 
-enum class UbseSsuAggregationRaidLevel : uint8_t {
+enum class UbseSsuAggregationRaidLevel : uint8_t
+{
     RAID0 = 0,
     RAID5 = 5,
 };
 
 // chunkSize满足UbseSsuLBAFormat的整数倍
-enum class UbseSsuChunkSize : uint32_t {
+enum class UbseSsuChunkSize : uint32_t
+{
     CHUNK_SIZE_4K = 4,     // 4KB
     CHUNK_SIZE_16K = 16,   // 16KB
     CHUNK_SIZE_32K = 32,   // 32KB
@@ -38,10 +41,11 @@ enum class UbseSsuChunkSize : uint32_t {
     CHUNK_SIZE_512K = 512, // 512KB
 };
 
-enum class UbseSsuAllocStrategy : uint8_t {
+enum class UbseSsuAllocStrategy : uint8_t
+{
     STRIPED = 0, // 分布式策略，尽量从多个设备分配，均等分配，适用于条带化编址使用场景
-    LINEAR = 1,  // 顺序策略，尽量从单个设备分配，可能均等也可能不均等分配，适用于线性编址使用场景
-    NORMAL = 2,  // 普通策略，挂载时只挂载nvme裸设备，不聚合块设备
+    LINEAR = 1, // 顺序策略，尽量从单个设备分配，可能均等也可能不均等分配，适用于线性编址使用场景
+    NORMAL = 2, // 普通策略，挂载时只挂载nvme裸设备，不聚合块设备
 };
 
 struct UbseSsuAllocIdentityInfo {
@@ -52,20 +56,20 @@ struct UbseSsuAllocIdentityInfo {
 struct UbseSsuAllocSpaceReq {
     std::string name; // 请求标识，最大48个字符
     uint64_t nsSize; // 申请总容量，单位字节, 条带化策略时，需整除nsNum且整除后需要为chunkSize的整数倍
-    uint32_t nsNum;                        // 命名空间数量，等于1时，strategy不生效
-    UbseSsuLBAFormat lbaFormat;            // LBA 格式
-    UbseSsuAllocStrategy strategy;         // 分配策略
-    std::string tenant;                    // 请求方tenant（租户隔离标识）
+    uint32_t nsNum;                // 命名空间数量，等于1时，strategy不生效
+    UbseSsuLBAFormat lbaFormat;    // LBA 格式
+    UbseSsuAllocStrategy strategy; // 分配策略
+    std::string tenant;            // 请求方tenant（租户隔离标识）
 };
 
 struct UbseSsuNameSpaceInfo {
-    std::string tgtEid;         // Target EID
-    std::string tgtNqn;         // TargetNQN
-    std::string nsUuid;         // 物理设备UUID
-    uint32_t namespaceId;       // 命名空间ID
-    std::string nsDevPath;      // 命名空间设备路径
-    uint64_t nsSize;            // 分配的容量，单位字节
-    UbseSsuLBAFormat lbaFormat; // LBA 格式
+    std::string tgtEid;                        // Target EID
+    std::string tgtNqn;                        // TargetNQN
+    std::string nsUuid;                        // 物理设备UUID
+    uint32_t namespaceId;                      // 命名空间ID
+    std::string nsDevPath;                     // 命名空间设备路径
+    uint64_t nsSize;                           // 分配的容量，单位字节
+    UbseSsuLBAFormat lbaFormat;                // LBA 格式
     std::vector<std::string> allowHostNqnList; // 允许挂载的HostNQN列表
 };
 
@@ -75,7 +79,8 @@ struct UbseSsuAllocResult {
     UbseSsuAllocStrategy strategy;                   // 分配策略
     std::vector<UbseSsuNameSpaceInfo> nameSpaceList; // 命名空间信息列表
 };
-enum class UbseSsuNsState : uint8_t {
+enum class UbseSsuNsState : uint8_t
+{
     IDLE = 0,      // 初始/失败回退
     CREATING = 1,  // Master正在创建NS
     CREATED = 2,   // NS创建完成，等待Agent Attach
@@ -123,11 +128,11 @@ struct UbseSsuNsStats {
     uint64_t usedSize;  // 已用容量, 单位字节
 };
 struct UbseSsuSpaceReq {
-    std::string name;                  // 需挂载|卸载的存储空间标识，最大48个字符
-    std::string nqn;                   // Host 的 NVMe Qualified Name
-    std::string srcEid;                // 源EID
-    std::string resourceUuid;          // detach可选：精确卸载该resourceUuid对应空间（脑裂合并同名多份场景）；
-                                       // 空串按name解析（同名多份时拒绝）；attach忽略该字段
+    std::string name;         // 需挂载|卸载的存储空间标识，最大48个字符
+    std::string nqn;          // Host 的 NVMe Qualified Name
+    std::string srcEid;       // 源EID
+    std::string resourceUuid; // detach可选：精确卸载该resourceUuid对应空间（脑裂合并同名多份场景）；
+                              // 空串按name解析（同名多份时拒绝）；attach忽略该字段
     UbseSsuAllocIdentityInfo identity; // 使用方进程的身份信息
 };
 struct UbseSsuLinearSpaceReq : UbseSsuSpaceReq {
@@ -155,7 +160,7 @@ struct UbseSsuStripedSpaceReq : UbseSsuLinearSpaceReq {
  */
 class UbseSsuService : public UbseIService {
 public:
-    static constexpr const char *kServiceName = "UbseSsuService";
+    static constexpr const char* kServiceName = "UbseSsuService";
     /**
      * @brief 默认构造函数
      */
@@ -182,8 +187,8 @@ public:
      * @retval 0 成功
      * @retval 非零 失败，具体错误码由实现定义
      */
-    virtual uint32_t ListAllocInfo(std::vector<UbseSsuAllocResult> &result,
-                                   const UbseSsuAllocIdentityInfo &identity) = 0;
+    virtual uint32_t ListAllocInfo(std::vector<UbseSsuAllocResult>& result,
+                                   const UbseSsuAllocIdentityInfo& identity) = 0;
 
     /**
      * @brief 根据名称获取已分配的存储空间信息列表
@@ -198,8 +203,8 @@ public:
      * @retval 0 成功
      * @retval 非零 失败，具体错误码由实现定义
      */
-    virtual uint32_t GetAllocInfoByName(const std::string &name, std::vector<UbseSsuAllocResult> &results,
-                                        const UbseSsuAllocIdentityInfo &identity) = 0;
+    virtual uint32_t GetAllocInfoByName(const std::string& name, std::vector<UbseSsuAllocResult>& results,
+                                        const UbseSsuAllocIdentityInfo& identity) = 0;
 
     /**
      * @brief 获取存储空间的命名空间统计信息
@@ -213,8 +218,8 @@ public:
      * @retval 0 成功
      * @retval 非零 失败，具体错误码由实现定义
      */
-    virtual uint32_t GetNsStats(const std::string &name, std::vector<UbseSsuNsStats> &statsList,
-                                const UbseSsuAllocIdentityInfo &identity) = 0;
+    virtual uint32_t GetNsStats(const std::string& name, std::vector<UbseSsuNsStats>& statsList,
+                                const UbseSsuAllocIdentityInfo& identity) = 0;
 
     /**
      * @brief 获取存储空间的连接信息
@@ -229,9 +234,9 @@ public:
      * @retval 0 成功
      * @retval 非零 失败，具体错误码由实现定义
      */
-    virtual uint32_t GetConnectInfo(const std::string &name, const UbseSsuVfe *vfe,
-                                    std::vector<UbseSsuConnectInfo> &connectInfoList,
-                                    const UbseSsuAllocIdentityInfo &identity) = 0;
+    virtual uint32_t GetConnectInfo(const std::string& name, const UbseSsuVfe* vfe,
+                                    std::vector<UbseSsuConnectInfo>& connectInfoList,
+                                    const UbseSsuAllocIdentityInfo& identity) = 0;
 
     /**
      * @brief 分配SSU存储空间
@@ -249,8 +254,8 @@ public:
      * @note 当 nsNum 为 1 时，strategy 参数不生效
      * @see UbseSsuAllocSpaceReq, UbseSsuAllocResult
      */
-    virtual uint32_t AllocSpace(const UbseSsuAllocSpaceReq &req, const UbseSsuAllocIdentityInfo &identity,
-                                UbseSsuAllocResult &result) = 0;
+    virtual uint32_t AllocSpace(const UbseSsuAllocSpaceReq& req, const UbseSsuAllocIdentityInfo& identity,
+                                UbseSsuAllocResult& result) = 0;
 
     /**
      * @brief 释放已分配的存储空间
@@ -268,8 +273,8 @@ public:
      * @note 释放操作不再幂等：释放不存在的空间（含指定的resourceUuid在该name下
      *       不存在）将报错（UBSE_ERR_NO_NEED_FREE）
      */
-    virtual uint32_t FreeSpace(const std::string &name, const std::string &resourceUuid,
-                               const UbseSsuAllocIdentityInfo &identity) = 0;
+    virtual uint32_t FreeSpace(const std::string& name, const std::string& resourceUuid,
+                               const UbseSsuAllocIdentityInfo& identity) = 0;
 
     /**
      * @brief 添加存储空间访问权限
@@ -287,8 +292,8 @@ public:
      * @note 重复添加同一 Host 的访问权限应返回成功（幂等性保证）
      * @see RemoveAccessPermission, UbseSsuAllocIdentityInfo
      */
-    virtual uint32_t AddAccessPermission(const std::string &name, const std::string &nqn,
-                                         const UbseSsuAllocIdentityInfo &identity) = 0;
+    virtual uint32_t AddAccessPermission(const std::string& name, const std::string& nqn,
+                                         const UbseSsuAllocIdentityInfo& identity) = 0;
 
     /**
      * @brief 移除存储空间访问权限
@@ -307,8 +312,8 @@ public:
      * @note 移除权限前应确保该 Host 已断开与对应命名空间的连接
      * @see AddAccessPermission, UbseSsuAllocIdentityInfo
      */
-    virtual uint32_t RemoveAccessPermission(const std::string &name, const std::string &nqn,
-                                            const UbseSsuAllocIdentityInfo &identity) = 0;
+    virtual uint32_t RemoveAccessPermission(const std::string& name, const std::string& nqn,
+                                            const UbseSsuAllocIdentityInfo& identity) = 0;
 
     /**
      * @brief 挂载已分配的存储空间
@@ -326,7 +331,7 @@ public:
      *
      * @note 已挂载（ATTACHED状态）的空间重复挂载将报错（UBSE_ERR_ALREADY_ATTACHED），不再幂等返回成功
      */
-    virtual uint32_t AttachSpace(const UbseSsuSpaceReq &req, std::vector<std::string> &nsDevPaths) = 0;
+    virtual uint32_t AttachSpace(const UbseSsuSpaceReq& req, std::vector<std::string>& nsDevPaths) = 0;
 
     /**
      * @brief 卸载已分配的存储空间
@@ -344,7 +349,7 @@ public:
      * @note 已卸载（CREATED状态）的空间重复卸载将报错（UBSE_ERR_NO_NEED_DETACH），不再幂等返回成功
      * @note 卸载前需确保没有进程正在使用该存储空间
      */
-    virtual uint32_t DetachSpace(const UbseSsuSpaceReq &req) = 0;
+    virtual uint32_t DetachSpace(const UbseSsuSpaceReq& req) = 0;
 
     /**
      * @brief 挂载线性编址的存储空间
@@ -364,8 +369,8 @@ public:
      * @note 线性编址模式下，数据按顺序填充各成员设备
      * @note 已挂载（ATTACHED状态）的空间重复挂载将报错（UBSE_ERR_ALREADY_ATTACHED），不再幂等返回成功
      */
-    virtual uint32_t AttachLinearSpace(const UbseSsuLinearSpaceReq &req, std::vector<std::string> &nsDevPaths,
-                                       std::string &devPath) = 0;
+    virtual uint32_t AttachLinearSpace(const UbseSsuLinearSpaceReq& req, std::vector<std::string>& nsDevPaths,
+                                       std::string& devPath) = 0;
 
     /**
      * @brief 卸载线性编址的存储空间
@@ -382,7 +387,7 @@ public:
      *
      * @note 已卸载（CREATED状态）的空间重复卸载将报错（UBSE_ERR_NO_NEED_DETACH），不再幂等返回成功
      */
-    virtual uint32_t DetachLinearSpace(const UbseSsuLinearSpaceReq &req) = 0;
+    virtual uint32_t DetachLinearSpace(const UbseSsuLinearSpaceReq& req) = 0;
 
     /**
      * @brief 挂载条带化编址的存储空间
@@ -404,8 +409,8 @@ public:
      * @note 已挂载（ATTACHED状态）的空间重复挂载将报错（UBSE_ERR_ALREADY_ATTACHED），不再幂等返回成功
      * @see UbseSsuStripedSpaceReq, UbseSsuAggregationRaidLevel, UbseSsuChunkSize
      */
-    virtual uint32_t AttachStripedSpace(const UbseSsuStripedSpaceReq &req, std::vector<std::string> &nsDevPaths,
-                                        std::string &devPath) = 0;
+    virtual uint32_t AttachStripedSpace(const UbseSsuStripedSpaceReq& req, std::vector<std::string>& nsDevPaths,
+                                        std::string& devPath) = 0;
 
     /**
      * @brief 卸载条带化编址的存储空间
@@ -422,7 +427,7 @@ public:
      *
      * @note 已卸载（CREATED状态）的空间重复卸载将报错（UBSE_ERR_NO_NEED_DETACH），不再幂等返回成功
      */
-    virtual uint32_t DetachStripedSpace(const UbseSsuStripedSpaceReq &req) = 0;
+    virtual uint32_t DetachStripedSpace(const UbseSsuStripedSpaceReq& req) = 0;
 
     /**
      * @brief 获取FE设备列表
@@ -434,7 +439,7 @@ public:
      * @retval 0 成功
      * @retval 非零 失败，具体错误码由实现定义
      */
-    virtual uint32_t GetFeDeviceList(std::vector<UbseSsuFe> &feList) = 0;
+    virtual uint32_t GetFeDeviceList(std::vector<UbseSsuFe>& feList) = 0;
 
     /**
      * @brief 分配VFE设备
@@ -448,7 +453,7 @@ public:
      * @retval 0 成功
      * @retval 非零 失败，具体错误码由实现定义
      */
-    virtual uint32_t FeDeviceAlloc(uint32_t upi, const UbseSsuVfe &vfe, std::string &busInstanceGuid) = 0;
+    virtual uint32_t FeDeviceAlloc(uint32_t upi, const UbseSsuVfe& vfe, std::string& busInstanceGuid) = 0;
 
     /**
      * @brief 释放VFE设备
@@ -462,7 +467,7 @@ public:
      * @retval 0 成功
      * @retval 非零 失败，具体错误码由实现定义
      */
-    virtual uint32_t FeDeviceFree(uint32_t upi, const UbseSsuVfe &vfe) = 0;
+    virtual uint32_t FeDeviceFree(uint32_t upi, const UbseSsuVfe& vfe) = 0;
 };
 
 inline std::shared_ptr<UbseSsuService> GetSsuService()

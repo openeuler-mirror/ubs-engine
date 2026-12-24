@@ -23,7 +23,7 @@ using namespace ubse::context;
 using namespace ubse::module;
 class MockUbseModule : public UbseModule {
 public:
-    static constexpr const char *kModuleName = "MockUbseModule";
+    static constexpr const char* kModuleName = "MockUbseModule";
     MOCK_METHOD0(Initialize, UbseResult());
     MOCK_METHOD0(Start, UbseResult());
     MOCK_METHOD0(RegArgs, void());
@@ -34,7 +34,7 @@ public:
 
 class MockUbseModuleD : public UbseModule {
 public:
-    static constexpr const char *kModuleName = "MockUbseModuleD";
+    static constexpr const char* kModuleName = "MockUbseModuleD";
     MOCK_METHOD0(Initialize, UbseResult());
     MOCK_METHOD0(Start, UbseResult());
     MOCK_METHOD0(RegArgs, void());
@@ -52,8 +52,8 @@ public:
     void TearDown() override;
 
 private:
-    UbseContext &context = UbseContext::GetInstance();
-    UbseModuleRegistry &registry = UbseModuleRegistry::GetInstance();
+    UbseContext& context = UbseContext::GetInstance();
+    UbseModuleRegistry& registry = UbseModuleRegistry::GetInstance();
 };
 } // namespace ubse::ut::context
 #endif // UBSE_MANAGER_TEST_UBSE_CONTEXT_H

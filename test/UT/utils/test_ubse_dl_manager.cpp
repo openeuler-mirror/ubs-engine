@@ -14,8 +14,8 @@
 
 #include <dlfcn.h>
 
-#include "framework/misc/ubse_dl_manager.h"
 #include "ubse_error.h"
+#include "framework/misc/ubse_dl_manager.h"
 
 namespace ubse::ut::utils {
 using namespace ubse::utils;
@@ -23,7 +23,7 @@ using namespace ubse::utils;
 namespace {
 const std::string TEST_LIB_PATH = "/usr/lib64/libtest.so";
 int g_testLibHandle = 0;
-auto g_nullChar = static_cast<char *>(nullptr);
+auto g_nullChar = static_cast<char*>(nullptr);
 char g_dlerrorMsg[] = "symbol not found";
 
 using TestFunc = int (*)();
@@ -60,7 +60,7 @@ TEST_F(TestUbseDlManager, OpenReturnErrorWhenLibPathEmpty)
 TEST_F(TestUbseDlManager, OpenReturnErrorWhenDlopenFailed)
 {
     UbseDlManager manager(TEST_LIB_PATH);
-    MOCKER_CPP(&dlopen).stubs().will(returnValue(static_cast<void *>(nullptr)));
+    MOCKER_CPP(&dlopen).stubs().will(returnValue(static_cast<void*>(nullptr)));
 
     EXPECT_EQ(manager.Open(), UBSE_ERROR);
     EXPECT_FALSE(manager.IsOpen());
@@ -69,7 +69,7 @@ TEST_F(TestUbseDlManager, OpenReturnErrorWhenDlopenFailed)
 TEST_F(TestUbseDlManager, OpenReturnOkAndKeepOpenedWhenDlopenSucceed)
 {
     UbseDlManager manager(TEST_LIB_PATH);
-    auto *mockHandle = static_cast<void *>(&g_testLibHandle);
+    auto* mockHandle = static_cast<void*>(&g_testLibHandle);
     MOCKER_CPP(&dlopen).expects(once()).will(returnValue(mockHandle));
 
     EXPECT_EQ(manager.Open(), UBSE_OK);
@@ -84,7 +84,7 @@ TEST_F(TestUbseDlManager, OpenReturnOkAndKeepOpenedWhenDlopenSucceed)
 TEST_F(TestUbseDlManager, CloseCanBeCalledRepeatedly)
 {
     UbseDlManager manager(TEST_LIB_PATH);
-    auto *mockHandle = static_cast<void *>(&g_testLibHandle);
+    auto* mockHandle = static_cast<void*>(&g_testLibHandle);
     MOCKER_CPP(&dlopen).stubs().will(returnValue(mockHandle));
     MOCKER_CPP(&dlclose).expects(once()).will(returnValue(0));
 
@@ -108,7 +108,7 @@ TEST_F(TestUbseDlManager, CloseBeforeOpenKeepsManagerClosed)
 TEST_F(TestUbseDlManager, OpenCanBeCalledAgainAfterClose)
 {
     UbseDlManager manager(TEST_LIB_PATH);
-    auto *mockHandle = static_cast<void *>(&g_testLibHandle);
+    auto* mockHandle = static_cast<void*>(&g_testLibHandle);
     MOCKER_CPP(&dlopen).expects(exactly(2)).will(returnValue(mockHandle));
     MOCKER_CPP(&dlclose).expects(exactly(2)).will(returnValue(0));
 
@@ -126,8 +126,8 @@ TEST_F(TestUbseDlManager, OpenCanBeCalledAgainAfterClose)
 TEST_F(TestUbseDlManager, OpenCanRetryAfterDlopenFailed)
 {
     UbseDlManager manager(TEST_LIB_PATH);
-    auto *mockHandle = static_cast<void *>(&g_testLibHandle);
-    MOCKER_CPP(&dlopen).expects(exactly(2)).will(returnObjectList(static_cast<void *>(nullptr), mockHandle));
+    auto* mockHandle = static_cast<void*>(&g_testLibHandle);
+    MOCKER_CPP(&dlopen).expects(exactly(2)).will(returnObjectList(static_cast<void*>(nullptr), mockHandle));
     MOCKER_CPP(&dlclose).expects(once()).will(returnValue(0));
 
     EXPECT_EQ(manager.Open(), UBSE_ERROR);
@@ -141,7 +141,7 @@ TEST_F(TestUbseDlManager, OpenCanRetryAfterDlopenFailed)
 
 TEST_F(TestUbseDlManager, DestructorCloseOpenedHandle)
 {
-    auto *mockHandle = static_cast<void *>(&g_testLibHandle);
+    auto* mockHandle = static_cast<void*>(&g_testLibHandle);
     MOCKER_CPP(&dlopen).stubs().will(returnValue(mockHandle));
     MOCKER_CPP(&dlclose).expects(once()).will(returnValue(0));
 
@@ -165,9 +165,9 @@ TEST_F(TestUbseDlManager, GetFunctionReturnOkWhenDlsymSucceed)
 {
     UbseDlManager manager(TEST_LIB_PATH);
     TestFunc func = nullptr;
-    auto *mockHandle = static_cast<void *>(&g_testLibHandle);
+    auto* mockHandle = static_cast<void*>(&g_testLibHandle);
     MOCKER_CPP(&dlopen).stubs().will(returnValue(mockHandle));
-    MOCKER_CPP(&dlsym).stubs().will(returnValue(reinterpret_cast<void *>(&MockTestFunc)));
+    MOCKER_CPP(&dlsym).stubs().will(returnValue(reinterpret_cast<void*>(&MockTestFunc)));
     MOCKER_CPP(dlerror).stubs().will(returnValue(g_nullChar));
     MOCKER_CPP(&dlclose).stubs().will(returnValue(0));
 
@@ -181,10 +181,10 @@ TEST_F(TestUbseDlManager, GetFunctionReturnErrorWhenDlsymFailed)
 {
     UbseDlManager manager(TEST_LIB_PATH);
     TestFunc func = reinterpret_cast<TestFunc>(&MockTestFunc);
-    auto *mockHandle = static_cast<void *>(&g_testLibHandle);
+    auto* mockHandle = static_cast<void*>(&g_testLibHandle);
     MOCKER_CPP(&dlopen).stubs().will(returnValue(mockHandle));
-    MOCKER_CPP(&dlsym).stubs().will(returnValue(static_cast<void *>(nullptr)));
-    MOCKER_CPP(dlerror).stubs().will(returnObjectList(g_nullChar, g_nullChar, static_cast<char *>(g_dlerrorMsg)));
+    MOCKER_CPP(&dlsym).stubs().will(returnValue(static_cast<void*>(nullptr)));
+    MOCKER_CPP(dlerror).stubs().will(returnObjectList(g_nullChar, g_nullChar, static_cast<char*>(g_dlerrorMsg)));
     MOCKER_CPP(&dlclose).stubs().will(returnValue(0));
 
     EXPECT_EQ(manager.Open(), UBSE_OK);

@@ -17,7 +17,7 @@
 
 // GetDmiTable is defined in ubse_smbios_def.cpp but not declared in the public header
 namespace ubse::adapter_plugins::smbios {
-extern std::vector<uint8_t> GetDmiTable(off_t base, const char *tableFile, uint32_t flags, uint32_t &len);
+extern std::vector<uint8_t> GetDmiTable(off_t base, const char* tableFile, uint32_t flags, uint32_t& len);
 }
 
 namespace ubse::adapter_plugins::smbios::ut {
@@ -27,13 +27,13 @@ using namespace ubse::common::def;
 static std::vector<uint8_t> g_entryPointStubData;
 static std::vector<uint8_t> g_dmiTableStubData;
 
-static std::vector<uint8_t> LoadSysEntryFileStub(uint32_t &maxLen)
+static std::vector<uint8_t> LoadSysEntryFileStub(uint32_t& maxLen)
 {
     maxLen = g_entryPointStubData.size();
     return g_entryPointStubData;
 }
 
-static std::vector<uint8_t> GetDmiTableStub(off_t base, const char *, uint32_t flags, uint32_t &len)
+static std::vector<uint8_t> GetDmiTableStub(off_t base, const char*, uint32_t flags, uint32_t& len)
 {
     len = g_dmiTableStubData.size();
     return g_dmiTableStubData;
@@ -44,7 +44,11 @@ static std::vector<uint8_t> GetDmiTableStub(off_t base, const char *, uint32_t f
 std::vector<uint8_t> TestUbseSmbios::BuildSmbios3EntryPoint(uint32_t dmiSize)
 {
     std::vector<uint8_t> buf(24, 0);
-    buf[0] = 0x5F; buf[1] = 0x53; buf[2] = 0x4D; buf[3] = 0x33; buf[4] = 0x5F;
+    buf[0] = 0x5F;
+    buf[1] = 0x53;
+    buf[2] = 0x4D;
+    buf[3] = 0x33;
+    buf[4] = 0x5F;
     buf[6] = 0x18;
     buf[7] = 3;
     buf[12] = dmiSize & 0xFF;
@@ -55,7 +59,7 @@ std::vector<uint8_t> TestUbseSmbios::BuildSmbios3EntryPoint(uint32_t dmiSize)
 }
 
 std::vector<uint8_t> TestUbseSmbios::BuildType131DmiTable(uint8_t flag, uint16_t podId, uint8_t slotId,
-                                                           uint8_t meshType, uint16_t superPodId)
+                                                          uint8_t meshType, uint16_t superPodId)
 {
     std::vector<uint8_t> buf;
     buf.push_back(131);
@@ -80,19 +84,19 @@ std::vector<uint8_t> TestUbseSmbios::BuildType1DmiTable(uint8_t manufacturerStri
                                                         const std::vector<std::string>& strings)
 {
     std::vector<uint8_t> buf;
-    buf.push_back(1);                     // [0] type
-    buf.push_back(0x08);                  // [1] length，格式化区域长度，offset 0x04为Manufacturer字符串编号
-    buf.push_back(0);                     // [2] handle lsb
-    buf.push_back(0);                     // [3] handle msb
+    buf.push_back(1);    // [0] type
+    buf.push_back(0x08); // [1] length，格式化区域长度，offset 0x04为Manufacturer字符串编号
+    buf.push_back(0);    // [2] handle lsb
+    buf.push_back(0);    // [3] handle msb
     buf.push_back(manufacturerStringNumber); // [4] offset 0x04: Manufacturer字符串编号
-    buf.push_back(0);                     // [5] Serial Number字符串编号
-    buf.push_back(0);                     // [6] 占位
-    buf.push_back(0);                     // [7] 占位
+    buf.push_back(0);                        // [5] Serial Number字符串编号
+    buf.push_back(0);                        // [6] 占位
+    buf.push_back(0);                        // [7] 占位
     for (const auto& str : strings) {
         buf.insert(buf.end(), str.begin(), str.end());
         buf.push_back('\0');
     }
-    buf.push_back('\0');                  // 字符串表结束符
+    buf.push_back('\0'); // 字符串表结束符
     return buf;
 }
 

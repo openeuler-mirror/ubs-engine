@@ -91,7 +91,7 @@ std::vector<UBSE_ID_TYPE> Master::GetAllAgentIDs()
     return result;
 }
 
-void Master::DealHbCnt(const UBSE_ID_TYPE &id)
+void Master::DealHbCnt(const UBSE_ID_TYPE& id)
 {
     broadcast_[id].heartBeatLossCnt++;
     if (broadcast_[id].heartBeatLossCnt > GetHbLostTimes()) {
@@ -379,7 +379,7 @@ void Master::HandleSplitBrainMerge(const ElectionPkt rcvPkt, ElectionReplyPkt& r
     }
 }
 
-uint32_t Master::RecvPktHeart(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply)
+uint32_t Master::RecvPktHeart(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply)
 {
     std::vector<UBSE_ID_TYPE> agentIds = GetAllAgentIDs();
     if (standbyId_ != INVALID_NODE_ID) {
@@ -451,7 +451,7 @@ uint32_t Master::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionR
     return 0;
 }
 
-void Master::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo)
+void Master::RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo)
 {
     if (rcvInfo.type == ELECTION_GROUP_INFO_TYPE_QUERY_LOCAL_MASTER) {
         replyInfo.groupId = groupId_;
@@ -487,7 +487,7 @@ UBSE_ID_TYPE Master::GetGlobalMasterNode()
 UBSE_ID_TYPE Master::GetGlobalStandbyNode()
 {
     UBSE_ID_TYPE result = INVALID_NODE_ID;
-    auto globalRole =RoleMgr::GetInstance().GetGlobalRole();
+    auto globalRole = RoleMgr::GetInstance().GetGlobalRole();
     if (globalRole != nullptr) {
         result = globalRole->GetGlobalStandbyNode();
     }
@@ -573,4 +573,4 @@ std::vector<UBSE_ID_TYPE> Master::GetCandidateNodes()
 
     return candidateNodes;
 }
-}
+} // namespace ubse::election

@@ -22,7 +22,8 @@
 
 namespace ubse::nodeMgr {
 
-enum class NodeDiscoveryMode {
+enum class NodeDiscoveryMode
+{
     TCP_CONFIG_CLOS_MODE = 0,
     TCP_CONFIG_FULL_MESH_MODE,
     TCP_ROOT_MODE,
@@ -35,7 +36,7 @@ using NodeMap = std::unordered_map<uint16_t, std::unordered_map<std::string, Ubs
 
 class UbseNodeStaticInfoMgr {
 public:
-    static UbseNodeStaticInfoMgr &GetInstance()
+    static UbseNodeStaticInfoMgr& GetInstance()
     {
         static UbseNodeStaticInfoMgr instance;
         return instance;
@@ -47,13 +48,13 @@ public:
 
     std::unordered_map<std::string, UbseNodeStaticInfo> GetNodesByGroupId(uint16_t groupId);
 
-    UbseNodeStaticInfo GetUbseNodeByAddr(const std::string &ip);
+    UbseNodeStaticInfo GetUbseNodeByAddr(const std::string& ip);
 
-    UbseNodeStaticInfo GetUbseNodeById(const std::string &id);
+    UbseNodeStaticInfo GetUbseNodeById(const std::string& id);
 
     UbseNodeStaticInfo GetCurrentNode();
 
-    void SetNodes(const std::vector<UbseNodeStaticInfo> &nodes);
+    void SetNodes(const std::vector<UbseNodeStaticInfo>& nodes);
 
     void SetCurrentNode(UbseNodeStaticInfo node);
 
@@ -69,7 +70,7 @@ public:
 
     uint32_t GetPodCapability();
 
-    UbseResult InitCurNodeInfo(UbseNodeStaticInfo &node);
+    UbseResult InitCurNodeInfo(UbseNodeStaticInfo& node);
 
     void ApplyUrmaDev();
 

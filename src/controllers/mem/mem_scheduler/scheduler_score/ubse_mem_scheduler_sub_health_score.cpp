@@ -28,14 +28,13 @@ UbseResult SubHealthScore::ScoreNodes(const std::vector<NodeInfo>& nodes, const 
     const bool hasImportSocket = request.importSocketId_ != static_cast<SocketId>(-1);
     for (const auto& node : nodes) {
         for (const auto& socketInfo : node.socketInfos) {
-            bool subHealthy = hasImportSocket
-                ? nodeInfo.IsSocketPairSubHealthy(importNodeId, node.nodeId,
-                                                   request.importSocketId_, socketInfo.socketId)
-                : nodeInfo.IsHostExportSubHealthy(importNodeId, node.nodeId, socketInfo.socketId);
+            bool subHealthy = hasImportSocket ?
+                                  nodeInfo.IsSocketPairSubHealthy(importNodeId, node.nodeId, request.importSocketId_,
+                                                                  socketInfo.socketId) :
+                                  nodeInfo.IsHostExportSubHealthy(importNodeId, node.nodeId, socketInfo.socketId);
             scores[idx] = subHealthy ? SUB_HEALTHY_PENALTY : 0.0;
-            RecordScore(node.nodeId, std::string("socketId=") + std::to_string(socketInfo.socketId) +
-                                          ", subHealthy=" + (subHealthy ? "true" : "false") +
-                                          ", score=" + std::to_string(scores[idx]));
+            RecordScore(node.nodeId, std::string("socketId=") + std::to_string(socketInfo.socketId) + ", subHealthy=" +
+                                         (subHealthy ? "true" : "false") + ", score=" + std::to_string(scores[idx]));
             ++idx;
         }
     }

@@ -17,8 +17,8 @@
 #include <map>
 #include <string>
 
-#include "src/controllers/include/ubse_mem_constants.h"
 #include "ubse_mmi_interface.h"
+#include "src/controllers/include/ubse_mem_constants.h"
 
 namespace ubse::mem::strategy {
 using ubse::adapter_plugins::mmi::UbseMemNumaLoc;

@@ -22,7 +22,7 @@ using namespace ubse::common::def;
 
 class UbseNodeMgrModule : public UbseModule {
 public:
-    static constexpr const char *kModuleName = "UbseNodeMgrModule";
+    static constexpr const char* kModuleName = "UbseNodeMgrModule";
     std::string Name() const override
     {
         return kModuleName;

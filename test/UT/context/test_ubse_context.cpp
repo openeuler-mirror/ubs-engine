@@ -112,7 +112,7 @@ TEST_F(TestUbseContext, RegisterArgError)
 TEST_F(TestUbseContext, ParserArgsError)
 {
     char empty[3] = "";
-    char *errArgv[] = {empty, const_cast<char *>(ARG_NAME.c_str()), const_cast<char *>(ARG_VAL.c_str())};
+    char* errArgv[] = {empty, const_cast<char*>(ARG_NAME.c_str()), const_cast<char*>(ARG_VAL.c_str())};
     auto module = std::make_shared<MockUbseModule>();
     RegisterMockModule(module);
     EXPECT_CALL(*module, RegArgs()).WillRepeatedly(Return());

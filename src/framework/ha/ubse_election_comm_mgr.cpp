@@ -14,9 +14,6 @@
 #include <algorithm>
 #include <future>
 #include <shared_mutex>
-#include "adapter_plugins/urma/ubse_urma_uvs.h"
-#include "engine/ubse_com_engine.h"
-#include "role/ubse_election_role_mgr.h"
 #include "ubse_com_module.h"
 #include "ubse_context.h"
 #include "ubse_election_module.h"
@@ -28,6 +25,9 @@
 #include "ubse_lcne_module.h"
 #include "ubse_node_controller.h"
 #include "ubse_node_mgr.h"
+#include "adapter_plugins/urma/ubse_urma_uvs.h"
+#include "engine/ubse_com_engine.h"
+#include "role/ubse_election_role_mgr.h"
 namespace ubse::election {
 using namespace ubse::context;
 using namespace ubse::com;
@@ -48,7 +48,7 @@ uint32_t UbseElectionCommMgr::Connect(const UBSE_ID_TYPE& dstIp)
     {
         std::shared_lock<std::shared_mutex> lock(mtx_);
         std::string dstIdTemp;
-        for (auto &connectedNodeId : connectedIntraGroupNodes_) {
+        for (auto& connectedNodeId : connectedIntraGroupNodes_) {
             if (UbseElectionNodeMgr::GetInstance().GetNodeIdByIp(dstIp, dstIdTemp) == UBSE_OK &&
                 connectedNodeId == dstIdTemp) {
                 return UBSE_OK;
@@ -82,7 +82,7 @@ uint32_t UbseElectionCommMgr::Connect(const UBSE_ID_TYPE& dstIp)
     return UBSE_OK;
 }
 
-uint32_t UbseElectionCommMgr::ConnectMasterNode(const UBSE_ID_TYPE &dstId, const UBSE_ID_TYPE &dstIp)
+uint32_t UbseElectionCommMgr::ConnectMasterNode(const UBSE_ID_TYPE& dstId, const UBSE_ID_TYPE& dstIp)
 {
     std::string groupId;
     UbseElectionNodeMgr::GetInstance().GetGroupIdByNodeId(dstId, groupId);
@@ -93,7 +93,7 @@ uint32_t UbseElectionCommMgr::ConnectMasterNode(const UBSE_ID_TYPE &dstId, const
             return UBSE_OK;
         }
     }
-    UbseContext &ctx = UbseContext::GetInstance();
+    UbseContext& ctx = UbseContext::GetInstance();
     auto ubseComModule = ctx.GetModule<UbseComModule>();
     if (ubseComModule == nullptr) {
         UBSE_LOG_ERROR << "[ELECTION] get UbseComModule failed";
@@ -109,8 +109,7 @@ uint32_t UbseElectionCommMgr::ConnectMasterNode(const UBSE_ID_TYPE &dstId, const
     }
     if (!oldMasterId.empty() && oldMasterId != dstId) {
         ubseComModule->RemoveChannel(oldMasterId, UbseChannelType::NORMAL);
-        UBSE_LOG_INFO << "[ELECTION] Master changed for group " << groupId
-                      << ": " << oldMasterId << " -> " << dstId;
+        UBSE_LOG_INFO << "[ELECTION] Master changed for group " << groupId << ": " << oldMasterId << " -> " << dstId;
     }
     ConnectOption option;
     option.nodeId = dstId;
@@ -131,7 +130,7 @@ uint32_t UbseElectionCommMgr::ConnectMasterNode(const UBSE_ID_TYPE &dstId, const
     return UBSE_OK;
 }
 
-uint32_t UbseElectionCommMgr::ConnectForGroupMaster(const UBSE_ID_TYPE &dstId, const UBSE_ID_TYPE &dstIp)
+uint32_t UbseElectionCommMgr::ConnectForGroupMaster(const UBSE_ID_TYPE& dstId, const UBSE_ID_TYPE& dstIp)
 {
     std::string groupId;
     UbseElectionNodeMgr::GetInstance().GetGroupIdByNodeId(dstId, groupId);
@@ -146,7 +145,7 @@ uint32_t UbseElectionCommMgr::ConnectForGroupMaster(const UBSE_ID_TYPE &dstId, c
             oldNodeId = it->second;
         }
     }
-    UbseContext &ctx = UbseContext::GetInstance();
+    UbseContext& ctx = UbseContext::GetInstance();
     auto ubseComModule = ctx.GetModule<UbseComModule>();
     if (ubseComModule == nullptr) {
         UBSE_LOG_ERROR << "[ELECTION] get UbseComModule failed";
@@ -166,8 +165,8 @@ uint32_t UbseElectionCommMgr::ConnectForGroupMaster(const UBSE_ID_TYPE &dstId, c
     // 成功后再断链
     if (!oldNodeId.empty() && oldNodeId != dstId && oldNodeId != remoteId) {
         ubseComModule->RemoveChannel(oldNodeId, UbseChannelType::NORMAL);
-        UBSE_LOG_INFO << "[ELECTION] Discovery target changed for group " << groupId
-                      << ": " << oldNodeId << " -> " << dstId;
+        UBSE_LOG_INFO << "[ELECTION] Discovery target changed for group " << groupId << ": " << oldNodeId << " -> "
+                      << dstId;
     }
     {
         std::unique_lock<std::shared_mutex> writeLock(interMgmtGroupLinkMtx_);
@@ -259,7 +258,7 @@ std::vector<UBSE_ID_TYPE> UbseElectionCommMgr::GetConnectedMasterNodes() const
 {
     std::vector<UBSE_ID_TYPE> result;
     std::shared_lock<std::shared_mutex> lock(interMgmtMastersMtx_);
-    for (const auto &kv : connectedInterMgmtMasters_) {
+    for (const auto& kv : connectedInterMgmtMasters_) {
         result.push_back(kv.second);
     }
     return result;
@@ -271,7 +270,7 @@ std::unordered_map<std::string, UBSE_ID_TYPE> UbseElectionCommMgr::GetInterManag
     return interMgmtGrpLinkMap_;
 }
 
-void UbseElectionCommMgr::ElectionNodeDownNotify(const std::string &nodeId)
+void UbseElectionCommMgr::ElectionNodeDownNotify(const std::string& nodeId)
 {
     UBSE_ID_TYPE currentNodeId = nodeMgr::GetCurrentNode().nodeId;
     if (currentNodeId.empty()) {
@@ -299,15 +298,15 @@ UbseResult UbseElectionCommMgr::ElectionResponseHandler(std::string& eventId, st
         UBSE_LOG_ERROR << "[ELECTION] GetAllNode failed.";
         return UBSE_ERROR;
     }
-    for (const auto &node : nodes) {
+    for (const auto& node : nodes) {
         allNodeIds.push_back(node.nodeId);
     }
     std::vector<NodeLinkInfo> nodeLinkList;
     nodeLinkList = ParseEventMessage(eventMessage);
     for (auto it : nodeLinkList) {
         // 判断 it.nodeId 是否存在于 lcneNodes 中
-        auto itFound =
-            std::find_if(allNodeIds.begin(), allNodeIds.end(), [&it](const UBSE_ID_TYPE &nodeId) { return nodeId == it.nodeId; });
+        auto itFound = std::find_if(allNodeIds.begin(), allNodeIds.end(),
+                                    [&it](const UBSE_ID_TYPE& nodeId) { return nodeId == it.nodeId; });
         if (itFound != allNodeIds.end()) {
             if (it.ubseLinkState == 1 && it.changeChType == "Normal") {
                 ElectionNodeDownNotify(it.nodeId);
@@ -327,8 +326,8 @@ UbseResult UbseElectionCommMgr::ElectionResponseHandler(std::string& eventId, st
                 }
                 {
                     std::unique_lock<std::shared_mutex> writeLock(interMgmtMastersMtx_);
-                    for (auto itMap = connectedInterMgmtMasters_.begin();
-                         itMap != connectedInterMgmtMasters_.end(); ++itMap) {
+                    for (auto itMap = connectedInterMgmtMasters_.begin(); itMap != connectedInterMgmtMasters_.end();
+                         ++itMap) {
                         if (itMap->second == it.nodeId) {
                             connectedInterMgmtMasters_.erase(itMap);
                             break;
@@ -431,11 +430,11 @@ UbseResult UbseElectionCommMgr::ElectionSubEvent()
 std::vector<UbseUrmaUvsNodeInfo> GenerateUrmaUvsNodeInfo()
 {
     std::vector<UbseUrmaUvsNodeInfo> allUrmaInfo{};
-    const auto &clusterNodes = ubse::nodeMgr::GetAllNodes();
-    for (const auto &nodeInfo : clusterNodes) {
+    const auto& clusterNodes = ubse::nodeMgr::GetAllNodes();
+    for (const auto& nodeInfo : clusterNodes) {
         UbseUrmaUvsAggrDev agg{};
         agg.urmaDevEid = nodeInfo.bonding0Eid;
-        for (const auto &eid : nodeInfo.feEidList) {
+        for (const auto& eid : nodeInfo.feEidList) {
             UbseUrmaUvsFe fe{};
             fe.ubpuId = eid.first;
             fe.primaryEid = eid.second.primaryEid;
@@ -478,7 +477,7 @@ UbseResult PushAndActiveStaticInfoToUvs()
 }
 
 // HA模块消息验证回调：本节点为agent/standby时，仅允许来自主节点的消息
-bool HaVerifyMsgCb(UbseComMessageCtx &msgCtx)
+bool HaVerifyMsgCb(UbseComMessageCtx& msgCtx)
 {
     ubse::election::UbseRoleInfo currentNode{};
     auto ret = UbseGetCurrentNodeInfo(currentNode);
@@ -500,7 +499,7 @@ bool HaVerifyMsgCb(UbseComMessageCtx &msgCtx)
         UBSE_LOG_WARN << "[ELECTION] Get local master node failed, allow message by default";
         return true;
     }
-    auto *engine = UbseComEngineManager::GetEngine(msgCtx.GetEngineName());
+    auto* engine = UbseComEngineManager::GetEngine(msgCtx.GetEngineName());
     if (engine == nullptr) {
         UBSE_LOG_ERROR << "[ELECTION] Get engine " << msgCtx.GetEngineName() << " failed, reject message";
         return false;

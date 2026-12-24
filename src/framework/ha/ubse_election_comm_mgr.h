@@ -41,12 +41,12 @@ public:
      * @return 成功返回0，不成功返回非0
      */
     UbseElectionCommMgr() = default;
-    explicit UbseElectionCommMgr(const std::string &nodeId, const std::string &name) : UbseComBase(nodeId, name) {}
-    uint32_t Connect(const UBSE_ID_TYPE &dstIp);
+    explicit UbseElectionCommMgr(const std::string& nodeId, const std::string& name) : UbseComBase(nodeId, name) {}
+    uint32_t Connect(const UBSE_ID_TYPE& dstIp);
     // 和管理组的master节点建链
-    uint32_t ConnectMasterNode(const UBSE_ID_TYPE &dstId, const UBSE_ID_TYPE &dstIp);
+    uint32_t ConnectMasterNode(const UBSE_ID_TYPE& dstId, const UBSE_ID_TYPE& dstIp);
     // 和管理组保持长连接，目的查询该管理组的groupMaster
-    uint32_t ConnectForGroupMaster(const UBSE_ID_TYPE &dstId, const UBSE_ID_TYPE &dstIp);
+    uint32_t ConnectForGroupMaster(const UBSE_ID_TYPE& dstId, const UBSE_ID_TYPE& dstIp);
 
     UbseResult DisConnect(const UBSE_ID_TYPE& dstId);
 
@@ -83,9 +83,10 @@ public:
     void Stop() override {}
 
 private:
-    void ElectionNodeDownNotify(const std::string &nodeId);
+    void ElectionNodeDownNotify(const std::string& nodeId);
     std::vector<UBSE_ID_TYPE> connectedIntraGroupNodes_; // 已建立连接的本组内NodeId列表
-    std::unordered_map<std::string, UBSE_ID_TYPE> connectedInterMgmtMasters_; // 已建立连接的其他管理组Master map; k:groupId v:masterId
+    std::unordered_map<std::string, UBSE_ID_TYPE>
+        connectedInterMgmtMasters_; // 已建立连接的其他管理组Master map; k:groupId v:masterId
     mutable std::shared_mutex mtx_{};
     mutable std::shared_mutex interMgmtMastersMtx_{};
     mutable std::shared_mutex interMgmtGroupLinkMtx_{};

@@ -12,13 +12,13 @@
 
 #include "ubse_lcne_decoder_handle.h"
 
+#include "ubse_context.h"
 #include "ubse_election.h"
 #include "ubse_error.h"
 #include "ubse_http_module.h"
 #include "ubse_json_util.h"
-#include "ubse_logger.h"
 #include "ubse_lcne_module.h"
-#include "ubse_context.h"
+#include "ubse_logger.h"
 
 namespace ubse::lcne {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -36,8 +36,8 @@ UbseResult BuildReqStr(const UbseMamiMemHandleQueryInfo& queryInfo, std::string&
 {
     auto module = UbseContext::GetInstance().GetModule<UbseLcneModule>();
     if (module == nullptr) {
- 	    return UBSE_ERROR_MODULE_LOAD_FAILED;
- 	}
+        return UBSE_ERROR_MODULE_LOAD_FAILED;
+    }
     std::string slotId = module->GetCurSlotId();
 
     Document doc;

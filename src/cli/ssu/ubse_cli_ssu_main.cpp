@@ -20,14 +20,14 @@ using namespace ubse::cli::framework;
 
 const std::string SSU_TYPE = "ssu";
 
-int main(int argc, char *argv[])
+int main(int argc, char* argv[])
 {
     auto validRet = UbseCliValidateStartupConditions(argc, argv);
     if (validRet != UBSE_OK) {
         return validRet;
     }
 
-    auto &registry = UbseCliModuleRegistry::GetInstance();
+    auto& registry = UbseCliModuleRegistry::GetInstance();
     registry.UbseCliCallAllModuleSignUp();
     registry.UbseCliSetProgramContext("ubsectl-ssu", false);
 

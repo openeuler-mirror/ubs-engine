@@ -401,8 +401,8 @@ std::string ClosIoDieInfoXml(uint32_t nodeId)
     for (int ubpu = 1; ubpu <= 2; ++ubpu) {
         uint32_t ctrlEid = (ubpu == 1 ? CLOS_CTRL_EID_UBPU1 : CLOS_CTRL_EID_UBPU2) + offset;
         uint32_t primaryCna = (ubpu == 1 ? CLOS_CNA_UBPU1 : CLOS_CNA_UBPU2) + offset;
-        const char* guid = (ubpu == 1) ? "CC08-A000-0-2-000000-0000000000000000"
-                                        : "CC08-A000-0-2-000000-0000000000000100";
+        const char* guid = (ubpu == 1) ? "CC08-A000-0-2-000000-0000000000000000" :
+                                         "CC08-A000-0-2-000000-0000000000000100";
         xml += "    <iou-info>\n";
         xml += "      <slot-id>1</slot-id>\n";
         xml += "      <ubpu-id>" + std::to_string(ubpu) + "</ubpu-id>\n";
@@ -452,8 +452,8 @@ std::string ClosTopologyNodesXml()
         for (int portId = 0; portId < 8; ++portId) {
             xml += "        <physical-port>\n";
             xml += "          <physical-port-id>" + std::to_string(portId) + "</physical-port-id>\n";
-            xml += "          <interface-name>400GUB1/" + std::to_string(ubpu) + "/" +
-                   std::to_string(portId + 1) + "</interface-name>\n";
+            xml += "          <interface-name>400GUB1/" + std::to_string(ubpu) + "/" + std::to_string(portId + 1) +
+                   "</interface-name>\n";
             xml += "          <physical-port-role>internal-port</physical-port-role>\n";
             if (portId == 4) {
                 xml += "          <physical-port-status>up</physical-port-status>\n";
@@ -490,8 +490,8 @@ std::string ClosTopologyCnaXml(uint32_t nodeId)
             uint32_t busPortCna = portBase + port;
             xml += "        <physical-port>\n";
             xml += "          <physical-port-id>" + std::to_string(port) + "</physical-port-id>\n";
-            xml += "          <interface-name>400GUB1/" + std::to_string(ubpu) + "/" +
-                   std::to_string(port + 1) + "</interface-name>\n";
+            xml += "          <interface-name>400GUB1/" + std::to_string(ubpu) + "/" + std::to_string(port + 1) +
+                   "</interface-name>\n";
             xml += "          <bus-port-cna>" + Hex4(busPortCna) + "</bus-port-cna>\n";
             xml += "        </physical-port>\n";
         }

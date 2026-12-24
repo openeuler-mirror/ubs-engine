@@ -20,7 +20,7 @@ namespace ubse::plugin {
 
 class UbsePluginLoader {
 public:
-    static UbsePluginLoader &GetInstance()
+    static UbsePluginLoader& GetInstance()
     {
         static UbsePluginLoader instance;
         return instance;
@@ -33,7 +33,7 @@ public:
 private:
     UbsePluginLoader() = default;
 
-    std::vector<void *> handles_;
+    std::vector<void*> handles_;
 };
 
 } // namespace ubse::plugin

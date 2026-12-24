@@ -29,6 +29,7 @@
 #include "ubse_mem_controller_api_agent.h"
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_controller_def_serial.h"
+#include "ubse_mem_controller_helper.h"
 #include "ubse_mem_controller_query_api.h"
 #include "ubse_mem_debt_info_partial_fetch_req.h"
 #include "ubse_mem_debt_info_partial_fetch_res.h"
@@ -38,11 +39,9 @@
 #include "ubse_node_controller.h"
 #include "ubse_os_util.h"
 #include "ubse_serial_util.h"
+#include "ubse_smbios.h"
 #include "ubse_str_util.h"
 #include "src/sdk/c/include/ubs_engine.h"
-#include "ubse_mem_util.h"
-#include "ubse_smbios.h"
-#include "ubse_mem_controller_helper.h"
 
 namespace ubse::mem::api {
 using namespace ubse::context;
@@ -177,9 +176,9 @@ uint32_t UbseBorrowDetailsSendRpcAndFetchResponse(const ubse::election::UbseRole
                                                   UbseMemDebtInfoPartialFetchReqPtr ubseRequestPtr,
                                                   UbseMemDebtInfoPartialFetchResPtr ubseResponsePtr)
 {
-    uint16_t opCode =  static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_DEBT_INFO_PARTIAL_FETCH);
-    const SendParam sendParam{ masterInfo.nodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY), opCode };
-    UbseContext &ubseContext = UbseContext::GetInstance();
+    uint16_t opCode = static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_DEBT_INFO_PARTIAL_FETCH);
+    const SendParam sendParam{masterInfo.nodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY), opCode};
+    UbseContext& ubseContext = UbseContext::GetInstance();
     auto ubseComModule = ubseContext.GetModule<UbseComModule>();
     if (ubseComModule == nullptr) {
         UBSE_LOG_ERROR << "Communication module not init, " << FormatRetCode(UBSE_ERROR_MODULE_LOAD_FAILED);

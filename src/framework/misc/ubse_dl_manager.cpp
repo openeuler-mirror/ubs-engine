@@ -35,9 +35,9 @@ UbseResult UbseDlManager::Open()
     }
 
     dlerror();
-    handle_ = dlopen(libPath_.c_str(), RTLD_LAZY|RTLD_LOCAL);
+    handle_ = dlopen(libPath_.c_str(), RTLD_LAZY | RTLD_LOCAL);
     if (handle_ == nullptr) {
-        const char *err = dlerror();
+        const char* err = dlerror();
         UBSE_LOG_ERROR << "Failed to load " << libPath_ << ": " << (err ? err : "unknown error");
         return UBSE_ERROR;
     }

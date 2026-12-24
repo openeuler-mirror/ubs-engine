@@ -29,7 +29,10 @@ using ubse::module::UbseModule;
 class UbseHttpModule : public UbseModule {
 public:
     static constexpr const char* kModuleName = "UbseHttpModule";
-    std::string Name() const override { return kModuleName; }
+    std::string Name() const override
+    {
+        return kModuleName;
+    }
 
     UbseResult Initialize() override;
 

@@ -21,8 +21,8 @@
 #include "ubse_com_base.h"
 #include "ubse_com_module.h"
 #include "ubse_common_def.h"
-#include "ubse_thread_pool.h"
 #include "ubse_node_mgr_def.h"
+#include "ubse_thread_pool.h"
 
 namespace ubse::nodeMgr {
 using namespace ubse::com;
@@ -30,7 +30,7 @@ using namespace ubse::task_executor;
 
 class UbseNodeDiscoveryCommon {
 public:
-    static UbseNodeDiscoveryCommon &GetInstance()
+    static UbseNodeDiscoveryCommon& GetInstance()
     {
         std::lock_guard lock(instanceMutex_);
         if (instance_ == nullptr) {
@@ -53,44 +53,44 @@ public:
 
     void UnInit();
 
-    UbseResult ConnectRootNode(const std::string &ip);
+    UbseResult ConnectRootNode(const std::string& ip);
 
-    UbseResult DisconnectRootNode(const std::string &ip);
+    UbseResult DisconnectRootNode(const std::string& ip);
 
-    UbseResult GetClusterNodeIdByIp(const std::string &ip, std::string &nodeId);
+    UbseResult GetClusterNodeIdByIp(const std::string& ip, std::string& nodeId);
 
-    UbseResult GetClusterNodeIpById(const std::string &nodeId, std::string &ip);
+    UbseResult GetClusterNodeIpById(const std::string& nodeId, std::string& ip);
 
 private:
-    UbseResult GetLocalAddr(UbseNodeStaticInfo &node, const std::vector<std::string> &rootIpList, bool &isRoot);
+    UbseResult GetLocalAddr(UbseNodeStaticInfo& node, const std::vector<std::string>& rootIpList, bool& isRoot);
 
     UbseResult StartRpcServer();
 
-    UbseResult NewChannelCallback(const std::string &remoteIp, const std::string &remoteNodeId);
+    UbseResult NewChannelCallback(const std::string& remoteIp, const std::string& remoteNodeId);
 
     UbseResult RegisterComHandler();
 
     UbseResult SubscribeNodeStateEvent();
 
-    UbseResult HandleNodeStateEvent(const std::string &eventId, const std::string &eventMessage);
+    UbseResult HandleNodeStateEvent(const std::string& eventId, const std::string& eventMessage);
 
-    void ExecNodeDiscoveryTask(const std::string &rootIp);
+    void ExecNodeDiscoveryTask(const std::string& rootIp);
 
-    UbseResult ReportAndQuerySuperClusterTopo(const std::string &rootIp);
+    UbseResult ReportAndQuerySuperClusterTopo(const std::string& rootIp);
 
-    UbseResult SendMsgToRoot(const std::string &rootIp);
+    UbseResult SendMsgToRoot(const std::string& rootIp);
 
-    void OnReportSuccess(const std::string &rootIp, const std::string &taskName);
+    void OnReportSuccess(const std::string& rootIp, const std::string& taskName);
 
-    void OnReportFailure(const std::string &rootIp, const std::string &taskName);
+    void OnReportFailure(const std::string& rootIp, const std::string& taskName);
 
     void DisconnectNonDefaultRoot();
 
-    void SetConnectedNonDefaultRoot(const std::string &ip);
+    void SetConnectedNonDefaultRoot(const std::string& ip);
 
     std::string GetConnectedNonDefaultRoot();
 
-    static UbseNodeDiscoveryCommon *instance_;
+    static UbseNodeDiscoveryCommon* instance_;
     static std::mutex instanceMutex_;
     std::string defaultRoot_{};
     std::string connectedNonDefaultRoot_{};
@@ -107,7 +107,7 @@ private:
 
 class UbseNodeDiscoveryDistributeHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;

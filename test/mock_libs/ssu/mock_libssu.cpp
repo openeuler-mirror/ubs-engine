@@ -9,12 +9,12 @@
 #include <string>
 #include <vector>
 
+#include "ubse_ssu_def.h"
+#include "mock_ssu_config_path.h"
 #include "rapidjson/document.h"
 #include "rapidjson/istreamwrapper.h"
 #include "rapidjson/ostreamwrapper.h"
 #include "rapidjson/writer.h"
-#include "mock_ssu_config_path.h"
-#include "ubse_ssu_def.h"
 
 using namespace ubse::adapter_plugins::ssu::def;
 
@@ -34,7 +34,8 @@ typedef struct {
     uint8_t raw[EID_SIZE];
 } DevEidT;
 
-enum class DevStatusT : int {
+enum class DevStatusT : int
+{
     DEV_ONLINE = 0,
     DEV_CONNECT_ERROR,
     DEV_DISCOVER_ERROR,
@@ -113,14 +114,14 @@ struct MockDevice {
 
 std::map<std::string, MockDevice> g_devices;
 
-std::string EidToKey(const DevEidT &eid)
+std::string EidToKey(const DevEidT& eid)
 {
-    return std::string(reinterpret_cast<const char *>(eid.raw), EID_SIZE);
+    return std::string(reinterpret_cast<const char*>(eid.raw), EID_SIZE);
 }
 
-bool ShouldFail(const char *op)
+bool ShouldFail(const char* op)
 {
-    const char *env = std::getenv("MOCK_SSU_FAIL");
+    const char* env = std::getenv("MOCK_SSU_FAIL");
     if (env == nullptr) {
         return false;
     }
@@ -128,7 +129,7 @@ bool ShouldFail(const char *op)
     return failList.find(op) != std::string::npos;
 }
 
-bool HexStringToBytes(const std::string &hex, unsigned char *buf, size_t bufSize)
+bool HexStringToBytes(const std::string& hex, unsigned char* buf, size_t bufSize)
 {
     std::memset(buf, 0, bufSize);
 
@@ -143,7 +144,8 @@ bool HexStringToBytes(const std::string &hex, unsigned char *buf, size_t bufSize
 
     for (char c : hex) {
         if (!isxdigit(static_cast<unsigned char>(c))) {
-            fprintf(stderr, "[WARN] HexStringToBytes: invalid hex char '%c' (0x%02x)\n", c, static_cast<unsigned char>(c));
+            fprintf(stderr, "[WARN] HexStringToBytes: invalid hex char '%c' (0x%02x)\n", c,
+                    static_cast<unsigned char>(c));
             return false;
         }
     }
@@ -158,7 +160,7 @@ bool HexStringToBytes(const std::string &hex, unsigned char *buf, size_t bufSize
     return true;
 }
 
-bool LoadUserDataFromJson(const rapidjson::Value &userDataJson, UbseSsuDevNameSpaceCustomData &customData)
+bool LoadUserDataFromJson(const rapidjson::Value& userDataJson, UbseSsuDevNameSpaceCustomData& customData)
 {
     memset(&customData, 0, sizeof(customData));
 
@@ -167,14 +169,14 @@ bool LoadUserDataFromJson(const rapidjson::Value &userDataJson, UbseSsuDevNameSp
     }
 
     if (userDataJson.HasMember("name") && userDataJson["name"].IsString()) {
-        const char *name = userDataJson["name"].GetString();
+        const char* name = userDataJson["name"].GetString();
         size_t len = std::min(strlen(name), sizeof(customData.name) - 1);
         memcpy(customData.name, name, len);
         customData.name[len] = '\0';
     }
 
     if (userDataJson.HasMember("defaultNqn") && userDataJson["defaultNqn"].IsString()) {
-        const char *defaultNqn = userDataJson["defaultNqn"].GetString();
+        const char* defaultNqn = userDataJson["defaultNqn"].GetString();
         size_t len = std::min(strlen(defaultNqn), sizeof(customData.defaultNqn) - 1);
         memcpy(customData.defaultNqn, defaultNqn, len);
         customData.defaultNqn[len] = '\0';
@@ -185,14 +187,14 @@ bool LoadUserDataFromJson(const rapidjson::Value &userDataJson, UbseSsuDevNameSp
     }
 
     if (userDataJson.HasMember("userName") && userDataJson["userName"].IsString()) {
-        const char *userName = userDataJson["userName"].GetString();
+        const char* userName = userDataJson["userName"].GetString();
         size_t len = std::min(strlen(userName), sizeof(customData.userName) - 1);
         memcpy(customData.userName, userName, len);
         customData.userName[len] = '\0';
     }
 
     if (userDataJson.HasMember("tenant") && userDataJson["tenant"].IsString()) {
-        const char *tenant = userDataJson["tenant"].GetString();
+        const char* tenant = userDataJson["tenant"].GetString();
         size_t len = std::min(strlen(tenant), sizeof(customData.tenant) - 1);
         memcpy(customData.tenant, tenant, len);
         customData.tenant[len] = '\0';
@@ -221,7 +223,7 @@ bool LoadUserDataFromJson(const rapidjson::Value &userDataJson, UbseSsuDevNameSp
     return true;
 }
 
-bool LoadNamespaceFromJson(const rapidjson::Value &nsJson, MockDevice &dev, MockNamespace &ns)
+bool LoadNamespaceFromJson(const rapidjson::Value& nsJson, MockDevice& dev, MockNamespace& ns)
 {
     ns.info.state = DevStatusT::DEV_ONLINE;
 
@@ -314,7 +316,7 @@ bool LoadNamespaceFromJson(const rapidjson::Value &nsJson, MockDevice &dev, Mock
     return true;
 }
 
-bool LoadDeviceFromJson(const rapidjson::Value &devJson, MockDevice &dev)
+bool LoadDeviceFromJson(const rapidjson::Value& devJson, MockDevice& dev)
 {
     if (devJson.HasMember("cntlId") && devJson["cntlId"].IsNumber()) {
         dev.cntlId = static_cast<uint16_t>(devJson["cntlId"].GetInt());
@@ -378,9 +380,9 @@ bool LoadDeviceFromJson(const rapidjson::Value &devJson, MockDevice &dev)
     dev.nextNamespaceId = 1;
 
     if (devJson.HasMember("namespaces") && devJson["namespaces"].IsArray()) {
-        const rapidjson::Value &namespaces = devJson["namespaces"];
+        const rapidjson::Value& namespaces = devJson["namespaces"];
         for (rapidjson::SizeType j = 0; j < namespaces.Size(); ++j) {
-            const rapidjson::Value &nsJson = namespaces[j];
+            const rapidjson::Value& nsJson = namespaces[j];
             if (!nsJson.IsObject()) {
                 continue;
             }
@@ -399,7 +401,7 @@ bool LoadDeviceFromJson(const rapidjson::Value &devJson, MockDevice &dev)
 
 void LoadJsonConfig()
 {
-    const char *envPath = std::getenv("MOCK_SSU_CONFIG_PATH");
+    const char* envPath = std::getenv("MOCK_SSU_CONFIG_PATH");
     std::string configPath = (envPath != nullptr) ? envPath : MOCK_SSU_CONFIG_PATH;
 
     std::ifstream ifs(configPath);
@@ -419,9 +421,9 @@ void LoadJsonConfig()
         return;
     }
 
-    const rapidjson::Value &devices = doc["devices"];
+    const rapidjson::Value& devices = doc["devices"];
     for (rapidjson::SizeType i = 0; i < devices.Size(); ++i) {
-        const rapidjson::Value &devJson = devices[i];
+        const rapidjson::Value& devJson = devices[i];
         if (!devJson.IsObject()) {
             continue;
         }
@@ -434,7 +436,7 @@ void LoadJsonConfig()
     }
 }
 
-std::string BytesToHexString(const unsigned char *buf, size_t bufSize)
+std::string BytesToHexString(const unsigned char* buf, size_t bufSize)
 {
     std::string hex;
     hex.reserve(bufSize * 2);
@@ -446,8 +448,8 @@ std::string BytesToHexString(const unsigned char *buf, size_t bufSize)
     return hex;
 }
 
-void SaveUserDataToJson(const UbseSsuDevNameSpaceCustomData *customData, rapidjson::Value &userDataObj,
-                        rapidjson::Document::AllocatorType &alloc)
+void SaveUserDataToJson(const UbseSsuDevNameSpaceCustomData* customData, rapidjson::Value& userDataObj,
+                        rapidjson::Document::AllocatorType& alloc)
 {
     userDataObj.SetObject();
     userDataObj.AddMember("version", customData->version, alloc);
@@ -463,8 +465,7 @@ void SaveUserDataToJson(const UbseSsuDevNameSpaceCustomData *customData, rapidjs
     userDataObj.AddMember("crc", customData->crc, alloc);
 }
 
-void SaveNamespaceToJson(const MockNamespace &ns, rapidjson::Value &nsObj,
-                         rapidjson::Document::AllocatorType &alloc)
+void SaveNamespaceToJson(const MockNamespace& ns, rapidjson::Value& nsObj, rapidjson::Document::AllocatorType& alloc)
 {
     nsObj.SetObject();
     nsObj.AddMember("namespaceId", ns.info.namespaceId, alloc);
@@ -482,8 +483,8 @@ void SaveNamespaceToJson(const MockNamespace &ns, rapidjson::Value &nsObj,
     rapidjson::Value uuidValue(BytesToHexString(ns.info.uuid, UUID_SIZE).c_str(), alloc);
     nsObj.AddMember("uuid", uuidValue, alloc);
 
-    const UbseSsuDevNameSpaceCustomData *customData =
-        reinterpret_cast<const UbseSsuDevNameSpaceCustomData *>(ns.info.userData);
+    const UbseSsuDevNameSpaceCustomData* customData =
+        reinterpret_cast<const UbseSsuDevNameSpaceCustomData*>(ns.info.userData);
     rapidjson::Value userDataObj(rapidjson::kObjectType);
     SaveUserDataToJson(customData, userDataObj, alloc);
     nsObj.AddMember("userData", userDataObj, alloc);
@@ -491,8 +492,7 @@ void SaveNamespaceToJson(const MockNamespace &ns, rapidjson::Value &nsObj,
     nsObj.AddMember("state", static_cast<uint32_t>(ns.info.state), alloc);
 }
 
-void SaveDeviceToJson(const MockDevice &dev, rapidjson::Value &devObj,
-                      rapidjson::Document::AllocatorType &alloc)
+void SaveDeviceToJson(const MockDevice& dev, rapidjson::Value& devObj, rapidjson::Document::AllocatorType& alloc)
 {
     devObj.SetObject();
     devObj.AddMember("tnvmcap", dev.tnvmcap, alloc);
@@ -507,7 +507,7 @@ void SaveDeviceToJson(const MockDevice &dev, rapidjson::Value &devObj,
     devObj.AddMember("state", static_cast<uint32_t>(dev.state), alloc);
 
     rapidjson::Value namespaces(rapidjson::kArrayType);
-    for (const auto &ns : dev.namespaces) {
+    for (const auto& ns : dev.namespaces) {
         rapidjson::Value nsObj(rapidjson::kObjectType);
         SaveNamespaceToJson(ns, nsObj, alloc);
         namespaces.PushBack(nsObj, alloc);
@@ -517,7 +517,7 @@ void SaveDeviceToJson(const MockDevice &dev, rapidjson::Value &devObj,
 
 void SaveJsonConfig()
 {
-    const char *envPath = std::getenv("MOCK_SSU_CONFIG_PATH");
+    const char* envPath = std::getenv("MOCK_SSU_CONFIG_PATH");
     std::string configPath = (envPath != nullptr) ? envPath : MOCK_SSU_CONFIG_PATH;
 
     std::ofstream ofs(configPath);
@@ -530,10 +530,10 @@ void SaveJsonConfig()
     rapidjson::Document doc;
     doc.SetObject();
 
-    rapidjson::Document::AllocatorType &alloc = doc.GetAllocator();
+    rapidjson::Document::AllocatorType& alloc = doc.GetAllocator();
 
     rapidjson::Value devices(rapidjson::kArrayType);
-    for (const auto &pair : g_devices) {
+    for (const auto& pair : g_devices) {
         rapidjson::Value devObj(rapidjson::kObjectType);
         SaveDeviceToJson(pair.second, devObj, alloc);
         devices.PushBack(devObj, alloc);
@@ -553,7 +553,7 @@ void EnsureConfigLoaded()
     }
 }
 
-MockDevice *EnsureDevice(const DevAddrT &addr)
+MockDevice* EnsureDevice(const DevAddrT& addr)
 {
     EnsureConfigLoaded();
 
@@ -566,7 +566,7 @@ MockDevice *EnsureDevice(const DevAddrT &addr)
     return nullptr;
 }
 
-void CopyDevInfo(const MockDevice &mockDev, DevInfoT &out)
+void CopyDevInfo(const MockDevice& mockDev, DevInfoT& out)
 {
     std::memset(&out, 0, sizeof(DevInfoT));
     out.tnvmcap = mockDev.tnvmcap;
@@ -587,7 +587,7 @@ void CopyDevInfo(const MockDevice &mockDev, DevInfoT &out)
     }
 }
 
-MockDevice *FindDevice(const DevEidT &tgtEid)
+MockDevice* FindDevice(const DevEidT& tgtEid)
 {
     EnsureConfigLoaded();
 
@@ -599,9 +599,9 @@ MockDevice *FindDevice(const DevEidT &tgtEid)
     return &it->second;
 }
 
-MockNamespace *FindNamespace(MockDevice &dev, uint32_t namespaceId)
+MockNamespace* FindNamespace(MockDevice& dev, uint32_t namespaceId)
 {
-    for (auto &ns : dev.namespaces) {
+    for (auto& ns : dev.namespaces) {
         if (ns.info.namespaceId == namespaceId) {
             return &ns;
         }
@@ -613,7 +613,7 @@ MockNamespace *FindNamespace(MockDevice &dev, uint32_t namespaceId)
 
 extern "C" {
 
-int acquire_dev_info(const char *adminNqn, const DevAddrT *devList, const int devCount, DevInfoT *outDevInfo)
+int acquire_dev_info(const char* adminNqn, const DevAddrT* devList, const int devCount, DevInfoT* outDevInfo)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
 
@@ -626,7 +626,7 @@ int acquire_dev_info(const char *adminNqn, const DevAddrT *devList, const int de
     }
 
     for (int i = 0; i < devCount; ++i) {
-        MockDevice *dev = EnsureDevice(devList[i]);
+        MockDevice* dev = EnsureDevice(devList[i]);
         if (dev == nullptr) {
             return -1;
         }
@@ -635,7 +635,7 @@ int acquire_dev_info(const char *adminNqn, const DevAddrT *devList, const int de
     return 0;
 }
 
-int create_namespace(const char *adminNqn, DevNamespaceInfoT *nsInfo)
+int create_namespace(const char* adminNqn, DevNamespaceInfoT* nsInfo)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
 
@@ -651,7 +651,7 @@ int create_namespace(const char *adminNqn, DevNamespaceInfoT *nsInfo)
         return -1;
     }
 
-    MockDevice *dev = EnsureDevice(nsInfo->devAddr);
+    MockDevice* dev = EnsureDevice(nsInfo->devAddr);
     if (dev == nullptr) {
         return -1;
     }
@@ -681,8 +681,7 @@ int create_namespace(const char *adminNqn, DevNamespaceInfoT *nsInfo)
 
     ns.info.namespaceId = dev->nextNamespaceId++;
 
-    UbseSsuDevNameSpaceCustomData *customData =
-        reinterpret_cast<UbseSsuDevNameSpaceCustomData *>(ns.info.userData);
+    UbseSsuDevNameSpaceCustomData* customData = reinterpret_cast<UbseSsuDevNameSpaceCustomData*>(ns.info.userData);
     memset(customData, 0, sizeof(*customData));
     customData->version = 1;
     snprintf(customData->name, sizeof(customData->name), "MOCK_NS_%u", ns.info.namespaceId);
@@ -710,7 +709,7 @@ int create_namespace(const char *adminNqn, DevNamespaceInfoT *nsInfo)
     return 0;
 }
 
-int delete_namespace(const char *adminNqn, DevNamespaceInfoT *nsInfo)
+int delete_namespace(const char* adminNqn, DevNamespaceInfoT* nsInfo)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
 
@@ -722,7 +721,7 @@ int delete_namespace(const char *adminNqn, DevNamespaceInfoT *nsInfo)
         return -1;
     }
 
-    MockDevice *dev = FindDevice(nsInfo->devAddr.tgtEid);
+    MockDevice* dev = FindDevice(nsInfo->devAddr.tgtEid);
     if (dev == nullptr) {
         return 0;
     }
@@ -740,7 +739,7 @@ int delete_namespace(const char *adminNqn, DevNamespaceInfoT *nsInfo)
     return 0;
 }
 
-int attach_namespace(const char *hostNqn, DevNamespaceInfoT *nsInfo)
+int attach_namespace(const char* hostNqn, DevNamespaceInfoT* nsInfo)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
 
@@ -752,12 +751,12 @@ int attach_namespace(const char *hostNqn, DevNamespaceInfoT *nsInfo)
         return -1;
     }
 
-    MockDevice *dev = FindDevice(nsInfo->devAddr.tgtEid);
+    MockDevice* dev = FindDevice(nsInfo->devAddr.tgtEid);
     if (dev == nullptr) {
         return -1;
     }
 
-    MockNamespace *ns = FindNamespace(*dev, nsInfo->namespaceId);
+    MockNamespace* ns = FindNamespace(*dev, nsInfo->namespaceId);
     if (ns == nullptr) {
         return -1;
     }
@@ -769,7 +768,7 @@ int attach_namespace(const char *hostNqn, DevNamespaceInfoT *nsInfo)
     return 0;
 }
 
-int detach_namespace(const char *hostNqn, DevNamespaceInfoT *nsInfo)
+int detach_namespace(const char* hostNqn, DevNamespaceInfoT* nsInfo)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
 
@@ -781,12 +780,12 @@ int detach_namespace(const char *hostNqn, DevNamespaceInfoT *nsInfo)
         return -1;
     }
 
-    MockDevice *dev = FindDevice(nsInfo->devAddr.tgtEid);
+    MockDevice* dev = FindDevice(nsInfo->devAddr.tgtEid);
     if (dev == nullptr) {
         return 0;
     }
 
-    MockNamespace *ns = FindNamespace(*dev, nsInfo->namespaceId);
+    MockNamespace* ns = FindNamespace(*dev, nsInfo->namespaceId);
     if (ns == nullptr) {
         return 0;
     }
@@ -798,7 +797,7 @@ int detach_namespace(const char *hostNqn, DevNamespaceInfoT *nsInfo)
     return 0;
 }
 
-int add_namespace_allow_host(const char *adminNqn, DevNamespaceInfoT *nsInfo, const char *hostNqn)
+int add_namespace_allow_host(const char* adminNqn, DevNamespaceInfoT* nsInfo, const char* hostNqn)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
 
@@ -810,12 +809,12 @@ int add_namespace_allow_host(const char *adminNqn, DevNamespaceInfoT *nsInfo, co
         return -1;
     }
 
-    MockDevice *dev = FindDevice(nsInfo->devAddr.tgtEid);
+    MockDevice* dev = FindDevice(nsInfo->devAddr.tgtEid);
     if (dev == nullptr) {
         return -1;
     }
 
-    MockNamespace *ns = FindNamespace(*dev, nsInfo->namespaceId);
+    MockNamespace* ns = FindNamespace(*dev, nsInfo->namespaceId);
     if (ns == nullptr) {
         return -1;
     }
@@ -827,7 +826,7 @@ int add_namespace_allow_host(const char *adminNqn, DevNamespaceInfoT *nsInfo, co
     return 0;
 }
 
-int remove_namespace_allow_host(const char *adminNqn, DevNamespaceInfoT *nsInfo, const char *hostNqn)
+int remove_namespace_allow_host(const char* adminNqn, DevNamespaceInfoT* nsInfo, const char* hostNqn)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
 
@@ -839,12 +838,12 @@ int remove_namespace_allow_host(const char *adminNqn, DevNamespaceInfoT *nsInfo,
         return -1;
     }
 
-    MockDevice *dev = FindDevice(nsInfo->devAddr.tgtEid);
+    MockDevice* dev = FindDevice(nsInfo->devAddr.tgtEid);
     if (dev == nullptr) {
         return 0;
     }
 
-    MockNamespace *ns = FindNamespace(*dev, nsInfo->namespaceId);
+    MockNamespace* ns = FindNamespace(*dev, nsInfo->namespaceId);
     if (ns == nullptr) {
         return 0;
     }
@@ -856,7 +855,7 @@ int remove_namespace_allow_host(const char *adminNqn, DevNamespaceInfoT *nsInfo,
     return 0;
 }
 
-int get_namespace_allow_hosts(const char *adminNqn, DevNamespaceInfoT *nsInfo, char ***hosts, uint32_t *count)
+int get_namespace_allow_hosts(const char* adminNqn, DevNamespaceInfoT* nsInfo, char*** hosts, uint32_t* count)
 {
     std::lock_guard<std::mutex> lock(g_mutex);
 
@@ -868,14 +867,14 @@ int get_namespace_allow_hosts(const char *adminNqn, DevNamespaceInfoT *nsInfo, c
         return -1;
     }
 
-    MockDevice *dev = FindDevice(nsInfo->devAddr.tgtEid);
+    MockDevice* dev = FindDevice(nsInfo->devAddr.tgtEid);
     if (dev == nullptr) {
         *count = 0;
         *hosts = nullptr;
         return 0;
     }
 
-    MockNamespace *ns = FindNamespace(*dev, nsInfo->namespaceId);
+    MockNamespace* ns = FindNamespace(*dev, nsInfo->namespaceId);
     if (ns == nullptr) {
         *count = 0;
         *hosts = nullptr;
@@ -888,12 +887,12 @@ int get_namespace_allow_hosts(const char *adminNqn, DevNamespaceInfoT *nsInfo, c
         return 0;
     }
 
-    *hosts = static_cast<char **>(malloc(sizeof(char *) * (*count)));
+    *hosts = static_cast<char**>(malloc(sizeof(char*) * (*count)));
     if (*hosts == nullptr) {
         return -1;
     }
     uint32_t idx = 0;
-    for (const auto &pair : ns->allowedNqns) {
+    for (const auto& pair : ns->allowedNqns) {
         (*hosts)[idx] = strdup(pair.first.c_str());
         if ((*hosts)[idx] == nullptr) {
             for (uint32_t j = 0; j < idx; ++j) {
@@ -910,7 +909,7 @@ int get_namespace_allow_hosts(const char *adminNqn, DevNamespaceInfoT *nsInfo, c
     return 0;
 }
 
-void free_allow_hosts_mem(char **hosts, uint32_t count)
+void free_allow_hosts_mem(char** hosts, uint32_t count)
 {
     if (hosts == nullptr) {
         return;

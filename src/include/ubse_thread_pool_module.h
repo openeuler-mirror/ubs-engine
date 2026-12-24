@@ -43,8 +43,11 @@ public:
 
     UbseTaskExecutorPtr Get(const std::string& name);
 
-    void Remove(const std::string &name);
-    std::string Name() const override { return kModuleName; }
+    void Remove(const std::string& name);
+    std::string Name() const override
+    {
+        return kModuleName;
+    }
 
 private:
     std::map<std::string, UbseTaskExecutorPtr> executors_;

@@ -21,11 +21,11 @@ namespace ubse::utils {
 
 class UbseNetUtil {
 public:
-    static uint32_t ParseIpList(const std::string &ipListStr, std::vector<std::string> &ipList);
+    static uint32_t ParseIpList(const std::string& ipListStr, std::vector<std::string>& ipList);
 
-    static uint32_t FindLocalIpByRemote(const std::string &remoteIp, std::string &localIp);
+    static uint32_t FindLocalIpByRemote(const std::string& remoteIp, std::string& localIp);
 
-    static uint32_t FindLocalIpInIpList(std::vector<std::string> ipList, std::string &localIp);
+    static uint32_t FindLocalIpInIpList(std::vector<std::string> ipList, std::string& localIp);
 
     static bool IsPortVaLid(const uint32_t port);
 

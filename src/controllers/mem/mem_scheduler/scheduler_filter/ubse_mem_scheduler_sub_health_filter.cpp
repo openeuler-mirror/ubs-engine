@@ -28,13 +28,13 @@ UbseResult SubHealthFilter::FilterNodes(std::vector<NodeInfo>& nodes, const Sche
         // Numa 借用有 importSocket 走 4 元组匹配；FD/Addr 借用走 3 元组 host-export 匹配。
         const bool hasImportSocket = request.importSocketId_ != static_cast<SocketId>(-1);
         EraseSocketsIf(n.socketInfos, [&](const SocketInfo& socketInfo) {
-            bool subHealthy = hasImportSocket
-                ? nodeInfo.IsSocketPairSubHealthy(importNodeId, n.nodeId,
-                                                  request.importSocketId_, socketInfo.socketId)
-                : nodeInfo.IsHostExportSubHealthy(importNodeId, n.nodeId, socketInfo.socketId);
+            bool subHealthy = hasImportSocket ?
+                                  nodeInfo.IsSocketPairSubHealthy(importNodeId, n.nodeId, request.importSocketId_,
+                                                                  socketInfo.socketId) :
+                                  nodeInfo.IsHostExportSubHealthy(importNodeId, n.nodeId, socketInfo.socketId);
             if (subHealthy) {
-                RecordReject(n.nodeId, std::string("socket=") + std::to_string(socketInfo.socketId) +
-                                            " sub-healthy, excluded");
+                RecordReject(n.nodeId,
+                             std::string("socket=") + std::to_string(socketInfo.socketId) + " sub-healthy, excluded");
                 return true;
             }
             return false;

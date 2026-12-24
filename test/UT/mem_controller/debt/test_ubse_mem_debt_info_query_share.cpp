@@ -15,8 +15,8 @@
 #include "ubse_common_def.h"
 #include "ubse_election.h"
 #include "ubse_error.h"
-#include "ubse_node_controller_query_api.h"
 #include "ubse_mem_controller_helper.h"
+#include "ubse_node_controller_query_api.h"
 #include "debt/ubse_mem_debt_ledger.h"
 
 namespace ubse::mem::controller::debt {
@@ -80,7 +80,6 @@ static std::shared_ptr<const UbseMemShareBorrowExportObj> MakeConstShareExportOb
     obj->req.name = name;
     return obj;
 }
-
 
 // ==================== GetShmImportStageByObj (shared_ptr overload) ====================
 

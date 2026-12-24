@@ -31,7 +31,8 @@ constexpr uint32_t UBSE_VSOCK_DEFAULT_PORT = 6174;
  * 消息由 host 侧 ub-device-manager 发送,VM 侧仅接收与响应;
  * REQ_TYPE_SIGN / REQ_TYPE_VERIFY_AND_SIGN 为现有签名请求,保留兼容。
  */
-enum class UbseVsockMsgType : uint32_t {
+enum class UbseVsockMsgType : uint32_t
+{
     REQ_TYPE_SIGN = 0x0010,              // 签名请求(现有,保留)
     REQ_TYPE_VERIFY_AND_SIGN = 0x0012,   // 验签+重签(现有,保留)
     MSG_TYPE_PUSH_ALLOC_INFO = 0x0100,   // 推送分配信息(VM 接收)
@@ -45,7 +46,8 @@ enum class UbseVsockMsgType : uint32_t {
 /**
  * @brief vsock 连接状态(VM 侧 server 视角)
  */
-enum class UbseVsockConnState : uint8_t {
+enum class UbseVsockConnState : uint8_t
+{
     WAITING_CONNECT = 0, // 监听中,等待 ub-device-manager 连接
     CONNECTED = 1,       // ub-device-manager 已连接
     DISCONNECTED = 2,    // 连接断开,等待重连

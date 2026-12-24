@@ -22,10 +22,10 @@
 
 namespace ubse::ut::cli {
 
-using ubse::cli::reg::UbseCliRegSsuModule;
+using ubse::cli::framework::UbseCliCommandInfo;
 using ubse::cli::reg::IsSsuVmModeConf;
 using ubse::cli::reg::ParseSsuVmModeConf;
-using ubse::cli::framework::UbseCliCommandInfo;
+using ubse::cli::reg::UbseCliRegSsuModule;
 
 // ============================================================================
 // 测试夹具
@@ -49,7 +49,7 @@ public:
 
 protected:
     // 写入临时 ubse.conf 供 IsSsuVmModeConf 读取(模拟真实部署的同一配置源)
-    static void WriteConfFile(const std::string &path, const std::string &content)
+    static void WriteConfFile(const std::string& path, const std::string& content)
     {
         std::ofstream file(path, std::ios::trunc);
         ASSERT_TRUE(file.is_open());
@@ -66,9 +66,9 @@ protected:
     }
 
     // 在 cmd_ 中查找指定 command 字符串(返回 true 表示命令已注册)
-    static bool HasCommand(const std::vector<UbseCliCommandInfo> &cmds, const std::string &command)
+    static bool HasCommand(const std::vector<UbseCliCommandInfo>& cmds, const std::string& command)
     {
-        for (const auto &cmd : cmds) {
+        for (const auto& cmd : cmds) {
             if (cmd.command == command) {
                 return true;
             }
@@ -236,7 +236,7 @@ TEST_F(TestUbseCliSsuVm, RegCmd_HostMode_CommandCountIs5)
 // ============================================================================
 
 // 临时 conf 路径(不与部署路径 /etc/ubse/ubse.conf 冲突)
-constexpr const char *TEST_CONF_PATH = "/tmp/ubse_test_ssu_vm_mode.conf";
+constexpr const char* TEST_CONF_PATH = "/tmp/ubse_test_ssu_vm_mode.conf";
 
 // 合法 ubse.conf 片段:含其他节、注释与 [ubse.ssu] vm_mode=true(与仓库 conf/ubse.conf 结构一致)
 const std::string VM_MODE_TRUE_CONF = R"([ubse.ssu]

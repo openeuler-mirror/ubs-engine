@@ -15,7 +15,7 @@
 namespace ubse::misc::future {
 using namespace ubse::log;
 
-std::shared_ptr<UbseFutureMgr> UbseFutureMgr::CreateInstance(const std::string &requestId)
+std::shared_ptr<UbseFutureMgr> UbseFutureMgr::CreateInstance(const std::string& requestId)
 {
     std::unique_lock<std::mutex> mapLock(mapMutex_);
 
@@ -33,7 +33,7 @@ std::shared_ptr<UbseFutureMgr> UbseFutureMgr::CreateInstance(const std::string &
     return newFutureObject;
 }
 
-bool UbseFutureMgr::SetResult(const std::string &requestId, const std::any &result)
+bool UbseFutureMgr::SetResult(const std::string& requestId, const std::any& result)
 {
     std::unique_lock<std::mutex> lock(mapMutex_);
     auto it = mgrInstanceMap_.find(requestId);
@@ -48,7 +48,7 @@ bool UbseFutureMgr::SetResult(const std::string &requestId, const std::any &resu
     return futureMgr->SetResult(result);
 }
 
-bool UbseFutureMgr::Find(const std::string &requestId)
+bool UbseFutureMgr::Find(const std::string& requestId)
 {
     std::unique_lock<std::mutex> lock(mapMutex_);
     auto it = mgrInstanceMap_.find(requestId);
@@ -68,7 +68,7 @@ size_t UbseFutureMgr::GetSize()
     return mgrInstanceMap_.size();
 }
 
-bool UbseFutureMgr::SetResult(const std::any &result)
+bool UbseFutureMgr::SetResult(const std::any& result)
 {
     std::unique_lock<std::mutex> lock(mtx_);
     bool match = false;

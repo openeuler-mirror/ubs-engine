@@ -17,8 +17,8 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <securec.h>
-#include <regex>
 #include <unistd.h>
+#include <regex>
 
 #include <fstream>
 #include <sstream>
@@ -34,11 +34,11 @@ const size_t IPV4_MAX_LEN = 4;
 const size_t IPV6_MAX_LEN = 16;
 const uint32_t IPV4_INT_MAX = 255;
 
-uint32_t UbseNetUtil::ParseIpList(const std::string &ipListStr, std::vector<std::string> &ipList)
+uint32_t UbseNetUtil::ParseIpList(const std::string& ipListStr, std::vector<std::string>& ipList)
 {
     std::vector<std::string> tokens{};
     Split(ipListStr, ",", tokens);
-    for (auto &token : tokens) {
+    for (auto& token : tokens) {
         if (token.find('-') != std::string::npos) {
             auto ret = ParseIpRangeToList(token, ipList);
             if (ret != UBSE_OK) {
@@ -55,7 +55,7 @@ uint32_t UbseNetUtil::ParseIpList(const std::string &ipListStr, std::vector<std:
     return UBSE_OK;
 }
 
-uint32_t UbseNetUtil::FindLocalIpByRemote(const std::string &remoteIp, std::string &localIp)
+uint32_t UbseNetUtil::FindLocalIpByRemote(const std::string& remoteIp, std::string& localIp)
 {
     int sock = socket(AF_INET, SOCK_DGRAM, 0);
     if (sock < 0) {
@@ -72,14 +72,14 @@ uint32_t UbseNetUtil::FindLocalIpByRemote(const std::string &remoteIp, std::stri
 
     // UDP connect 不会真正发送任何数据包
     // 它只是让内核查询路由表，确定到达 remoteIp 应该用哪个本地接口
-    if (connect(sock, reinterpret_cast<sockaddr *>(&remoteAddr), sizeof(remoteAddr)) != 0) {
+    if (connect(sock, reinterpret_cast<sockaddr*>(&remoteAddr), sizeof(remoteAddr)) != 0) {
         close(sock);
         return UBSE_ERROR;
     }
 
     sockaddr_in localAddr{};
     socklen_t localLen = sizeof(localAddr);
-    if (getsockname(sock, reinterpret_cast<sockaddr *>(&localAddr), &localLen) != 0) {
+    if (getsockname(sock, reinterpret_cast<sockaddr*>(&localAddr), &localLen) != 0) {
         close(sock);
         return UBSE_ERROR;
     }
@@ -95,7 +95,7 @@ uint32_t UbseNetUtil::FindLocalIpByRemote(const std::string &remoteIp, std::stri
     return UBSE_OK;
 }
 
-uint32_t UbseNetUtil::FindLocalIpInIpList(std::vector<std::string> ipList, std::string &localIp)
+uint32_t UbseNetUtil::FindLocalIpInIpList(std::vector<std::string> ipList, std::string& localIp)
 {
     std::vector<std::string> localIps{};
     auto ret = GetIpInfo(localIps);
@@ -103,7 +103,7 @@ uint32_t UbseNetUtil::FindLocalIpInIpList(std::vector<std::string> ipList, std::
         UBSE_LOG_ERROR << "Collect ip list failed, " << log::FormatRetCode(ret);
         return ret;
     }
-    for (auto &ip : localIps) {
+    for (auto& ip : localIps) {
         if (auto it = std::find(ipList.begin(), ipList.end(), ip); it != ipList.end()) {
             localIp = *it;
         }
@@ -161,7 +161,7 @@ std::string UbseNetUtil::IntToIpV4(uint32_t ipInt)
 }
 
 // 解析IP范围
-uint32_t UbseNetUtil::ParseIpRangeToList(const std::string &range, std::vector<std::string> &ips)
+uint32_t UbseNetUtil::ParseIpRangeToList(const std::string& range, std::vector<std::string>& ips)
 {
     std::vector<std::string> ipList;
     Split(range, "-", ipList);

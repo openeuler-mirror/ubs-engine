@@ -15,9 +15,9 @@
 #include <cctype>
 #include <cstring>
 
+#include "ubse_ipc_log.h"
 #include "ubs_engine_ssu.h"
 #include "ubs_error.h"
-#include "ubse_ipc_log.h"
 
 namespace ubs {
 namespace ssu {
@@ -47,7 +47,7 @@ static bool is_valid_uuid_char(int ch)
 }
 
 // 校验可选字符串: 允许为空, 非空时长度不超过 max_len-1（含结尾'\0'）
-static uint32_t ubs_ssu_optional_string_is_valid(const char *s, size_t max_len)
+static uint32_t ubs_ssu_optional_string_is_valid(const char* s, size_t max_len)
 {
     if (s == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: optional_string, ret: " << UBS_ERR_NULL_POINTER;
@@ -62,7 +62,7 @@ static uint32_t ubs_ssu_optional_string_is_valid(const char *s, size_t max_len)
 }
 
 // 检查name是否符合规范: 1-47个字符(缓冲区容量48字节, 含'\0'), 仅允许[a-zA-Z0-9_-]
-uint32_t ubs_ssu_name_is_valid(const char *name)
+uint32_t ubs_ssu_name_is_valid(const char* name)
 {
     if (name == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: name, ret: " << UBS_ERR_NULL_POINTER;
@@ -73,7 +73,7 @@ uint32_t ubs_ssu_name_is_valid(const char *name)
         IPC_LOG_ERROR << "validate failed, attr: name, ret: " << UBS_ERR_OUT_OF_RANGE;
         return UBS_ERR_OUT_OF_RANGE;
     }
-    for (const char *p = name; *p; p++) {
+    for (const char* p = name; *p; p++) {
         if (!is_valid_name_char(static_cast<unsigned char>(*p))) {
             IPC_LOG_ERROR << "validate failed, attr: name, ret: " << UBS_ERR_INVALID_ARG;
             return UBS_ERR_INVALID_ARG;
@@ -83,7 +83,7 @@ uint32_t ubs_ssu_name_is_valid(const char *name)
 }
 
 // 检查dev_name是否符合规范: 1-32个字符(缓冲区容量33字节, 含'\0'), 仅允许[a-zA-Z0-9_/.-]
-uint32_t ubs_ssu_dev_name_is_valid(const char *dev_name)
+uint32_t ubs_ssu_dev_name_is_valid(const char* dev_name)
 {
     if (dev_name == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: dev_name, ret: " << UBS_ERR_NULL_POINTER;
@@ -94,7 +94,7 @@ uint32_t ubs_ssu_dev_name_is_valid(const char *dev_name)
         IPC_LOG_ERROR << "validate failed, attr: dev_name, ret: " << UBS_ERR_OUT_OF_RANGE;
         return UBS_ERR_OUT_OF_RANGE;
     }
-    for (const char *p = dev_name; *p; p++) {
+    for (const char* p = dev_name; *p; p++) {
         if (!is_valid_dev_name_char(static_cast<unsigned char>(*p))) {
             IPC_LOG_ERROR << "validate failed, attr: dev_name, ret: " << UBS_ERR_INVALID_ARG;
             return UBS_ERR_INVALID_ARG;
@@ -104,7 +104,7 @@ uint32_t ubs_ssu_dev_name_is_valid(const char *dev_name)
 }
 
 // 检查nqn是否符合规范: 1-68个字符(缓冲区容量69字节, 含'\0')
-uint32_t ubs_ssu_nqn_is_valid(const char *nqn)
+uint32_t ubs_ssu_nqn_is_valid(const char* nqn)
 {
     if (nqn == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: nqn, ret: " << UBS_ERR_NULL_POINTER;
@@ -119,7 +119,7 @@ uint32_t ubs_ssu_nqn_is_valid(const char *nqn)
 }
 
 // 检查eid是否符合规范: 1-16个字符(缓冲区容量17字节, 含'\0')
-uint32_t ubs_ssu_eid_is_valid(const char *eid)
+uint32_t ubs_ssu_eid_is_valid(const char* eid)
 {
     if (eid == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: eid, ret: " << UBS_ERR_NULL_POINTER;
@@ -134,7 +134,7 @@ uint32_t ubs_ssu_eid_is_valid(const char *eid)
 }
 
 // 检查uuid是否符合规范: 1-36个字符(缓冲区容量37字节, 含'\0'), 仅允许[0-9a-f-]
-uint32_t ubs_ssu_uuid_is_valid(const char *uuid)
+uint32_t ubs_ssu_uuid_is_valid(const char* uuid)
 {
     if (uuid == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: uuid, ret: " << UBS_ERR_NULL_POINTER;
@@ -145,7 +145,7 @@ uint32_t ubs_ssu_uuid_is_valid(const char *uuid)
         IPC_LOG_ERROR << "validate failed, attr: uuid, ret: " << UBS_ERR_OUT_OF_RANGE;
         return UBS_ERR_OUT_OF_RANGE;
     }
-    for (const char *p = uuid; *p; p++) {
+    for (const char* p = uuid; *p; p++) {
         if (!is_valid_uuid_char(static_cast<unsigned char>(*p))) {
             IPC_LOG_ERROR << "validate failed, attr: uuid, ret: " << UBS_ERR_INVALID_ARG;
             return UBS_ERR_INVALID_ARG;
@@ -155,7 +155,7 @@ uint32_t ubs_ssu_uuid_is_valid(const char *uuid)
 }
 
 // 检查tenant是否符合规范: 允许为空, 非空时长度不超过 max_len-1, 仅允许[a-zA-Z0-9_-.:]
-uint32_t ubs_ssu_tenant_is_valid(const char *tenant)
+uint32_t ubs_ssu_tenant_is_valid(const char* tenant)
 {
     if (tenant == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: tenant, ret: " << UBS_ERR_NULL_POINTER;
@@ -169,7 +169,7 @@ uint32_t ubs_ssu_tenant_is_valid(const char *tenant)
         IPC_LOG_ERROR << "validate failed, attr: tenant, ret: " << UBS_ERR_OUT_OF_RANGE;
         return UBS_ERR_OUT_OF_RANGE;
     }
-    for (const char *p = tenant; *p; p++) {
+    for (const char* p = tenant; *p; p++) {
         if (!is_valid_name_char(static_cast<unsigned char>(*p))) {
             IPC_LOG_ERROR << "validate failed, attr: tenant, ret: " << UBS_ERR_INVALID_ARG;
             return UBS_ERR_INVALID_ARG;
@@ -179,7 +179,7 @@ uint32_t ubs_ssu_tenant_is_valid(const char *tenant)
 }
 
 // 校验分配空间请求参数
-uint32_t ubs_ssu_alloc_space_req_validate(const ubs_ssu_alloc_space_req_t *req)
+uint32_t ubs_ssu_alloc_space_req_validate(const ubs_ssu_alloc_space_req_t* req)
 {
     if (req == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: alloc_space_req, ret: " << UBS_ERR_NULL_POINTER;
@@ -225,7 +225,7 @@ uint32_t ubs_ssu_alloc_space_req_validate(const ubs_ssu_alloc_space_req_t *req)
 }
 
 // 校验空间操作请求参数
-uint32_t ubs_ssu_space_req_validate(const ubs_ssu_space_req_t *req)
+uint32_t ubs_ssu_space_req_validate(const ubs_ssu_space_req_t* req)
 {
     if (req == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: space_req, ret: " << UBS_ERR_NULL_POINTER;
@@ -248,7 +248,7 @@ uint32_t ubs_ssu_space_req_validate(const ubs_ssu_space_req_t *req)
 }
 
 // 校验线性空间操作请求参数
-uint32_t ubs_ssu_linear_space_req_validate(const ubs_ssu_linear_space_req_t *req)
+uint32_t ubs_ssu_linear_space_req_validate(const ubs_ssu_linear_space_req_t* req)
 {
     if (req == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: linear_space_req, ret: " << UBS_ERR_NULL_POINTER;
@@ -275,7 +275,7 @@ uint32_t ubs_ssu_linear_space_req_validate(const ubs_ssu_linear_space_req_t *req
 }
 
 // 校验VFE参数
-uint32_t ubs_ssu_vfe_is_valid(const ubs_ub_vfe_t *vfe)
+uint32_t ubs_ssu_vfe_is_valid(const ubs_ub_vfe_t* vfe)
 {
     if (vfe == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: vfe, ret: " << UBS_ERR_NULL_POINTER;
@@ -285,7 +285,7 @@ uint32_t ubs_ssu_vfe_is_valid(const ubs_ub_vfe_t *vfe)
 }
 
 // 校验UPI参数
-uint32_t ubs_ssu_upi_is_valid(const char *upi)
+uint32_t ubs_ssu_upi_is_valid(const char* upi)
 {
     if (upi == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: upi, ret: " << UBS_ERR_NULL_POINTER;
@@ -300,7 +300,7 @@ uint32_t ubs_ssu_upi_is_valid(const char *upi)
 }
 
 // 校验访问权限添加请求参数
-uint32_t ubs_ssu_access_permission_add_req_validate(const char *name, const char *nqn)
+uint32_t ubs_ssu_access_permission_add_req_validate(const char* name, const char* nqn)
 {
     uint32_t ret = ubs_ssu_name_is_valid(name);
     if (ret != UBS_SUCCESS) {
@@ -310,7 +310,7 @@ uint32_t ubs_ssu_access_permission_add_req_validate(const char *name, const char
 }
 
 // 校验访问权限移除请求参数
-uint32_t ubs_ssu_access_permission_remove_req_validate(const char *name, const char *nqn)
+uint32_t ubs_ssu_access_permission_remove_req_validate(const char* name, const char* nqn)
 {
     uint32_t ret = ubs_ssu_name_is_valid(name);
     if (ret != UBS_SUCCESS) {
@@ -320,31 +320,31 @@ uint32_t ubs_ssu_access_permission_remove_req_validate(const char *name, const c
 }
 
 // 校验空间挂载请求参数（委托通用空间校验）
-uint32_t ubs_ssu_space_attach_req_validate(const ubs_ssu_space_req_t *req)
+uint32_t ubs_ssu_space_attach_req_validate(const ubs_ssu_space_req_t* req)
 {
     return ubs_ssu_space_req_validate(req);
 }
 
 // 校验空间卸载请求参数（委托通用空间校验）
-uint32_t ubs_ssu_space_detach_req_validate(const ubs_ssu_space_req_t *req)
+uint32_t ubs_ssu_space_detach_req_validate(const ubs_ssu_space_req_t* req)
 {
     return ubs_ssu_space_req_validate(req);
 }
 
 // 校验线性空间挂载请求参数（委托通用线性空间校验）
-uint32_t ubs_ssu_linear_space_attach_req_validate(const ubs_ssu_linear_space_req_t *req)
+uint32_t ubs_ssu_linear_space_attach_req_validate(const ubs_ssu_linear_space_req_t* req)
 {
     return ubs_ssu_linear_space_req_validate(req);
 }
 
 // 校验线性空间卸载请求参数（委托通用线性空间校验）
-uint32_t ubs_ssu_linear_space_detach_req_validate(const ubs_ssu_linear_space_req_t *req)
+uint32_t ubs_ssu_linear_space_detach_req_validate(const ubs_ssu_linear_space_req_t* req)
 {
     return ubs_ssu_linear_space_req_validate(req);
 }
 
 // 校验条带化空间挂载请求参数（委托通用条带化空间校验）
-uint32_t ubs_ssu_striped_space_attach_req_validate(const ubs_ssu_striped_space_req_t *req)
+uint32_t ubs_ssu_striped_space_attach_req_validate(const ubs_ssu_striped_space_req_t* req)
 {
     if (req == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: striped_space_req, ret: " << UBS_ERR_NULL_POINTER;
@@ -391,7 +391,7 @@ uint32_t ubs_ssu_striped_space_attach_req_validate(const ubs_ssu_striped_space_r
 }
 
 // 校验条带化空间卸载请求参数（委托通用条带化空间校验）
-uint32_t ubs_ssu_striped_space_detach_req_validate(const ubs_ssu_striped_space_req_t *req)
+uint32_t ubs_ssu_striped_space_detach_req_validate(const ubs_ssu_striped_space_req_t* req)
 {
     if (req == nullptr) {
         IPC_LOG_ERROR << "validate failed, attr: striped_space_req, ret: " << UBS_ERR_NULL_POINTER;
@@ -417,7 +417,7 @@ uint32_t ubs_ssu_striped_space_detach_req_validate(const ubs_ssu_striped_space_r
     return UBS_SUCCESS;
 }
 // 校验FE设备分配请求参数
-uint32_t ubs_ssu_fe_device_alloc_validate(const ubs_ub_vfe_t *vfe, uint8_t *bus_instance_guid)
+uint32_t ubs_ssu_fe_device_alloc_validate(const ubs_ub_vfe_t* vfe, uint8_t* bus_instance_guid)
 {
     auto ret = ubs_ssu_vfe_is_valid(vfe);
     if (ret != UBS_SUCCESS) {
@@ -432,7 +432,7 @@ uint32_t ubs_ssu_fe_device_alloc_validate(const ubs_ub_vfe_t *vfe, uint8_t *bus_
 }
 
 // 校验FE设备释放请求参数
-uint32_t ubs_ssu_fe_device_free_validate(const ubs_ub_vfe_t *vfe)
+uint32_t ubs_ssu_fe_device_free_validate(const ubs_ub_vfe_t* vfe)
 {
     auto ret = ubs_ssu_vfe_is_valid(vfe);
     if (ret != UBS_SUCCESS) {
@@ -453,5 +453,5 @@ uint32_t ubs_ssu_fe_device_free_validate(const ubs_ub_vfe_t *vfe)
     return UBS_SUCCESS;
 }
 
-}  // namespace ssu
-}  // namespace ubs
+} // namespace ssu
+} // namespace ubs

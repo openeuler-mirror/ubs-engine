@@ -13,5 +13,4 @@
 #include "it_scenario_fixture.h"
 
 // 通算CLOS八节点场景：启动八节点CLOS集群，验证1主+1备+6代理的选举拓扑
-IT_DEFINE_SCENARIO(TongsuanClosEightNodesScenario,
-                   MakeBuilder().Tongsuan().EightNode().MeshType(0x81).Start(cluster_))
+IT_DEFINE_SCENARIO(TongsuanClosEightNodesScenario, MakeBuilder().Tongsuan().EightNode().MeshType(0x81).Start(cluster_))

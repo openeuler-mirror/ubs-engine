@@ -1624,7 +1624,7 @@ TEST_F(TestUbseMemDebtLedger, CountShareMemoryRefCount_NoImport_AllZero)
 {
     auto exportObj = CreateShareExportObj("shm_no_imp", "1");
     UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().PutResource("1", "shm_no_imp",
-                                                                                            exportObj);
+                                                                                           exportObj);
 
     CascadeMasterStore store;
     std::vector<UbseMemShareBorrowImportObj> imports;
@@ -1649,9 +1649,7 @@ TEST_F(TestUbseMemDebtLedger, DeleteAllShareImports_ThenRemoveExport)
     CascadeMasterStore store;
     store.RemoveExport(exportObj);
 
-    auto ptr = UbseMemDebtLedger::GetInstance()
-                   .GetDebtMap<UbseMemShareBorrowExportObj>()
-                   .GetResource("1", "shm_del");
+    auto ptr = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetResource("1", "shm_del");
     EXPECT_EQ(nullptr, ptr);
 
     std::vector<UbseMemShareBorrowImportObj> imports;

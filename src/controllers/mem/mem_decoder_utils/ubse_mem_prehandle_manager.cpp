@@ -54,8 +54,8 @@ void InitAllEntryBlock(const decoder::utils::DecoderLocTohandleValueMap& tmpValu
     }
 }
 
-void InitDcnaByPreImportInfo(const BasicPreImportInfo &preImportInfo,
-                             DecoderLocToIsUsehandleValueMap &preHandleMap, DcnaToSize &dcnaToSize)
+void InitDcnaByPreImportInfo(const BasicPreImportInfo& preImportInfo, DecoderLocToIsUsehandleValueMap& preHandleMap,
+                             DcnaToSize& dcnaToSize)
 {
     for (auto& [loc, values] : preHandleMap) {
         for (auto& value : values) {
@@ -96,8 +96,8 @@ UbseResult UbseMemPrehandleManager::InitPreHandle(std::vector<BasicPreImportInfo
     return UBSE_OK;
 }
 
-UbseResult UbseMemPrehandleManager::GetOneUnImportHandle(const DecoderEntryLoc &loc, uint32_t dcna,
-                                                         UbseMamiMemImportResult &handleValue)
+UbseResult UbseMemPrehandleManager::GetOneUnImportHandle(const DecoderEntryLoc& loc, uint32_t dcna,
+                                                         UbseMamiMemImportResult& handleValue)
 {
     std::lock_guard<std::mutex> lock(handleLock);
     if (preHandleMap.find(loc) == preHandleMap.end()) {
@@ -115,8 +115,8 @@ UbseResult UbseMemPrehandleManager::GetOneUnImportHandle(const DecoderEntryLoc &
     return UBSE_ERROR;
 }
 
-uint32_t UbseMemPrehandleManager::GetPreHandleByDcna(const DecoderEntryLoc &loc, uint32_t dcna,
-                                                     UbseMamiMemImportResult &handleValue)
+uint32_t UbseMemPrehandleManager::GetPreHandleByDcna(const DecoderEntryLoc& loc, uint32_t dcna,
+                                                     UbseMamiMemImportResult& handleValue)
 {
     std::lock_guard<std::mutex> lock(handleLock);
     if (preHandleMap.find(loc) == preHandleMap.end()) {
@@ -135,9 +135,8 @@ uint32_t UbseMemPrehandleManager::GetPreHandleByDcna(const DecoderEntryLoc &loc,
     return UBSE_ERROR;
 }
 
-void UbseMemPrehandleManager::CreatePreHandle(const DecoderEntryLoc &loc,
-                                              const UbseMamiMemImportResult &handleValue, uint32_t dcna,
-                                              uint32_t importSize)
+void UbseMemPrehandleManager::CreatePreHandle(const DecoderEntryLoc& loc, const UbseMamiMemImportResult& handleValue,
+                                              uint32_t dcna, uint32_t importSize)
 {
     std::lock_guard<std::mutex> lock(handleLock);
     PreHandlerInfo tmpInfo{};
@@ -147,8 +146,8 @@ void UbseMemPrehandleManager::CreatePreHandle(const DecoderEntryLoc &loc,
     preHandleMap[loc].emplace_back(tmpInfo);
 }
 
-void UbseMemPrehandleManager::GetOneUnPreImportHandle(const DecoderEntryLoc &loc, uint32_t dcna,
-                                                      UbseMamiMemImportResult &outValue)
+void UbseMemPrehandleManager::GetOneUnPreImportHandle(const DecoderEntryLoc& loc, uint32_t dcna,
+                                                      UbseMamiMemImportResult& outValue)
 {
     std::lock_guard<std::mutex> lock(handleLock);
     for (auto& value : preHandleMap[loc]) {
@@ -166,8 +165,8 @@ void UbseMemPrehandleManager::GetOneUnPreImportHandle(const DecoderEntryLoc &loc
                   << ", marId" << loc.marId;
 }
 
-bool UbseMemPrehandleManager::IsNeedPreOnline(const DecoderEntryLoc &loc, uint32_t dcna,
-                                              UbseMamiMemImportResult &outValue)
+bool UbseMemPrehandleManager::IsNeedPreOnline(const DecoderEntryLoc& loc, uint32_t dcna,
+                                              UbseMamiMemImportResult& outValue)
 {
     std::lock_guard<std::mutex> lock(handleLock);
     outValue.hpa = 0;
@@ -202,8 +201,7 @@ uint64_t UbseMemPrehandleManager::GetPresizeByDcna(uint32_t dcna)
     return dcnaToSize[dcna];
 }
 
-void UbseMemPrehandleManager::RollbackHandle(const DecoderEntryLoc &loc,
-                                             const std::vector<uint64_t> &handles)
+void UbseMemPrehandleManager::RollbackHandle(const DecoderEntryLoc& loc, const std::vector<uint64_t>& handles)
 {
     std::lock_guard<std::mutex> lock(handleLock);
     for (const auto& handle : handles) {
@@ -215,7 +213,7 @@ void UbseMemPrehandleManager::RollbackHandle(const DecoderEntryLoc &loc,
     }
 }
 
-void UbseMemPrehandleManager::RollbackHandle(const DecoderEntryLoc &loc, uint64_t handle)
+void UbseMemPrehandleManager::RollbackHandle(const DecoderEntryLoc& loc, uint64_t handle)
 {
     std::lock_guard<std::mutex> lock(handleLock);
     for (auto& preInfo : preHandleMap[loc]) {
@@ -225,7 +223,7 @@ void UbseMemPrehandleManager::RollbackHandle(const DecoderEntryLoc &loc, uint64_
     }
 }
 
-void UbseMemPrehandleManager::RollbackPreImportHandle(const DecoderEntryLoc &loc)
+void UbseMemPrehandleManager::RollbackPreImportHandle(const DecoderEntryLoc& loc)
 {
     std::lock_guard<std::mutex> lock(handleLock);
     for (auto& preInfo : preHandleMap[loc]) {

@@ -16,11 +16,11 @@
 #include <deque>
 #include <mutex>
 #include <unordered_map>
-#include "httplib.h"
-#include "src/include/cert/ubse_cert_def.h"
 #include "ubse_common_def.h"
 #include "ubse_http_common.h"
 #include "ubse_secure_buffer.h"
+#include "httplib.h"
+#include "src/include/cert/ubse_cert_def.h"
 namespace ubse::http {
 using httplib::Request;
 using httplib::Response;
@@ -36,10 +36,10 @@ public:
         bool useUds{false};
         std::string udsPath;
         bool useSsl{false};
-        cert::UbseCertPaths certPaths;  // 证书相关文件路径，由调用方初始化时填写
+        cert::UbseCertPaths certPaths; // 证书相关文件路径，由调用方初始化时填写
 
         // 端口限流配置（0 表示不限流）
-        uint32_t rateLimitRps{0};  // 每秒允许的最大请求数
+        uint32_t rateLimitRps{0}; // 每秒允许的最大请求数
 
         // 请求等待队列上限（mqr）（0 表示不限制）
         // 作为 httplib::ThreadPool 的等待队列上限（mqr）传入：当所有 worker 忙且队列长度
@@ -49,7 +49,7 @@ public:
         uint32_t maxQueuedRequests{0};
     };
 
-    UbseHttpServer(const Config &config);
+    UbseHttpServer(const Config& config);
     ~UbseHttpServer();
 
     bool Start();
@@ -60,9 +60,15 @@ public:
 
     void RegisterRoute(const std::string& path, const std::string& method, UbseHttpHandlerFunc handler);
 
-    const Config &GetConfig() const { return config_; }
+    const Config& GetConfig() const
+    {
+        return config_;
+    }
 
-    void GetTcpServerPort(uint32_t &port) { port = config_.port; }
+    void GetTcpServerPort(uint32_t& port)
+    {
+        port = config_.port;
+    }
 
 private:
     Config config_;
@@ -96,7 +102,7 @@ private:
 
     std::string GenerateQueryString(const std::multimap<std::string, std::string>& queryParams);
 
-    static std::string GetParentDirectory(const std::string &path);
+    static std::string GetParentDirectory(const std::string& path);
 };
 
 } // namespace ubse::http

@@ -23,7 +23,7 @@ using namespace ubse::context;
 using namespace ubse::timer;
 using namespace ubse::com;
 
-GlobalAgent::GlobalAgent(RoleContext &ctx) : globalTurnId_(0), lastHeartTime_()
+GlobalAgent::GlobalAgent(RoleContext& ctx) : globalTurnId_(0), lastHeartTime_()
 {
     Node myself;
     UbseElectionNodeMgr::GetInstance().GetMyselfNode(myself);
@@ -46,36 +46,45 @@ GlobalAgent::GlobalAgent(RoleContext &ctx) : globalTurnId_(0), lastHeartTime_()
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_AGENT_PROCTIMER,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             RoleMgr::GetInstance().GlobalProcTimer();
             return UBSE_OK;
-        }, UBSE_GLOBAL_PROC_INTERVAL);
+        },
+        UBSE_GLOBAL_PROC_INTERVAL);
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_AGENT_COM,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             UBSE_ID_TYPE groupId;
             auto ret = UbseElectionNodeMgr::GetInstance().GetGroupId(groupId);
             if (ret != UBSE_OK) {
                 return UBSE_ERROR;
             }
             auto globalRole = RoleMgr::GetInstance().GetGlobalRole();
-            if (globalRole != nullptr && globalRole->GetGlobalRoleType() != GlobalRoleType::GLOBAL_AGENT
-                && RoleMgr::GetInstance().IsManagingGroup(groupId)) {
+            if (globalRole != nullptr && globalRole->GetGlobalRoleType() != GlobalRoleType::GLOBAL_AGENT &&
+                RoleMgr::GetInstance().IsManagingGroup(groupId)) {
                 ConnectManagingMasters();
             }
             return UBSE_OK;
-        }, UBSE_GLOBAL_COM_INTERVAL);
+        },
+        UBSE_GLOBAL_COM_INTERVAL);
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_AGENT_QUERY_LOCAL_MASTER,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             auto globalRole = RoleMgr::GetInstance().GetGlobalRole();
             if (globalRole != nullptr) {
                 RoleMgr::GetInstance().QueryManagingMaster();
             }
             return UBSE_OK;
-        }, UBSE_GLOBAL_QUERY_LOCAL_MASTER_INTERVAL);
+        },
+        UBSE_GLOBAL_QUERY_LOCAL_MASTER_INTERVAL);
     UBSE_LOG_INFO << "[ELECTION] Global Agent start ProcTimer: " << myselfID_ << ".";
 }
 
@@ -96,7 +105,7 @@ void GlobalAgent::ProcTimer()
     // 从节点丢失主的心跳次数阈值，约定从节点丢失心跳次数阈值比备节点的多2次。
     uint32_t agentLostHbSwitchThreshold = (ElectionRole::GetHbLostTimes() + NO_2);
     if (IsAgentHeartBeatTimeout(agentLostHbSwitchThreshold)) {
-        std::vector<UBSE_ID_TYPE> allNodes = RoleMgr::GetInstance().GetCommMgr() -> GetConnectedMasterNodes();
+        std::vector<UBSE_ID_TYPE> allNodes = RoleMgr::GetInstance().GetCommMgr()->GetConnectedMasterNodes();
         if (GetElectionCandidate() && ElectWhenLowest(myselfID_, allNodes) == ELECTION_PKT_RESULT_ACCEPT) {
             RoleContext ctx;
             ctx.masterId = myselfID_;
@@ -120,18 +129,17 @@ void GlobalAgent::DetectCascadeGroupTimeout()
     }
     uint32_t timeoutThreshold = UBSE_GLOBAL_QUERY_LOCAL_MASTER_INTERVAL * NO_10 * NO_1000; // 10s
     if (bootTime - lastCascadeReportTime_ > timeoutThreshold) {
-        UBSE_LOG_INFO << "[ELECTION] Cascade group report timeout, masterId="
-                       << cascadeGroupReport_.groupMasterId;
+        UBSE_LOG_INFO << "[ELECTION] Cascade group report timeout, masterId=" << cascadeGroupReport_.groupMasterId;
         if (!g_globalStop.load()) {
-            RoleMgr::GetInstance().RoleChangeNotifyAsync(
-                UbseElectionEventType::GLOBAL_CASCADE_NODE_DOWN, cascadeGroupReport_.groupMasterId);
+            RoleMgr::GetInstance().RoleChangeNotifyAsync(UbseElectionEventType::GLOBAL_CASCADE_NODE_DOWN,
+                                                         cascadeGroupReport_.groupMasterId);
         }
         DeleteDownstreamGroupRoute();
         cascadeGroupReport_ = {};
     }
 }
 
-void GlobalAgent::HandleMasterChange(const ElectionPkt &rcvPkt, ElectionReplyPkt &reply)
+void GlobalAgent::HandleMasterChange(const ElectionPkt& rcvPkt, ElectionReplyPkt& reply)
 {
     // 在节点还未触发转换角色前，丢失一定次数心跳，收到另一个主节点的心跳，则接收该节点为主。
     uint32_t acceptMasterAfterLossThreshold = (ElectionRole::GetHbLostTimes() - NO_1);
@@ -151,7 +159,7 @@ void GlobalAgent::HandleMasterChange(const ElectionPkt &rcvPkt, ElectionReplyPkt
     }
 }
 
-uint32_t GlobalAgent::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply)
+uint32_t GlobalAgent::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply)
 {
     if (rcvPkt.type == ELECTION_PKT_TYPE_GLOBAL_SELECT) {
         RecvPktForSelect(reply);
@@ -164,7 +172,7 @@ uint32_t GlobalAgent::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, Elec
     return 0;
 }
 
-void GlobalAgent::RecvPktForHeart(const ElectionPkt &rcvPkt, ElectionReplyPkt &reply)
+void GlobalAgent::RecvPktForHeart(const ElectionPkt& rcvPkt, ElectionReplyPkt& reply)
 {
     masterStatus_ = rcvPkt.masterStatus;
     standbyStatus_ = rcvPkt.standbyStatus;
@@ -195,7 +203,7 @@ void GlobalAgent::RecvPktForHeart(const ElectionPkt &rcvPkt, ElectionReplyPkt &r
             if (reply.masterId != INVALID_NODE_ID) {
                 reply.managingGroupNodeIds.push_back(reply.masterId);
             }
-            for (auto &node : agentNodes) {
+            for (auto& node : agentNodes) {
                 if (node != reply.masterId && node != reply.standbyId) {
                     reply.managingGroupNodeIds.push_back(node);
                 }
@@ -220,12 +228,12 @@ void GlobalAgent::RecvPktForHeart(const ElectionPkt &rcvPkt, ElectionReplyPkt &r
     }
 }
 
-void GlobalAgent::DisconnectAgents(const ElectionPkt &rcvPkt)
+void GlobalAgent::DisconnectAgents(const ElectionPkt& rcvPkt)
 {
     if (rcvPkt.standbyId.empty() || rcvPkt.agentCount <= NO_1) {
         return;
     }
-    for (const auto &agent : rcvPkt.agentIds) {
+    for (const auto& agent : rcvPkt.agentIds) {
         if (agent != myselfID_) {
             RoleMgr::GetInstance().GetCommMgr()->DisConnect(agent);
         }
@@ -235,15 +243,15 @@ void GlobalAgent::DisconnectAgents(const ElectionPkt &rcvPkt)
         UBSE_LOG_ERROR << "[ELECTION] LoadConfig get allNodes failed.";
         return;
     }
-    for (const auto &node : ubseNodeInfos) {
-        if (node.nodeId != globalMasterId_ && node.nodeId != globalStandbyId_ && node.nodeId != myselfID_
-            && std::find(rcvPkt.agentIds.begin(), rcvPkt.agentIds.end(), node.nodeId) == rcvPkt.agentIds.end()) {
+    for (const auto& node : ubseNodeInfos) {
+        if (node.nodeId != globalMasterId_ && node.nodeId != globalStandbyId_ && node.nodeId != myselfID_ &&
+            std::find(rcvPkt.agentIds.begin(), rcvPkt.agentIds.end(), node.nodeId) == rcvPkt.agentIds.end()) {
             RoleMgr::GetInstance().GetCommMgr()->DisConnect(node.nodeId);
         }
     }
 }
 
-void GlobalAgent::RecvPktForSelect(ElectionReplyPkt &reply) const
+void GlobalAgent::RecvPktForSelect(ElectionReplyPkt& reply) const
 {
     // 在节点还未触发转换角色前，丢失一定次数心跳，收到另一个节点的选主报文，回复同意。（需等到收到心跳，才会被收编）
     uint32_t acceptMasterAfterLossThreshold = (ElectionRole::GetHbLostTimes() - NO_1);
@@ -302,7 +310,7 @@ bool GlobalAgent::IsAgentHeartBeatTimeout(uint32_t heartbeatMultiplier) const
     return timeSinceLastHeartbeat > maxAllowedHeartbeatInterval;
 }
 
-void GlobalAgent::AddDownstreamGroupRoute(const InterGroupInfo &cascadeInfo)
+void GlobalAgent::AddDownstreamGroupRoute(const InterGroupInfo& cascadeInfo)
 {
     if (cascadeInfo.nodeId.empty() || cascadeInfo.nodeId != cascadeInfo.groupMasterId) {
         return;
@@ -321,8 +329,7 @@ void GlobalAgent::AddDownstreamGroupRoute(const InterGroupInfo &cascadeInfo)
     if (comModule->AddRoute(entry) == UBSE_OK) {
         downstreamRouteEntry_ = entry;
         UBSE_LOG_INFO << "[ELECTION] AddDownstreamGroupRoute: dstNodeId=" << entry.dstNodeId
-                      << ", capacity=" << entry.capacity
-                      << ", nextHopNodeId=" << entry.nextHopNodeId;
+                      << ", capacity=" << entry.capacity << ", nextHopNodeId=" << entry.nextHopNodeId;
     } else {
         UBSE_LOG_WARN << "[ELECTION] AddDownstreamGroupRoute: AddRoute fail.";
     }
@@ -343,7 +350,7 @@ void GlobalAgent::DeleteDownstreamGroupRoute()
     downstreamRouteEntry_ = {};
 }
 
-void GlobalAgent::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo)
+void GlobalAgent::RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo)
 {
     if (rcvInfo.type == ELECTION_GROUP_INFO_TYPE_GLOBAL_CASCADE_REPORT) {
         GetBootTime(lastCascadeReportTime_);
@@ -354,11 +361,10 @@ void GlobalAgent::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupIn
         if (previousCascadeMasterId != currentCascadeMasterId) {
             if (!previousCascadeMasterId.empty()) {
                 UBSE_LOG_INFO << "[ELECTION] Cascade group master offline: previousCascadeMasterId="
-                              << previousCascadeMasterId
-                              << ", currentCascadeMasterId=" << currentCascadeMasterId;
+                              << previousCascadeMasterId << ", currentCascadeMasterId=" << currentCascadeMasterId;
                 if (!g_globalStop.load()) {
-                    RoleMgr::GetInstance().RoleChangeNotifyAsync(
-                        UbseElectionEventType::GLOBAL_CASCADE_NODE_DOWN, previousCascadeMasterId);
+                    RoleMgr::GetInstance().RoleChangeNotifyAsync(UbseElectionEventType::GLOBAL_CASCADE_NODE_DOWN,
+                                                                 previousCascadeMasterId);
                 }
             }
             DeleteDownstreamGroupRoute();
@@ -380,7 +386,7 @@ void GlobalAgent::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupIn
             if (replyInfo.groupStandbyId != INVALID_NODE_ID) {
                 replyInfo.groupNodeIds.push_back(replyInfo.groupStandbyId);
             }
-            for (auto &node : agentNodes) {
+            for (auto& node : agentNodes) {
                 if (node != replyInfo.groupMasterId && node != replyInfo.groupStandbyId) {
                     replyInfo.groupNodeIds.push_back(node);
                 }

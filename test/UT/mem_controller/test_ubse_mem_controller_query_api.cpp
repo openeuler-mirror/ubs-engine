@@ -224,7 +224,9 @@ TEST_F(TestUbseMemControllerQueryApi, UbseMemShmList)
     UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>().PutResource("1", "name", importObj);
 
     MOCKER_CPP(UbseQueryResult).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&context::UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
+    MOCKER_CPP(&context::UbseContext::GetModule<UbseComModule>)
+        .stubs()
+        .will(returnValue(std::make_shared<UbseComModule>()));
     const auto funcSameShmList = &UbseComModule::RpcSend<UbseMemDebtQueryRequestSimpoPtr, UbseBaseMessagePtr>;
     MOCKER_CPP(funcSameShmList).stubs().will(returnValue(UBSE_OK));
     EXPECT_EQ(UbseMemShmList(request, shmDescs), UBSE_OK);
@@ -277,7 +279,9 @@ TEST_F(TestUbseMemControllerQueryApi, UbseMemShmStatusGet)
     UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().PutResource("1", name,
                                                                                            ubseMemShareBorrowExportObj);
     MOCKER_CPP(UbseQueryResult).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&context::UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
+    MOCKER_CPP(&context::UbseContext::GetModule<UbseComModule>)
+        .stubs()
+        .will(returnValue(std::make_shared<UbseComModule>()));
     const auto funcSameStatusGet = &UbseComModule::RpcSend<UbseMemDebtQueryRequestSimpoPtr, UbseBaseMessagePtr>;
     MOCKER_CPP(funcSameStatusGet).stubs().will(returnValue(UBSE_OK));
     EXPECT_EQ(UbseMemShmStatusGet(name, shmDescs), UBSE_OK);
@@ -333,7 +337,9 @@ TEST_F(TestUbseMemControllerQueryApi, UbseMemShmGetByNodeId)
     UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>().PutResource("1", name, importObj);
 
     MOCKER_CPP(UbseQueryResult).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&context::UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
+    MOCKER_CPP(&context::UbseContext::GetModule<UbseComModule>)
+        .stubs()
+        .will(returnValue(std::make_shared<UbseComModule>()));
     const auto funcSameShmGetByNodeId = &UbseComModule::RpcSend<UbseMemDebtQueryRequestSimpoPtr, UbseBaseMessagePtr>;
     MOCKER_CPP(funcSameShmGetByNodeId).stubs().will(returnValue(UBSE_OK));
     EXPECT_EQ(UbseMemShmGetByNodeId(name, shmDescs, srcNode), UBSE_OK);
@@ -376,7 +382,9 @@ TEST_F(TestUbseMemControllerQueryApi, UbseMemShmGet)
     UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>().PutResource("1", name, importObj);
 
     MOCKER_CPP(UbseQueryResult).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&context::UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
+    MOCKER_CPP(&context::UbseContext::GetModule<UbseComModule>)
+        .stubs()
+        .will(returnValue(std::make_shared<UbseComModule>()));
     const auto funcSameShmGet = &UbseComModule::RpcSend<UbseMemDebtQueryRequestSimpoPtr, UbseBaseMessagePtr>;
     MOCKER_CPP(funcSameShmGet).stubs().will(returnValue(UBSE_OK));
     EXPECT_EQ(UbseMemShmGet(name, shmDescs, &udsInfo), UBSE_OK);

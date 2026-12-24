@@ -29,7 +29,10 @@ using ubse::module::UbseModule;
 class UbseApiServerModule final : public UbseModule {
 public:
     static constexpr const char* kModuleName = "UbseApiServerModule";
-    std::string Name() const override { return kModuleName; }
+    std::string Name() const override
+    {
+        return kModuleName;
+    }
     ~UbseApiServerModule() override = default;
 
     UbseResult Initialize() override;

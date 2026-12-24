@@ -10,12 +10,12 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include "gtest/gtest.h"
-#include "mockcpp/mockcpp.hpp"
 #include "test_ubse_election_role_global_initializer.h"
-#include "role/ubse_election_role_global_initializer.h"
 #include "ubse_conf_module.h"
 #include "ubse_timer.h"
+#include "gtest/gtest.h"
+#include "mockcpp/mockcpp.hpp"
+#include "role/ubse_election_role_global_initializer.h"
 
 namespace ubse::event::election {
 using namespace ubse::election;
@@ -24,7 +24,7 @@ using namespace ubse::context;
 using namespace ubse::timer;
 using namespace ubse::com;
 
-UbseResult FAKE_GlobalInitGetMyselfNode1(UbseElectionNodeMgr *pthis, Node &myself)
+UbseResult FAKE_GlobalInitGetMyselfNode1(UbseElectionNodeMgr* pthis, Node& myself)
 {
     myself.id = "1";
     myself.ip = "192.168.0.1";
@@ -32,7 +32,7 @@ UbseResult FAKE_GlobalInitGetMyselfNode1(UbseElectionNodeMgr *pthis, Node &mysel
     return UBSE_OK;
 }
 
-UbseResult FAKE_GlobalInitGetMyselfNode3(UbseElectionNodeMgr *pthis, Node &myself)
+UbseResult FAKE_GlobalInitGetMyselfNode3(UbseElectionNodeMgr* pthis, Node& myself)
 {
     myself.id = "3";
     myself.ip = "192.168.0.3";
@@ -40,13 +40,13 @@ UbseResult FAKE_GlobalInitGetMyselfNode3(UbseElectionNodeMgr *pthis, Node &mysel
     return UBSE_OK;
 }
 
-UbseResult FAKE_GlobalInitGetGroupId1(UbseElectionNodeMgr *pthis, std::string &groupId)
+UbseResult FAKE_GlobalInitGetGroupId1(UbseElectionNodeMgr* pthis, std::string& groupId)
 {
     groupId = "1";
     return UBSE_OK;
 }
 
-UbseResult FAKE_GlobalInitGetGroupId3(UbseElectionNodeMgr *pthis, std::string &groupId)
+UbseResult FAKE_GlobalInitGetGroupId3(UbseElectionNodeMgr* pthis, std::string& groupId)
 {
     groupId = "3";
     return UBSE_OK;
@@ -333,9 +333,7 @@ TEST_F(TestUbseElectionRoleGlobalInitializer, ProcTimer_ShouldNotCallProcRoleSwi
 {
     SetupGlobalInitCommonMocks();
     MOCKER(&RoleMgr::IsManagingGroup).stubs().will(returnValue(true));
-    MOCKER(&RoleMgr::GetManagingGroupMasterIds)
-        .stubs()
-        .will(returnValue(std::vector<UBSE_ID_TYPE>{"3", "5"}));
+    MOCKER(&RoleMgr::GetManagingGroupMasterIds).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"3", "5"}));
     MOCKER(&ubse::election::ConnectManagingMasters).stubs().will(returnValue(UBSE_OK));
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()
@@ -354,9 +352,7 @@ TEST_F(TestUbseElectionRoleGlobalInitializer, ProcTimer_ShouldSwitchGlobalMaster
 {
     SetupGlobalInitCommonMocks();
     MOCKER(&RoleMgr::IsManagingGroup).stubs().will(returnValue(true));
-    MOCKER(&RoleMgr::GetManagingGroupMasterIds)
-        .stubs()
-        .will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
+    MOCKER(&RoleMgr::GetManagingGroupMasterIds).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
     MOCKER(&ubse::election::ConnectManagingMasters).stubs().will(returnValue(UBSE_OK));
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()
@@ -385,9 +381,7 @@ TEST_F(TestUbseElectionRoleGlobalInitializer, ProcTimer_ShouldSwitchGlobalMaster
 {
     SetupGlobalInitCommonMocks();
     MOCKER(&RoleMgr::IsManagingGroup).stubs().will(returnValue(true));
-    MOCKER(&RoleMgr::GetManagingGroupMasterIds)
-        .stubs()
-        .will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
+    MOCKER(&RoleMgr::GetManagingGroupMasterIds).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
     MOCKER(&ubse::election::ConnectManagingMasters).stubs().will(returnValue(UBSE_OK));
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()
@@ -416,9 +410,7 @@ TEST_F(TestUbseElectionRoleGlobalInitializer, ProcTimer_ShouldSwitchGlobalMaster
 {
     SetupGlobalInitCommonMocks();
     MOCKER(&RoleMgr::IsManagingGroup).stubs().will(returnValue(true));
-    MOCKER(&RoleMgr::GetManagingGroupMasterIds)
-        .stubs()
-        .will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
+    MOCKER(&RoleMgr::GetManagingGroupMasterIds).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
     MOCKER(&ubse::election::ConnectManagingMasters).stubs().will(returnValue(UBSE_OK));
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()
@@ -446,9 +438,7 @@ TEST_F(TestUbseElectionRoleGlobalInitializer, ProcTimer_ShouldNotSwitch_WhenSend
 {
     SetupGlobalInitCommonMocks();
     MOCKER(&RoleMgr::IsManagingGroup).stubs().will(returnValue(true));
-    MOCKER(&RoleMgr::GetManagingGroupMasterIds)
-        .stubs()
-        .will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
+    MOCKER(&RoleMgr::GetManagingGroupMasterIds).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
     MOCKER(&ubse::election::ConnectManagingMasters).stubs().will(returnValue(UBSE_OK));
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()
@@ -505,7 +495,7 @@ TEST_F(TestUbseElectionRoleGlobalInitializer, Constructor_ShouldReturnEarly_When
     EXPECT_EQ(globalInit.GetGlobalRoleType(), GlobalRoleType::GLOBAL_INITIALIZER);
 }
 
-static uint32_t StubRegTimerAndRun(const std::string &name, std::function<uint32_t()> cb, uint32_t interval)
+static uint32_t StubRegTimerAndRun(const std::string& name, std::function<uint32_t()> cb, uint32_t interval)
 {
     (void)name;
     (void)interval;
@@ -547,7 +537,8 @@ TEST_F(TestUbseElectionRoleGlobalInitializer, ProcTimerCallback_ShouldCallGlobal
     GlobalInitializer globalInit;
 }
 
-TEST_F(TestUbseElectionRoleGlobalInitializer, DiscoveryCallback_ShouldCallConnectInterManagingGroup_WhenGlobalRoleNotNull)
+TEST_F(TestUbseElectionRoleGlobalInitializer,
+       DiscoveryCallback_ShouldCallConnectInterManagingGroup_WhenGlobalRoleNotNull)
 {
     MOCKER(&ubse::election::UbseElectionNodeMgr::GetMyselfNode).stubs().will(invoke(FAKE_GlobalInitGetMyselfNode1));
     MOCKER(&ubse::election::UbseElectionNodeMgr::GetGroupId).stubs().will(invoke(FAKE_GlobalInitGetGroupId1));
@@ -647,9 +638,7 @@ TEST_F(TestUbseElectionRoleGlobalInitializer, CheckAndSwitchMaster_ShouldNotSwit
 {
     SetupGlobalInitCommonMocks();
     MOCKER(&RoleMgr::IsManagingGroup).stubs().will(returnValue(true));
-    MOCKER(&RoleMgr::GetManagingGroupMasterIds)
-        .stubs()
-        .will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
+    MOCKER(&RoleMgr::GetManagingGroupMasterIds).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
     MOCKER(&ubse::election::ConnectManagingMasters).stubs().will(returnValue(UBSE_OK));
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()
@@ -675,9 +664,7 @@ TEST_F(TestUbseElectionRoleGlobalInitializer, CheckAndSwitchMaster_ShouldNotSwit
 {
     SetupGlobalInitCommonMocks();
     MOCKER(&RoleMgr::IsManagingGroup).stubs().will(returnValue(true));
-    MOCKER(&RoleMgr::GetManagingGroupMasterIds)
-        .stubs()
-        .will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
+    MOCKER(&RoleMgr::GetManagingGroupMasterIds).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
     MOCKER(&ubse::election::ConnectManagingMasters).stubs().will(returnValue(UBSE_OK));
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()
@@ -703,9 +690,7 @@ TEST_F(TestUbseElectionRoleGlobalInitializer, ProcRoleSwitch_ShouldSwitchMaster_
 {
     SetupGlobalInitCommonMocks();
     MOCKER(&RoleMgr::IsManagingGroup).stubs().will(returnValue(true));
-    MOCKER(&RoleMgr::GetManagingGroupMasterIds)
-        .stubs()
-        .will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
+    MOCKER(&RoleMgr::GetManagingGroupMasterIds).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
     MOCKER(&ubse::election::ConnectManagingMasters).stubs().will(returnValue(UBSE_OK));
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()
@@ -733,9 +718,7 @@ TEST_F(TestUbseElectionRoleGlobalInitializer, ProcRoleSwitch_ShouldLogWarn_WhenG
 {
     SetupGlobalInitCommonMocks();
     MOCKER(&RoleMgr::IsManagingGroup).stubs().will(returnValue(true));
-    MOCKER(&RoleMgr::GetManagingGroupMasterIds)
-        .stubs()
-        .will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
+    MOCKER(&RoleMgr::GetManagingGroupMasterIds).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
     MOCKER(&ubse::election::ConnectManagingMasters).stubs().will(returnValue(UBSE_OK));
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()
@@ -762,9 +745,7 @@ TEST_F(TestUbseElectionRoleGlobalInitializer, ProcTimer_ShouldLogWarn_WhenGetBoo
 {
     SetupGlobalInitCommonMocks();
     MOCKER(&RoleMgr::IsManagingGroup).stubs().will(returnValue(true));
-    MOCKER(&RoleMgr::GetManagingGroupMasterIds)
-        .stubs()
-        .will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
+    MOCKER(&RoleMgr::GetManagingGroupMasterIds).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"1", "3"}));
     MOCKER(&ubse::election::ConnectManagingMasters).stubs().will(returnValue(UBSE_OK));
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()

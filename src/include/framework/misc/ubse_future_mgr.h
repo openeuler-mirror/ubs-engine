@@ -32,7 +32,7 @@ UBSE_DEFINE_THIS_MODULE("ubse");
 class UbseObjPromiseBase {
 public:
     virtual ~UbseObjPromiseBase() = default;
-    virtual bool SetResult(const std::any &result) = 0;
+    virtual bool SetResult(const std::any& result) = 0;
 };
 
 template <typename T>
@@ -69,7 +69,7 @@ public:
      * @param requestId
      * @return
      */
-    static std::shared_ptr<UbseFutureMgr> CreateInstance(const std::string &requestId)
+    static std::shared_ptr<UbseFutureMgr> CreateInstance(const std::string& requestId)
         __attribute__((warn_unused_result));
 
     /* *

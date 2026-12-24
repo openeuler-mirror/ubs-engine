@@ -100,9 +100,9 @@ TEST_F(TestUbseMemControllerModule, DelHandleByMapDiff)
     UbseMamiMemWithdraw handleInfo{.ubpuId = 1, .iouId = 2, .marId = 3, .decoderIdx = 4, .handle = 5};
     UbseMamiMemHandleValue handleValue{.handle = handleInfo.handle};
     service::mem::DecoderEntryLoc loc{.ubpuId = handleInfo.ubpuId,
-                                             .iouId = handleInfo.iouId,
-                                             .marId = handleInfo.marId,
-                                             .decoderId = handleInfo.decoderIdx};
+                                      .iouId = handleInfo.iouId,
+                                      .marId = handleInfo.marId,
+                                      .decoderId = handleInfo.decoderIdx};
     allHandleValues[loc] = {handleValue}; // allHandleValues 的值是 std::vector<UbseMamiMemHandleValue>
     handleMap[loc] = {handleInfo.handle}; // handleMap 的值是 std::unordered_set<uint64_t>
     DelHandleByMapDiff(allHandleValues, handleMap, faultInfo);
@@ -180,10 +180,7 @@ TEST_F(TestUbseMemControllerModule, EnableCycleCheck)
 TEST_F(TestUbseMemControllerModule, GetMemDebtInfo)
 {
     NodeMemDebtInfoMap memDebtInfoMap{};
-    MOCKER(UbseGetMemDebtInfoFromMaster)
-        .stubs()
-        .will(returnValue(UBSE_ERROR))
-        .then(returnValue(UBSE_OK));
+    MOCKER(UbseGetMemDebtInfoFromMaster).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
     EXPECT_EQ(UbseGetMemDebtInfoFromMaster("node1", memDebtInfoMap), UBSE_ERROR);
     EXPECT_EQ(UbseGetMemDebtInfoFromMaster("node1", memDebtInfoMap), UBSE_OK);
 }

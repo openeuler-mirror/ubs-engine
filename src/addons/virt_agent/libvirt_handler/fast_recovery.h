@@ -17,16 +17,17 @@
 #include "libvirt_handler.h"
 
 namespace vm {
-    class FastRecovery {
-    public:
-        static VmResult HandleFastRecoveryBorrow(const Document& msgJson, RespInfo& respInfo,
-                                                 UbseIpcMessage& resp, const UbseRequestContext& context);
-        static VmResult HandleFastRecoveryClear(const Document& msgJson, RespInfo& respInfo,
-                                           UbseIpcMessage& resp, const UbseRequestContext& context);
-    private:
-        static VmResult ConvertToBorrowFastRecovery(const Value &msgJson, BorrowInfo& borrowInfo);
-        static VmResult ConvertToClearFastRecovery(const Value &msgJson, std::string &uuid);
-        static VmResult BorrowFastRecovery(BorrowInfo& borrowInfo, BorrowResponse& borrowResponse);
+class FastRecovery {
+public:
+    static VmResult HandleFastRecoveryBorrow(const Document& msgJson, RespInfo& respInfo, UbseIpcMessage& resp,
+                                             const UbseRequestContext& context);
+    static VmResult HandleFastRecoveryClear(const Document& msgJson, RespInfo& respInfo, UbseIpcMessage& resp,
+                                            const UbseRequestContext& context);
+
+private:
+    static VmResult ConvertToBorrowFastRecovery(const Value& msgJson, BorrowInfo& borrowInfo);
+    static VmResult ConvertToClearFastRecovery(const Value& msgJson, std::string& uuid);
+    static VmResult BorrowFastRecovery(BorrowInfo& borrowInfo, BorrowResponse& borrowResponse);
 };
 } // namespace vm
 

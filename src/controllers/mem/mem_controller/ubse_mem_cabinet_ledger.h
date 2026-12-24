@@ -30,7 +30,7 @@ constexpr uint32_t kCrossCabinetConcurrency = 2;
 // 单个 T 的对账轮预算，与既有 60s 重试节奏对齐（设计文档 §7.3）
 constexpr int64_t kCrossCabinetRoundBudgetMs = 60000;
 
- /**
+/**
  * @brief A 侧跨柜轮闸门许可（RAII）
  *        作用域=整个跨柜分支（采集+装配+修复），由 LedgerHandler 持有至本轮结束；
  *        BUSY/超时/异常路径均经析构归还，禁止按柜释放（设计文档 §5.1/§8.1）
@@ -63,7 +63,7 @@ private:
     bool held_{false};
 };
 
- /**
+/**
  * @brief 单个 T 的跨柜对账轮上下文：轮级 deadline + 跨柜闸门许可
  *        deadline 于进入外柜处理循环前记录，检查点位于每柜处理循环开头（设计文档 §7.3）
  */
@@ -72,7 +72,7 @@ struct CrossCabinetRoundCtx {
     CrossCabinetRoundPermit permit;
 };
 
- /**
+/**
  * @brief 跨柜采集编排入口（设计文档 §5.1/§7.1）
  *        提取本 T 的外柜对端 -> 闸门 -> 逐外柜发起 0x001A 聚合查询 -> 覆盖度校验 -> 装配 allDebtInfoMap
  * @param allDebtInfoMap [in,out] 账本集合，SUCCESS 条目按 B 柜节点 nodeId 写入
@@ -88,7 +88,7 @@ void CollectCrossCabinetLedgers(std::unordered_map<std::string, NodeMemDebtInfo>
                                 uint32_t selfGroupId, const std::string& selfNodeId, CrossCabinetRoundCtx& round,
                                 std::set<std::string>& deferredPeers);
 
- /**
+/**
  * @brief 关系遮蔽：把 deferredPeers 相关条目从 T 的账本视图剔除（设计文档 §5.1）
  *        只过滤本轮内存视图——不删除、不置 DESTROYED、不写持久化；其它对端与本柜关系照常对账
  * @param masterDebtInfo [in,out] T 的柜主侧账本视图

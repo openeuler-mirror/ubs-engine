@@ -10,14 +10,14 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include "gtest/gtest.h"
-#include "mockcpp/mockcpp.hpp"
 #include "test_ubse_election_role_global_master.h"
-#include "role/ubse_election_role_global_master.h"
 #include "ubse_conf_module.h"
-#include "ubse_timer.h"
 #include "ubse_node_controller.h"
 #include "ubse_node_mgr.h"
+#include "ubse_timer.h"
+#include "gtest/gtest.h"
+#include "mockcpp/mockcpp.hpp"
+#include "role/ubse_election_role_global_master.h"
 
 namespace ubse::event::election {
 using namespace ubse::election;
@@ -28,7 +28,7 @@ using namespace ubse::nodeController;
 using namespace ubse::nodeMgr;
 using namespace ubse::com;
 
-UbseResult FAKE_GlobalMasterGetMyselfNode(UbseElectionNodeMgr *, Node &myself)
+UbseResult FAKE_GlobalMasterGetMyselfNode(UbseElectionNodeMgr*, Node& myself)
 {
     myself.id = "1";
     myself.ip = "192.168.0.1";
@@ -244,9 +244,7 @@ TEST_F(TestUbseElectionRoleGlobalMaster, ProcTimer_ShouldSendGlobalHeartBeat_Whe
     master.lastTimeMs_ = 0;
     master.globalStandbyAgentBroadcast_["2"] = BroadcastStatus::WithActiveStatus();
 
-    MOCKER(&UbseElectionCommMgr::GetConnectedMasterNodes)
-        .stubs()
-        .will(returnValue(std::vector<UBSE_ID_TYPE>{"2"}));
+    MOCKER(&UbseElectionCommMgr::GetConnectedMasterNodes).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"2"}));
     std::shared_ptr<UbseComModule> ubseComModule = std::make_shared<UbseComModule>();
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(ubseComModule));
     MOCKER(&ubse::com::UbseComModule::RpcAsyncSend<UbseBaseMessagePtr>).stubs().will(returnValue(UBSE_OK));
@@ -325,9 +323,7 @@ TEST_F(TestUbseElectionRoleGlobalMaster, SendGlobalHeartBeat_ShouldReturnError_W
     RoleContext ctx = MakeGlobalMasterCtx();
     GlobalMaster master(ctx);
 
-    MOCKER(&UbseContext::GetModule<UbseComModule>)
-        .stubs()
-        .will(returnValue(std::shared_ptr<UbseComModule>(nullptr)));
+    MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::shared_ptr<UbseComModule>(nullptr)));
 
     ElectionPkt pkt;
     auto ret = master.SendGlobalHeartBeat("2", pkt);
@@ -470,9 +466,7 @@ TEST_F(TestUbseElectionRoleGlobalMaster, Destructor_ShouldUnregisterTimers_WhenD
 TEST_F(TestUbseElectionRoleGlobalMaster, Constructor_ShouldInitNodesStatusFromManagingGroup)
 {
     SetupGlobalMasterCommonMocks();
-    MOCKER(&RoleMgr::GetManagingGroupMasterIds)
-        .stubs()
-        .will(returnValue(std::vector<UBSE_ID_TYPE>{"2", "3", "4"}));
+    MOCKER(&RoleMgr::GetManagingGroupMasterIds).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"2", "3", "4"}));
     RoleContext ctx = MakeGlobalMasterCtx();
     GlobalMaster master(ctx);
     EXPECT_NE(master.globalStandbyAgentBroadcast_.find("2"), master.globalStandbyAgentBroadcast_.end());
@@ -580,9 +574,7 @@ TEST_F(TestUbseElectionRoleGlobalMaster, ReplaceStandbyNode_ShouldReplace_WhenSt
     master.globalStandbyAgentBroadcast_["2"] = BroadcastStatus::Default();
     master.globalStandbyAgentBroadcast_["2"].heartBeatLossCnt = 5;
     master.globalStandbyAgentBroadcast_["3"] = BroadcastStatus::WithActiveStatus();
-    MOCKER(&ubse::election::FindSmallestIdExcludingMasterAndAgent)
-        .stubs()
-        .will(returnValue(UBSE_ID_TYPE("3")));
+    MOCKER(&ubse::election::FindSmallestIdExcludingMasterAndAgent).stubs().will(returnValue(UBSE_ID_TYPE("3")));
     ElectionPkt pkt;
     master.ReplaceStandbyNode(pkt);
     EXPECT_EQ(master.globalStandbyId_, "3");

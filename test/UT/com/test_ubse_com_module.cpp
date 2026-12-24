@@ -13,8 +13,8 @@
 #include "test_ubse_com_module.h"
 #include "ubse_lcne_module.h"
 #include "intercom/ubse_inter_com.h"
-#include "ubse_com_module.cpp"
 #include "test_ubse_com.h"
+#include "ubse_com_module.cpp"
 namespace ubse::ut::com {
 const std::string IP = "127.0.0.1";
 const uint16_t PORT = 1901;

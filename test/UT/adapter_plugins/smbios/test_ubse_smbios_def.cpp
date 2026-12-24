@@ -19,7 +19,7 @@
 
 // GetDmiTable is defined in ubse_smbios_def.cpp but not declared in the public header
 namespace ubse::adapter_plugins::smbios {
-extern std::vector<uint8_t> GetDmiTable(off_t base, const char *tableFile, uint32_t flags, uint32_t &len);
+extern std::vector<uint8_t> GetDmiTable(off_t base, const char* tableFile, uint32_t flags, uint32_t& len);
 }
 
 namespace ubse::adapter_plugins::smbios::ut {
@@ -29,7 +29,7 @@ using namespace ubse::common::def;
 static std::vector<uint8_t> g_dmiTableStubData;
 static uint32_t g_dmiTableStubLen;
 
-static std::vector<uint8_t> GetDmiTableStub(off_t base, const char *, uint32_t flags, uint32_t &len)
+static std::vector<uint8_t> GetDmiTableStub(off_t base, const char*, uint32_t flags, uint32_t& len)
 {
     len = g_dmiTableStubLen;
     return g_dmiTableStubData;
@@ -56,7 +56,7 @@ std::vector<uint8_t> TestUbseSmbiosDef::BuildSmbios3EntryPoint(uint32_t dmiSize)
 }
 
 std::vector<uint8_t> TestUbseSmbiosDef::BuildType131DmiTable(uint8_t flag, uint16_t podId, uint8_t slotId,
-                                                              uint8_t meshType, uint16_t superPodId)
+                                                             uint8_t meshType, uint16_t superPodId)
 {
     // SMBIOS type 131 structure:
     //   byte 0: type (131)
@@ -65,21 +65,21 @@ std::vector<uint8_t> TestUbseSmbiosDef::BuildType131DmiTable(uint8_t flag, uint1
     //   bytes 4-12: formatted data (9 bytes)
     //   bytes 13-14: string table terminator (double null)
     std::vector<uint8_t> buf;
-    buf.push_back(131);                  // type = 131
-    buf.push_back(13);                   // length = 13
-    buf.push_back(0);                    // handle low
-    buf.push_back(0);                    // handle high
-    buf.push_back(flag);                 // [4] flag
-    buf.push_back(podId & 0xFF);        // [5] podId low
-    buf.push_back((podId >> 8) & 0xFF); // [6] podId high
-    buf.push_back(slotId);              // [7] slotId
-    buf.push_back(meshType);            // [8] meshType
+    buf.push_back(131);                      // type = 131
+    buf.push_back(13);                       // length = 13
+    buf.push_back(0);                        // handle low
+    buf.push_back(0);                        // handle high
+    buf.push_back(flag);                     // [4] flag
+    buf.push_back(podId & 0xFF);             // [5] podId low
+    buf.push_back((podId >> 8) & 0xFF);      // [6] podId high
+    buf.push_back(slotId);                   // [7] slotId
+    buf.push_back(meshType);                 // [8] meshType
     buf.push_back(superPodId & 0xFF);        // [9] superPodId low
     buf.push_back((superPodId >> 8) & 0xFF); // [10] superPodId high
-    buf.push_back(0);                    // [11] padding
-    buf.push_back(0);                    // [12] padding
-    buf.push_back(0);                    // [13] string table \0
-    buf.push_back(0);                    // [14] string table \0
+    buf.push_back(0);                        // [11] padding
+    buf.push_back(0);                        // [12] padding
+    buf.push_back(0);                        // [13] string table \0
+    buf.push_back(0);                        // [14] string table \0
     return buf;
 }
 
@@ -189,12 +189,12 @@ TEST_F(TestUbseSmbiosDef, DecodeDmiTable_TypeNotFound)
 {
     // Build a DMI table with only type 1 (no type 131), looking for type 131
     std::vector<uint8_t> dmiTable;
-    dmiTable.push_back(1);    // type = 1
-    dmiTable.push_back(4);    // length = 4 (header only)
-    dmiTable.push_back(0);    // handle low
-    dmiTable.push_back(0);    // handle high
-    dmiTable.push_back(0);    // string table \0
-    dmiTable.push_back(0);    // string table \0
+    dmiTable.push_back(1); // type = 1
+    dmiTable.push_back(4); // length = 4 (header only)
+    dmiTable.push_back(0); // handle low
+    dmiTable.push_back(0); // handle high
+    dmiTable.push_back(0); // string table \0
+    dmiTable.push_back(0); // string table \0
 
     SmbiosSuperPodBasicInfo info;
     auto ret = info.DecodeDmiTable(dmiTable, 0, UbseSmbiosType::SUPER_POD_BASIC_INFO_T);
@@ -205,12 +205,12 @@ TEST_F(TestUbseSmbiosDef, DecodeDmiTable_StopAtEot)
 {
     // DMI table starting with type 127 + FLAG_STOP_AT_EOT
     std::vector<uint8_t> dmiTable;
-    dmiTable.push_back(127);  // type = 127 (EOT)
-    dmiTable.push_back(4);    // length = 4
-    dmiTable.push_back(0);    // handle low
-    dmiTable.push_back(0);    // handle high
-    dmiTable.push_back(0);    // string table \0
-    dmiTable.push_back(0);    // string table \0
+    dmiTable.push_back(127); // type = 127 (EOT)
+    dmiTable.push_back(4);   // length = 4
+    dmiTable.push_back(0);   // handle low
+    dmiTable.push_back(0);   // handle high
+    dmiTable.push_back(0);   // string table \0
+    dmiTable.push_back(0);   // string table \0
 
     SmbiosSuperPodBasicInfo info;
     auto ret = info.DecodeDmiTable(dmiTable, FLAG_STOP_AT_EOT, UbseSmbiosType::SUPER_POD_BASIC_INFO_T);
@@ -221,11 +221,11 @@ TEST_F(TestUbseSmbiosDef, DecodeDmiTable_HeaderTooShort)
 {
     // length < SMBIOS_HEADER_SIZE (4), need >= 5 bytes to enter the while loop
     std::vector<uint8_t> dmiTable;
-    dmiTable.push_back(131);  // type
-    dmiTable.push_back(3);    // length = 3 (< 4, invalid)
-    dmiTable.push_back(0);    // handle low
-    dmiTable.push_back(0);    // handle high
-    dmiTable.push_back(0);    // extra byte to satisfy while condition (len > 4)
+    dmiTable.push_back(131); // type
+    dmiTable.push_back(3);   // length = 3 (< 4, invalid)
+    dmiTable.push_back(0);   // handle low
+    dmiTable.push_back(0);   // handle high
+    dmiTable.push_back(0);   // extra byte to satisfy while condition (len > 4)
 
     SmbiosSuperPodBasicInfo info;
     auto ret = info.DecodeDmiTable(dmiTable, 0, UbseSmbiosType::SUPER_POD_BASIC_INFO_T);
@@ -237,7 +237,11 @@ TEST_F(TestUbseSmbiosDef, DecodeDmiTable_HeaderTooShort)
 TEST_F(TestUbseSmbiosDef, DecodeSmbios3_InvalidEntryLength)
 {
     std::vector<uint8_t> entryBuf(24, 0);
-    entryBuf[0] = 0x5F; entryBuf[1] = 0x53; entryBuf[2] = 0x4D; entryBuf[3] = 0x33; entryBuf[4] = 0x5F;
+    entryBuf[0] = 0x5F;
+    entryBuf[1] = 0x53;
+    entryBuf[2] = 0x4D;
+    entryBuf[3] = 0x33;
+    entryBuf[4] = 0x5F;
     entryBuf[6] = 0x21; // entry point length > ENTRY_POINT_LENGTH_MAX (0x20)
 
     SmbiosSuperPodBasicInfo info;

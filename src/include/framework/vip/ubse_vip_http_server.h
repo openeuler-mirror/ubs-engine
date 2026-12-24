@@ -28,7 +28,7 @@ namespace ubse::vip {
  * @param func   Handler function for the route
  * @return UBSE_OK on success, error code on failure
  */
-ubse::common::def::UbseResult RegVipHttpService(ubse::http::UbseHttpMethod method, const std::string &url,
+ubse::common::def::UbseResult RegVipHttpService(ubse::http::UbseHttpMethod method, const std::string& url,
                                                 ubse::http::UbseHttpHandlerFunc func);
 
 } // namespace ubse::vip

@@ -13,7 +13,9 @@
 #include "it_scenario_fixture.h"
 
 // 通算CLOS八节点场景(cluster.pod.capability=2)：启动八节点CLOS集群,每个pod含2节点(1主1备),全局共4个主
-IT_DEFINE_SCENARIO(TongsuanClosEightNodesCap2Scenario,
-                   MakeBuilder().Tongsuan().EightNode().MeshType(0x81)
-                       .WithConfig("ubse.rpc", "cluster.pod.capability", "2")
-                       .Start(cluster_))
+IT_DEFINE_SCENARIO(TongsuanClosEightNodesCap2Scenario, MakeBuilder()
+                                                           .Tongsuan()
+                                                           .EightNode()
+                                                           .MeshType(0x81)
+                                                           .WithConfig("ubse.rpc", "cluster.pod.capability", "2")
+                                                           .Start(cluster_))

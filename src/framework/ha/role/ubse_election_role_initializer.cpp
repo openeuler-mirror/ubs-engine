@@ -64,7 +64,7 @@ void Initializer::CheckAndSwitchMaster(const Node& myself, const std::vector<Nod
     }
 }
 
-void Initializer::ProcRoleSwitch(const std::vector<Node> &allNodes)
+void Initializer::ProcRoleSwitch(const std::vector<Node>& allNodes)
 {
     RoleContext ctx;
     Node myself;
@@ -107,7 +107,8 @@ void Initializer::ProcTimer()
             UBSE_ID_TYPE id;
             auto ret = UbseElectionNodeMgr::GetInstance().GetNodeIdByIp(ip, id);
             if (ret != UBSE_OK) {
-                UBSE_LOG_WARN << "[ELECTION] GetNodeIdByIp failed, " << "ip=" << ip;
+                UBSE_LOG_WARN << "[ELECTION] GetNodeIdByIp failed, "
+                              << "ip=" << ip;
                 continue;
             }
             electNodes.emplace_back(Node{id});

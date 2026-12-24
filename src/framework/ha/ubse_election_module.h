@@ -29,7 +29,10 @@ using ubse::module::UbseModule;
 class UbseElectionModule : public UbseModule {
 public:
     static constexpr const char* kModuleName = "UbseElectionModule";
-    std::string Name() const override { return kModuleName; }
+    std::string Name() const override
+    {
+        return kModuleName;
+    }
 
     // 构造函数
     UbseElectionModule() = default;
@@ -67,14 +70,14 @@ public:
      * @param[out] 返回组内主节点信息
      * @return UBSE_OK 成功，UBSE_ERROR 失败
      */
-    UbseResult GetLocalMasterNode(Node &localMasterNode);
+    UbseResult GetLocalMasterNode(Node& localMasterNode);
 
     /* *
     * 查询组内备节点信息
     * @param[out] 返回组内备节点信息
     * @return UBSE_OK 成功，UBSE_ERROR 失败
     */
-    UbseResult GetLocalStandbyNode(Node &localStandbyNode);
+    UbseResult GetLocalStandbyNode(Node& localStandbyNode);
 
     /* *
      * @brief 获取当前节点视角的HA拓扑信息
@@ -86,7 +89,7 @@ public:
      * @param haTopology [out] 输出拓扑信息结构体
      * @return UBSE_OK 成功，UBSE_ERROR 失败
      */
-    UbseResult GetCurNodeGlobalTopoInfo(HaTopologyInfo &haTopology);
+    UbseResult GetCurNodeGlobalTopoInfo(HaTopologyInfo& haTopology);
 
     /* *
    * @brief 获取节点所在组及其配对组的选主静态分组所有节点ID

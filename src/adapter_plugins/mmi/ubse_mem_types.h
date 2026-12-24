@@ -22,8 +22,8 @@
 
 #include "ubse_error.h"
 #include "ubse_logger.h"
-#include "src/controllers/include/ubse_mem_constants.h"
 #include "ubse_mmi_obmm_def.h"
+#include "src/controllers/include/ubse_mem_constants.h"
 
 namespace ubse::mmi {
 inline constexpr char const* MMI_LOG_INFO = "[MMI] ";
@@ -98,7 +98,8 @@ struct UbseMemLocalObmmCustomMeta {
     uint8_t anonymous{0};   // 共享内存的匿名属性，0非匿名，1匿名
     uint64_t requestSize{}; // 共享内存的请求大小，与实际导出的大小可能不同
     adapter_plugins::mti::mami::UbseMamiMemImportResult decoderResult{};
-    uint8_t exportAccessMode{0}; // 导出端内存访问模式，0为invalid(适用于虚机迁移)，1为valid（适用于异地快恢）。默认为0即invalid
+    uint8_t exportAccessMode{
+        0}; // 导出端内存访问模式，0为invalid(适用于虚机迁移)，1为valid（适用于异地快恢）。默认为0即invalid
 } __attribute__((packed));
 
 struct UbMemPrivData {

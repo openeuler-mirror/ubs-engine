@@ -14,18 +14,18 @@
 #include "ubs_engine_ssu.h"
 
 namespace ubs::ssu {
-uint32_t ubs_ssu_name_is_valid(const char *name);
-uint32_t ubs_ssu_uuid_is_valid(const char *uuid);
-uint32_t ubs_ssu_alloc_space_req_validate(const ubs_ssu_alloc_space_req_t *req);
-uint32_t ubs_ssu_access_permission_add_req_validate(const char *name, const char *nqn);
-uint32_t ubs_ssu_access_permission_remove_req_validate(const char *name, const char *nqn);
-uint32_t ubs_ssu_space_attach_req_validate(const ubs_ssu_space_req_t *req);
-uint32_t ubs_ssu_space_detach_req_validate(const ubs_ssu_space_req_t *req);
-uint32_t ubs_ssu_linear_space_attach_req_validate(const ubs_ssu_linear_space_req_t *req);
-uint32_t ubs_ssu_linear_space_detach_req_validate(const ubs_ssu_linear_space_req_t *req);
-uint32_t ubs_ssu_striped_space_attach_req_validate(const ubs_ssu_striped_space_req_t *req);
-uint32_t ubs_ssu_striped_space_detach_req_validate(const ubs_ssu_striped_space_req_t *req);
-uint32_t ubs_ssu_fe_device_alloc_validate(const ubs_ub_vfe_t *vfe, uint8_t *bus_instance_guid);
-uint32_t ubs_ssu_fe_device_free_validate(const ubs_ub_vfe_t *vfe);
+uint32_t ubs_ssu_name_is_valid(const char* name);
+uint32_t ubs_ssu_uuid_is_valid(const char* uuid);
+uint32_t ubs_ssu_alloc_space_req_validate(const ubs_ssu_alloc_space_req_t* req);
+uint32_t ubs_ssu_access_permission_add_req_validate(const char* name, const char* nqn);
+uint32_t ubs_ssu_access_permission_remove_req_validate(const char* name, const char* nqn);
+uint32_t ubs_ssu_space_attach_req_validate(const ubs_ssu_space_req_t* req);
+uint32_t ubs_ssu_space_detach_req_validate(const ubs_ssu_space_req_t* req);
+uint32_t ubs_ssu_linear_space_attach_req_validate(const ubs_ssu_linear_space_req_t* req);
+uint32_t ubs_ssu_linear_space_detach_req_validate(const ubs_ssu_linear_space_req_t* req);
+uint32_t ubs_ssu_striped_space_attach_req_validate(const ubs_ssu_striped_space_req_t* req);
+uint32_t ubs_ssu_striped_space_detach_req_validate(const ubs_ssu_striped_space_req_t* req);
+uint32_t ubs_ssu_fe_device_alloc_validate(const ubs_ub_vfe_t* vfe, uint8_t* bus_instance_guid);
+uint32_t ubs_ssu_fe_device_free_validate(const ubs_ub_vfe_t* vfe);
 } // namespace ubs::ssu
 #endif //UBS_ENGINE_UBS_SSU_VALIDATE_H

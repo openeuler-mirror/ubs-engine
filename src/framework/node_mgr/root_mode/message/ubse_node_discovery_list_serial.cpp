@@ -19,7 +19,7 @@ UbseResult UbseNodeDiscoveryListSerial::Serialize()
 {
     UbseSerialization out;
     out << array_len_insert(nodeList_.size());
-    for (auto &node : nodeList_) {
+    for (auto& node : nodeList_) {
         UbseNodeDiscoverySerial::SerializeUbseNode(out, node);
     }
     if (!out.Check()) {
@@ -63,9 +63,9 @@ UbseResult UbseNodeDiscoveryListSerial::Deserialize()
 std::string UbseNodeDiscoveryListSerial::ToString() const
 {
     std::string ret = "[";
-    for (auto &node : nodeList_) {
-        ret += "{SuperPodId=" + std::to_string(node.superPodId) + ", groupId=" +
-    std::to_string(node.groupId) + ", nodeId=" + node.nodeId + ", ip=" + node.addr + "};";
+    for (auto& node : nodeList_) {
+        ret += "{SuperPodId=" + std::to_string(node.superPodId) + ", groupId=" + std::to_string(node.groupId) +
+               ", nodeId=" + node.nodeId + ", ip=" + node.addr + "};";
     }
     ret += "]";
     return ret;

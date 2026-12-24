@@ -10,13 +10,13 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "test_ubse_election_role_global_agent.h"
+#include "ubse_conf_module.h"
+#include "ubse_node_controller.h"
+#include "ubse_timer.h"
 #include "gtest/gtest.h"
 #include "mockcpp/mockcpp.hpp"
-#include "test_ubse_election_role_global_agent.h"
 #include "role/ubse_election_role_global_agent.h"
-#include "ubse_conf_module.h"
-#include "ubse_timer.h"
-#include "ubse_node_controller.h"
 
 namespace ubse::election {
 class ElectionRole;
@@ -28,7 +28,7 @@ using namespace ubse::context;
 using namespace ubse::timer;
 using namespace ubse::nodeController;
 
-UbseResult FAKE_GlobalAgentGetMyselfNode1(UbseElectionNodeMgr *pthis, Node &myself)
+UbseResult FAKE_GlobalAgentGetMyselfNode1(UbseElectionNodeMgr* pthis, Node& myself)
 {
     myself.id = "1";
     myself.ip = "192.168.0.1";
@@ -36,25 +36,25 @@ UbseResult FAKE_GlobalAgentGetMyselfNode1(UbseElectionNodeMgr *pthis, Node &myse
     return UBSE_OK;
 }
 
-UbseResult FAKE_GetBootTimeLarge(uint64_t &bootTime)
+UbseResult FAKE_GetBootTimeLarge(uint64_t& bootTime)
 {
     bootTime = 100000;
     return UBSE_OK;
 }
 
-UbseResult FAKE_GetBootTimeSmall(uint64_t &bootTime)
+UbseResult FAKE_GetBootTimeSmall(uint64_t& bootTime)
 {
     bootTime = 100;
     return UBSE_OK;
 }
 
-UbseResult FAKE_GetBootTimeLessThanLast(uint64_t &bootTime)
+UbseResult FAKE_GetBootTimeLessThanLast(uint64_t& bootTime)
 {
     bootTime = 50;
     return UBSE_OK;
 }
 
-UbseResult FAKE_GetBootTimeFail(uint64_t &bootTime)
+UbseResult FAKE_GetBootTimeFail(uint64_t& bootTime)
 {
     return UBSE_ERROR;
 }
@@ -408,7 +408,9 @@ TEST_F(TestUbseElectionRoleGlobalAgent, ProcTimer_ShouldSwitchGlobalMaster_WhenH
     MOCKER(&ubse::election::GetElectionCandidate).stubs().will(returnValue(true));
     MOCKER(&ubse::election::ElectWhenLowest).stubs().will(returnValue((uint32_t)ELECTION_PKT_RESULT_ACCEPT));
     MOCKER(&RoleMgr::GetCommMgr).stubs().will(returnValue(std::make_shared<UbseElectionCommMgr>("1", "test")));
-    MOCKER(&UbseElectionCommMgr::GetConnectedMasterNodes).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"3", "5"}));
+    MOCKER(&UbseElectionCommMgr::GetConnectedMasterNodes)
+        .stubs()
+        .will(returnValue(std::vector<UBSE_ID_TYPE>{"3", "5"}));
 
     agent.ProcTimer();
 
@@ -428,7 +430,9 @@ TEST_F(TestUbseElectionRoleGlobalAgent, ProcTimer_ShouldNotSwitch_WhenNotElectio
     MOCKER(&ubse::election::GetBootTime).stubs().will(invoke(FAKE_GetBootTimeLarge));
     MOCKER(&ubse::election::GetElectionCandidate).stubs().will(returnValue(false));
     MOCKER(&RoleMgr::GetCommMgr).stubs().will(returnValue(std::make_shared<UbseElectionCommMgr>("1", "test")));
-    MOCKER(&UbseElectionCommMgr::GetConnectedMasterNodes).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"3", "5"}));
+    MOCKER(&UbseElectionCommMgr::GetConnectedMasterNodes)
+        .stubs()
+        .will(returnValue(std::vector<UBSE_ID_TYPE>{"3", "5"}));
 
     agent.ProcTimer();
 
@@ -449,7 +453,9 @@ TEST_F(TestUbseElectionRoleGlobalAgent, ProcTimer_ShouldNotSwitch_WhenElectWhenL
     MOCKER(&ubse::election::GetElectionCandidate).stubs().will(returnValue(true));
     MOCKER(&ubse::election::ElectWhenLowest).stubs().will(returnValue((uint32_t)ELECTION_PKT_TYPE_REJECT));
     MOCKER(&RoleMgr::GetCommMgr).stubs().will(returnValue(std::make_shared<UbseElectionCommMgr>("1", "test")));
-    MOCKER(&UbseElectionCommMgr::GetConnectedMasterNodes).stubs().will(returnValue(std::vector<UBSE_ID_TYPE>{"3", "5"}));
+    MOCKER(&UbseElectionCommMgr::GetConnectedMasterNodes)
+        .stubs()
+        .will(returnValue(std::vector<UBSE_ID_TYPE>{"3", "5"}));
 
     agent.ProcTimer();
 
@@ -593,7 +599,7 @@ TEST_F(TestUbseElectionRoleGlobalAgent, Constructor_ShouldLogWarn_WhenGetBootTim
     EXPECT_EQ(agent.GetGlobalRoleType(), GlobalRoleType::GLOBAL_AGENT);
 }
 
-static uint32_t StubRegTimerAndRun(const std::string &name, std::function<uint32_t()> cb, uint32_t interval)
+static uint32_t StubRegTimerAndRun(const std::string& name, std::function<uint32_t()> cb, uint32_t interval)
 {
     (void)name;
     (void)interval;

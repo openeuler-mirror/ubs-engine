@@ -18,62 +18,62 @@ namespace ubse::service::mem {
 
 class UbseMemServiceImpl : public UbseMemService {
 public:
-    uint32_t UbseQueryResult(const std::string &name, UbseMemResult &result,
+    uint32_t UbseQueryResult(const std::string& name, UbseMemResult& result,
                              UbseMemBorrowType borrowType = UbseMemBorrowType::NUMA_BORROW) override;
 
-    UbseResult UbseGetNumaMemDebtInfoWithNode(const std::string &nodeId,
-                                              std::vector<UbseNumaMemoryDebtInfo> &debtInfos) override;
+    UbseResult UbseGetNumaMemDebtInfoWithNode(const std::string& nodeId,
+                                              std::vector<UbseNumaMemoryDebtInfo>& debtInfos) override;
 
-    UbseResult UbseGetNumaMemDebtInfo(std::vector<UbseNumaMemoryDebtInfo> &debtInfos) override;
+    UbseResult UbseGetNumaMemDebtInfo(std::vector<UbseNumaMemoryDebtInfo>& debtInfos) override;
 
-    UbseResult UbseGetNumaMemImportDebtInfoWithLocalNode(std::vector<UbseNumaMemoryImportDebtInfo> &debtInfos) override;
+    UbseResult UbseGetNumaMemImportDebtInfoWithLocalNode(std::vector<UbseNumaMemoryImportDebtInfo>& debtInfos) override;
 
-    UbseResult UbseGetAllNodeNumaInfo(std::vector<UbseNodeNumaInfo> &numaNodeInfoList) override;
+    UbseResult UbseGetAllNodeNumaInfo(std::vector<UbseNodeNumaInfo>& numaNodeInfoList) override;
 
-    UbseResult UbseGetNodeNumaInfoByNodeId(const std::string &nodeId,
-                                           std::vector<UbseNodeNumaInfo> &numaNodeInfoList) override;
+    UbseResult UbseGetNodeNumaInfoByNodeId(const std::string& nodeId,
+                                           std::vector<UbseNodeNumaInfo>& numaNodeInfoList) override;
 
-    UbseResult UbseMemNumaCreateWithLender(const std::string &name, const UbseMemBorrower &borrower,
-                                           const std::vector<UbseMemNumaLender> &lenders,
+    UbseResult UbseMemNumaCreateWithLender(const std::string& name, const UbseMemBorrower& borrower,
+                                           const std::vector<UbseMemNumaLender>& lenders,
                                            uint8_t usrInfo[ubse::mem::controller::UBSE_MAX_USR_INFO_LEN],
-                                           UbseMemNumaDesc &desc) override;
+                                           UbseMemNumaDesc& desc) override;
 
-    UbseResult UbseMemNumaCreate(const std::string &name, const UbseMemBorrower &borrower,
-                                 const UbseMemNumaCreateOpt &opt, UbseMemNumaDesc &desc) override;
+    UbseResult UbseMemNumaCreate(const std::string& name, const UbseMemBorrower& borrower,
+                                 const UbseMemNumaCreateOpt& opt, UbseMemNumaDesc& desc) override;
 
-    UbseResult UbseMemNumaCreateWithCandidate(const std::string &name, const UbseMemBorrower &borrower,
-                                              const UbseMemNumaCandidateOpt &opt, UbseMemNumaDesc &desc) override;
+    UbseResult UbseMemNumaCreateWithCandidate(const std::string& name, const UbseMemBorrower& borrower,
+                                              const UbseMemNumaCandidateOpt& opt, UbseMemNumaDesc& desc) override;
 
-    UbseResult UbseMemNumaDelete(const std::string &name, const UbseMemBorrower &borrower) override;
+    UbseResult UbseMemNumaDelete(const std::string& name, const UbseMemBorrower& borrower) override;
 
-    UbseResult UbseMemAddrCreate(const std::string &name, const UbseMemAddrCreateOpt &opt,
-                                 UbseMemAddrDesc &desc) override;
+    UbseResult UbseMemAddrCreate(const std::string& name, const UbseMemAddrCreateOpt& opt,
+                                 UbseMemAddrDesc& desc) override;
 
-    UbseResult UbseMemAddrDelete(const std::string &name, const UbseMemBorrower &borrower) override;
+    UbseResult UbseMemAddrDelete(const std::string& name, const UbseMemBorrower& borrower) override;
 
-    UbseResult UbseMemDebtCircleCheck(const std::string &srcNodeId, const std::string &dstNodeId,
-                                      bool &isCircle) override;
+    UbseResult UbseMemDebtCircleCheck(const std::string& srcNodeId, const std::string& dstNodeId,
+                                      bool& isCircle) override;
 
-    UbseResult UbseGetAddrMemDebtInfoWithNode(const std::string &nodeId,
-                                              std::vector<UbseMemAddrDesc> &debtInfos) override;
+    UbseResult UbseGetAddrMemDebtInfoWithNode(const std::string& nodeId,
+                                              std::vector<UbseMemAddrDesc>& debtInfos) override;
 
-    uint32_t UbseGetMemDebtInfoFromMaster(const std::string &nodeId,
-                                          adapter_plugins::mmi::NodeMemDebtInfoMap &memDebtInfoMap) override;
+    uint32_t UbseGetMemDebtInfoFromMaster(const std::string& nodeId,
+                                          adapter_plugins::mmi::NodeMemDebtInfoMap& memDebtInfoMap) override;
     adapter_plugins::mmi::NodeMemDebtInfoMap UbseGetLocalMemDebtInfo() override;
 
-    uint32_t UbseAllNumaInfo(std::vector<UbseNumaNodeInfo> &numaNodeInfoList) override;
+    uint32_t UbseAllNumaInfo(std::vector<UbseNumaNodeInfo>& numaNodeInfoList) override;
 
-    UbseResult GetChipAndDieId(uint32_t socketId, std::pair<uint32_t, uint32_t> &chipDiePair) override;
+    UbseResult GetChipAndDieId(uint32_t socketId, std::pair<uint32_t, uint32_t>& chipDiePair) override;
 
-    uint32_t PreImportDecoderEntry(const PreImportDecoderParam &importDecoderParam,
-                                   ubse::adapter_plugins::mti::mami::UbseMamiMemImportResult &outValue) override;
+    uint32_t PreImportDecoderEntry(const PreImportDecoderParam& importDecoderParam,
+                                   ubse::adapter_plugins::mti::mami::UbseMamiMemImportResult& outValue) override;
 
-    bool IsNeedPreOnline(const DecoderEntryLoc &loc, uint32_t dcna,
-                         ubse::adapter_plugins::mti::mami::UbseMamiMemImportResult &outValue) override;
+    bool IsNeedPreOnline(const DecoderEntryLoc& loc, uint32_t dcna,
+                         ubse::adapter_plugins::mti::mami::UbseMamiMemImportResult& outValue) override;
 
-    void RollbackPreImportHandle(const DecoderEntryLoc &loc) override;
+    void RollbackPreImportHandle(const DecoderEntryLoc& loc) override;
 
-    UbseResult InitPreHandle(const std::vector<BasicPreImportInfo> &preImportInfos) override;
+    UbseResult InitPreHandle(const std::vector<BasicPreImportInfo>& preImportInfos) override;
 
     ~UbseMemServiceImpl() override = default;
 };

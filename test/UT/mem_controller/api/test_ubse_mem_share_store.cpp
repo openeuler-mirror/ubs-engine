@@ -24,7 +24,7 @@ using namespace ubse::adapter_plugins::mmi;
 
 // ==================== Helper Functions ====================
 
-UbseMemShareBorrowExportObj CreateExportObj(const std::string &name, const std::string &exportNodeId)
+UbseMemShareBorrowExportObj CreateExportObj(const std::string& name, const std::string& exportNodeId)
 {
     UbseMemShareBorrowExportObj obj;
     obj.req.name = name;
@@ -38,7 +38,7 @@ UbseMemShareBorrowExportObj CreateExportObj(const std::string &name, const std::
     return obj;
 }
 
-UbseMemShareBorrowImportObj CreateImportObj(const std::string &name, const std::string &importNodeId)
+UbseMemShareBorrowImportObj CreateImportObj(const std::string& name, const std::string& importNodeId)
 {
     UbseMemShareBorrowImportObj obj;
     obj.req.name = name;
@@ -70,9 +70,8 @@ TEST_F(TestCascadeMasterStore, PutExport_Basic_StoresInLedger)
     auto obj = CreateExportObj("res1", "node1");
     store.PutExport(obj);
 
-    auto ptr = UbseMemDebtLedger::GetInstance()
-                   .GetDebtMap<UbseMemShareBorrowExportObj>()
-                   .GetExportResourceByResId("res1");
+    auto ptr =
+        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetExportResourceByResId("res1");
     EXPECT_NE(nullptr, ptr);
     EXPECT_EQ("res1", ptr->req.name);
     EXPECT_EQ(obj.req.size, ptr->req.size);
@@ -87,9 +86,8 @@ TEST_F(TestCascadeMasterStore, PutExport_EmptyNumaInfos_Noop)
     obj.algoResult.exportNumaInfos.clear();
     store.PutExport(obj);
 
-    auto ptr = UbseMemDebtLedger::GetInstance()
-                   .GetDebtMap<UbseMemShareBorrowExportObj>()
-                   .GetExportResourceByResId("res2");
+    auto ptr =
+        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetExportResourceByResId("res2");
     EXPECT_EQ(nullptr, ptr);
 }
 
@@ -100,9 +98,7 @@ TEST_F(TestCascadeMasterStore, PutImport_Basic_StoresInLedger)
     auto obj = CreateImportObj("res3", "node3");
     store.PutImport(obj);
 
-    auto ptr = UbseMemDebtLedger::GetInstance()
-                   .GetDebtMap<UbseMemShareBorrowImportObj>()
-                   .GetResource("node3", "res3");
+    auto ptr = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>().GetResource("node3", "res3");
     EXPECT_NE(nullptr, ptr);
     EXPECT_EQ("res3", ptr->req.name);
     EXPECT_EQ("node3", ptr->importNodeId);
@@ -230,9 +226,8 @@ TEST_F(TestCascadeMasterStore, UpdateExportState_ChangesState)
 
     store.UpdateExportState(obj, UBSE_MEM_EXPORT_SUCCESS);
 
-    auto ptr = UbseMemDebtLedger::GetInstance()
-                   .GetDebtMap<UbseMemShareBorrowExportObj>()
-                   .GetExportResourceByResId("res14");
+    auto ptr =
+        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetExportResourceByResId("res14");
     EXPECT_NE(nullptr, ptr);
     EXPECT_EQ(UBSE_MEM_EXPORT_SUCCESS, ptr->status.state);
 }
@@ -247,9 +242,7 @@ TEST_F(TestCascadeMasterStore, UpdateImportState_ChangesState)
 
     store.UpdateImportState(obj, UBSE_MEM_IMPORT_SUCCESS);
 
-    auto ptr = UbseMemDebtLedger::GetInstance()
-                   .GetDebtMap<UbseMemShareBorrowImportObj>()
-                   .GetResource("node1", "res15");
+    auto ptr = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>().GetResource("node1", "res15");
     EXPECT_NE(nullptr, ptr);
     EXPECT_EQ(UBSE_MEM_IMPORT_SUCCESS, ptr->status.state);
 }
@@ -308,11 +301,11 @@ TEST_F(TestCascadeMasterStore, ForEachExport_Multiple_VisitsAll)
 
     int visitCount = 0;
     std::set<std::string> visitedNames;
-    store.ForEachExport([&](const std::string & /* nodeId */, const std::string &name,
-                            const UbseMemShareBorrowExportObj & /* eObj */) {
-        ++visitCount;
-        visitedNames.insert(name);
-    });
+    store.ForEachExport(
+        [&](const std::string& /* nodeId */, const std::string& name, const UbseMemShareBorrowExportObj& /* eObj */) {
+            ++visitCount;
+            visitedNames.insert(name);
+        });
     EXPECT_EQ(3, visitCount);
     EXPECT_EQ(static_cast<size_t>(3), visitedNames.size());
 }
@@ -329,13 +322,13 @@ TEST_F(TestCascadeMasterStore, ForEachImport_MultipleNodes_VisitsAll)
     store.PutImport(obj3);
 
     int visitCount = 0;
-    store.ForEachImport([&](const std::string &nodeId, const std::string &name,
-                            const UbseMemShareBorrowImportObj & /* iObj */) {
-        ++visitCount;
-        // verify each visitor call has valid data
-        EXPECT_TRUE(!nodeId.empty());
-        EXPECT_TRUE(!name.empty());
-    });
+    store.ForEachImport(
+        [&](const std::string& nodeId, const std::string& name, const UbseMemShareBorrowImportObj& /* iObj */) {
+            ++visitCount;
+            // verify each visitor call has valid data
+            EXPECT_TRUE(!nodeId.empty());
+            EXPECT_TRUE(!name.empty());
+        });
     EXPECT_EQ(3, visitCount);
 }
 
@@ -347,9 +340,8 @@ TEST_F(TestCascadeMasterStore, UpdateExportMemIds_SameAsPutExport)
     obj.status.exportObmmInfo.push_back({1, UB_MEM_HEALTHY});
     store.UpdateExportMemIds(obj);
 
-    auto ptr = UbseMemDebtLedger::GetInstance()
-                   .GetDebtMap<UbseMemShareBorrowExportObj>()
-                   .GetExportResourceByResId("res21");
+    auto ptr =
+        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetExportResourceByResId("res21");
     EXPECT_NE(nullptr, ptr);
     EXPECT_EQ("res21", ptr->req.name);
     EXPECT_EQ(static_cast<size_t>(1), ptr->status.exportObmmInfo.size());
@@ -366,9 +358,7 @@ TEST_F(TestCascadeMasterStore, UpdateImportMemIds_SameAsPutImport)
     obj.status.importResults.push_back(importResult);
     store.UpdateImportMemIds(obj);
 
-    auto ptr = UbseMemDebtLedger::GetInstance()
-                   .GetDebtMap<UbseMemShareBorrowImportObj>()
-                   .GetResource("node1", "res22");
+    auto ptr = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>().GetResource("node1", "res22");
     EXPECT_NE(nullptr, ptr);
     EXPECT_EQ("res22", ptr->req.name);
     EXPECT_EQ(static_cast<size_t>(1), ptr->status.importResults.size());
@@ -517,15 +507,15 @@ TEST_F(TestGlobalMasterStore, ForEachExport_ReconstructsFullObject)
     store.PutExport(obj);
 
     int visitCount = 0;
-    store.ForEachExport([&](const std::string &nodeId, const std::string &name,
-                            const UbseMemShareBorrowExportObj &exportObj) {
-        ++visitCount;
-        EXPECT_EQ("node1", nodeId);
-        EXPECT_EQ("gs09", name);
-        EXPECT_EQ("gs09", exportObj.req.name);
-        EXPECT_EQ(static_cast<uint32_t>(128), exportObj.algoResult.blockSize);
-        EXPECT_FALSE(exportObj.algoResult.exportNumaInfos.empty());
-    });
+    store.ForEachExport(
+        [&](const std::string& nodeId, const std::string& name, const UbseMemShareBorrowExportObj& exportObj) {
+            ++visitCount;
+            EXPECT_EQ("node1", nodeId);
+            EXPECT_EQ("gs09", name);
+            EXPECT_EQ("gs09", exportObj.req.name);
+            EXPECT_EQ(static_cast<uint32_t>(128), exportObj.algoResult.blockSize);
+            EXPECT_FALSE(exportObj.algoResult.exportNumaInfos.empty());
+        });
     EXPECT_EQ(1, visitCount);
 }
 
@@ -548,17 +538,17 @@ TEST_F(TestGlobalMasterStore, ForEachImport_ReconstructsWithNumaAndObmm)
     store.PutImport(importObj);
 
     int visitCount = 0;
-    store.ForEachImport([&](const std::string &nodeId, const std::string &name,
-                            const UbseMemShareBorrowImportObj &iObj) {
-        ++visitCount;
-        EXPECT_EQ("importNode", nodeId);
-        EXPECT_EQ("gs10", name);
-        EXPECT_EQ(static_cast<size_t>(1), iObj.algoResult.exportNumaInfos.size());
-        EXPECT_EQ("exportNode", iObj.algoResult.exportNumaInfos[0].nodeId);
-        EXPECT_EQ(static_cast<uint64_t>(4096), iObj.req.size);
-        EXPECT_EQ(static_cast<size_t>(1), iObj.exportObmmInfo.size());
-        EXPECT_EQ(static_cast<uint64_t>(300), iObj.exportObmmInfo[0].memId);
-    });
+    store.ForEachImport(
+        [&](const std::string& nodeId, const std::string& name, const UbseMemShareBorrowImportObj& iObj) {
+            ++visitCount;
+            EXPECT_EQ("importNode", nodeId);
+            EXPECT_EQ("gs10", name);
+            EXPECT_EQ(static_cast<size_t>(1), iObj.algoResult.exportNumaInfos.size());
+            EXPECT_EQ("exportNode", iObj.algoResult.exportNumaInfos[0].nodeId);
+            EXPECT_EQ(static_cast<uint64_t>(4096), iObj.req.size);
+            EXPECT_EQ(static_cast<size_t>(1), iObj.exportObmmInfo.size());
+            EXPECT_EQ(static_cast<uint64_t>(300), iObj.exportObmmInfo[0].memId);
+        });
     EXPECT_EQ(1, visitCount);
 }
 

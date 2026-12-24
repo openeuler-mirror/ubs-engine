@@ -30,7 +30,7 @@ namespace ubse::cli::framework {
  * @param argv main函数接收到的参数数组。
  * @return 校验成功返回UBSE_OK；打印错误信息后返回UBSE_ERROR。
  */
-int UbseCliValidateStartupConditions(int argc, char *argv[]);
+int UbseCliValidateStartupConditions(int argc, char* argv[]);
 
 /**
  * @brief 构造注册表解析器使用的CLI参数列表。
@@ -43,7 +43,7 @@ int UbseCliValidateStartupConditions(int argc, char *argv[]);
  * @param extraReserve 为后续插入预留的额外vector容量。
  * @return 不包含argv[0]的解析参数；输入非法时返回空列表。
  */
-std::vector<std::string> UbseCliBuildArgs(int argc, char *argv[], size_t extraReserve = 0);
+std::vector<std::string> UbseCliBuildArgs(int argc, char* argv[], size_t extraReserve = 0);
 
 /**
  * @brief 按CLI白名单校验command、type和option-name所在位置。
@@ -54,7 +54,7 @@ std::vector<std::string> UbseCliBuildArgs(int argc, char *argv[], size_t extraRe
  * @param args 不包含argv[0]的解析器参数。
  * @return 所有需校验位置均合法时返回UBSE_OK，否则返回UBSE_ERROR。
  */
-int UbseCliValidateArgsByWhitelist(const std::vector<std::string> &args);
+int UbseCliValidateArgsByWhitelist(const std::vector<std::string>& args);
 
 /**
  * @brief 在注册表解析前确保command和type均已提供。
@@ -63,7 +63,7 @@ int UbseCliValidateArgsByWhitelist(const std::vector<std::string> &args);
  * @param programName 错误帮助提示中使用的程序名。
  * @return args包含command和type时返回UBSE_OK，否则返回UBSE_ERROR。
  */
-int UbseCliValidateCommandArgsCount(const std::vector<std::string> &args, const std::string &programName);
+int UbseCliValidateCommandArgsCount(const std::vector<std::string>& args, const std::string& programName);
 
 /**
  * @brief 注册SIGALRM处理函数并启动CLI命令超时定时器。
@@ -92,7 +92,7 @@ void UbseCliDisableIpcLog();
  *
  * @param registry 包含已匹配命令的CLI模块注册表。
  */
-void UbseCliExecuteMatchedCommand(ubse::cli::reg::UbseCliModuleRegistry &registry);
+void UbseCliExecuteMatchedCommand(ubse::cli::reg::UbseCliModuleRegistry& registry);
 
 /**
  * @brief CLI超时保护使用的SIGALRM处理函数。

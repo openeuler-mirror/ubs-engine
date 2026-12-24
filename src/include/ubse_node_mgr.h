@@ -14,8 +14,8 @@
 #define UBS_ENGINE_UBSE_NODE_DISCOVERY_H
 
 #include <vector>
-#include "ubse_node_mgr_def.h"
 #include "ubse_node_controller.h"
+#include "ubse_node_mgr_def.h"
 
 namespace ubse::nodeMgr {
 /**
@@ -41,7 +41,7 @@ std::unordered_map<uint16_t, std::vector<UbseNodeStaticInfo>> GetAllNodesStoredB
  * @param nodeId [in] 节点ID
  * @return 匹配的UbseNodeStaticInfo，未找到时返回空对象
  */
-UbseNodeStaticInfo GetUbseNodeById(const std::string &nodeId);
+UbseNodeStaticInfo GetUbseNodeById(const std::string& nodeId);
 
 /**
  * @brief 判断当前是否使用URMA通信模式
@@ -68,7 +68,7 @@ std::vector<UbseNodeStaticInfo> GetNodesByGroupId(uint16_t groupId);
  * @param allLinkInfo [out] 物理链路
  * @return
  */
-uint32_t GetCurPhysicalLinkInfo(std::vector<nodeController::PhysicalLink> &allLinkInfo);
+uint32_t GetCurPhysicalLinkInfo(std::vector<nodeController::PhysicalLink>& allLinkInfo);
 
 /**
  * @brief urma场景下, 向node mgr申请占用bonding0设备

@@ -24,7 +24,8 @@ using ubse::common::def::UbseResult;
 using ubse::task_executor::UbseTaskExecutorPtr;
 
 // 备侧主备数据同步角色：柜内备只同步本机柜数据，全局备同步所有机柜数据
-enum class UbseSyncStandbyRole {
+enum class UbseSyncStandbyRole
+{
     NONE,
     CABINET_STANDBY,
     GLOBAL_STANDBY,
@@ -102,11 +103,11 @@ private:
     // 是否将该节点写入镜像（柜内备仅保留本机柜节点，全局备保留全部）
     bool ShouldKeepNodeInMirror(const UbseNodeInfo& info) const;
 
-    UbseResult ReportSingleNodeToPrev(const UbseNodeInfo &info);
+    UbseResult ReportSingleNodeToPrev(const UbseNodeInfo& info);
 
     UbseResult ReportCabinetFullInfo();
 
-    UbseResult ForwardSingleNodeToPrev(const UbseNodeInfo &info);
+    UbseResult ForwardSingleNodeToPrev(const UbseNodeInfo& info);
 
     UbseResult ForwardCabinetFullToPrev();
 
@@ -176,27 +177,27 @@ UbseResult LcneChangeReportNodeInfo(const std::string& nodeId, const UbseNodeInf
 /**
 * 向上级节点上报单节点变化信息
 */
-UbseResult UbseCabinetReportSingleNode(const std::string &nodeId, const UbseNodeInfo &info);
+UbseResult UbseCabinetReportSingleNode(const std::string& nodeId, const UbseNodeInfo& info);
 
 /**
  * 向上级节点上报cascade下线信息
  */
-UbseResult UbseReportCasCadeNodeDown(const std::string &nodeId, const UbseNodeInfo &info);
+UbseResult UbseReportCasCadeNodeDown(const std::string& nodeId, const UbseNodeInfo& info);
 
 /**
 * 向上级节点上报当前节点掌握的全量节点信息
 */
-UbseResult UbseCabinetReportFullInfo(const std::string &nodeId, const std::vector<UbseNodeInfo> &infos);
+UbseResult UbseCabinetReportFullInfo(const std::string& nodeId, const std::vector<UbseNodeInfo>& infos);
 
 /**
 * PD主向全局主上报单节点变化信息
 */
-UbseResult UbseGlobalReportSingleNode(const std::string &nodeId, const UbseNodeInfo &info);
+UbseResult UbseGlobalReportSingleNode(const std::string& nodeId, const UbseNodeInfo& info);
 
 /**
 * PD主向全局主上报当前掌握的全量节点信息
 */
-UbseResult UbseGlobalReportFullInfo(const std::string &nodeId, const std::vector<UbseNodeInfo> &infos);
+UbseResult UbseGlobalReportFullInfo(const std::string& nodeId, const std::vector<UbseNodeInfo>& infos);
 
 /**
  * Master从Agent采集节点信息

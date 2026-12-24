@@ -10,8 +10,8 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include "ubse_election_data_conversion.h"
 #include "ubse_election_group_info_simpo.h"
+#include "ubse_election_data_conversion.h"
 #include "ubse_error.h"
 #include "ubse_logger_module.h"
 
@@ -22,7 +22,7 @@ using namespace ubse::serial;
 
 UBSE_DEFINE_THIS_MODULE("ubse");
 
-UbseElectionGroupInfoSimpo::UbseElectionGroupInfoSimpo(const InterGroupInfo &cascadeGroupReport)
+UbseElectionGroupInfoSimpo::UbseElectionGroupInfoSimpo(const InterGroupInfo& cascadeGroupReport)
 {
     interGroupInfo_ = cascadeGroupReport;
 }

@@ -42,7 +42,7 @@ public:
 
 protected:
     // VM 模式身份(与适配器 mock customData 默认值对齐)
-    static UbseSsuSpaceReq MakeSpaceReq(const std::string &name);
+    static UbseSsuSpaceReq MakeSpaceReq(const std::string& name);
 
     // 进程内组装的 SSU 控制器模块(私有成员经 -fno-access-control 注入,复用真实 handler)
     std::unique_ptr<UbseSsuControllerModule> module_;

@@ -13,12 +13,12 @@
 #include "test_ubse_node_controller_util.h"
 
 #include "ubse_node_controller_collector.h"
+#include "ubse_node_mgr.h"
 #include "adapter_plugins/mti/ubse_smbios.h"
-#include "src/framework/node_mgr/ubse_node_static_info_mgr.h"
 #include "src/adapter_plugins/mti/ubse_lcne_module.h"
 #include "src/framework/config/ubse_conf_module.h"
 #include "src/framework/context/ubse_context.h"
-#include "ubse_node_mgr.h"
+#include "src/framework/node_mgr/ubse_node_static_info_mgr.h"
 
 #include <functional> // 用于 std::function
 #include <map>        // 用于 std::map
@@ -55,14 +55,14 @@ static UbseResult MockGetConfString(UbseConfModule* This, std::string& section, 
     return UBSE_OK;
 }
 
-UbseResult MockUbseInvalidGetLocalNodeInfo(UbseLcneModule*, UbseMtiNodeInfo &ubseNodeInfo)
+UbseResult MockUbseInvalidGetLocalNodeInfo(UbseLcneModule*, UbseMtiNodeInfo& ubseNodeInfo)
 {
     ubseNodeInfo.nodeId = "node";
     ubseNodeInfo.eid = "1";
     return UBSE_OK;
 }
 
-UbseResult MockUbseGetLocalNodeInfo(UbseLcneModule*, UbseMtiNodeInfo &ubseNodeInfo)
+UbseResult MockUbseGetLocalNodeInfo(UbseLcneModule*, UbseMtiNodeInfo& ubseNodeInfo)
 {
     ubseNodeInfo.nodeId = "1";
     ubseNodeInfo.eid = "1";

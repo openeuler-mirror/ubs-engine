@@ -55,20 +55,20 @@ using UBSE_ID_TYPE = std::string;
 
 enum class UbseElectionEventType
 {
-    CHANGE_TO_MASTER,           // 初始化为主(只在主节点)
-    CHANGE_TO_STANDBY,          // 初始化为备(只在备节点)
-    CHANGE_TO_AGENT,            // 初始化为从(只在从节点)
-    CHANGE_SWITCH_TO_STANDBY,   // 主选出备(只在主节点)
-    STANDBY_CHANGE_TO_MASTER,   // 备升主(只在备节点)
-    CHANGE_TO_SWITCHOVER,       // 主备倒换前，主节点执行(只在主节点)
-    MASTER_ONLINE_NOTIFICATION, // 主节点上线通知(在所有节点)
-    NODE_UP,                    // 感知节点上线(只在主节点)
-    NODE_DOWN,                  // 感知节点下线(只在主节点)
-    GLOBAL_MASTER_ONLINE_NOTIFICATION,  // 全局主节点上线通知(在管理柜主节点)
-    GLOBAL_NODE_UP,                   // global standby agent上线（只在全局主）
-    GLOBAL_NODE_DOWN,                 // global standby agent下线（只在全局主）
-    GLOBAL_CASCADE_NODE_DOWN,         // global cascade下线
-    CHANGE_TO_GLOBAL_STANDBY,         // 初始化为全局备(只在全局备节点)
+    CHANGE_TO_MASTER,                  // 初始化为主(只在主节点)
+    CHANGE_TO_STANDBY,                 // 初始化为备(只在备节点)
+    CHANGE_TO_AGENT,                   // 初始化为从(只在从节点)
+    CHANGE_SWITCH_TO_STANDBY,          // 主选出备(只在主节点)
+    STANDBY_CHANGE_TO_MASTER,          // 备升主(只在备节点)
+    CHANGE_TO_SWITCHOVER,              // 主备倒换前，主节点执行(只在主节点)
+    MASTER_ONLINE_NOTIFICATION,        // 主节点上线通知(在所有节点)
+    NODE_UP,                           // 感知节点上线(只在主节点)
+    NODE_DOWN,                         // 感知节点下线(只在主节点)
+    GLOBAL_MASTER_ONLINE_NOTIFICATION, // 全局主节点上线通知(在管理柜主节点)
+    GLOBAL_NODE_UP,                    // global standby agent上线（只在全局主）
+    GLOBAL_NODE_DOWN,                  // global standby agent下线（只在全局主）
+    GLOBAL_CASCADE_NODE_DOWN,          // global cascade下线
+    CHANGE_TO_GLOBAL_STANDBY,          // 初始化为全局备(只在全局备节点)
     // GLOBAL_CASCADE_NODE_UP 当前没有业务需要，后续可按需增加
 
     COUNT
@@ -92,7 +92,7 @@ constexpr std::array<UbseElectionEventType, static_cast<std::size_t>(UbseElectio
         UbseElectionEventType::GLOBAL_NODE_DOWN,
         UbseElectionEventType::GLOBAL_CASCADE_NODE_DOWN,
         UbseElectionEventType::CHANGE_TO_GLOBAL_STANDBY,
-    } };
+    }};
 }
 
 // 检查 UbseElectionEventType 是否存在于枚举中

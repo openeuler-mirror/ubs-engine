@@ -12,17 +12,17 @@
 
 #include "ubse_node_com_urma_collector.h"
 #include <vector>
-#include "securec.h"
 #include "ubse_common_def.h"
 #include "ubse_context.h"
 #include "ubse_lcne_module.h"
 #include "ubse_logger_module.h"
+#include "ubse_mti_eid_interface.h"
 #include "ubse_node_controller.h"
 #include "ubse_node_mgr.h"
 #include "ubse_smbios.h"
 #include "ubse_str_util.h"
-#include "ubse_mti_eid_interface.h"
 #include "ubse_urma_uvs_module.h"
+#include "securec.h"
 
 #include "adapter_plugins/mti/ubse_mti_interface.h"
 
@@ -56,7 +56,7 @@ UbseResult UbseNodeComUrmaCollector::FillComUrmaInfo()
         comUrmaInfos[ubseNodeInfo.nodeId].urmaDevEid = ubseNodeInfo.eid;
     }
 
-    for (const auto &socketComEid : comUrmaInfoMap) {
+    for (const auto& socketComEid : comUrmaInfoMap) {
         FillComUrmaFeInfo(socketComEid.first.slotId, socketComEid);
     }
     return UBSE_OK;
@@ -78,13 +78,13 @@ UbseResult UbseNodeComUrmaCollector::FillComUrmaInfoClos()
         UBSE_LOG_ERROR << "Get all socket eid failed, " << FormatRetCode(ret);
         return ret;
     }
-    for (const auto &socketComEid : comUrmaInfoMap) {
+    for (const auto& socketComEid : comUrmaInfoMap) {
         FillComUrmaFeInfo(curNodeInfo.nodeId, socketComEid);
     }
 
     // 仿真环境（QEMU虚拟机）CLOS组网节点容量为8，真机为UBSE_CLOS_MAX_NODE_NUM
-    const uint32_t closMaxNodeNum =
-        UbseSmbios::GetInstance().IsQemuVm() ? UBSE_CLOS_SIM_MAX_NODE_NUM : UBSE_CLOS_MAX_NODE_NUM;
+    const uint32_t closMaxNodeNum = UbseSmbios::GetInstance().IsQemuVm() ? UBSE_CLOS_SIM_MAX_NODE_NUM :
+                                                                           UBSE_CLOS_MAX_NODE_NUM;
     for (uint32_t serverIdx = 0; serverIdx < closMaxNodeNum; serverIdx++) {
         ret = ProcessClusterNode(curNodeInfo.nodeId, serverIdx);
         if (ret != UBSE_OK) {
@@ -102,7 +102,7 @@ void UbseNodeComUrmaCollector::FillComUrmaFeInfo(const std::string& nodeId,
     fe.ubpuId = socketComEid.first.ubpuId;
     fe.primaryEid = socketComEid.second.primaryEid;
     fe.entityId = socketComEid.second.entityId;
-    for (auto &port : socketComEid.second.portEids) {
+    for (auto& port : socketComEid.second.portEids) {
         fe.portEid[port.first] = port.second;
     }
     comUrmaInfos[nodeId].feList.push_back(fe);
@@ -138,8 +138,8 @@ UbseResult UbseNodeComUrmaCollector::ProcessClusterNode(const std::string& curNo
     return UBSE_OK;
 }
 
-UbseResult UbseNodeComUrmaCollector::ProcessFeDevice(uint32_t serverIdx,
-                                                     const UbseUrmaUvsFe& srcFe, UbseUrmaUvsFe& destFe)
+UbseResult UbseNodeComUrmaCollector::ProcessFeDevice(uint32_t serverIdx, const UbseUrmaUvsFe& srcFe,
+                                                     UbseUrmaUvsFe& destFe)
 {
     destFe.ubpuId = srcFe.ubpuId;
     destFe.entityId = srcFe.entityId;
@@ -155,8 +155,8 @@ UbseResult UbseNodeComUrmaCollector::ProcessFeDevice(uint32_t serverIdx,
     for (const auto& port : srcFe.portEid) {
         ret = OverwriteEid(serverIdx, port.second, destFe.portEid[port.first]);
         if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "Overwrite portEid failed, serverIdx=" << serverIdx
-                           << ", port=" << port.first << ", ret=" << ret;
+            UBSE_LOG_ERROR << "Overwrite portEid failed, serverIdx=" << serverIdx << ", port=" << port.first
+                           << ", ret=" << ret;
             return ret;
         }
     }

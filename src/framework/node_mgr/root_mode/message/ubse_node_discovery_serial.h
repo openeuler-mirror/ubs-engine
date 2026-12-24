@@ -29,7 +29,7 @@ public:
         node_ = std::move(superNode);
     }
 
-    explicit UbseNodeDiscoverySerial(uint8_t *data, size_t size)
+    explicit UbseNodeDiscoverySerial(uint8_t* data, size_t size)
     {
         SetInputRawData(data, size);
     }
@@ -39,8 +39,8 @@ public:
         return node_;
     }
 
-    static void SerializeUbseNode(UbseSerialization &out, UbseNodeStaticInfo &node);
-    static UbseResult DeSerializeUbseNode(UbseDeSerialization &in, UbseNodeStaticInfo &node);
+    static void SerializeUbseNode(UbseSerialization& out, UbseNodeStaticInfo& node);
+    static UbseResult DeSerializeUbseNode(UbseDeSerialization& in, UbseNodeStaticInfo& node);
 
     UbseResult Serialize() override;
 

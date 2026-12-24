@@ -31,7 +31,7 @@ public:
 
     virtual uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply) = 0;
 
-    virtual void RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo);
+    virtual void RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo);
 
     virtual UBSE_ID_TYPE GetMasterNode();
 
@@ -79,19 +79,19 @@ public:
 UbseResult GetBootTime(uint64_t& bootTime);
 UbseResult ConnectAllNodes();
 UbseResult ConnectManagingMasters();
-UBSE_ID_TYPE FindSmallestIdExcludingMaster(const UBSE_ID_TYPE &masterId, const std::vector<UBSE_ID_TYPE> &allNodes);
-UBSE_ID_TYPE FindSmallestIdExcludingMasterAndAgent(const std::vector<UBSE_ID_TYPE> &allNodes,
-    const UBSE_ID_TYPE &masterId, const UBSE_ID_TYPE &agentId);
-bool IsSmallestNode(const Node &myself, const std::vector<Node> &allNodes);
-bool IsSecondSmallestNode(const Node &myself, const std::vector<Node> &allNodes);
+UBSE_ID_TYPE FindSmallestIdExcludingMaster(const UBSE_ID_TYPE& masterId, const std::vector<UBSE_ID_TYPE>& allNodes);
+UBSE_ID_TYPE FindSmallestIdExcludingMasterAndAgent(const std::vector<UBSE_ID_TYPE>& allNodes,
+                                                   const UBSE_ID_TYPE& masterId, const UBSE_ID_TYPE& agentId);
+bool IsSmallestNode(const Node& myself, const std::vector<Node>& allNodes);
+bool IsSecondSmallestNode(const Node& myself, const std::vector<Node>& allNodes);
 uint32_t SendElectionPkt(UBSE_ID_TYPE myselfID, std::string myselfIp);
 uint32_t ForceElection(UBSE_ID_TYPE myselfID, std::string myselfIp);
 bool GetElectionCandidate();
 bool GetElectionWait();
 uint32_t ElectWhenLowest(UBSE_ID_TYPE myselfID, std::vector<UBSE_ID_TYPE> allNodes);
 uint32_t SendGlobalElectionPkt(UBSE_ID_TYPE myselfID);
-void HandleGlobalMasterOnlineNotification(const ElectionPkt &rcvPkt, ElectionReplyPkt &reply);
-void AcceptNewMaster(const ElectionPkt rcvPkt, ElectionReplyPkt &reply, const UBSE_ID_TYPE masterId);
+void HandleGlobalMasterOnlineNotification(const ElectionPkt& rcvPkt, ElectionReplyPkt& reply);
+void AcceptNewMaster(const ElectionPkt rcvPkt, ElectionReplyPkt& reply, const UBSE_ID_TYPE masterId);
 } // namespace ubse::election
 
 #endif // UBSE_ELECTION_ROLE_H

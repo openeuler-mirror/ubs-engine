@@ -84,7 +84,7 @@ UbseResult ConnectManagingMasters()
     masterIds = RoleMgr::GetInstance().GetManagingGroupMasterIds();
 
     std::vector<Node> managingGroupMasterInfos{};
-    for (auto const &masterId : masterIds) {
+    for (auto const& masterId : masterIds) {
         std::string ip = RoleMgr::GetInstance().GetIpById(masterId);
         managingGroupMasterInfos.push_back(Node{masterId, ip, TCP_LISTEN_PORT});
     }
@@ -97,17 +97,18 @@ UbseResult ConnectManagingMasters()
     if (taskExecutor == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
-    for (const auto &masterInfo : managingGroupMasterInfos) {
+    for (const auto& masterInfo : managingGroupMasterInfos) {
         if (masterInfo.ip != myselfNode.ip) {
-            taskExecutor->Execute([masterInfo]() ->
-                void { RoleMgr::GetInstance().GetCommMgr()->ConnectMasterNode(masterInfo.id, masterInfo.ip); });
+            taskExecutor->Execute([masterInfo]() -> void {
+                RoleMgr::GetInstance().GetCommMgr()->ConnectMasterNode(masterInfo.id, masterInfo.ip);
+            });
         }
     }
     taskExecutor->Wait();
     return UBSE_OK;
 }
 
-UBSE_ID_TYPE FindSmallestId(const std::vector<UBSE_ID_TYPE> &allNodes)
+UBSE_ID_TYPE FindSmallestId(const std::vector<UBSE_ID_TYPE>& allNodes)
 {
     UBSE_ID_TYPE smallestId = INVALID_NODE_ID;
 
@@ -260,7 +261,8 @@ uint32_t ElectWhenLowest(UBSE_ID_TYPE myselfID, std::vector<UBSE_ID_TYPE> allNod
 {
     UBSE_LOG_INFO << "[ELECTION] Initializer: ForceElection: SIZE " << allNodes.size() << ".";
     if (allNodes.empty()) {
-        UBSE_LOG_INFO << "[ELECTION] Initializer: allNodes.empty "<< ".";
+        UBSE_LOG_INFO << "[ELECTION] Initializer: allNodes.empty "
+                      << ".";
         return ELECTION_PKT_RESULT_ACCEPT;
     }
 
@@ -277,7 +279,7 @@ uint32_t ElectWhenLowest(UBSE_ID_TYPE myselfID, std::vector<UBSE_ID_TYPE> allNod
 uint32_t SendGlobalElectionPkt(UBSE_ID_TYPE myselfID)
 {
     std::vector<std::string> allNodes = RoleMgr::GetInstance().GetCommMgr()->GetConnectedMasterNodes();
-    for (const auto &pdNode : allNodes) {
+    for (const auto& pdNode : allNodes) {
         ElectionPkt pkt;
         ElectionReplyPkt reply;
         pkt.type = ELECTION_PKT_TYPE_GLOBAL_SELECT;
@@ -294,18 +296,18 @@ uint32_t SendGlobalElectionPkt(UBSE_ID_TYPE myselfID)
     return ELECTION_PKT_RESULT_ACCEPT;
 }
 
-void HandleGlobalMasterOnlineNotification(const ElectionPkt &rcvPkt, ElectionReplyPkt &reply)
+void HandleGlobalMasterOnlineNotification(const ElectionPkt& rcvPkt, ElectionReplyPkt& reply)
 {
     if (rcvPkt.broadcast == 0) {
         RoleMgr::GetInstance().RoleChangeNotifyAsync(UbseElectionEventType::GLOBAL_MASTER_ONLINE_NOTIFICATION,
                                                      rcvPkt.masterId);
         UBSE_LOG_INFO << "[ELECTION] The Global Master is online: " << rcvPkt.masterId
-        << ", turnId is: " << rcvPkt.turnId;
+                      << ", turnId is: " << rcvPkt.turnId;
         reply.broadcast = 1;
     }
 }
 
-void AcceptNewMaster(const ElectionPkt rcvPkt, ElectionReplyPkt &reply, const UBSE_ID_TYPE masterId)
+void AcceptNewMaster(const ElectionPkt rcvPkt, ElectionReplyPkt& reply, const UBSE_ID_TYPE masterId)
 {
     if (rcvPkt.standbyId == masterId) {
         RoleContext ctx;
@@ -357,5 +359,5 @@ std::vector<GroupTopology> ElectionRole::GetCascadeGroupNodeIds()
     return {};
 }
 
-void ElectionRole::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo){}
+void ElectionRole::RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo) {}
 } // namespace ubse::election

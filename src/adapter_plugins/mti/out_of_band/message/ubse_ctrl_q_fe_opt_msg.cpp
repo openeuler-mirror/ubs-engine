@@ -110,7 +110,7 @@ static UbseResult WriteIdevReqMsg(const UbseMtiBusInst& busInstance, const std::
         UBSE_LOG_ERROR << "Set businstance failed";
         return UBSE_ERROR;
     }
-    auto &ref = *reinterpret_cast<UbseCtrlQRegIdevReqMsg *>(&msg.blocks.front());
+    auto& ref = *reinterpret_cast<UbseCtrlQRegIdevReqMsg*>(&msg.blocks.front());
     if (regInfoList.size() > UINT8_MAX) {
         UBSE_LOG_ERROR << "regInfoList size " << regInfoList.size() << " exceeds uint8_t max";
         return UBSE_ERROR;

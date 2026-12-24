@@ -31,10 +31,10 @@ public:
 
     ~UbseDlManager();
 
-    UbseDlManager(const UbseDlManager &) = delete;
-    UbseDlManager &operator=(const UbseDlManager &) = delete;
-    UbseDlManager(UbseDlManager &&) = delete;
-    UbseDlManager &operator=(UbseDlManager &&) = delete;
+    UbseDlManager(const UbseDlManager&) = delete;
+    UbseDlManager& operator=(const UbseDlManager&) = delete;
+    UbseDlManager(UbseDlManager&&) = delete;
+    UbseDlManager& operator=(UbseDlManager&&) = delete;
 
     UbseResult Open();
 
@@ -43,18 +43,18 @@ public:
     bool IsOpen() const;
 
     template <typename FuncPtr>
-    UbseResult GetFunction(FuncPtr &funcPtr, const std::string &funcName)
+    UbseResult GetFunction(FuncPtr& funcPtr, const std::string& funcName)
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (handle_ == nullptr) {
-            UBSE_LOG_ERROR << "handle is nullptr " <<funcName;
+            UBSE_LOG_ERROR << "handle is nullptr " << funcName;
             return UBSE_ERROR;
         }
 
         dlerror();
         funcPtr = reinterpret_cast<FuncPtr>(dlsym(handle_, funcName.c_str()));
         if (dlerror() != nullptr) {
-            UBSE_LOG_ERROR << "dlerror is not nullptr " <<funcName;
+            UBSE_LOG_ERROR << "dlerror is not nullptr " << funcName;
             return UBSE_ERROR;
         }
         return UBSE_OK;
@@ -62,7 +62,7 @@ public:
 
 private:
     std::string libPath_;
-    void *handle_{nullptr};
+    void* handle_{nullptr};
     mutable std::mutex mutex_;
 };
 

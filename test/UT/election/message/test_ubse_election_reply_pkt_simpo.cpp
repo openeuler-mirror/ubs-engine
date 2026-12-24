@@ -21,7 +21,7 @@ using namespace ubse::election;
 
 void TestUbseElectionReplyPktSimpo::SetUp()
 {
-    electionReplyPkt = { 0, "Node2", "", 2, "Node0", "", 5, 0, 3 };
+    electionReplyPkt = {0, "Node2", "", 2, "Node0", "", 5, 0, 3};
     ubseElectionReplyPktSimpoPtr = new (std::nothrow) UbseElectionReplyPktSimpo(electionReplyPkt);
     Test::SetUp();
 }

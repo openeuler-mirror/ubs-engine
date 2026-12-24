@@ -23,8 +23,8 @@
 
 namespace ubse::it::infra {
 
-MockLcneServer::MockLcneServer(const std::string& udsPath, uint32_t slotId,
-                               const std::vector<uint32_t>& clusterSlotIds, bool isClos, uint32_t nodeId)
+MockLcneServer::MockLcneServer(const std::string& udsPath, uint32_t slotId, const std::vector<uint32_t>& clusterSlotIds,
+                               bool isClos, uint32_t nodeId)
     : udsPath_(udsPath),
       slotId_(slotId),
       nodeId_(isClos ? nodeId : slotId),
@@ -112,8 +112,7 @@ void MockLcneServer::RegisterFullMeshHandlers()
                 [this](const httplib::Request&, httplib::Response& res) {
                     res.status = httplib::OK_200;
                     res.set_header("Content-Type", "application/yang-data+xml");
-                    res.set_content(lcne_xml::TopologyNodesXml(slotId_, clusterSlotIds_),
-                                    "application/yang-data+xml");
+                    res.set_content(lcne_xml::TopologyNodesXml(slotId_, clusterSlotIds_), "application/yang-data+xml");
                 });
 
     server_.Get("/restconf/data/huawei-lingqu-topology:lingqu-topology/addresses",
@@ -258,8 +257,8 @@ UbseResult MockLcneServer::Start()
         IT_LOG_INFO << "MockLcneServer (UDS) stopped";
     });
     IT_LOG_INFO << "MockLcneServer started on " << udsPath_
-                << (isClos_ ? " (CLOS mode, nodeId=" + std::to_string(nodeId_) + ")"
-                            : " (FULL_MESH mode, slotId=" + std::to_string(slotId_) + ")");
+                << (isClos_ ? " (CLOS mode, nodeId=" + std::to_string(nodeId_) + ")" :
+                              " (FULL_MESH mode, slotId=" + std::to_string(slotId_) + ")");
     return UBSE_OK;
 }
 
@@ -286,7 +285,8 @@ UbseResult MockLcneServer::Stop()
 bool MockLcneServer::IsReady()
 {
     // UDS mode: check if socket file exists
-    struct stat st {};
+    struct stat st {
+    };
     return stat(udsPath_.c_str(), &st) == 0;
 }
 

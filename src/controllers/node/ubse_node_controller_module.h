@@ -27,7 +27,7 @@ using ubse::module::UbseModule;
 
 class UbseNodeControllerModule : public UbseModule {
 public:
-    static constexpr const char *kModuleName = "UbseNodeControllerModule";
+    static constexpr const char* kModuleName = "UbseNodeControllerModule";
     std::string Name() const override
     {
         return kModuleName;

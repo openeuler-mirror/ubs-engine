@@ -24,7 +24,10 @@ using namespace ubse::context;
 class UbseNpuControllerModule : public UbseModule {
 public:
     static constexpr const char* kModuleName = "UbseNpuControllerModule";
-    std::string Name() const override { return kModuleName; }
+    std::string Name() const override
+    {
+        return kModuleName;
+    }
 
     UbseResult Initialize() override;
 

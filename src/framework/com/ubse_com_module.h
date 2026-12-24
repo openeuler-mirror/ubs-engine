@@ -38,7 +38,7 @@ using ubse::utils::WriteLocker;
 
 class UbseComModule : public UbseModule {
 public:
-    static constexpr const char *kModuleName = "UbseComModule";
+    static constexpr const char* kModuleName = "UbseComModule";
     std::string Name() const override
     {
         return kModuleName;
@@ -131,8 +131,8 @@ public:
         return UBSE_ERROR;
     }
 
-    UbseResult RpcSend(const std::string &targetNodeId, uint16_t moduleCode, uint16_t opCode,
-                       const UbseRpcMessage &request, UbseRpcMessage &response)
+    UbseResult RpcSend(const std::string& targetNodeId, uint16_t moduleCode, uint16_t opCode,
+                       const UbseRpcMessage& request, UbseRpcMessage& response)
     {
         // 节点内通信
         if (queueRef_ != nullptr && IsCurrentNode(targetNodeId)) {
@@ -147,8 +147,8 @@ public:
         return UBSE_ERROR;
     }
 
-    UbseResult RpcAsyncSend(const std::string &targetNodeId, uint16_t moduleCode, uint16_t opCode,
-                            const UbseRpcMessage &request, const UbseComCallback &callback)
+    UbseResult RpcAsyncSend(const std::string& targetNodeId, uint16_t moduleCode, uint16_t opCode,
+                            const UbseRpcMessage& request, const UbseComCallback& callback)
     {
         if (queueRef_ != nullptr && IsCurrentNode(targetNodeId)) {
             return queueRef_->AsynSend(targetNodeId, moduleCode, opCode, request, callback);
@@ -210,7 +210,7 @@ public:
      *         UBSE_COM_ERROR_ROUTE_EXISTED — 键相同但值不同
      *         UBSE_COM_ERROR_ROUTE_INVAL  — 表项无效（dstNodeId为空、priority超范围、capacity非2的幂等）
      */
-    UbseResult AddRoute(const RouteEntry &entry)
+    UbseResult AddRoute(const RouteEntry& entry)
     {
         if (rpcServer_ != nullptr) {
             return rpcServer_->AddRoute(entry);
@@ -225,7 +225,7 @@ public:
      *         不会删除 priority=0 的直连路由（链路断开时由通信框架自动清理）。
      * @param[in] nodeId 目的节点 ID
      */
-    void DelRoute(const std::string &nodeId)
+    void DelRoute(const std::string& nodeId)
     {
         if (rpcServer_ != nullptr) {
             rpcServer_->DelRoute(nodeId);

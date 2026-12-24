@@ -316,10 +316,10 @@ void CaptureSsuRequest(uint16_t moduleCode, uint16_t opCode, const ubse_api_buff
                                                        g_ssuMockLastAttachSpaceReq.hostNqn,
                                                        g_ssuMockLastAttachSpaceReq.srcEid);
     } else if (opCode == SsuOpCode(UBSE_IPC_SSU_ATTACH_LINEAR_SPACE)) {
-        g_ssuMockLastRequestDeserialized = UnpackSpace(unpack, g_ssuMockLastAttachLinearReq.name,
-                                                       g_ssuMockLastAttachLinearReq.hostNqn,
-                                                       g_ssuMockLastAttachLinearReq.srcEid) &&
-                                           unpack.UnpackString(g_ssuMockLastAttachLinearReq.devName, SSU_CLI_MAX_DEV_NAME_LENGTH);
+        g_ssuMockLastRequestDeserialized =
+            UnpackSpace(unpack, g_ssuMockLastAttachLinearReq.name, g_ssuMockLastAttachLinearReq.hostNqn,
+                        g_ssuMockLastAttachLinearReq.srcEid) &&
+            unpack.UnpackString(g_ssuMockLastAttachLinearReq.devName, SSU_CLI_MAX_DEV_NAME_LENGTH);
     } else if (opCode == SsuOpCode(UBSE_IPC_SSU_ATTACH_STRIPED_SPACE)) {
         g_ssuMockLastRequestDeserialized =
             UnpackSpace(unpack, g_ssuMockLastAttachStripedReq.name, g_ssuMockLastAttachStripedReq.hostNqn,
@@ -338,10 +338,10 @@ void CaptureSsuRequest(uint16_t moduleCode, uint16_t opCode, const ubse_api_buff
             }
         }
     } else if (opCode == SsuOpCode(UBSE_IPC_SSU_DETACH_LINEAR_SPACE)) {
-        g_ssuMockLastRequestDeserialized = UnpackSpace(unpack, g_ssuMockLastDetachLinearReq.name,
-                                                       g_ssuMockLastDetachLinearReq.hostNqn,
-                                                       g_ssuMockLastDetachLinearReq.srcEid) &&
-                                           unpack.UnpackString(g_ssuMockLastDetachLinearReq.devName, SSU_CLI_MAX_DEV_NAME_LENGTH);
+        g_ssuMockLastRequestDeserialized =
+            UnpackSpace(unpack, g_ssuMockLastDetachLinearReq.name, g_ssuMockLastDetachLinearReq.hostNqn,
+                        g_ssuMockLastDetachLinearReq.srcEid) &&
+            unpack.UnpackString(g_ssuMockLastDetachLinearReq.devName, SSU_CLI_MAX_DEV_NAME_LENGTH);
         if (g_ssuMockLastRequestDeserialized) {
             std::string resourceUuid;
             if (unpack.UnpackString(resourceUuid, SSU_CLI_MAX_UUID_LENGTH)) {
@@ -618,8 +618,7 @@ uint32_t mock_ssu_detach_invoke_call_normal(uint16_t moduleCode, uint16_t opCode
 }
 
 // 线报文与服务端 SsuGetConnectInfoPack/ConnectInfoPack 对齐：count + (srcEid/tgtEid/tgtNqn/hostNqn/nsUuid + nsId)
-uint32_t BuildConnectInfoListResponse(const std::vector<UbseCliSsuConnectInfo>& values,
-                                      ubse_api_buffer_t* responseData)
+uint32_t BuildConnectInfoListResponse(const std::vector<UbseCliSsuConnectInfo>& values, ubse_api_buffer_t* responseData)
 {
     uint32_t size = sizeof(uint32_t);
     for (const auto& value : values) {
@@ -631,9 +630,9 @@ uint32_t BuildConnectInfoListResponse(const std::vector<UbseCliSsuConnectInfo>& 
             return false;
         }
         for (const auto& value : values) {
-            if (!PackString(pack, value.srcEid) || !PackString(pack, value.tgtEid) ||
-                !PackString(pack, value.tgtNqn) || !PackString(pack, value.hostNqn) ||
-                !PackString(pack, value.nsUuid) || !pack.UbsePackUint32(value.nsId)) {
+            if (!PackString(pack, value.srcEid) || !PackString(pack, value.tgtEid) || !PackString(pack, value.tgtNqn) ||
+                !PackString(pack, value.hostNqn) || !PackString(pack, value.nsUuid) ||
+                !pack.UbsePackUint32(value.nsId)) {
                 return false;
             }
         }
@@ -642,8 +641,7 @@ uint32_t BuildConnectInfoListResponse(const std::vector<UbseCliSsuConnectInfo>& 
 }
 
 uint32_t mock_ssu_connect_info_invoke_call_normal(uint16_t moduleCode, uint16_t opCode,
-                                                  const ubse_api_buffer_t* requestData,
-                                                  ubse_api_buffer_t* responseData)
+                                                  const ubse_api_buffer_t* requestData, ubse_api_buffer_t* responseData)
 {
     CaptureSsuRequest(moduleCode, opCode, requestData);
     UbseCliSsuConnectInfo info;
@@ -657,8 +655,7 @@ uint32_t mock_ssu_connect_info_invoke_call_normal(uint16_t moduleCode, uint16_t 
 }
 
 uint32_t mock_ssu_connect_info_invoke_call_empty(uint16_t moduleCode, uint16_t opCode,
-                                                 const ubse_api_buffer_t* requestData,
-                                                 ubse_api_buffer_t* responseData)
+                                                 const ubse_api_buffer_t* requestData, ubse_api_buffer_t* responseData)
 {
     CaptureSsuRequest(moduleCode, opCode, requestData);
     return BuildConnectInfoListResponse({}, responseData);

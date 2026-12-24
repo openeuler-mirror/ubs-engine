@@ -11,13 +11,13 @@
  */
 
 #include "ubse_node_mgr.h"
-#include "adapter_plugins/mti/ubse_smbios.h"
+#include "ubse_context.h"
 #include "ubse_error.h"
+#include "ubse_lcne_module.h"
 #include "ubse_logger_module.h"
 #include "ubse_node_static_info_mgr.h"
-#include "ubse_context.h"
-#include "ubse_lcne_module.h"
 #include "ubse_str_util.h"
+#include "adapter_plugins/mti/ubse_smbios.h"
 
 UBSE_DEFINE_THIS_MODULE("ubse");
 namespace ubse::nodeMgr {
@@ -29,15 +29,15 @@ using namespace ubse::utils;
 
 UbseNodeStaticInfo GetCurrentNode()
 {
-    return  UbseNodeStaticInfoMgr::GetInstance().GetCurrentNode();
+    return UbseNodeStaticInfoMgr::GetInstance().GetCurrentNode();
 }
 
 std::vector<UbseNodeStaticInfo> GetAllNodes()
 {
     std::vector<UbseNodeStaticInfo> nodes{};
     auto nodesMap = UbseNodeStaticInfoMgr::GetInstance().GetAllNodes();
-    for (const auto &pod : nodesMap) {
-        for (const auto &node : pod.second) {
+    for (const auto& pod : nodesMap) {
+        for (const auto& node : pod.second) {
             nodes.push_back(node.second);
         }
     }
@@ -48,15 +48,15 @@ std::unordered_map<uint16_t, std::vector<UbseNodeStaticInfo>> GetAllNodesStoredB
 {
     std::unordered_map<uint16_t, std::vector<UbseNodeStaticInfo>> nodesMap{};
     auto nodes = UbseNodeStaticInfoMgr::GetInstance().GetAllNodes();
-    for (const auto &pod : nodes) {
-        for (const auto &node : pod.second) {
+    for (const auto& pod : nodes) {
+        for (const auto& node : pod.second) {
             nodesMap[pod.first].push_back(node.second);
         }
     }
     return nodesMap;
 }
 
-UbseNodeStaticInfo GetUbseNodeById(const std::string &nodeId)
+UbseNodeStaticInfo GetUbseNodeById(const std::string& nodeId)
 {
     return UbseNodeStaticInfoMgr::GetInstance().GetUbseNodeById(nodeId);
 }
@@ -76,13 +76,13 @@ std::vector<UbseNodeStaticInfo> GetNodesByGroupId(uint16_t groupId)
     auto nodes = UbseNodeStaticInfoMgr::GetInstance().GetNodesByGroupId(groupId);
     std::vector<UbseNodeStaticInfo> nodesVec{};
     nodesVec.reserve(nodes.size());
-    for (const auto &node : nodes) {
+    for (const auto& node : nodes) {
         nodesVec.push_back(node.second);
     }
     return nodesVec;
 }
 
-UbseResult GetCurPhysicalLinkInfo(std::vector<nodeController::PhysicalLink> &allLinkInfo)
+UbseResult GetCurPhysicalLinkInfo(std::vector<nodeController::PhysicalLink>& allLinkInfo)
 {
     if (UbseSmbios::GetInstance().IsClosType()) {
         return UBSE_OK;
@@ -99,11 +99,11 @@ UbseResult GetCurPhysicalLinkInfo(std::vector<nodeController::PhysicalLink> &all
         UBSE_LOG_ERROR << "get topology info failed, " << FormatRetCode(ret);
         return ret;
     }
-    for (const auto &kv : devTopology) {
+    for (const auto& kv : devTopology) {
         std::string nodeId;
         std::string ubpuId;
         kv.first.GetNodeIdAndChipId(nodeId, ubpuId);
-        for (const auto &portKv : kv.second.second) {
+        for (const auto& portKv : kv.second.second) {
             nodeController::PhysicalLink link{};
             if (ConvertStrToUint32(nodeId, link.slotId) != UBSE_OK ||
                 ConvertStrToUint32(ubpuId, link.chipId) != UBSE_OK ||
@@ -112,7 +112,7 @@ UbseResult GetCurPhysicalLinkInfo(std::vector<nodeController::PhysicalLink> &all
                               << ", portId=" << portKv.second.portId << ", skip this link";
                 continue;
             }
-            const auto &remote = portKv.second;
+            const auto& remote = portKv.second;
             if (ConvertStrToUint32(remote.remoteSlotId, link.peerSlotId) != UBSE_OK ||
                 ConvertStrToUint32(remote.remoteChipId, link.peerChipId) != UBSE_OK ||
                 ConvertStrToUint32(remote.remotePortId, link.peerPortId) != UBSE_OK) {
@@ -138,9 +138,9 @@ bool IsApplyUrmaDev()
 {
     return UbseNodeStaticInfoMgr::GetInstance().IsApplyUrmaDev();
 }
- 	 
+
 uint32_t GetGroupSize()
 {
     return UbseNodeStaticInfoMgr::GetInstance().GetGroupSize();
 }
-}
+} // namespace ubse::nodeMgr

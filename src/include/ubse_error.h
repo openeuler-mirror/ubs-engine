@@ -113,12 +113,14 @@
 #define UBSE_SSU_ERROR_SPACE_NOT_FOUND UBSE_ERROR_DEF(1200)         /* 空间不存在 */
 #define UBSE_SSU_ERROR_NEED_DETACH_BEFORE_FREE UBSE_ERROR_DEF(1201) /* 命名空间已挂载，释放前需先卸载 */
 #define UBSE_SSU_ERROR_STRATEGY_MISMATCH UBSE_ERROR_DEF(1202)       /* 分配策略与挂载/卸载策略不匹配 */
-#define UBSE_SSU_ERROR_ATTACHER_MISMATCH UBSE_ERROR_DEF(1203)       /* 独占策略空间已被其他节点挂载，当前节点无权操作 */
-#define UBSE_SSU_ERROR_SPACE_FAULTED UBSE_ERROR_DEF(1204)          /* 空间所在设备故障（FAULTED），attach/detach被拦截，可free止损 */
-#define UBSE_SSU_ERROR_MASTER_NOT_READY UBSE_ERROR_DEF(1205)      /* master账本未就绪（首次采集/重建未完成），纯重试语义 */
-#define UBSE_SSU_ERROR_MOUNT_SUSPECTED UBSE_ERROR_DEF(1206)       /* 疑似本地残留挂载，需人工核对（free或清理本地设备后自动解除） */
-#define UBSE_SSU_ERROR_INSUFFICIENT_SPACE UBSE_ERROR_DEF(1207)   /* 设备可用空间不足（含租户配额用尽） */
-#define UBSE_SSU_ERROR_NAME_DUPLICATED UBSE_ERROR_DEF(1208)      /* 同名多个resourceUuid（疑似脑裂残留），操作被拒绝 */
+#define UBSE_SSU_ERROR_ATTACHER_MISMATCH UBSE_ERROR_DEF(1203) /* 独占策略空间已被其他节点挂载，当前节点无权操作 */
+#define UBSE_SSU_ERROR_SPACE_FAULTED \
+    UBSE_ERROR_DEF(1204) /* 空间所在设备故障（FAULTED），attach/detach被拦截，可free止损 */
+#define UBSE_SSU_ERROR_MASTER_NOT_READY UBSE_ERROR_DEF(1205) /* master账本未就绪（首次采集/重建未完成），纯重试语义 */
+#define UBSE_SSU_ERROR_MOUNT_SUSPECTED \
+    UBSE_ERROR_DEF(1206) /* 疑似本地残留挂载，需人工核对（free或清理本地设备后自动解除） */
+#define UBSE_SSU_ERROR_INSUFFICIENT_SPACE UBSE_ERROR_DEF(1207) /* 设备可用空间不足（含租户配额用尽） */
+#define UBSE_SSU_ERROR_NAME_DUPLICATED UBSE_ERROR_DEF(1208) /* 同名多个resourceUuid（疑似脑裂残留），操作被拒绝 */
 
 /* ****************************************************** */
 /* 重复操作错误码定义，全局唯一，范围2000~2099，语义为失败（重复操作一律报错） */
@@ -280,25 +282,27 @@
 /* ====================== SSU Controller错误码 (11300~11399) ====================== */
 /* ====================== 账本与状态错误 (11300~11309) ====================== */
 #define UBSE_SSU_ERROR_LEDGER_MODIFY_FAILED UBSE_INTERNAL_ERROR_DEF(1301) /* 账本记录更新失败 */
-#define UBSE_SSU_ERROR_STATE_INVALID UBSE_INTERNAL_ERROR_DEF(1302)        /* 命名空间当前状态不允许执行该操作 */
+#define UBSE_SSU_ERROR_STATE_INVALID UBSE_INTERNAL_ERROR_DEF(1302) /* 命名空间当前状态不允许执行该操作 */
 
 /* ====================== 调度与分配错误 (11310~11319) ====================== */
-#define UBSE_SSU_ERROR_NO_DEVICE UBSE_INTERNAL_ERROR_DEF(1310)          /* 无可用设备 */
-#define UBSE_SSU_ERROR_SCHEDULER_FAILED UBSE_INTERNAL_ERROR_DEF(1312)   /* 调度分配失败 */
-#define UBSE_SSU_ERROR_NS_CREATE_FAILED UBSE_INTERNAL_ERROR_DEF(1313)   /* 命名空间创建失败 */
-#define UBSE_SSU_ERROR_NS_DELETE_FAILED UBSE_INTERNAL_ERROR_DEF(1314)   /* 命名空间删除失败 */
-#define UBSE_SSU_ERROR_NS_NOT_FOUND UBSE_INTERNAL_ERROR_DEF(1315)       /* 命名空间在设备缓存中不存在 */
+#define UBSE_SSU_ERROR_NO_DEVICE UBSE_INTERNAL_ERROR_DEF(1310)        /* 无可用设备 */
+#define UBSE_SSU_ERROR_SCHEDULER_FAILED UBSE_INTERNAL_ERROR_DEF(1312) /* 调度分配失败 */
+#define UBSE_SSU_ERROR_NS_CREATE_FAILED UBSE_INTERNAL_ERROR_DEF(1313) /* 命名空间创建失败 */
+#define UBSE_SSU_ERROR_NS_DELETE_FAILED UBSE_INTERNAL_ERROR_DEF(1314) /* 命名空间删除失败 */
+#define UBSE_SSU_ERROR_NS_NOT_FOUND UBSE_INTERNAL_ERROR_DEF(1315)     /* 命名空间在设备缓存中不存在 */
 
 /* ====================== 挂载/卸载与聚合块设备错误 (11320~11329) ====================== */
-#define UBSE_SSU_ERROR_ATTACH_FAILED UBSE_INTERNAL_ERROR_DEF(1320)             /* 命名空间挂载失败 */
-#define UBSE_SSU_ERROR_DETACH_FAILED UBSE_INTERNAL_ERROR_DEF(1321)             /* 命名空间卸载失败 */
+#define UBSE_SSU_ERROR_ATTACH_FAILED UBSE_INTERNAL_ERROR_DEF(1320)              /* 命名空间挂载失败 */
+#define UBSE_SSU_ERROR_DETACH_FAILED UBSE_INTERNAL_ERROR_DEF(1321)              /* 命名空间卸载失败 */
 #define UBSE_SSU_ERROR_BLOCK_DEVICE_CREATE_FAILED UBSE_INTERNAL_ERROR_DEF(1322) /* 聚合块设备创建失败 */
 #define UBSE_SSU_ERROR_BLOCK_DEVICE_DELETE_FAILED UBSE_INTERNAL_ERROR_DEF(1323) /* 聚合块设备删除失败 */
-#define UBSE_SSU_ERROR_BLOCK_DEVICE_STOP_FAILED UBSE_INTERNAL_ERROR_DEF(1324)    /* 聚合块设备停止失败（保留元数据） */
-#define UBSE_SSU_ERROR_STRIPED_CONFIG_INVALID UBSE_INTERNAL_ERROR_DEF(1325)    /* 条带化参数非法（RAID级别/chunkSize/NS大小对齐） */
-#define UBSE_SSU_ERROR_ROLLBACK_FAILED UBSE_INTERNAL_ERROR_DEF(1326)           /* 操作失败且回滚未完全收敛 */
+#define UBSE_SSU_ERROR_BLOCK_DEVICE_STOP_FAILED UBSE_INTERNAL_ERROR_DEF(1324) /* 聚合块设备停止失败（保留元数据） */
+#define UBSE_SSU_ERROR_STRIPED_CONFIG_INVALID \
+    UBSE_INTERNAL_ERROR_DEF(1325) /* 条带化参数非法（RAID级别/chunkSize/NS大小对齐） */
+#define UBSE_SSU_ERROR_ROLLBACK_FAILED UBSE_INTERNAL_ERROR_DEF(1326) /* 操作失败且回滚未完全收敛 */
 #define UBSE_SSU_ERROR_BLOCK_DEVICE_ASSEMBLE_FAILED UBSE_INTERNAL_ERROR_DEF(1327) /* 聚合块设备重组失败（复用元数据） */
-#define UBSE_SSU_ERROR_BLOCK_DEVICE_PROBE_FAILED UBSE_INTERNAL_ERROR_DEF(1328)    /* 聚合块设备探测失败（瞬态异常，可重试） */
+#define UBSE_SSU_ERROR_BLOCK_DEVICE_PROBE_FAILED \
+    UBSE_INTERNAL_ERROR_DEF(1328) /* 聚合块设备探测失败（瞬态异常，可重试） */
 
 /* ====================== 访问权限错误 (11330~11339) ====================== */
 #define UBSE_SSU_ERROR_PERMISSION_ADD_FAILED UBSE_INTERNAL_ERROR_DEF(1330)    /* 添加访问权限失败 */
@@ -315,26 +319,28 @@
 #define UBSE_SSU_ERROR_NS_UUID_INVALID UBSE_INTERNAL_ERROR_DEF(1354)          /* 命名空间UUID非法 */
 #define UBSE_SSU_ERROR_NS_COUNT_MISMATCH UBSE_INTERNAL_ERROR_DEF(1355)        /* 命名空间数量不匹配 */
 #define UBSE_SSU_ERROR_ENDPOINT_REGISTER_FAILED UBSE_INTERNAL_ERROR_DEF(1356) /* RPC端点注册失败 */
-#define UBSE_SSU_ERROR_EXEC_FAILED UBSE_INTERNAL_ERROR_DEF(1357)              /* shell命令执行失败（ExecWithSudo非零退出） */
-#define UBSE_SSU_ERROR_DEV_ADDR_NOT_FOUND UBSE_INTERNAL_ERROR_DEF(1358)       /* 按EID未在SSU_NVME_SERVER_IP_LIST中找到设备地址 */
-#define UBSE_SSU_ERROR_NS_UUID_MISMATCH UBSE_INTERNAL_ERROR_DEF(1359)         /* 命名空间UUID与设备实际UUID不匹配 */
+#define UBSE_SSU_ERROR_EXEC_FAILED UBSE_INTERNAL_ERROR_DEF(1357) /* shell命令执行失败（ExecWithSudo非零退出） */
+#define UBSE_SSU_ERROR_DEV_ADDR_NOT_FOUND \
+    UBSE_INTERNAL_ERROR_DEF(1358) /* 按EID未在SSU_NVME_SERVER_IP_LIST中找到设备地址 */
+#define UBSE_SSU_ERROR_NS_UUID_MISMATCH UBSE_INTERNAL_ERROR_DEF(1359) /* 命名空间UUID与设备实际UUID不匹配 */
 
 /* ====================== SSU Adapter 插件错误 (11360~11369) ====================== */
 #define UBSE_SSU_ERROR_ACQUIRE_DEV_INFO_FAILED UBSE_INTERNAL_ERROR_DEF(1360) /* acquire_dev_info 调用失败 */
 #define UBSE_SSU_ERROR_PERMISSION_GET_FAILED UBSE_INTERNAL_ERROR_DEF(1361)   /* 获取访问权限列表失败 */
-#define UBSE_SSU_ERROR_PATH_INVALID UBSE_INTERNAL_ERROR_DEF(1362)             /* 设备路径非法（非by-id持久路径或含不安全字符） */
-#define UBSE_SSU_ERROR_DEVICE_NAME_INVALID UBSE_INTERNAL_ERROR_DEF(1363)      /* 设备名非法（含不安全字符） */
-#define UBSE_SSU_ERROR_CONFIG_INVALID UBSE_INTERNAL_ERROR_DEF(1364)          /* SSU配置缺失或非法（如adminNqn未配置） */
+#define UBSE_SSU_ERROR_PATH_INVALID UBSE_INTERNAL_ERROR_DEF(1362) /* 设备路径非法（非by-id持久路径或含不安全字符） */
+#define UBSE_SSU_ERROR_DEVICE_NAME_INVALID UBSE_INTERNAL_ERROR_DEF(1363) /* 设备名非法（含不安全字符） */
+#define UBSE_SSU_ERROR_CONFIG_INVALID UBSE_INTERNAL_ERROR_DEF(1364) /* SSU配置缺失或非法（如adminNqn未配置） */
 
 /* ====================== SSU 块设备操作错误 (11370~11379) ====================== */
-#define UBSE_SSU_ERROR_PV_CREATE_FAILED UBSE_INTERNAL_ERROR_DEF(1370)  /* pvcreate 创建物理卷失败 */
-#define UBSE_SSU_ERROR_VG_CREATE_FAILED UBSE_INTERNAL_ERROR_DEF(1371)  /* vgcreate 创建卷组失败 */
-#define UBSE_SSU_ERROR_LV_CREATE_FAILED UBSE_INTERNAL_ERROR_DEF(1372)  /* lvcreate 创建逻辑卷失败 */
-#define UBSE_SSU_ERROR_LV_REMOVE_FAILED UBSE_INTERNAL_ERROR_DEF(1373)  /* lvremove 删除逻辑卷失败 */
-#define UBSE_SSU_ERROR_VG_REMOVE_FAILED UBSE_INTERNAL_ERROR_DEF(1374)  /* vgremove 删除卷组失败 */
-#define UBSE_SSU_ERROR_MD_CREATE_FAILED UBSE_INTERNAL_ERROR_DEF(1375)  /* mdadm 创建 RAID 失败 */
-#define UBSE_SSU_ERROR_MD_STOP_FAILED UBSE_INTERNAL_ERROR_DEF(1377)    /* mdadm 停止 RAID 失败 */
-#define UBSE_SSU_ERROR_NEED_FULL_INFO UBSE_INTERNAL_ERROR_DEF(1381) /* 运营对账REMOUNT时本地记录缺失，需master补齐完整记录重发 */
+#define UBSE_SSU_ERROR_PV_CREATE_FAILED UBSE_INTERNAL_ERROR_DEF(1370) /* pvcreate 创建物理卷失败 */
+#define UBSE_SSU_ERROR_VG_CREATE_FAILED UBSE_INTERNAL_ERROR_DEF(1371) /* vgcreate 创建卷组失败 */
+#define UBSE_SSU_ERROR_LV_CREATE_FAILED UBSE_INTERNAL_ERROR_DEF(1372) /* lvcreate 创建逻辑卷失败 */
+#define UBSE_SSU_ERROR_LV_REMOVE_FAILED UBSE_INTERNAL_ERROR_DEF(1373) /* lvremove 删除逻辑卷失败 */
+#define UBSE_SSU_ERROR_VG_REMOVE_FAILED UBSE_INTERNAL_ERROR_DEF(1374) /* vgremove 删除卷组失败 */
+#define UBSE_SSU_ERROR_MD_CREATE_FAILED UBSE_INTERNAL_ERROR_DEF(1375) /* mdadm 创建 RAID 失败 */
+#define UBSE_SSU_ERROR_MD_STOP_FAILED UBSE_INTERNAL_ERROR_DEF(1377)   /* mdadm 停止 RAID 失败 */
+#define UBSE_SSU_ERROR_NEED_FULL_INFO \
+    UBSE_INTERNAL_ERROR_DEF(1381) /* 运营对账REMOUNT时本地记录缺失，需master补齐完整记录重发 */
 
 /* 公共方法判断错误码 */
 #define UBSE_RESULT_FAIL(ret) (static_cast<uint32_t>(ret) != UBSE_OK)

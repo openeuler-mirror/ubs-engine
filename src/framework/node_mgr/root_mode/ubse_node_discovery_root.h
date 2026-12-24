@@ -28,7 +28,7 @@ using namespace ubse::task_executor;
 
 class UbseNodeDiscoveryRoot {
 public:
-    static UbseNodeDiscoveryRoot &GetInstance()
+    static UbseNodeDiscoveryRoot& GetInstance()
     {
         std::lock_guard lock(instanceMutex_);
         if (instance_ == nullptr) {
@@ -53,27 +53,28 @@ public:
 
     void BroadcastClusterNodeInfo();
 
-    void AddConnectedNode(const std::string &nodeId);
+    void AddConnectedNode(const std::string& nodeId);
 
-    void RemoveConnectedNode(const std::string &nodeId);
+    void RemoveConnectedNode(const std::string& nodeId);
+
 private:
     UbseResult SubscribeNodeStateEvent();
 
-    UbseResult HandleNodeStateEvent(const std::string &eventId, const std::string &eventMessage);
+    UbseResult HandleNodeStateEvent(const std::string& eventId, const std::string& eventMessage);
 
-    void CleanupRetryTask(const std::string &taskName);
+    void CleanupRetryTask(const std::string& taskName);
 
-    void ScheduleRetry(const std::string &taskName, std::function<UbseResult()> retryFunc);
+    void ScheduleRetry(const std::string& taskName, std::function<UbseResult()> retryFunc);
 
-    void ExecBroadcastToRoot(const std::string &rootIp);
+    void ExecBroadcastToRoot(const std::string& rootIp);
 
-    UbseResult ConnectAndBroadcastToRoot(const std::string &rootIp);
+    UbseResult ConnectAndBroadcastToRoot(const std::string& rootIp);
 
-    void ExecBroadcastToConnectedNode(const std::string &remoteId);
+    void ExecBroadcastToConnectedNode(const std::string& remoteId);
 
-    UbseResult BroadcastToNode(const std::string &remoteId);
+    UbseResult BroadcastToNode(const std::string& remoteId);
 
-    static UbseNodeDiscoveryRoot *instance_;
+    static UbseNodeDiscoveryRoot* instance_;
     static std::mutex instanceMutex_;
     UbseTaskExecutorPtr taskExecutor_{};
     std::mutex retryMutex_{};
@@ -84,7 +85,7 @@ private:
 
 class UbseNodeDiscoveryReportHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;

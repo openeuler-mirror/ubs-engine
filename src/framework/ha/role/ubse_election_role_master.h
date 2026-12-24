@@ -33,10 +33,10 @@ public:
 
     void ProcTimer() override;
 
-    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply) override;
-    void RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo) override;
-    uint32_t RecvPktHeart(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply);
-    uint32_t RecvPktElection(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply);
+    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply) override;
+    void RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo) override;
+    uint32_t RecvPktHeart(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply);
+    uint32_t RecvPktElection(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply);
 
     UBSE_ID_TYPE GetMasterNode() override;
 
@@ -63,7 +63,7 @@ public:
     uint8_t GetStandbyStatus() override;
 
     void SetNodeDownStatus(UBSE_ID_TYPE nodeId) override;
-    void DealHbCnt(const UBSE_ID_TYPE &id);
+    void DealHbCnt(const UBSE_ID_TYPE& id);
 
     /* *
      * 处理节点上下线的通知
@@ -79,13 +79,13 @@ private:
     void GetAllNeighbourNode(std::vector<UBSE_ID_TYPE>& allNodes);
     std::vector<UBSE_ID_TYPE> GetAllAgentIDs();
     std::vector<UBSE_ID_TYPE> GetActiveNodes();
-    void InitNodesStatus(const std::vector<UBSE_ID_TYPE> &allNodes);
-    UbseResult SendHeartBeat(UBSE_ID_TYPE destID, const ElectionPkt &pkt);
+    void InitNodesStatus(const std::vector<UBSE_ID_TYPE>& allNodes);
+    UbseResult SendHeartBeat(UBSE_ID_TYPE destID, const ElectionPkt& pkt);
     std::vector<UBSE_ID_TYPE> GetCandidateNodes();
 
 private:
     UBSE_ID_TYPE masterId_; // Master的masterId也是selfID
-    std::string masterIp_; // Master的masterIp也是selfIp
+    std::string masterIp_;  // Master的masterIp也是selfIp
     UBSE_ID_TYPE standbyId_ = INVALID_NODE_ID;
     uint64_t lastTimeMs_ = 0;
     uint64_t turnId_;
@@ -94,9 +94,9 @@ private:
     uint8_t standbyStatus_ = 0;
     std::map<UBSE_ID_TYPE, BroadcastStatus> broadcast_;
     std::vector<UBSE_ID_TYPE> preNodes_{};
-    std::mutex mtx_;  // 互斥锁
-    std::atomic<bool> stopping_{};     // Master 是否正在销毁
-    std::atomic<int> activeCount_{};   // 当前活跃回调数量
+    std::mutex mtx_;                 // 互斥锁
+    std::atomic<bool> stopping_{};   // Master 是否正在销毁
+    std::atomic<int> activeCount_{}; // 当前活跃回调数量
     UBSE_ID_TYPE groupId_{};
 };
 #undef MODULE_LOG_NAME

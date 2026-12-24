@@ -63,11 +63,11 @@ uint32_t GetCnaInfoWhenImport(const std::string& exportNodeId, const std::string
                               UbseMemBorrowImportBaseObj& importObj, const bool isFdOrAddr = false,
                               uint32_t specifiedPortId = UINT32_MAX);
 
-uint32_t GetCnaInfoWhenImportClos(const std::string &exportNodeId, const std::string &importNodeId,
-                              UbseMemBorrowImportBaseObj &importObj, uint32_t specifiedPortId);
+uint32_t GetCnaInfoWhenImportClos(const std::string& exportNodeId, const std::string& importNodeId,
+                                  UbseMemBorrowImportBaseObj& importObj, uint32_t specifiedPortId);
 
-uint32_t GetCnaInfoForNumaBorrow(const std::string &exportNodeId, const std::string &importNodeId,
-                                 UbseMemNumaBorrowImportObj &importObj);
+uint32_t GetCnaInfoForNumaBorrow(const std::string& exportNodeId, const std::string& importNodeId,
+                                 UbseMemNumaBorrowImportObj& importObj);
 
 // 填充importNumaInfos的portId(chipId)（fd/addr借用场景，算法后调用）
 void FillImportNumaPortAndChipId(const std::string& exportNodeId, int exportSocketId, const std::string& importNodeId,

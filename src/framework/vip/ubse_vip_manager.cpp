@@ -12,16 +12,16 @@
 
 #include "ubse_vip_manager.h"
 
+#include <unistd.h>
 #include <regex>
 #include <sstream>
-#include <unistd.h>
 
+#include "ubse_cert_def.h"
+#include "ubse_cert_validator.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_net_util.h"
 #include "ubse_os_util.h"
-#include "ubse_cert_def.h"
-#include "ubse_cert_validator.h"
 
 namespace ubse::vip {
 using namespace ubse::log;
@@ -30,11 +30,11 @@ using namespace ubse::cert;
 
 namespace {
 // VIP HTTP 服务使用的证书路径，由外部工具部署写入
-constexpr const char *VIP_SERVER_CERT_FILE = "/var/lib/ubse/vip_server_cert/server.pem";
-constexpr const char *VIP_TRUST_CERT_FILE = "/var/lib/ubse/vip_server_cert/trust.pem";
-constexpr const char *VIP_CRL_FILE = "/var/lib/ubse/vip_server_cert/ca.crl";
-constexpr const char *VIP_SERVER_KEY_FILE = "/var/lib/ubse/vip_server_cert/server_key.pem";
-constexpr const char *VIP_PASSWORD_FILE = "/var/lib/ubse/vip_server_cert/key_pwd.txt";
+constexpr const char* VIP_SERVER_CERT_FILE = "/var/lib/ubse/vip_server_cert/server.pem";
+constexpr const char* VIP_TRUST_CERT_FILE = "/var/lib/ubse/vip_server_cert/trust.pem";
+constexpr const char* VIP_CRL_FILE = "/var/lib/ubse/vip_server_cert/ca.crl";
+constexpr const char* VIP_SERVER_KEY_FILE = "/var/lib/ubse/vip_server_cert/server_key.pem";
+constexpr const char* VIP_PASSWORD_FILE = "/var/lib/ubse/vip_server_cert/key_pwd.txt";
 
 // 容器模式 master 持续未收到注入时的延迟绑定次数阈值,超过后升级为 ERROR 告警
 constexpr uint32_t kInjectionTimeoutDeferThreshold = 10;
@@ -54,7 +54,7 @@ UbseCertPaths MakeVipCertPaths()
 }
 
 // 对 shell 命令参数进行转义，用单引号包裹防止 shell 解析元字符
-std::string ShellEscape(const std::string &str)
+std::string ShellEscape(const std::string& str)
 {
     if (str.empty()) {
         return "''";
@@ -75,7 +75,7 @@ std::string ShellEscape(const std::string &str)
 
 UBSE_DEFINE_THIS_MODULE("ubse");
 
-UbseResult UbseVipManager::Init(const UbseVipConfig &config)
+UbseResult UbseVipManager::Init(const UbseVipConfig& config)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     config_ = config;
@@ -165,7 +165,7 @@ UbseResult UbseVipManager::BindVip()
 {
     std::lock_guard<std::mutex> lock(mutex_);
 
-    active_ = true;   // 记录 master 角色
+    active_ = true; // 记录 master 角色
 
     if (!config_.enable) {
         UBSE_LOG_DEBUG << "[VIP] VIP management is disabled, skip bind";
@@ -216,7 +216,7 @@ UbseResult UbseVipManager::BindVipLocked()
     UBSE_LOG_INFO << "[VIP] HTTP server started successfully";
 
     vipBound_ = true;
-    deferBindCount_ = 0;   // 绑定成功后清零,避免主备切换后误报 ERROR
+    deferBindCount_ = 0; // 绑定成功后清零,避免主备切换后误报 ERROR
     UBSE_LOG_INFO << "[VIP] VIP bound successfully";
     return UBSE_OK;
 }
@@ -225,7 +225,7 @@ UbseResult UbseVipManager::UnbindVip()
 {
     std::lock_guard<std::mutex> lock(mutex_);
 
-    active_ = false;   // 记录降为 standby/agent
+    active_ = false; // 记录降为 standby/agent
 
     if (!config_.enable) {
         UBSE_LOG_DEBUG << "[VIP] VIP management is disabled, skip unbind";
@@ -237,8 +237,8 @@ UbseResult UbseVipManager::UnbindVip()
     // 删除不存在的 VIP 不会报错。
     StopHttpServer();
 
-    UBSE_LOG_INFO << "[VIP] Unbinding VIP " << config_.address << "/" << config_.prefix
-                  << ", vipBound_ was " << (vipBound_ ? "true" : "false");
+    UBSE_LOG_INFO << "[VIP] Unbinding VIP " << config_.address << "/" << config_.prefix << ", vipBound_ was "
+                  << (vipBound_ ? "true" : "false");
 
     auto ret = UnbindVipL2();
     if (ret != UBSE_OK) {
@@ -256,7 +256,7 @@ bool UbseVipManager::IsVipBound() const
     return vipBound_;
 }
 
-UbseResult UbseVipManager::InjectConfig(uint32_t addr, uint16_t port, uint8_t prefix, const std::string &iface)
+UbseResult UbseVipManager::InjectConfig(uint32_t addr, uint16_t port, uint8_t prefix, const std::string& iface)
 {
     std::lock_guard<std::mutex> lock(mutex_);
 
@@ -287,8 +287,8 @@ UbseResult UbseVipManager::InjectConfig(uint32_t addr, uint16_t port, uint8_t pr
     configured_ = true;
 
     // 变更检测
-    bool changed = (newAddr != config_.address) || (port != config_.listenPort) ||
-                   (prefix != config_.prefix) || (iface != config_.interface);
+    bool changed = (newAddr != config_.address) || (port != config_.listenPort) || (prefix != config_.prefix) ||
+                   (iface != config_.interface);
     if (!changed) {
         // 心跳重推:配置未变但 master 尚未绑定(此前 bind 失败/注入丢失)→ 补 bind
         if (active_ && !vipBound_) {
@@ -303,7 +303,7 @@ UbseResult UbseVipManager::InjectConfig(uint32_t addr, uint16_t port, uint8_t pr
     // UnbindVipL2/DelIpAddress 依赖 config_, 在覆写前执行构造删除命令
     if (active_ && vipBound_) {
         StopHttpServer();
-        auto ret = UnbindVipL2();   // 此时 config_ 仍是旧值
+        auto ret = UnbindVipL2(); // 此时 config_ 仍是旧值
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << "[VIP] Unbind old VIP failed before hot update, stale VIP may remain on NIC";
         }
@@ -315,8 +315,8 @@ UbseResult UbseVipManager::InjectConfig(uint32_t addr, uint16_t port, uint8_t pr
     config_.listenPort = port;
     config_.prefix = prefix;
     config_.interface = iface;
-    UBSE_LOG_INFO << "[VIP] config injected: " << config_.address << "/" << config_.prefix
-                  << ":" << config_.listenPort << " @" << config_.interface;
+    UBSE_LOG_INFO << "[VIP] config injected: " << config_.address << "/" << config_.prefix << ":" << config_.listenPort
+                  << " @" << config_.interface;
 
     // 非 master 仅保存
     if (!active_) {
@@ -353,7 +353,7 @@ UbseResult UbseVipManager::StartHttpServer()
         httpServer_ = std::make_unique<UbseHttpServer>(httpConfig);
 
         // Register all pending routes
-        for (const auto &route : pendingRoutes_) {
+        for (const auto& route : pendingRoutes_) {
             httpServer_->RegisterRoute(route.path, UbseHttpMethodToString(route.method), route.handler);
         }
 
@@ -365,7 +365,7 @@ UbseResult UbseVipManager::StartHttpServer()
             httpServer_.reset();
             return UBSE_ERROR;
         }
-    } catch (const std::exception &e) {
+    } catch (const std::exception& e) {
         UBSE_LOG_ERROR << "[VIP] Exception starting HTTP server: " << e.what();
         httpServer_.reset();
         return UBSE_ERROR;
@@ -399,7 +399,7 @@ UbseResult UbseVipManager::ParseListenIp()
 
     try {
         config_.prefix = static_cast<uint32_t>(std::stoul(prefixStr));
-    } catch (const std::exception &e) {
+    } catch (const std::exception& e) {
         UBSE_LOG_ERROR << "[VIP] Invalid prefix in CIDR: " << config_.listenIp << ", " << e.what();
         return UBSE_ERROR;
     }
@@ -408,7 +408,7 @@ UbseResult UbseVipManager::ParseListenIp()
     return UBSE_OK;
 }
 
-void UbseVipManager::RegisterRoute(const std::string &path, UbseHttpMethod method, UbseHttpHandlerFunc handler)
+void UbseVipManager::RegisterRoute(const std::string& path, UbseHttpMethod method, UbseHttpHandlerFunc handler)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     // 始终存入 pendingRoutes_，保证主备切换后重建 httpServer_ 时能重新注册全部路由
@@ -480,7 +480,7 @@ UbseResult UbseVipManager::UnbindVipL2()
     return DelIpAddress(config_.interface);
 }
 
-UbseResult UbseVipManager::AddIpAddress(const std::string &iface)
+UbseResult UbseVipManager::AddIpAddress(const std::string& iface)
 {
     std::ostringstream cmd;
     cmd << "ip addr add " << ShellEscape(config_.address) << "/" << config_.prefix << " dev " << ShellEscape(iface);
@@ -496,7 +496,7 @@ UbseResult UbseVipManager::AddIpAddress(const std::string &iface)
     return UBSE_OK;
 }
 
-UbseResult UbseVipManager::DelIpAddress(const std::string &iface)
+UbseResult UbseVipManager::DelIpAddress(const std::string& iface)
 {
     std::ostringstream cmd;
     cmd << "ip addr del " << ShellEscape(config_.address) << "/" << config_.prefix << " dev " << ShellEscape(iface)
@@ -542,7 +542,7 @@ UbseResult UbseVipManager::SendGratuitousArp()
     return UBSE_OK;
 }
 
-UbseResult RegVipHttpService(UbseHttpMethod method, const std::string &url, UbseHttpHandlerFunc func)
+UbseResult RegVipHttpService(UbseHttpMethod method, const std::string& url, UbseHttpHandlerFunc func)
 {
     UbseVipManager::GetInstance().RegisterRoute(url, method, std::move(func));
     return UBSE_OK;

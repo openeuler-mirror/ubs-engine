@@ -51,15 +51,17 @@ public:
         if (fd_ < 0) {
             return false;
         }
-        struct timeval timeout {};
+        struct timeval timeout {
+        };
         timeout.tv_sec = IT_CLIENT_TIMEOUT_SEC;
         (void)setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
         (void)setsockopt(fd_, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-        struct sockaddr_vm addr {};
+        struct sockaddr_vm addr {
+        };
         addr.svm_family = AF_VSOCK;
         addr.svm_cid = cid;
         addr.svm_port = port;
-        if (connect(fd_, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) == -1) {
+        if (connect(fd_, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == -1) {
             Close();
             return false;
         }
@@ -68,7 +70,7 @@ public:
 
     // 连接后启用 TLS 客户端握手(双向认证:校验服务端证书链并出示客户端证书)
     // certDir 布局与 vsock server 一致:trust.pem(CA)/client.pem/client_key.pem(无密码)
-    bool EnableTls(const std::string &certDir)
+    bool EnableTls(const std::string& certDir)
     {
         if (fd_ < 0) {
             return false;
@@ -110,17 +112,17 @@ public:
     }
 
     // 发送一条推送请求(UbseRequestHeader + body,packed 结构逐字段填充)
-    bool SendPush(ubse::vsock::UbseVsockMsgType msgType, const std::vector<uint8_t> &body, uint64_t clientRequestId)
+    bool SendPush(ubse::vsock::UbseVsockMsgType msgType, const std::vector<uint8_t>& body, uint64_t clientRequestId)
     {
         if (fd_ < 0) {
             return false;
         }
-        UbseRequestHeader header {};
+        UbseRequestHeader header{};
         header.moduleCode = UBSE_VSOCK_SSU_MODULE_CODE_VALUE;
         header.opCode = static_cast<uint16_t>(msgType);
         header.bodyLen = static_cast<uint32_t>(body.size());
         header.clientRequestId = clientRequestId;
-        const auto *headerBytes = reinterpret_cast<const uint8_t *>(&header); // NOLINT
+        const auto* headerBytes = reinterpret_cast<const uint8_t*>(&header); // NOLINT
         if (!WriteAll(headerBytes, sizeof(header))) {
             return false;
         }
@@ -128,13 +130,13 @@ public:
     }
 
     // 接收响应(UbseResponseHeader + body),返回 statusCode 与回填的 clientRequestId
-    bool RecvResponse(uint32_t &statusCode, uint64_t &clientRequestId, std::vector<uint8_t> &body)
+    bool RecvResponse(uint32_t& statusCode, uint64_t& clientRequestId, std::vector<uint8_t>& body)
     {
         if (fd_ < 0) {
             return false;
         }
-        UbseResponseHeader header {};
-        if (!ReadAll(reinterpret_cast<uint8_t *>(&header), sizeof(header))) { // NOLINT
+        UbseResponseHeader header{};
+        if (!ReadAll(reinterpret_cast<uint8_t*>(&header), sizeof(header))) { // NOLINT
             return false;
         }
         statusCode = header.statusCode;
@@ -150,7 +152,7 @@ private:
     static constexpr uint16_t UBSE_VSOCK_SSU_MODULE_CODE_VALUE = 0x0007;
     static constexpr int IT_CLIENT_TIMEOUT_SEC = 10;
 
-    bool WriteAll(const uint8_t *data, size_t len)
+    bool WriteAll(const uint8_t* data, size_t len)
     {
         size_t written = 0;
         while (written < len) {
@@ -172,7 +174,7 @@ private:
         return true;
     }
 
-    bool ReadAll(uint8_t *data, size_t len)
+    bool ReadAll(uint8_t* data, size_t len)
     {
         size_t received = 0;
         while (received < len) {
@@ -194,8 +196,8 @@ private:
     }
 
     int fd_{-1};
-    SSL *ssl_{nullptr};
-    SSL_CTX *sslCtx_{nullptr};
+    SSL* ssl_{nullptr};
+    SSL_CTX* sslCtx_{nullptr};
 };
 
 } // namespace ubse::ssu::virt::it

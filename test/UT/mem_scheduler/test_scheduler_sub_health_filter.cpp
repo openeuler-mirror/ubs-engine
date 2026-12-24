@@ -94,10 +94,7 @@ TEST_F(TestSchedulerSubHealthFilter, SubHealthySocketRemoved)
 
     std::vector<NodeInfo> nodes{MakeNodeTwoSockets("2", 36, 37)};
 
-    MOCKER(&SchedulerNodeManager::IsSocketPairSubHealthy)
-        .stubs()
-        .will(returnValue(true))
-        .then(returnValue(false));
+    MOCKER(&SchedulerNodeManager::IsSocketPairSubHealthy).stubs().will(returnValue(true)).then(returnValue(false));
 
     EXPECT_EQ(UBSE_OK, filter.FilterNodes(nodes, nodeMgr, account, req));
     ASSERT_EQ(nodes.size(), 1u);

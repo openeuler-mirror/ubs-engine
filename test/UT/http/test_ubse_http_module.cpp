@@ -61,8 +61,14 @@ TEST_F(TestUbseHttpModule, ShouldReturnUBSE_OK_When_Strat_Return_True)
     MOCKER_CPP(&UbseContext::GetModule<UbseConfModule>).stubs().will(returnValue(conf));
     uint32_t cid = 1;
     uint32_t port = DEFAULT_UBM_SERVER_PORT;
-    MOCKER_CPP(&UbseConfModule::GetConf<uint32_t>).stubs().with(mockcpp::any(), mockcpp::any(), outBound(cid)).will(returnValue(UBSE_OK));
-    MOCKER_CPP(&UbseConfModule::GetConf<uint32_t>).stubs().with(mockcpp::any(), mockcpp::any(), outBound(port)).will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseConfModule::GetConf<uint32_t>)
+        .stubs()
+        .with(mockcpp::any(), mockcpp::any(), outBound(cid))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseConfModule::GetConf<uint32_t>)
+        .stubs()
+        .with(mockcpp::any(), mockcpp::any(), outBound(port))
+        .will(returnValue(UBSE_OK));
     MOCKER_CPP(&cert::UbseSslValidator::ValidateAll).stubs().will(returnValue(true));
     MOCKER_CPP(&UbseHttpServer::Start).stubs().will(returnValue(true));
     EXPECT_EQ(UBSE_OK, testRHM.Initialize());
@@ -86,8 +92,14 @@ TEST_F(TestUbseHttpModule, ShouldReturnUBSE_ERROR_When_Strat_Return_False)
     MOCKER_CPP(&UbseContext::GetModule<UbseConfModule>).stubs().will(returnValue(conf));
     uint32_t cid = 1;
     uint32_t port = DEFAULT_UBM_SERVER_PORT;
-    MOCKER_CPP(&UbseConfModule::GetConf<uint32_t>).stubs().with(mockcpp::any(), mockcpp::any(), outBound(cid)).will(returnValue(UBSE_OK));
-    MOCKER_CPP(&UbseConfModule::GetConf<uint32_t>).stubs().with(mockcpp::any(), mockcpp::any(), outBound(port)).will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseConfModule::GetConf<uint32_t>)
+        .stubs()
+        .with(mockcpp::any(), mockcpp::any(), outBound(cid))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseConfModule::GetConf<uint32_t>)
+        .stubs()
+        .with(mockcpp::any(), mockcpp::any(), outBound(port))
+        .will(returnValue(UBSE_OK));
     MOCKER_CPP(&cert::UbseSslValidator::ValidateAll).stubs().will(returnValue(true));
     EXPECT_EQ(UBSE_OK, testRHM.Initialize());
     MOCKER_CPP(&UbseHttpServer::Start).stubs().will(returnValue(false));
@@ -123,8 +135,14 @@ TEST_F(TestUbseHttpModule, Initialize_TcpDefault)
     MOCKER_CPP(&UbseContext::GetModule<UbseConfModule>).stubs().will(returnValue(conf));
     uint32_t cid = 1;
     uint32_t defaultPort = DEFAULT_UBM_SERVER_PORT;
-    MOCKER_CPP(&UbseConfModule::GetConf<uint32_t>).stubs().with(mockcpp::any(), mockcpp::any(), outBound(cid)).will(returnValue(UBSE_OK));
-    MOCKER_CPP(&UbseConfModule::GetConf<uint32_t>).stubs().with(mockcpp::any(), mockcpp::any(), outBound(defaultPort)).will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseConfModule::GetConf<uint32_t>)
+        .stubs()
+        .with(mockcpp::any(), mockcpp::any(), outBound(cid))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseConfModule::GetConf<uint32_t>)
+        .stubs()
+        .with(mockcpp::any(), mockcpp::any(), outBound(defaultPort))
+        .will(returnValue(UBSE_OK));
     MOCKER_CPP(&cert::UbseSslValidator::ValidateAll).stubs().will(returnValue(true));
     MOCKER_CPP(&UbseHttpServer::Start).stubs().will(returnValue(true));
     EXPECT_EQ(UBSE_OK, testRHM.Initialize());
