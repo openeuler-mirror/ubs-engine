@@ -145,12 +145,13 @@ UbseResult UbsePluginManager::InitProcessPlugin(const std::string& pluginName, c
 void UbsePluginManager::DeInitializePlugins()
 {
     std::unique_lock<std::shared_mutex> lock(loadedPluginModulesMutex_);
-    for (auto it = loadedPluginModules_.begin(); it != loadedPluginModules_.end();) {
-        // 先保存下一个迭代器的位置
-        const auto current = it++;
-
-        // 逐个去初始化
-        DeInitializePlugin(current->first);
+    std::vector<std::string> pluginNames;
+    pluginNames.reserve(loadedPluginModules_.size());
+    for (const auto& item : loadedPluginModules_) {
+        pluginNames.push_back(item.first);
+    }
+    for (auto it = pluginNames.rbegin(); it != pluginNames.rend(); ++it) {
+        DeInitializePlugin(*it);
     }
 }
 

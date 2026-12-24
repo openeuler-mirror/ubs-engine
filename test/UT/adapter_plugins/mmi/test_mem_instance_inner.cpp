@@ -12,18 +12,23 @@
 #include "test_mem_instance_inner.h"
 
 #include <securec.h>
+#include <sstream>
 
 #include "ubse_file_util.h"
+#include "ubse_logger.h"
+#include "ubse_mem_common_utils.h"
 #include "ubse_mem_instance_inner.h"
 #include "ubse_mmi_interface.h"
 #include "ubse_node_controller.h"
 #include "ubse_obmm_executor.h"
+#include "ubse_obmm_utils.h"
+#include "ubse_security_module.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_prehandle_manager.h"
 
 namespace ubse::mmi {
 UbseResult GetDcna(const nodeController::UbsePortInfo portInfo, const adapter_plugins::mmi::SocketCnaInfo cnaTopoInfo,
-                   std::vector<obmm_preimport_info>& obmmPreImportInfos,
+                   std::vector<ObmmPreImportInfoPtr>& obmmPreImportInfos,
                    std::vector<PreImportHandleRecord>& preImportHandleRecords, uint64_t preImportSize);
 UbseResult PreOnlineHandler(const std::vector<adapter_plugins::mmi::SocketCnaInfo>& cnaTopoInfos,
                             uint64_t preImportSize);
@@ -50,11 +55,16 @@ mem_id MockAddrImportWithUpdatedNuma(RmObmmExecutor* mockClass, const ubse_mem_o
 }
 
 UbseResult MockGetDcnaWithPreImport(const UbsePortInfo portInfo, const SocketCnaInfo cnaTopoInfo,
-                                    std::vector<obmm_preimport_info>& obmmPreImportInfos,
+                                    std::vector<ObmmPreImportInfoPtr>& obmmPreImportInfos,
                                     std::vector<PreImportHandleRecord>& preImportHandleRecords, uint64_t preImportSize)
 {
     mem::decoder::utils::DecoderEntryLoc loc{1, 2, 3, 0};
-    obmmPreImportInfos.emplace_back();
+    ObmmPreImportInfoPtr info(ConstructPreImportInfo(BasicPreImportInfo{}), std::free);
+    if (!info) {
+        return UBSE_ERROR;
+    }
+    info->priv[0] = 0x5a;
+    obmmPreImportInfos.push_back(std::move(info));
     preImportHandleRecords.push_back({loc, 4});
     return UBSE_OK;
 }
@@ -68,6 +78,8 @@ UbseResult MockObmmUnImport(RmObmmExecutor* mockClass, mem_id memId)
 UbseResult MockObmmUnPreImport(RmObmmExecutor* mockClass, obmm_preimport_info* preImportInfo, unsigned long flags)
 {
     ++gUnPreImportCount;
+    EXPECT_EQ(preImportInfo->priv_len, sizeof(UbMemPrivData));
+    EXPECT_EQ(preImportInfo->priv[0], 0x5a);
     return UBSE_OK;
 }
 using namespace ubse::adapter_plugins::mmi;
@@ -371,7 +383,7 @@ TEST_F(TestMemInstanceInner, GetDcna_InvalidNuma)
     UbsePortInfo portInfo{};
     portInfo.portId = "1";
     SocketCnaInfo cnaInfo{};
-    std::vector<obmm_preimport_info> obmmPreImportInfos{};
+    std::vector<ObmmPreImportInfoPtr> obmmPreImportInfos{};
     std::vector<PreImportHandleRecord> preImportHandleRecords{};
 
     EXPECT_EQ(GetDcna(portInfo, cnaInfo, obmmPreImportInfos, preImportHandleRecords, 1024), UBSE_ERROR_INVAL);
@@ -462,5 +474,200 @@ TEST_F(TestMemInstanceInner, MemUnPreOnline_Success)
     MOCKER(&RmObmmExecutor::ObmmUnPreImport).stubs().will(returnValue(UBSE_OK));
     ret = MemInstanceInnerCommon::GetInstance().MemUnPreOnline();
     EXPECT_EQ(ret, UBSE_OK);
+}
+
+// 故障迁移块级切换：Obj→ObmmSwitchParam 逐字段透传 + 基础参数校验 + end 三态返回
+TEST_F(TestMemInstanceInner, MemShmSwitchBeginImportExecutor_FieldRoundTrip)
+{
+    // 字段透传测试不依赖运行环境实际具有 CAP_SYS_ADMIN。
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities).stubs().will(returnValue(UBSE_OK));
+    auto& executor = RmObmmExecutor::GetInstance();
+    auto oldBeginFunc = executor.obmmSwitchBeginImportFunc;
+    auto oldEndFunc = executor.obmmSwitchEndFunc;
+
+    static struct obmm_switch_import_target captured {
+    };
+    static uint8_t capturedPriv[OBMM_MAX_PRIV_LEN] = {};
+    static unsigned long capturedFlags = 0;
+    static mem_id capturedId = 0;
+    static uint16_t capturedLen = 0;
+    executor.obmmSwitchBeginImportFunc = [](mem_id id, unsigned long flags,
+                                            const struct obmm_switch_import_target* target, const void* priv,
+                                            uint16_t privLen) {
+        captured = *target;
+        if (privLen > 0) {
+            memcpy_s(capturedPriv, sizeof(capturedPriv), priv, privLen);
+        }
+        capturedFlags = flags;
+        capturedId = id;
+        capturedLen = privLen;
+        return 0;
+    };
+
+    UbseMemShmSwitchObj switchObj{};
+    switchObj.name = "migrate-res";
+    switchObj.importNodeId = "node-1";
+    switchObj.oldImportMemId = 42;
+    switchObj.newPa = 0x1234567800ULL;
+    switchObj.newScna = 7;
+    switchObj.newDcna = 9;
+    switchObj.baseDist = 21;
+    switchObj.newSeid = {1, 2, 3};
+    switchObj.newDeid = {4, 5, 6};
+    switchObj.priv = {0xAA, 0xBB, 0xCC};
+
+    EXPECT_EQ(MemInstanceInnerShm::GetInstance().MemShmSwitchBeginImportExecutor(switchObj), UBSE_OK);
+    EXPECT_EQ(capturedId, 42u);
+    EXPECT_EQ(captured.pa, 0x1234567800ULL);
+    EXPECT_EQ(captured.scna, 7u);
+    EXPECT_EQ(captured.dcna, 9u);
+    EXPECT_EQ(captured.base_dist, 21u);
+    EXPECT_EQ(captured.seid[0], 1);
+    EXPECT_EQ(captured.seid[1], 2);
+    EXPECT_EQ(captured.deid[0], 4);
+    EXPECT_EQ(capturedLen, 3u);
+    EXPECT_EQ(capturedPriv[0], 0xAA);
+    EXPECT_EQ(capturedFlags, OBMM_SWITCH_FLAG_KEEP_OLD_ALIVE);
+
+    // end 透传：success 映射 1/0，返回值直通（三态语义由对接层翻译，已在对接层 UT 覆盖）
+    static int capturedSuccess = -1;
+    executor.obmmSwitchEndFunc = [](mem_id id, int success) {
+        EXPECT_EQ(id, 42u);
+        capturedSuccess = success;
+        return 0;
+    };
+    EXPECT_EQ(MemInstanceInnerShm::GetInstance().MemShmSwitchEndExecutor(switchObj, true), UBSE_OK);
+    EXPECT_EQ(capturedSuccess, 1);
+    EXPECT_EQ(MemInstanceInnerShm::GetInstance().MemShmSwitchEndExecutor(switchObj, false), UBSE_OK);
+    EXPECT_EQ(capturedSuccess, 0);
+
+    executor.obmmSwitchBeginImportFunc = oldBeginFunc;
+    executor.obmmSwitchEndFunc = oldEndFunc;
+}
+
+TEST_F(TestMemInstanceInner, MemShmSwitchBeginImportExecutor_IllegalParam)
+{
+    UbseMemShmSwitchObj switchObj{};
+    switchObj.name = "migrate-res";
+    // memId 为 0
+    switchObj.newPa = 0x1234567800ULL;
+    EXPECT_EQ(MemInstanceInnerShm::GetInstance().MemShmSwitchBeginImportExecutor(switchObj), UBSE_ERROR_INVAL);
+    // newPa 为 0
+    switchObj.oldImportMemId = 42;
+    switchObj.newPa = 0;
+    EXPECT_EQ(MemInstanceInnerShm::GetInstance().MemShmSwitchBeginImportExecutor(switchObj), UBSE_ERROR_INVAL);
+}
+
+// 故障迁移 begin_export：内核 size 表只承载本块分配；priv 必须保留完整调度模板，
+// 否则恢复侧会按 priv 重建出幻影多 NUMA 布局和错误总量。
+TEST_F(TestMemInstanceInner, MemShmSwitchBeginExportExecutor_PrivKeepsFullTemplate)
+{
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities).stubs().will(returnValue(UBSE_OK));
+    auto& executor = RmObmmExecutor::GetInstance();
+    // RAII 恢复全局函数指针，避免 ASSERT 失败跳过清理污染后续用例。
+    struct BeginExportFuncGuard {
+        RmObmmExecutor& executor;
+        ObmmSwitchBeginExportPtr oldFunc;
+        ~BeginExportFuncGuard()
+        {
+            executor.obmmSwitchBeginExportFunc = oldFunc;
+        }
+    } funcGuard{executor, executor.obmmSwitchBeginExportFunc};
+
+    static struct obmm_switch_export_target captured {
+    };
+    static uint8_t capturedPriv[OBMM_MAX_PRIV_LEN] = {};
+    static uint16_t capturedLen = 0;
+    executor.obmmSwitchBeginExportFunc = [](mem_id, unsigned long, const struct obmm_switch_export_target* target,
+                                            struct obmm_mem_desc* desc, const void* priv, uint16_t privLen) {
+        captured = *target;
+        if (privLen > 0) {
+            memcpy_s(capturedPriv, sizeof(capturedPriv), priv, privLen);
+        }
+        capturedLen = privLen;
+        desc->addr = 0x1234;
+        return 0;
+    };
+
+    const uint64_t giga = 1024ULL * 1024 * 1024;
+    UbseMemShareBorrowExportObj exportObj{};
+    exportObj.req.name = "migrate-export-test";
+    exportObj.req.requestNodeId = "2";
+    exportObj.req.size = 16ULL * giga;
+    exportObj.req.udsInfo = {100, 200, 1000, "ut"};
+    exportObj.req.shmRegion.nodeNum = 1;
+    exportObj.req.shmRegion.nodelist.push_back({0});
+    // 容器顺序与 NUMA ID 升序相反：按普通导出规则，numa0 的 4G 是块 0，numa1 的 12G 占块 1~3。
+    exportObj.algoResult.exportNumaInfos = {{"1", 0, 1, 12ULL * giga}, {"1", 0, 0, 4ULL * giga}};
+    exportObj.algoResult.importNumaInfos = {{"2", 0, 1, 12ULL * giga}, {"2", 0, 0, 4ULL * giga}};
+    std::vector<uint32_t> markers;
+    for (uint32_t i = 0; i < 4; ++i) {
+        markers.push_back(MakeShmMigrateInfo(0, i, 1, true));
+    }
+    exportObj.migrateInfos = markers;
+
+    UbseMemShmSwitchExportObj switchObj{};
+    switchObj.importMemId = 42;
+    switchObj.blockIndex = 3; // 块 3 落点 numa1
+    switchObj.blockLength = 4ULL * giga;
+    switchObj.exportObj = exportObj;
+
+    ubse_mem_obmm_mem_desc desc{};
+    EXPECT_EQ(MemInstanceInnerShm::GetInstance().MemShmSwitchBeginExportExecutor(switchObj, desc), UBSE_OK);
+    // 内核 size 表只含本块分配：numa0 为 0，numa1 为块长。
+    EXPECT_EQ(captured.node_count, 2);
+    EXPECT_EQ(captured.size[0], 0U);
+    EXPECT_EQ(captured.size[1], 4ULL * giga);
+    EXPECT_EQ(desc.addr, 0x1234U);
+
+    // priv 保持完整调度模板，不被本块分配改写。
+    ASSERT_GT(capturedLen, 0U);
+    UbseMemLocalObmmCustomMeta meta{};
+    UbMemPrivData privData{};
+    ASSERT_EQ(DecodeObmmCustomMeta(capturedPriv, capturedLen, meta, privData), UBSE_OK);
+    EXPECT_EQ(meta.exportNumaIds[0], 1);
+    EXPECT_EQ(meta.numaSizes[0], 12ULL * giga);
+    EXPECT_EQ(meta.exportNumaIds[1], 0);
+    EXPECT_EQ(meta.numaSizes[1], 4ULL * giga);
+    EXPECT_EQ(meta.memidCount, 4U);
+    EXPECT_EQ(meta.migrateInfo, MakeShmMigrateInfo(0, 3, 1, true));
+    for (uint32_t b = 0; b < 4; ++b) {
+        switchObj.blockIndex = b;
+        ASSERT_EQ(MemInstanceInnerShm::GetInstance().MemShmSwitchBeginExportExecutor(switchObj, desc), UBSE_OK);
+        EXPECT_EQ(captured.size[0], b == 0 ? 4ULL * giga : 0);
+        EXPECT_EQ(captured.size[1], b == 0 ? 0 : 4ULL * giga);
+        EXPECT_EQ(desc.length, 4ULL * giga);
+        ASSERT_EQ(DecodeObmmCustomMeta(capturedPriv, capturedLen, meta, privData), UBSE_OK);
+        EXPECT_EQ(meta.migrateInfo, markers[b]);
+    }
+}
+
+TEST_F(TestMemInstanceInner, ImportObjectFormattingIncludesCurrentAddresses)
+{
+    UbseMemShmSwitchObj switchObj{};
+    switchObj.name = "migrate-log-test";
+    switchObj.oldImportMemId = 42;
+    switchObj.newPa = 0x1234567800ULL;
+    UbseMemShareBorrowImportObj importObj{};
+    importObj.exportObmmInfo.resize(1);
+    importObj.exportObmmInfo[0].memId = 43;
+    importObj.exportObmmInfo[0].desc.addr = 0x2345678900ULL;
+    importObj.status.decoderResult.resize(1);
+    importObj.status.decoderResult[0].hpa = switchObj.newPa;
+    std::ostringstream before;
+    before << switchObj << importObj;
+
+    // 通用格式化包含当前地址；实际日志输出策略由调用点决定。
+    switchObj.newPa = 0x3456789A00ULL;
+    importObj.exportObmmInfo[0].desc.addr = 0x456789AB00ULL;
+    importObj.status.decoderResult[0].hpa = switchObj.newPa;
+    std::ostringstream after;
+    after << switchObj << importObj;
+    EXPECT_NE(before.str(), after.str());
+    EXPECT_NE(after.str().find(std::to_string(switchObj.newPa)), std::string::npos);
+    EXPECT_NE(after.str().find(std::to_string(importObj.exportObmmInfo[0].desc.addr)), std::string::npos);
+    EXPECT_NE(after.str().find("migrate-log-test"), std::string::npos);
+    EXPECT_NE(after.str().find("oldImportMemId: 42"), std::string::npos);
+    EXPECT_NE(after.str().find("memId: 43"), std::string::npos);
 }
 } // namespace ubse::ut::mmi

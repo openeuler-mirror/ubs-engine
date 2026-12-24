@@ -962,7 +962,7 @@ MpResult MempoolBorrowModule::MemBorrowStrategyMultipleUB(const SrcMemoryBorrowP
     param.byNodeFault = borrowStrategyResult.byNodeFault;
     param.need = borrowSizes;
     sort(param.need.begin(), param.need.end(), std::greater<uint64_t>());
-    param.recordList.reserve(borrowSizes.size());
+    param.recordList.resize(borrowSizes.size());
     GetMemBorrowStrategyMultipleParam(srcParam, param, destPreNid, socketId, nodeMemMap);
     MultiBorrowDfs(param, 0, borrowStrategyResult);
     return MEM_POOLING_OK;
@@ -1008,7 +1008,7 @@ MpResult MempoolBorrowModule::MemBorrowStrategyMultiple(const SrcMemoryBorrowPar
     param.byNodeFault = borrowStrategyResult.byNodeFault;
     param.need = borrowSizes;
     sort(param.need.begin(), param.need.end(), std::greater<uint64_t>());
-    param.recordList.reserve(borrowSizes.size());
+    param.recordList.resize(borrowSizes.size());
     GetMemBorrowStrategyMultipleParam(srcParam, param, destPreNid, 0, nodeMemMap);
     UBSE_LOGGER_DEBUG(MP_MODULE_NAME, MP_MODULE_CODE)
         << "[MemBorrow][MemBorrowStrategy] Start dfs." << param.nodeList.size();
@@ -1363,6 +1363,10 @@ MpResult MempoolBorrowModule::ProcessSingleBorrowInOverCommit(const SrcMemoryBor
         UBSE_LOGGER_ERROR(MP_MODULE_NAME, MP_MODULE_CODE)
             << "[MemBorrow] Mem borrow failed, size=" << opt.size << ", name=" << name
             << ", res=" << static_cast<uint32_t>(ret) << ".";
+        if (isFault && trackInFaultProcess) {
+            // 借用失败需移除登记，避免陈旧 borrowId 干扰后续归还判定
+            (void)BorrowIdInFaultProcess::Instance().Remove(name);
+        }
         return MapBorrowFailReason(ret);
     }
     UBSE_LOGGER_DEBUG(MP_MODULE_NAME, MP_MODULE_CODE) << "ProcessSingleBorrowInOverCommit end.";
@@ -1880,7 +1884,11 @@ MpResult MempoolBorrowModule::MemBorrowExecuteSplitsForFaultInOverCommit(const S
                                  .size = split.sizeBytes}; // 单位字节，直接透传（record.size 为字节口径）
 
         UbseMemNumaDesc desc;
-        MpResult ret = ProcessSingleBorrowWithLenderInOverCommit(srcParam, {lender}, processMemUsrInfo, desc);
+        ProcessMemUsrInfo splitUsrInfo = processMemUsrInfo;
+        splitUsrInfo.srcNuma = static_cast<int32_t>(split.srcNuma);
+        SrcMemoryBorrowParam splitSrcParam = srcParam;
+        splitSrcParam.srcNumaId = split.srcNuma; // consistency only; debt attribution uses usrInfo.srcNuma
+        MpResult ret = ProcessSingleBorrowWithLenderInOverCommit(splitSrcParam, {lender}, splitUsrInfo, desc);
         if (ret != MEM_POOLING_OK) {
             UBSE_LOGGER_ERROR(MP_MODULE_NAME, MP_MODULE_CODE)
                 << "[MemBorrow] Split borrow failed, i=" << i << " node=" << split.lendNodeId

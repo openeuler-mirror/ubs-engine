@@ -19,11 +19,11 @@
 
 #include <securec.h>
 
-#include "ubse_conf.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_mem_controller.h"
 #include "ubse_node_controller.h"
+#include "ubse_ras.h"
 #include "ubse_timer.h"
 #include "mp_error.h"
 #include "process_mem_pid_bridge.h"
@@ -51,9 +51,16 @@ constexpr uint64_t BYTES_PER_MB = 1048576;
 constexpr uint64_t MB_128 = 128;
 constexpr uint32_t kBorrowHighWatermark = 100;
 constexpr uint32_t kMaxReturnRetry = 100;
+constexpr uint32_t kMaxEnqueueSpinAttempts = 3;    // 归还 worker 内入队自旋上限, 耗尽交给兜底扫描
+constexpr uint64_t kStrandedSweepIntervalSec = 60; // 搁浅 RETURNING 槽兜底重驱动间隔(慢档)
 constexpr int64_t kEmergencyBroadcastIntervalMs = 2000;
 constexpr int kMaxConflictRetry = 10;       // rmrs 并发冲突放锁重试次数上限
 constexpr int kConflictRetryDelayMs = 1000; // 放锁等待间隔, 让同 numa 冲突操作完成
+// OOM 事件 reason: 0=KSWAPD/1=DIRECT_RECLAIM 为 4K 小页回收/分配失败, 2=HUGEPAGE 为 2M 大页, 跳过不处理
+constexpr int kOomReasonHugepage = 2;
+constexpr size_t kOomEventMaxNuma = 8; // OOM 事件上报 numa 定长槽数上限(与 sysSentry 上报槽一致)
+// 内核 MAX_NUMNODES 默认上限; 超出即非法, 同时保证 static_cast<int> 不回绕
+constexpr int64_t kMaxOomNumaId = 1024;
 
 bool IsFaultHandling(uint32_t ret)
 {
@@ -64,6 +71,73 @@ bool IsFaultHandling(uint32_t ret)
 bool IsConcurrencyConflict(uint32_t ret)
 {
     return ret == static_cast<uint32_t>(MEM_POOLING_ERROR_CONCURRENCY_CONFLICT);
+}
+
+// 无异常十进制解析(ras 上报消息属外部输入, 不依赖 stoi/strtoull 的异常与 errno 路径), 非法返回 -1
+int64_t ParseOomFieldDec(const std::string& field)
+{
+    if (field.empty() || field.size() > 10) {
+        return -1;
+    }
+    int64_t value = 0;
+    for (char c : field) {
+        if (c < '0' || c > '9') {
+            return -1;
+        }
+        value = value * 10 + (c - '0');
+    }
+    return value;
+}
+
+// OOM 事件 faultInfo 扁平化格式: "numa数_nid0_..._nidk_reason"(ras 派发前已解析原始 sysSentry 消息);
+// 非法返回 -1; 合法返回 reason, numaIds 出参为去重后的故障本地 numa 列表
+int ParseOomEventFaultInfo(const std::string& faultInfo, std::vector<int>& numaIds)
+{
+    numaIds.clear();
+    std::vector<std::string> parts;
+    size_t start = 0;
+    while (start <= faultInfo.size()) {
+        size_t sep = faultInfo.find('_', start);
+        parts.push_back((sep == std::string::npos) ? faultInfo.substr(start) : faultInfo.substr(start, sep - start));
+        if (sep == std::string::npos) {
+            break;
+        }
+        start = sep + 1;
+    }
+    // 至少一个 numa, 槽数不超定长上限
+    if (parts.size() < 3 || parts.size() > kOomEventMaxNuma + 2) {
+        return -1;
+    }
+    int64_t count = ParseOomFieldDec(parts[0]);
+    if (count <= 0 || static_cast<size_t>(count) != parts.size() - 2) {
+        return -1;
+    }
+    int64_t reason = ParseOomFieldDec(parts.back());
+    if (reason < 0) {
+        return -1;
+    }
+    numaIds.reserve(static_cast<size_t>(count));
+    for (size_t i = 1; i + 1 < parts.size(); ++i) {
+        int64_t nid = ParseOomFieldDec(parts[i]);
+        if (nid < 0 || nid >= kMaxOomNumaId) {
+            numaIds.clear();
+            return -1;
+        }
+        bool duplicated = false;
+        for (int existing : numaIds) {
+            if (existing == nid) {
+                duplicated = true;
+                break;
+            }
+        }
+        if (!duplicated) {
+            numaIds.push_back(static_cast<int>(nid));
+        }
+    }
+    if (numaIds.empty()) {
+        return -1;
+    }
+    return static_cast<int>(reason);
 }
 
 const char* ReturnSceneToString(ReturnScene scene)
@@ -77,6 +151,8 @@ const char* ReturnSceneToString(ReturnScene scene)
             return "exited";
         case ReturnScene::PASSIVE:
             return "passive";
+        case ReturnScene::REMOVED:
+            return "removed";
     }
     return "unknown";
 }
@@ -96,6 +172,153 @@ double BytesToGbDouble(uint64_t bytes)
 double BytesToMbDouble(uint64_t bytes)
 {
     return static_cast<double>(bytes) / BYTES_PER_MB;
+}
+
+// 全局阈值按本地各 numa MemTotal 占比等比例切分, 不新增配置项; __uint128 防乘法溢出
+uint64_t SplitThresholdToNuma(uint64_t globalBytes, uint64_t numaTotalKb, uint64_t localTotalKb)
+{
+    if (numaTotalKb == 0 || localTotalKb == 0) {
+        return 0;
+    }
+    __uint128_t splitBytes = (static_cast<__uint128_t>(globalBytes) * numaTotalKb) / localTotalKb;
+    return (splitBytes > UINT64_MAX) ? UINT64_MAX : static_cast<uint64_t>(splitBytes);
+}
+
+// 分组声明展开为 dest 聚合视图(同一 dest 多源组求和): 供 numa_maps 迁回收敛观测比对使用
+std::vector<std::pair<int, uint64_t>> FlattenGroupsToDestTotals(const def::MigrateOutGroups& groups)
+{
+    std::map<int, uint64_t> destTotals;
+    for (const auto& group : groups) {
+        for (const auto& [dest, bytes] : group.targets) {
+            destTotals[dest] += bytes;
+        }
+    }
+    return {destTotals.begin(), destTotals.end()};
+}
+
+// 全量迁回声明构建: 迁出即迁回, 迁回 = 与已下发分组一一对应(同 srcNumaId 分组、同 dest 列表)的
+// 迁出声明, 各 dest 目标迁出量置 0, 组内页面迁回该组源 numa, 组结构保留保证落点不串
+def::MigrateOutGroups BuildZeroMigrateTargets(const std::vector<def::BorrowSlot>& slots)
+{
+    std::map<int, std::set<int>> destsBySrc;
+    for (const auto& slot : slots) {
+        if (slot.capacity == 0 || slot.remoteNumaId < 0 || slot.migratedBytes == 0) {
+            continue;
+        }
+        destsBySrc[slot.srcNumaId].insert(slot.remoteNumaId);
+    }
+    def::MigrateOutGroups groups;
+    for (const auto& [srcNumaId, dests] : destsBySrc) {
+        def::MigrateOutGroup group;
+        group.srcNumaId = srcNumaId;
+        for (int dest : dests) {
+            group.targets.emplace_back(dest, 0);
+        }
+        groups.push_back(std::move(group));
+    }
+    return groups;
+}
+
+// 借出债务占用缺口本地 numa 的账本明细: 借出记账 lentNumaIdList 为债务实际划出的本节点本地
+// numa, 输出其与 shortageNumas 交集的 id 集合及对应 lentNumaSizeList 划出量(平行数组, 与
+// 借出记账同序, 供广播携带"账本 id 集合"); 返回是否命中任一缺口 numa, 未命中(含记账缺失的
+// 空列表/旧账)即未占用, 逐 numa 精确回收跳过该类债务; 某 id 无对应 size 时按 0 记录
+bool CollectDebtShortageLentNumas(const ubse::mem::controller::UbseNumaMemoryDebtInfo& debt,
+                                  const std::set<uint32_t>& shortageNumas, std::vector<int16_t>& outNumaIds,
+                                  std::vector<uint64_t>& outNumaSizes)
+{
+    bool occupied = false;
+    for (size_t i = 0; i < debt.lentNumaIdList.size(); ++i) {
+        int16_t lentNuma = debt.lentNumaIdList[i];
+        if (lentNuma < 0 || shortageNumas.count(static_cast<uint32_t>(lentNuma)) == 0) {
+            continue;
+        }
+        occupied = true;
+        outNumaIds.emplace_back(lentNuma);
+        outNumaSizes.emplace_back(i < debt.lentNumaSizeList.size() ? debt.lentNumaSizeList[i] : 0);
+    }
+    return occupied;
+}
+
+// 借出债务是否占用缺口本地 numa: 仅需命中与否的场景(OOM 事件轮 lender 检查), 不取账本明细
+bool DebtOccupiesShortageNuma(const ubse::mem::controller::UbseNumaMemoryDebtInfo& debt,
+                              const std::set<uint32_t>& shortageNumas)
+{
+    std::vector<int16_t> numaIds;
+    std::vector<uint64_t> numaSizes;
+    return CollectDebtShortageLentNumas(debt, shortageNumas, numaIds, numaSizes);
+}
+
+// 借用额按 ubse blockSize 向上取整: 缺口不足一块仍按整块迁移, 允许多减
+uint64_t CeilAlignBlock(uint64_t bytes, uint64_t blockBytes)
+{
+    if (blockBytes == 0) {
+        return bytes;
+    }
+    return ((bytes + blockBytes - 1) / blockBytes) * blockBytes;
+}
+
+// 惰性获取 pid 的 numa 驻留分布(值已为 VmRSS 折算字节): 每轮一份缓存, 同一 pid 至多真实采样
+// 一次; 采样失败返回空 map(失败同样入缓存, 本轮不重试, 实现"一轮至多采样一次"节流)
+const std::unordered_map<uint32_t, size_t>& GetPidNumaDistCached(pid_t pid, ResidenceCache& residenceCache)
+{
+    auto cacheIt = residenceCache.find(pid);
+    if (cacheIt == residenceCache.end()) {
+        std::unordered_map<uint32_t, size_t> dist;
+        auto queryRet =
+            collect::ProcessMemPidCollect::GetInstance().CollectProcessNumaMemDistributionBySample(pid, dist);
+        if (queryRet != UBSE_OK) {
+            UBSE_LOG_DEBUG << "[process_mem] borrow sample numa distribution failed pid=" << pid << " ret=" << queryRet;
+        }
+        cacheIt = residenceCache.emplace(pid, std::move(dist)).first;
+    }
+    return cacheIt->second;
+}
+
+// 估算 pid 在缺口 numa 上的驻留字节数: move_pages 采样占比 × VmRSS; 采样不可用返回 UINT64_MAX
+// (不设限, 与旧借用一致), 分布无该 numa 驻留返回 0(借了也不缓解该缺口); 同一 pid 一轮至多采样一次
+uint64_t EstimateNumaResidentBytes(pid_t pid, int srcNumaId, uint64_t vmRssBytes, ResidenceCache& residenceCache)
+{
+    if (srcNumaId < 0) {
+        return UINT64_MAX;
+    }
+    const auto& dist = GetPidNumaDistCached(pid, residenceCache);
+    uint64_t totalBytes = 0;
+    uint64_t srcBytes = 0;
+    for (const auto& [numaId, bytes] : dist) {
+        totalBytes += bytes;
+        if (static_cast<int>(numaId) == srcNumaId) {
+            srcBytes = bytes;
+        }
+    }
+    if (totalBytes == 0) {
+        return UINT64_MAX;
+    }
+    uint64_t residentBytes = 0;
+    if (srcBytes != 0) {
+        // 分布值为字节数, 字节×字节中间积≈VmRSS², 须用 128 位中间量防 uint64 回绕
+        residentBytes = static_cast<uint64_t>(static_cast<__uint128_t>(vmRssBytes) * srcBytes / totalBytes);
+    }
+    // 分布明细仅 DEBUG 日志消费: 排序与字符串拼接开销不能常开
+    if (ubse::log::UbseIsLog(ubse::log::UbseLogLevel::DEBUG)) {
+        std::vector<std::pair<uint32_t, size_t>> distSorted(dist.begin(), dist.end());
+        std::sort(distSorted.begin(), distSorted.end());
+        std::ostringstream distText;
+        bool firstEntry = true;
+        for (const auto& [numaId, bytes] : distSorted) {
+            if (!firstEntry) {
+                distText << ' ';
+            }
+            firstEntry = false;
+            // 千分比整数拼接一位小数(直接除 10.0 会触发整数除法进浮点上下文的检查告警)
+            uint64_t permille = bytes * 1000 / totalBytes;
+            distText << numaId << ':' << permille / 10 << '.' << permille % 10 << '%';
+        }
+        UBSE_LOG_DEBUG << "[process_mem] borrow sample pid=" << pid << " src_numa=" << srcNumaId
+                       << " estimate_gb=" << BytesToGbDouble(residentBytes) << " valid=" << totalBytes
+                       << " dist=" << distText.str();
+    }
+    return residentBytes;
 }
 
 std::string GenerateBorrowName(pid_t pid)
@@ -195,10 +418,54 @@ uint32_t ResolveLocalDebt(const std::string& name, ResolvedReturnDebt& out)
         }
         out.lentNodeId = debt.lentNodeId;
         out.remoteNumaId = static_cast<int>(debt.remoteNumaId);
+        out.lentNumaIds = debt.lentNumaIdList;
         return UBSE_OK;
     }
     UBSE_LOG_WARN << "[process_mem] return passive debt_id=" << name << " skip: debt not found locally";
     return UBSE_ERR_NOT_EXIST;
+}
+
+std::string JoinNumaIdsForLog(const std::vector<int16_t>& numaIds)
+{
+    std::string joined;
+    for (int16_t numaId : numaIds) {
+        if (!joined.empty()) {
+            joined += ",";
+        }
+        joined += std::to_string(numaId);
+    }
+    return joined;
+}
+
+// 被动归还账本核对(借入方筛选): 借出方按 (借出 id, 账本 numa 集合) 广播时, 借入方以自身
+// 账本记录核对两键都对得上才归还: 借出 id 须与本债 lentNodeId 相等, 借出 numa 须与本债
+// 借出明细(或 lender numa 落点)有交集; 账本记录不可得/任一键对不上即视为无对应, 跳过等
+// lender 下轮重播, 防两侧账本不一致时将不匹配的债误还
+bool DebtMatchesRequestedLedger(uint32_t resRet, const ResolvedReturnDebt& resolved, const def::ReturnRequestItem& item)
+{
+    if (resRet != UBSE_OK) {
+        return false;
+    }
+    if (!item.lenderNodeId.empty() && resolved.lentNodeId != item.lenderNodeId) {
+        return false;
+    }
+    if (item.ledgerNumaIds.empty()) {
+        return true;
+    }
+    for (int16_t requested : item.ledgerNumaIds) {
+        if (requested < 0) {
+            continue;
+        }
+        if (resolved.remoteNumaId == requested) {
+            return true;
+        }
+        for (int16_t own : resolved.lentNumaIds) {
+            if (own == requested) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 // R2R 归还前置检查; UBSE_OK 可继续, 否则返回跳过原因的错误码
@@ -308,71 +575,38 @@ std::string ProcessMemPidDecision::GetCurrentNodeId()
 void ProcessMemPidDecision::LoadConfig()
 {
     const std::string section = "process_mem";
-
-    const std::string intervalKey = "schedule_interval";
-    ubse::config::UbseGetUInt(section, intervalKey, processIntervalSec_);
-    constexpr uint32_t defaultInterval = 5;
-    constexpr uint32_t maxInterval = 3600;
-    if (processIntervalSec_ < 1 || processIntervalSec_ > maxInterval) {
-        processIntervalSec_ = defaultInterval;
-    }
-
-    const std::string thresholdKey = "pressing_free_threshold";
-    uint64_t thresholdGb = 15;
-    ubse::config::UbseGetULong(section, thresholdKey, thresholdGb);
-    constexpr uint64_t defaultThresholdGb = 15;
-    constexpr uint64_t maxThresholdGb = 4096;
-    if (thresholdGb < 1 || thresholdGb > maxThresholdGb) {
-        thresholdGb = defaultThresholdGb;
-    }
+    processIntervalSec_ = static_cast<uint32_t>(
+        ProcessMemPidConfigManager::LoadUIntConfig(section, "schedule_interval", 5, 1, 3600, "s"));
+    const uint64_t thresholdGb =
+        ProcessMemPidConfigManager::LoadUIntConfig(section, "pressing_free_threshold", 15, 1, 4096, "GB");
     freeMemoryThresholdBytes_ = GbToBytes(thresholdGb);
-
-    const std::string timeoutKey = "borrow.timeout";
-    ubse::config::UbseGetUInt(section, timeoutKey, timeoutPer128MbMs_);
-    constexpr uint32_t defaultTimeoutMs = 1000;
-    constexpr uint32_t maxTimeoutMs = 1800000;
-    if (timeoutPer128MbMs_ == 0 || timeoutPer128MbMs_ > maxTimeoutMs) {
-        timeoutPer128MbMs_ = defaultTimeoutMs;
-    }
-
-    const std::string samePlaneKey = "borrow.must_same_plane";
-    bool mustSamePlane = false;
-    ubse::config::UbseGetBool(section, samePlaneKey, mustSamePlane);
+    timeoutPer128MbMs_ = static_cast<uint32_t>(
+        ProcessMemPidConfigManager::LoadUIntConfig(section, "borrow.timeout", 1000, 1, 1800000, "ms"));
     // Config semantics: true=must be same plane (strict filtering);
     // UbseMemBorrower.samePlanePrefer is the opposite: true=soft preference
-    samePlanePrefer_ = !mustSamePlane;
+    samePlanePrefer_ = !ProcessMemPidConfigManager::LoadBoolConfig(section, "borrow.must_same_plane", false);
 }
 
 void ProcessMemPidDecision::LoadOomReturnConfig()
 {
     const std::string oomSection = "process_mem.oom";
-    uint32_t fastPollMs = 200;
-    ubse::config::UbseGetUInt(oomSection, "collect_node_interval", fastPollMs);
-    constexpr uint32_t defaultFastPollMs = 200;
-    constexpr uint32_t minFastPollMs = 50;
-    constexpr uint32_t maxFastPollMs = 60000;
-    if (fastPollMs < minFastPollMs || fastPollMs > maxFastPollMs) {
-        fastPollMs = defaultFastPollMs;
-    }
-    fastPollIntervalMs_ = fastPollMs;
-    uint32_t emergencyGb = 5;
-    ubse::config::UbseGetUInt(oomSection, "emergency_free_threshold", emergencyGb);
-    constexpr uint32_t defaultEmergencyGb = 5;
-    constexpr uint32_t maxEmergencyGb = 4096;
-    if (emergencyGb < 1 || emergencyGb > maxEmergencyGb) {
-        emergencyGb = defaultEmergencyGb;
-    }
-    emergencyThresholdBytes_ = GbToBytes(emergencyGb);
-
     const std::string returnSection = "process_mem.return";
-    uint32_t observeCycles = 300;
-    ubse::config::UbseGetUInt(returnSection, "observe_cycles", observeCycles);
-    constexpr uint32_t defaultObserveCycles = 300;
-    constexpr uint32_t maxObserveCycles = 4096;
-    if (observeCycles < 1 || observeCycles > maxObserveCycles) {
-        observeCycles = defaultObserveCycles;
+    const uint64_t fastPollMs =
+        ProcessMemPidConfigManager::LoadUIntConfig(oomSection, "collect_node_interval", 200, 50, 60000, "ms");
+    fastPollIntervalMs_ = fastPollMs;
+    const uint64_t emergencyGb =
+        ProcessMemPidConfigManager::LoadUIntConfig(oomSection, "emergency_free_threshold", 5, 1, 4096, "GB");
+    emergencyThresholdBytes_ = GbToBytes(emergencyGb);
+    observeCycles_ = static_cast<uint32_t>(
+        ProcessMemPidConfigManager::LoadUIntConfig(returnSection, "observe_cycles", 300, 1, 4096, ""));
+
+    if (emergencyThresholdBytes_ >= freeMemoryThresholdBytes_) {
+        UBSE_LOG_WARN << "[process_mem] config invalid: emergency_free_threshold="
+                      << BytesToGbDouble(emergencyThresholdBytes_)
+                      << "GB >= pressing_free_threshold=" << BytesToGbDouble(freeMemoryThresholdBytes_)
+                      << "GB, should be strictly less; if emergency > pressing, node free in [pressing, emergency) "
+                         "will still broadcast emergency passive return";
     }
-    observeCycles_ = observeCycles;
 }
 
 bool ProcessMemPidDecision::StartExecutors()
@@ -389,6 +623,11 @@ bool ProcessMemPidDecision::StartExecutors()
     returnExecutor_ = ubse::task_executor::UbseTaskExecutor::Create("ProcMemReturn", returnThreadNum, queSize);
     if (returnExecutor_ == nullptr || !returnExecutor_->Start()) {
         UBSE_LOG_ERROR << "[process_mem] decision: returnExecutor start failed";
+        // 回滚已启动的 borrow 执行器, 避免 Init 失败路径泄漏
+        borrowExecutor_->Wait();
+        borrowExecutor_->Stop();
+        borrowExecutor_ = nullptr;
+        returnExecutor_ = nullptr; // Start 失败时其内部已自清理, 此处仅释放句柄保持回滚一致
         return false;
     }
     return true;
@@ -398,6 +637,15 @@ uint32_t ProcessMemPidDecision::Init()
 {
     LoadConfig();
     LoadOomReturnConfig();
+
+    // 生产默认注册本地 numa 明细 reader: 缺口/阈值按逐 numa 判定; 未注册(UT)时明细不可用, 触发/判缺类本轮跳过
+    localNumaMemMapReader = []() {
+        return collect::ProcessMemPidCollect::GetInstance().GetLocalNumaMemMap();
+    };
+    // 远端明细 reader 生产默认注册: 在途量按 dest 建池; 未注册时明细不可用, COMPLETED 异步窗口本轮弃权
+    remoteNumaUsedMapKbReader = []() {
+        return collect::ProcessMemPidCollect::GetInstance().GetRemoteNumaUsedMapKb();
+    };
 
     if (!StartExecutors()) {
         return UBSE_ERROR;
@@ -409,7 +657,32 @@ uint32_t ProcessMemPidDecision::Init()
     if (UbseTimerHandlerRegister(
             "ProcessMemDecisionTimer", [this]() -> uint32_t { return this->OnDecisionTimer(); }, processIntervalSec_) !=
         UBSE_OK) {
+        // 定时器注册失败, 回滚已启动的执行器避免泄漏
+        if (borrowExecutor_ != nullptr) {
+            borrowExecutor_->Wait();
+            borrowExecutor_->Stop();
+            borrowExecutor_ = nullptr;
+        }
+        if (returnExecutor_ != nullptr) {
+            returnExecutor_->Wait();
+            returnExecutor_->Stop();
+            returnExecutor_ = nullptr;
+        }
         return UBSE_ERROR;
+    }
+
+    // OOM 事件订阅: reason 0/1(4K 小页枯竭) 驱动按事件 numa 紧急借出并迁出该 numa 数据, reason 2(2M 大页)跳过;
+    // 注册失败不致命(200ms 定时轮询的 per-numa 紧急借出仍在), 告警日志后继续
+    if (!oomAlarmRegistered_) {
+        oomAlarmRegistered_ = ubse::ras::RegisterAlarmFaultHandler(
+                                  ubse::ras::ALARM_OOM_EVENT, "process_mem_oom",
+                                  [this](int alarmFaultEvent, std::string faultInfo) -> uint32_t {
+                                      return this->HandleOomAlarmEvent(alarmFaultEvent, std::move(faultInfo));
+                                  },
+                                  ubse::ras::AlarmHandlerPriority::HIGH) == UBSE_OK;
+        if (!oomAlarmRegistered_) {
+            UBSE_LOG_ERROR << "[process_mem] decision: register oom alarm handler failed, oom event borrow disabled";
+        }
     }
 
     {
@@ -429,6 +702,12 @@ uint32_t ProcessMemPidDecision::Init()
 
 void ProcessMemPidDecision::UnInit()
 {
+    // 先摘除 OOM 事件订阅, 阻断新事件入 borrow 队列; 已在飞的 ras 回调任务受 stopping_ 防护自弃
+    if (oomAlarmRegistered_) {
+        std::string handlerName = "process_mem_oom";
+        ubse::ras::UnRegisterAlarmFaultHandler(ubse::ras::ALARM_OOM_EVENT, handlerName);
+        oomAlarmRegistered_ = false;
+    }
     {
         std::lock_guard<std::mutex> lock(oomMutex_);
         oomRunning_ = false;
@@ -452,47 +731,169 @@ void ProcessMemPidDecision::UnInit()
 
 void ProcessMemPidDecision::RunBorrowRound(uint64_t roundNum)
 {
+    // 决策定时轮与 OOM 紧急借用都会读 pendingMigrate/候选额度并记账, 必须整轮串行,
+    // 否则同一 pid 的 canMigrate 被两条路径重复消费(瞬态超借); OOM 侧 try_lock 不阻塞轮询
+    std::lock_guard<std::mutex> roundLock(borrowRoundMutex_);
     auto roundStart = std::chrono::steady_clock::now();
 
     CheckTimeouts(roundNum);
+    RedriveStrandedReturns(roundNum);
+    RedriveDeferredPidReturns(roundNum);
 
-    uint64_t shortage = 0;
-    if (!CheckNodeFreeMemory(shortage)) {
+    // 采样缓存整轮共用: 判缺准入估计与在途落地观测每 pid 一轮至多采样一次
+    ResidenceCache residenceCache;
+    std::vector<NumaShortage> shortages;
+    if (!CollectNumaShortages(roundNum, shortages, residenceCache)) {
         return;
     }
+    uint64_t initialTotal = 0;
+    for (const auto& shortage : shortages) {
+        initialTotal += shortage.bytes;
+    }
 
-    uint64_t rawShortage = shortage;
-    uint64_t pendingMigrate = GetPendingMigrateTotal();
-    shortage = (shortage > pendingMigrate) ? (shortage - pendingMigrate) : 0;
-
-    uint64_t initialShortage = shortage;
-
-    uint64_t nodeFree = freeMemoryThresholdBytes_ - rawShortage;
-    BroadcastPassiveReturn(roundNum, nodeFree, false);
+    // 被动归还按本地缺口 numa 触发(lender 视角): 逐 numa 判缺口(阈值按该 numa MemTotal 占比切分),
+    // 缺口存在即广播占用该 numa 的借出债务; 明细不可用本轮跳过(上面判缺已提前返回)
+    auto memMap = ReadLocalNumaMemMap();
+    if (memMap.has_value() && !memMap->empty()) {
+        uint64_t localTotalKb = 0;
+        for (const auto& [numaId, mem] : *memMap) {
+            localTotalKb += mem.totalKb;
+        }
+        std::set<uint32_t> shortageNumas;
+        for (const auto& [numaId, mem] : *memMap) {
+            uint64_t threshold = SplitThresholdToNuma(freeMemoryThresholdBytes_, mem.totalKb, localTotalKb);
+            if (mem.freeKb * 1024 < threshold) {
+                shortageNumas.insert(numaId);
+            }
+        }
+        if (!shortageNumas.empty()) {
+            BroadcastPassiveReturn(roundNum, 0, false, shortageNumas);
+        }
+    }
 
     auto candidates = BuildCandidates(roundNum);
     if (candidates.empty()) {
-        UBSE_LOG_INFO << "[process_mem] borrow round=" << roundNum << " shortage_gb=" << BytesToGb(rawShortage)
-                      << " pending_migrate_gb=" << BytesToGb(pendingMigrate)
-                      << " borrowed_gb=0 slots=0 remaining_shortage_gb=" << BytesToGb(shortage)
+        UBSE_LOG_INFO << "[process_mem] borrow round=" << roundNum << " shortage_gb=" << BytesToGbDouble(initialTotal)
+                      << " borrowed_gb=0 slots=0 remaining_shortage_gb=" << BytesToGbDouble(initialTotal)
                       << " dur_ms=0 (no candidates)";
         return;
     }
 
-    ExecuteBorrowRound(candidates, shortage, roundNum);
+    uint64_t blockSizeBytes = GetUbseBlockSizeBytes();
+    std::unordered_map<pid_t, uint64_t> borrowedThisRound;
+    BorrowRoundCtx ctx{candidates, residenceCache, borrowedThisRound, blockSizeBytes, roundNum, false, false};
+    ExecuteBorrowRound(ctx, shortages);
 
     auto roundEnd = std::chrono::steady_clock::now();
     auto durMs = std::chrono::duration_cast<std::chrono::milliseconds>(roundEnd - roundStart).count();
-    uint64_t borrowed = (shortage <= initialShortage) ? (initialShortage - shortage) : 0;
+    uint64_t remainTotal = 0;
+    for (const auto& shortage : shortages) {
+        remainTotal += shortage.bytes;
+    }
+    UBSE_LOG_INFO << "[process_mem] borrow round=" << roundNum << " step=summary"
+                  << " shortage_gb=" << BytesToGbDouble(initialTotal)
+                  << " pending_migrate_gb=" << BytesToGbDouble(GetPendingMigrateTotal())
+                  << " borrowed_gb=" << BytesToGbDouble(initialTotal - remainTotal)
+                  << " remaining_shortage_gb=" << BytesToGbDouble(remainTotal) << " dur_ms=" << durMs;
+}
 
-    UBSE_LOG_INFO << "[process_mem] borrow round=" << roundNum << " shortage_gb=" << BytesToGb(rawShortage)
-                  << " pending_migrate_gb=" << BytesToGb(pendingMigrate) << " borrowed_gb=" << BytesToGb(borrowed)
-                  << " remaining_shortage_gb=" << BytesToGb(shortage) << " dur_ms=" << durMs;
+// RETURNING 槽无人驱动会永久搁置(lender 不再短缺时 PASSIVE 归还不再重播, worker 自旋耗尽后放弃),
+// 阻塞该 pid 的对账/再平衡/额度复用; 慢档兜底按时间间隔重驱动, 借用方自驱动(ACTIVE),
+// 在途重复入队由 RunReturnDebt 的债务级守卫吸收
+void ProcessMemPidDecision::RedriveStrandedReturns(uint64_t roundNum)
+{
+    auto now = std::chrono::steady_clock::now();
+    if (lastStrandedSweep_.time_since_epoch().count() == 0) {
+        // 首次调用只计时, 避免启动后立即重驱动
+        lastStrandedSweep_ = now;
+        return;
+    }
+    if (now - lastStrandedSweep_ < std::chrono::seconds(kStrandedSweepIntervalSec)) {
+        return;
+    }
+    lastStrandedSweep_ = now;
+    auto snapshot = ProcessMemPidInfoManager::GetInstance().GetManagedPidCacheSnapshot();
+    for (const auto& [pid, entry] : snapshot) {
+        // 接管标记兜底清理: 标记覆盖的归还或已终结或由待重投接管; 缓存条目无任何槽且无在飞/待重投
+        // = 标记已无接管对象(删除后仍被其余配置纳管的跳过分支/重投已成功的残留), 遗留会长期阻断
+        // 该 pid 后续的孤儿强还对账
+        if (IsPidReturnPending(pid) && entry.borrow.slots.empty() && !IsPidReturnInFlight(pid) &&
+            !IsPidReturnDeferred(pid)) {
+            ClearPidReturnPending(pid);
+            UBSE_LOG_INFO << "[process_mem] borrow round=" << roundNum << " pending_cleanup pid=" << pid
+                          << " stale mark cleared (no borrow slots)";
+        }
+        std::vector<def::ReturnRequestItem> stranded;
+        for (const auto& slot : entry.borrow.slots) {
+            if (slot.status != def::BorrowSlotStatus::RETURNING || slot.debtId.empty()) {
+                continue;
+            }
+            // r2r 替换旧债由替换流程与 lender 重播负责, 兜底重驱动会重走建债迁移
+            if (entry.borrow.r2rReplacedDebts.count(slot.debtId) > 0) {
+                continue;
+            }
+            stranded.push_back({slot.debtId, slot.migratedBytes});
+        }
+        if (stranded.empty() || IsPidReturnInFlight(pid)) {
+            continue;
+        }
+        UBSE_LOG_INFO << "[process_mem] borrow round=" << roundNum << " stranded_sweep pid=" << pid
+                      << " debts=" << stranded.size();
+        for (const auto& item : stranded) {
+            if (!EnqueueReturnDebt(pid, item, ReturnScene::ACTIVE)) {
+                UBSE_LOG_WARN << "[process_mem] borrow round=" << roundNum << " stranded_sweep pid=" << pid
+                              << " debt_id=" << item.name << " enqueue failed, wait next sweep";
+            }
+        }
+    }
+}
+
+// 配置删除路径的归还入队失败(队列满/执行器未就绪)不阻塞调用线程, 账本槽位暂存在决策轮重投;
+// 成功前接管标记保持, 对账继续让路, 避免迁回窗口内被孤儿强还丢页
+void ProcessMemPidDecision::RedriveDeferredPidReturns(uint64_t roundNum)
+{
+    std::map<pid_t, DeferredPidReturn> pending;
+    {
+        std::lock_guard<std::mutex> lock(deferredPidReturnsMutex_);
+        pending.swap(deferredPidReturns_);
+    }
+    if (pending.empty()) {
+        return;
+    }
+    for (auto& [pid, deferredReturn] : pending) {
+        if (IsPidReturnInFlight(pid)) {
+            // 同 pid 批量归还在飞: 此时入队会被去重跳过且账本丢失, 保留到下一轮
+            std::lock_guard<std::mutex> lock(deferredPidReturnsMutex_);
+            deferredPidReturns_.try_emplace(pid, std::move(deferredReturn));
+            continue;
+        }
+        if (EnqueuePidReturn(pid, deferredReturn.scene, deferredReturn.slots)) {
+            UBSE_LOG_INFO << "[process_mem] borrow round=" << roundNum << " deferred_return pid=" << pid
+                          << " scene=" << ReturnSceneToString(deferredReturn.scene)
+                          << " attempts=" << deferredReturn.attempts << " enqueued";
+            continue;
+        }
+        ++deferredReturn.attempts;
+        // 首次与每 12 轮(约 1 分钟)留痕, 持续失败不刷屏
+        if (deferredReturn.attempts == 1 || deferredReturn.attempts % 12 == 0) {
+            UBSE_LOG_WARN << "[process_mem] borrow round=" << roundNum << " deferred_return pid=" << pid
+                          << " scene=" << ReturnSceneToString(deferredReturn.scene)
+                          << " enqueue failed, attempts=" << deferredReturn.attempts << ", keep deferred";
+        }
+        std::lock_guard<std::mutex> lock(deferredPidReturnsMutex_);
+        // 重投期间同 pid 新的删除请求已落账本时保留更新者
+        deferredPidReturns_.try_emplace(pid, std::move(deferredReturn));
+    }
 }
 
 uint32_t ProcessMemPidDecision::OnDecisionTimer()
 {
     uint64_t roundNum = roundNumber_.fetch_add(1) + 1;
+
+    if (!BorrowExecutorReady()) {
+        UBSE_LOG_WARN << "[process_mem] borrow round=" << roundNum << " skip: borrow executor not ready";
+        return UBSE_OK;
+    }
 
     bool expected = false;
     if (!cycleRunning_.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
@@ -513,29 +914,62 @@ uint32_t ProcessMemPidDecision::OnDecisionTimer()
     return UBSE_OK;
 }
 
-bool ProcessMemPidDecision::CheckNodeFreeMemory(uint64_t& outShortage)
+bool ProcessMemPidDecision::CollectNumaShortages(uint64_t roundNum, std::vector<NumaShortage>& shortages,
+                                                 ResidenceCache& residenceCache)
 {
-    auto freeBytes = GetNodeFreeBytes();
-    if (!freeBytes.has_value()) {
-        UBSE_LOG_WARN << "[process_mem] borrow round=" << roundNumber_.load()
-                      << " read local numa free failed, skip round decision";
-        return false;
-    }
-    uint64_t totalFree = *freeBytes;
+    shortages.clear();
 
-    uint64_t roundNum = roundNumber_.load();
-    UBSE_LOG_DEBUG << "[process_mem] borrow round=" << roundNum
-                   << " step=node_check node_free_gb=" << BytesToGbDouble(totalFree)
-                   << " threshold_gb=" << BytesToGbDouble(freeMemoryThresholdBytes_) << " shortage_gb="
-                   << (totalFree >= freeMemoryThresholdBytes_ ?
-                           "0 (skip)" :
-                           std::to_string(BytesToGb(freeMemoryThresholdBytes_ - totalFree)));
-
-    if (totalFree >= freeMemoryThresholdBytes_) {
+    auto memMap = ReadLocalNumaMemMap();
+    if (!memMap.has_value() || memMap->empty()) {
+        // 本地 numa 明细不可用(未注册/采集失败): 本轮跳过不判缺(不退化整机口径), 等下轮明细恢复
+        UBSE_LOG_WARN << "[process_mem] borrow round=" << roundNum
+                      << " local numa detail unavailable, skip round decision";
         return false;
     }
 
-    outShortage = freeMemoryThresholdBytes_ - totalFree;
+    uint64_t localTotalKb = 0;
+    for (const auto& [numaId, mem] : *memMap) {
+        localTotalKb += mem.totalKb;
+    }
+    if (localTotalKb == 0) {
+        UBSE_LOG_WARN << "[process_mem] borrow round=" << roundNum << " local numa total invalid, skip round decision";
+        return false;
+    }
+
+    // 每 numa 在途借用未落地部分先行扣减防下轮重复借用: BORROWING 槽迁移未落地按源全额记在途;
+    // COMPLETED 槽处于异步迁移窗口(migrate_out 返回≠迁移结束), 未落地部分按进程视角采样观测
+    // (声明量 − pid@dest 实测)逐 (pid,dest) 建池分摊到各源, 见 BuildPendingUnlandedPerSrc
+    auto pendingPerSrc = BuildPendingUnlandedPerSrc(residenceCache);
+
+    for (const auto& [numaId, mem] : *memMap) {
+        uint64_t threshold = SplitThresholdToNuma(freeMemoryThresholdBytes_, mem.totalKb, localTotalKb);
+        uint64_t freeBytes = mem.freeKb * 1024;
+        if (freeBytes >= threshold) {
+            continue;
+        }
+        uint64_t shortage = threshold - freeBytes;
+        uint64_t pendingBytes = 0;
+        auto pendingIt = pendingPerSrc.find(static_cast<int>(numaId));
+        if (pendingIt != pendingPerSrc.end()) {
+            pendingBytes = pendingIt->second;
+            shortage = (shortage > pendingBytes) ? (shortage - pendingBytes) : 0;
+        }
+        // 判缺观测点: 在途扣减后缺口可能为 0(全额抵掉), 仍落日志便于核对扣减
+        UBSE_LOG_DEBUG << "[process_mem] borrow round=" << roundNum << " step=node_check src_numa=" << numaId
+                       << " threshold_gb=" << BytesToGbDouble(threshold) << " free_gb=" << BytesToGbDouble(freeBytes)
+                       << " pending_gb=" << BytesToGbDouble(pendingBytes)
+                       << " shortage_gb=" << BytesToGbDouble(shortage);
+        if (shortage == 0) {
+            continue;
+        }
+        shortages.push_back({static_cast<int>(numaId), shortage});
+    }
+    if (shortages.empty()) {
+        return false;
+    }
+    // 缺口大的 numa 优先处理
+    std::sort(shortages.begin(), shortages.end(),
+              [](const NumaShortage& a, const NumaShortage& b) { return a.bytes > b.bytes; });
     return true;
 }
 
@@ -561,6 +995,316 @@ uint64_t ProcessMemPidDecision::GetPendingMigrateTotal() const
     return (expected > actual) ? (expected - actual) : 0;
 }
 
+namespace {
+using DestSrcDeclaredMap = std::unordered_map<int, std::unordered_map<int, uint64_t>>;
+
+// COMPLETED 槽按 dest 建池: 该 dest 声明量超出远端实测占用的部分为未落地(池),
+// 池内再按各源在该 dest 的声明占比整除分摊到源
+void DistributePerDestUnlanded(const DestSrcDeclaredMap& completedByDestSrc,
+                               const std::unordered_map<uint32_t, uint64_t>& usedMapKb,
+                               std::unordered_map<int, uint64_t>& unlanded)
+{
+    for (const auto& [destNumaId, srcDeclared] : completedByDestSrc) {
+        uint64_t declared = 0;
+        for (const auto& entry : srcDeclared) {
+            declared += entry.second;
+        }
+        uint64_t usedBytes = 0;
+        auto usedIt = usedMapKb.find(static_cast<uint32_t>(destNumaId));
+        if (usedIt != usedMapKb.end()) {
+            usedBytes = usedIt->second * 1024;
+        }
+        if (declared == 0 || usedBytes >= declared) {
+            continue;
+        }
+        uint64_t pool = declared - usedBytes;
+        for (const auto& [srcNumaId, bytes] : srcDeclared) {
+            uint64_t share = static_cast<uint64_t>((static_cast<__uint128_t>(pool) * bytes) / declared);
+            if (share > 0) {
+                unlanded[srcNumaId] += share;
+            }
+        }
+    }
+}
+
+// 落地观测节流: 同一 pid 至多每 500ms 观测一次, 中间轮沿用上次有效观测
+constexpr uint64_t kObserveIntervalMs = 500;
+// 观测宽限倍数: 超过 3× 该声明量按 128MB 块折算的迁移超时仍无有效观测即锁定释放
+constexpr uint64_t kObserveGraceFactor = 3;
+// 迁移门控收敛容差分母: 声明 − pid@dest 实测在 max(128MB, 声明/分母) 内视为"迁出量符合账本
+// 大概值"。比例项覆盖采样噪声(σ≈VmRSS·√(q(1−q)/S), 最坏 q=0.5 时 σ≈VmRSS/64), 128MB
+// 地板吸收借用块粒度
+constexpr uint64_t kGateConvergeRatioDen = 8;
+
+// 声明量按 128MB 块向上取整(与 CheckPidTimeoutSlots 的超时块数口径一致)
+uint64_t Blocks128Mb(uint64_t bytes)
+{
+    return (bytes / BYTES_PER_MB + MB_128 - 1) / MB_128;
+}
+
+// (pid,dest) 池迁出是否已收敛: 锁定对实测已置为声明量, 天然收敛
+bool IsGateConverged(uint64_t declared, uint64_t observedBytes)
+{
+    if (observedBytes >= declared) {
+        return true;
+    }
+    uint64_t tol = std::max<uint64_t>(MB_128 * BYTES_PER_MB, declared / kGateConvergeRatioDen);
+    return (declared - observedBytes) <= tol;
+}
+
+// 进程视角观测未落地: 逐 (pid,dest) 池 = 声明 − pid@dest 实测(锁定态观测已置为声明量),
+// 池未落地量全额归该池当前声明源(borrowTime 最新者): 迁移门控串行下新声明开始时老源必已
+// 收敛(已落地零欠量), 按声明占比分摊会把在途量匀给已落地源致在途源欠扣重复下发;
+// 无最新源信息(理论不可达)退回占比分摊
+void DistributePerDestObservedUnlanded(const PidDestSrcDeclaredMap& declaredByPidDest,
+                                       const PidDestObservedMap& observedByPidDest,
+                                       const PidDestLatestSrcMap& latestSrcByPidDest,
+                                       std::unordered_map<int, uint64_t>& unlanded)
+{
+    for (const auto& [pid, destDeclared] : declaredByPidDest) {
+        auto observedPidIt = observedByPidDest.find(pid);
+        auto latestPidIt = latestSrcByPidDest.find(pid);
+        for (const auto& [destNumaId, srcDeclared] : destDeclared) {
+            uint64_t declared = 0;
+            for (const auto& entry : srcDeclared) {
+                declared += entry.second;
+            }
+            uint64_t observedBytes = 0;
+            if (observedPidIt != observedByPidDest.end()) {
+                auto observedDestIt = observedPidIt->second.find(destNumaId);
+                if (observedDestIt != observedPidIt->second.end()) {
+                    observedBytes = observedDestIt->second;
+                }
+            }
+            if (declared == 0 || observedBytes >= declared) {
+                continue;
+            }
+            uint64_t pool = declared - observedBytes;
+            int latestSrc = -1;
+            if (latestPidIt != latestSrcByPidDest.end()) {
+                auto latestDestIt = latestPidIt->second.find(destNumaId);
+                if (latestDestIt != latestPidIt->second.end()) {
+                    latestSrc = latestDestIt->second;
+                }
+            }
+            if (latestSrc >= 0) {
+                unlanded[latestSrc] += pool;
+                continue;
+            }
+            for (const auto& [srcNumaId, bytes] : srcDeclared) {
+                uint64_t share = static_cast<uint64_t>((static_cast<__uint128_t>(pool) * bytes) / declared);
+                if (share > 0) {
+                    unlanded[srcNumaId] += share;
+                }
+            }
+        }
+    }
+}
+
+// 状态表 pair 级清理: 归还/r2r 换 dest 后旧对随当前声明消失, 防陈旧观测误配新声明
+void PruneCompletedLandedObserve(const PidDestSrcDeclaredMap& declaredByPidDest, CompletedLandedObserveMap& observeMap)
+{
+    for (auto observeIt = observeMap.begin(); observeIt != observeMap.end();) {
+        auto declaredPidIt = declaredByPidDest.find(observeIt->first);
+        if (declaredPidIt == declaredByPidDest.end()) {
+            observeIt = observeMap.erase(observeIt);
+            continue;
+        }
+        auto& observeByDest = observeIt->second;
+        for (auto destIt = observeByDest.begin(); destIt != observeByDest.end();) {
+            if (declaredPidIt->second.find(destIt->first) == declaredPidIt->second.end()) {
+                destIt = observeByDest.erase(destIt);
+            } else {
+                ++destIt;
+            }
+        }
+        if (observeByDest.empty()) {
+            observeIt = observeMap.erase(observeIt);
+        } else {
+            ++observeIt;
+        }
+    }
+}
+
+// 逐 (pid,dest) 观测状态推进: 锁定对按已释放处理(声明增长解锁自愈); 超宽限无有效观测锁定释放
+// (迁移卡住/采样持续失败防永久少借); 未到宽限且距上次尝试≥节流间隔的对把其 pid 记入待采样
+void AdvanceObserveStates(const PidDestSrcDeclaredMap& declaredByPidDest, CompletedLandedObserveMap& observeMap,
+                          uint32_t timeoutPer128MbMs, std::set<pid_t>& pidsToSample)
+{
+    auto now = std::chrono::steady_clock::now();
+    for (const auto& [pid, destDeclared] : declaredByPidDest) {
+        for (const auto& [destNumaId, srcDeclared] : destDeclared) {
+            uint64_t declared = 0;
+            for (const auto& entry : srcDeclared) {
+                declared += entry.second;
+            }
+            auto& state = observeMap[pid][destNumaId];
+            if (state.locked) {
+                if (declared <= state.observedBytes) {
+                    continue; // 宽限锁定态: 按已释放处理, 不再读取
+                }
+                // 声明增长(同 dest 追加迁出): 解锁重开观测自愈
+                state.locked = false;
+                state.epochStart = now;
+            }
+            if (state.epochStart == std::chrono::steady_clock::time_point{}) {
+                state.epochStart = now;
+            }
+            uint64_t graceMs = kObserveGraceFactor * Blocks128Mb(declared) * timeoutPer128MbMs;
+            if (now - state.epochStart > std::chrono::milliseconds(graceMs)) {
+                state.locked = true;
+                state.observedBytes = declared;
+                state.observedValid = true;
+                UBSE_LOG_INFO << "[process_mem] completed landed observe locked pid=" << pid
+                              << " dest_numa=" << destNumaId << " declared_gb=" << BytesToGbDouble(declared)
+                              << " reason=no valid observation within grace, release pending";
+                continue;
+            }
+            if (now - state.lastAttempt >= std::chrono::milliseconds(kObserveIntervalMs)) {
+                pidsToSample.insert(pid);
+            }
+        }
+    }
+}
+
+// 对标记 pid 各采样一次(轮内缓存保证至多一次)刷新其全部当前对: 成功按分布重记实测(dest 缺失
+// 记 0, 即该 dest 无驻留页), 分布为空=采样失败, 仅刷新节流时间, 沿用此前有效观测
+void RefreshObservedBySample(CompletedLandedObserveMap& observeMap, const std::set<pid_t>& pidsToSample,
+                             ResidenceCache& residenceCache, std::chrono::steady_clock::time_point now)
+{
+    for (pid_t pid : pidsToSample) {
+        const auto& dist = GetPidNumaDistCached(pid, residenceCache);
+        auto observeIt = observeMap.find(pid);
+        if (observeIt == observeMap.end()) {
+            continue;
+        }
+        for (auto& [destNumaId, state] : observeIt->second) {
+            if (state.locked) {
+                continue; // 锁定对不重读(解锁仅由声明增长触发, 防采样过冲把锁定态提前解开)
+            }
+            state.lastAttempt = now;
+            if (dist.empty()) {
+                continue;
+            }
+            auto distIt = dist.find(destNumaId);
+            state.observedBytes = (distIt == dist.end()) ? 0 : distIt->second;
+            state.observedValid = true;
+        }
+    }
+}
+} // namespace
+
+bool ProcessMemPidDecision::CollectObservedUnlanded(const PidDestSrcDeclaredMap& declaredByPidDest,
+                                                    const PidDestLatestSrcMap& latestSrcByPidDest,
+                                                    ResidenceCache& residenceCache,
+                                                    std::unordered_map<int, uint64_t>& unlanded)
+{
+    std::set<pid_t> pidsToSample;
+    AdvanceObserveStates(declaredByPidDest, completedLandedObserve_, timeoutPer128MbMs_, pidsToSample);
+    RefreshObservedBySample(completedLandedObserve_, pidsToSample, residenceCache, std::chrono::steady_clock::now());
+
+    // 原子回退: 任一当前对仍无有效观测 → 整轮回退旧口径(pid 视角与 dest 全局口径不可混用);
+    // 门控源集与观测扫描同轮构建, 回退路径保持空(调用方已清)
+    PidDestObservedMap effectiveObserved;
+    std::unordered_map<pid_t, std::set<int>> migratingLocal;
+    for (const auto& [pid, destDeclared] : declaredByPidDest) {
+        for (const auto& [destNumaId, srcDeclared] : destDeclared) {
+            const auto& state = completedLandedObserve_[pid][destNumaId];
+            if (!state.observedValid) {
+                UBSE_LOG_DEBUG << "[process_mem] completed landed observe unavailable pid=" << pid
+                               << " dest_numa=" << destNumaId << ", fallback to remote-used";
+                return false;
+            }
+            effectiveObserved[pid][destNumaId] = state.observedBytes;
+            // 迁移门控: 该 (pid,dest) 池未收敛 → 该池当前声明源(borrowTime 最新)记为迁移中,
+            // 供 FillNumaShortage 拦截同 pid 其他本地 numa 的新起迁出(同 numa 不阻拦);
+            // 已落地老源非当前源, 保持被拦截
+            uint64_t declared = 0;
+            for (const auto& entry : srcDeclared) {
+                declared += entry.second;
+            }
+            if (!IsGateConverged(declared, state.observedBytes)) {
+                int latestSrc = -1;
+                auto latestPidIt = latestSrcByPidDest.find(pid);
+                if (latestPidIt != latestSrcByPidDest.end()) {
+                    auto latestDestIt = latestPidIt->second.find(destNumaId);
+                    if (latestDestIt != latestPidIt->second.end()) {
+                        latestSrc = latestDestIt->second;
+                    }
+                }
+                auto& moving = migratingLocal[pid];
+                if (latestSrc < 0) {
+                    // 无最新源信息(理论不可达): 保守标记全部声明源
+                    for (const auto& entry : srcDeclared) {
+                        moving.insert(entry.first);
+                    }
+                } else {
+                    moving.insert(latestSrc);
+                }
+            }
+        }
+    }
+    migratingSrcNumasByPid_ = std::move(migratingLocal);
+    DistributePerDestObservedUnlanded(declaredByPidDest, effectiveObserved, latestSrcByPidDest, unlanded);
+    return true;
+}
+
+// per-src 未落地在途量: BORROWING 槽无 dest(远端 numa 在迁移完成回填时才确定), 按源全额记在途;
+// COMPLETED 槽处于异步迁移窗口(migrate_out 响应仅代表受理), 优先按进程视角采样观测(该 pid 在该
+// dest 的声明量 − 实测占用)逐 (pid,dest) 建池, 未落地量全额归该池当前声明源(borrowTime 最新,
+// 门控串行下老源必已收敛); 任一对无有效观测即整轮回退远端明细口径, 明细读取失败亦本轮弃权
+// (COMPLETED 异步窗口暂不扣减, 宁可少扣不多扣; 节点级兜底口径已删除); 供判缺/紧急轮扣减,
+// 防在途数据被下轮重复下发借用
+std::unordered_map<int, uint64_t> ProcessMemPidDecision::BuildPendingUnlandedPerSrc(ResidenceCache& residenceCache)
+{
+    // 门控源集每轮重建: 空声明/观测回退/采样失败时为空 = 不门控(与在途口径同源同原子性),
+    // 防陈旧集合跨轮阻塞
+    migratingSrcNumasByPid_.clear();
+    auto snapshot = ProcessMemPidInfoManager::GetInstance().GetManagedPidCacheSnapshot();
+    std::unordered_map<int, uint64_t> unlanded;
+    DestSrcDeclaredMap completedByDestSrc;
+    PidDestSrcDeclaredMap completedByPidDestSrc;
+    PidDestLatestSrcMap latestSrcByPidDest;
+    std::unordered_map<pid_t, std::unordered_map<uint32_t, std::chrono::steady_clock::time_point>>
+        latestDeclareTimeByPidDest;
+    for (const auto& [pid, entry] : snapshot) {
+        for (const auto& slot : entry.borrow.slots) {
+            if (slot.status == def::BorrowSlotStatus::BORROWING) {
+                if (slot.srcNumaId >= 0) {
+                    unlanded[slot.srcNumaId] += slot.migratedBytes;
+                }
+                continue;
+            }
+            if (slot.status != def::BorrowSlotStatus::COMPLETED || slot.srcNumaId < 0) {
+                continue;
+            }
+            if (slot.remoteNumaId >= 0) {
+                auto destNumaId = static_cast<uint32_t>(slot.remoteNumaId);
+                completedByDestSrc[slot.remoteNumaId][slot.srcNumaId] += slot.migratedBytes;
+                completedByPidDestSrc[pid][destNumaId][slot.srcNumaId] += slot.migratedBytes;
+                // 池内当前声明源 = borrowTime 最新者; >= 使 r2r 替换槽(未设 borrowTime, 零值)
+                // 也能选出源
+                auto& latestTime = latestDeclareTimeByPidDest[pid][destNumaId];
+                if (slot.borrowTime >= latestTime) {
+                    latestTime = slot.borrowTime;
+                    latestSrcByPidDest[pid][destNumaId] = slot.srcNumaId;
+                }
+            }
+        }
+    }
+    PruneCompletedLandedObserve(completedByPidDestSrc, completedLandedObserve_);
+    if (!completedByPidDestSrc.empty() &&
+        CollectObservedUnlanded(completedByPidDestSrc, latestSrcByPidDest, residenceCache, unlanded)) {
+        return unlanded;
+    }
+    // 远端明细亦不可用: COMPLETED 异步窗口本轮弃权(不扣在途)
+    auto usedMapKb = ReadRemoteNumaUsedMap();
+    if (usedMapKb.has_value()) {
+        DistributePerDestUnlanded(completedByDestSrc, *usedMapKb, unlanded);
+    }
+    return unlanded;
+}
+
 uint64_t ProcessMemPidDecision::GetUbseBlockSizeBytes()
 {
     auto curNodeInfo = ubse::nodeController::UbseNodeController::GetInstance().GetCurNode();
@@ -570,6 +1314,24 @@ uint64_t ProcessMemPidDecision::GetUbseBlockSizeBytes()
 
 // 候选排序: 最近 kCandidateStaleIntervalSec 秒内未成功迁移的进程优先(迁移负载摊开)
 constexpr int64_t kCandidateStaleIntervalSec = 60;
+
+// 显式绑定(bind/interleave, 分配集受限)的 numa 位图; 未绑定/软偏好(可落到集合外)返回 0,
+// 64 以上 numa 编号不参与(位图放不下, 保守视为未绑定)
+uint64_t MakeBoundNumaMask(const std::optional<def::NumaBindingInfo>& binding)
+{
+    constexpr uint32_t kMaskBits = 64;
+    if (!binding.has_value() ||
+        (binding->kind != def::NumaBindingKind::BIND && binding->kind != def::NumaBindingKind::INTERLEAVE)) {
+        return 0;
+    }
+    uint64_t mask = 0;
+    for (uint32_t numaId : binding->policyNodes) {
+        if (numaId < kMaskBits) {
+            mask |= (1ULL << numaId);
+        }
+    }
+    return mask;
+}
 
 CandidateSkip AppendBorrowCandidate(pid_t pid, const def::ManagedPidEntry& entry,
                                     std::vector<def::BorrowCandidate>& candidates, uint64_t blockSizeBytes)
@@ -614,6 +1376,7 @@ CandidateSkip AppendBorrowCandidate(pid_t pid, const def::ManagedPidEntry& entry
     candidate.remoteRatio = entry.remoteRatio;
     candidate.currentRemote = entry.borrow.currentRemote;
     candidate.canMigrate = canMigrate;
+    candidate.boundNumaMask = MakeBoundNumaMask(entry.numaBinding);
     candidates.push_back(candidate);
     return CandidateSkip::NONE;
 }
@@ -681,91 +1444,170 @@ std::vector<def::BorrowCandidate> ProcessMemPidDecision::BuildCandidates(uint64_
     return candidates;
 }
 
-int ProcessMemPidDecision::CollectSrcNuma(pid_t pid, uint64_t roundNum)
+uint64_t ProcessMemPidDecision::FillNumaShortage(BorrowRoundCtx& ctx, NumaShortage& shortage)
 {
-    auto parseStart = std::chrono::steady_clock::now();
-
-    std::unordered_map<uint32_t, size_t> numaDistribution;
-    auto ret = collect::ProcessMemPidCollect::GetInstance().CollectProcessNumaMemDistribution(pid, numaDistribution);
-    if (ret != UBSE_OK || numaDistribution.empty()) {
-        UBSE_LOG_DEBUG << "[process_mem] borrow round=" << roundNum << " step=numa pid=" << pid
-                       << " src_numa=-1 (no data)";
-        return -1;
+    if (shortage.bytes == 0) {
+        return 0;
     }
-
-    // 只统计本机 NUMA: numa_maps 含远端借入页面的分布, 远端占用更大时会把远端 numa
-    // 当 srcNuma, 导致同平面 socket 解析错配或失效
-    auto curNodeInfo = ubse::nodeController::UbseNodeController::GetInstance().GetCurNode();
-    int bestNuma = -1;
-    size_t maxPages = 0;
-    for (const auto& [numaId, memSize] : numaDistribution) {
-        bool isLocal = false;
-        for (const auto& [numaLoc, numaInfo] : curNodeInfo.numaInfos) {
-            if (static_cast<uint32_t>(numaLoc.numaId) == numaId) {
-                isLocal = true;
-                break;
-            }
+    // 就绪门(自 master 执行器空指针修复沿用): OOM 紧急轮入口无就绪检查, 统一在此兜底
+    if (!BorrowExecutorReady()) {
+        UBSE_LOG_WARN << "[process_mem] borrow round=" << ctx.roundNum << " abort: borrow executor not ready";
+        return 0;
+    }
+    // 按缺口 numa 构建可用源视图并重排: 在该 numa 驻留量大者先(单次迁移填更多缺口); 其次显式绑定
+    // 该 numa 的进程优先(分配集受限, 空出的余量仍会被其持续占用); 再取久未迁移的(stale, 公平防饿死);
+    // 其余沿用全局序
+    struct OrderedCandidate {
+        size_t index;
+        uint64_t capBytes;
+        bool bound;
+        bool stale;
+    };
+    auto now = std::chrono::steady_clock::now();
+    int srcNumaId = shortage.srcNumaId;
+    bool numaCheckable = (srcNumaId >= 0 && srcNumaId < 64);
+    std::vector<OrderedCandidate> ordered;
+    ordered.reserve(ctx.candidates.size());
+    size_t excludedBound = 0;
+    size_t excludedGated = 0;
+    for (size_t i = 0; i < ctx.candidates.size(); ++i) {
+        const auto& candidate = ctx.candidates[i];
+        // 本轮配额已被先前缺口耗尽: 填充阶段必跳过, 采样前即排除, 避免无效 numa_maps 采样
+        uint64_t canMigrateLeft = candidate.canMigrate;
+        auto roundIt = ctx.borrowedThisRound.find(candidate.pid);
+        if (roundIt != ctx.borrowedThisRound.end()) {
+            canMigrateLeft = (canMigrateLeft > roundIt->second) ? (canMigrateLeft - roundIt->second) : 0;
         }
-        if (!isLocal) {
+        if (canMigrateLeft == 0) {
             continue;
         }
-        if (memSize > maxPages) {
-            maxPages = memSize;
-            bestNuma = static_cast<int>(numaId);
+        bool bound = numaCheckable && (candidate.boundNumaMask & (1ULL << srcNumaId)) != 0;
+        // 显式绑定(bind/interleave)进程的页受分配集限制: 绑定集外的 numa 硬准入排除——页不在此,
+        // 迁不动只会占债务容量、在途防线还会少判缺口; 不再依赖采样估计兜底(采样不可用时原会无上限纳入)
+        if (candidate.boundNumaMask != 0 && numaCheckable && !bound) {
+            ++excludedBound;
+            continue;
         }
+        // 迁移门控: 该 pid 有本地 numa 处于迁出未收敛态时, 仅放行迁移中的 numa(同 numa 不阻拦),
+        // 其他本地 numa 暂缓新起迁出——防同 pid 多源同时迁入同 dest 污染 (pid,dest) 观测归属
+        if (numaCheckable) {
+            auto moveIt = migratingSrcNumasByPid_.find(candidate.pid);
+            if (moveIt != migratingSrcNumasByPid_.end() && moveIt->second.find(srcNumaId) == moveIt->second.end()) {
+                ++excludedGated;
+                continue;
+            }
+        }
+        // 候选需在该缺口 numa 有驻留(宁欠借不空借); 无 numa 限定(src<0)/未绑定驻留未知(UINT64_MAX)不设上限
+        uint64_t residency = EstimateNumaResidentBytes(candidate.pid, srcNumaId, candidate.actual, ctx.residenceCache);
+        if (residency == 0) {
+            continue;
+        }
+        uint64_t capBytes = residency;
+        if (bound && residency == UINT64_MAX) {
+            // 绑定集内但采样不可用: 以 vmRss 为回退上限(单 numa 驻留量的真上界), 取代无界语义
+            capBytes = candidate.actual;
+        }
+        // 可迁移量按整块向下取整: 驻留不足一块的 numa 迁不出整块, 不能被缺口向上取整放大成超额借用
+        if (capBytes != UINT64_MAX && ctx.blockSizeBytes != 0) {
+            capBytes = (capBytes / ctx.blockSizeBytes) * ctx.blockSizeBytes;
+        }
+        if (capBytes == 0) {
+            continue;
+        }
+        bool stale = (candidate.lastMigrateTime.time_since_epoch().count() == 0) ||
+                     (now - candidate.lastMigrateTime) > std::chrono::seconds(kCandidateStaleIntervalSec);
+        ordered.push_back({i, capBytes, bound, stale});
     }
+    if (excludedBound > 0) {
+        UBSE_LOG_DEBUG << "[process_mem] borrow round=" << ctx.roundNum << " step=fill src_numa=" << srcNumaId
+                       << " excluded_bound=" << excludedBound;
+    }
+    if (excludedGated > 0) {
+        UBSE_LOG_DEBUG << "[process_mem] borrow round=" << ctx.roundNum << " step=fill src_numa=" << srcNumaId
+                       << " excluded_gated=" << excludedGated << " (pid migrating on other local numa)";
+    }
+    std::stable_sort(ordered.begin(), ordered.end(), [](const OrderedCandidate& a, const OrderedCandidate& b) {
+        // 驻留未知(UINT64_MAX)无从归因, 排序垫底但仍可参与填充(不设上限)
+        uint64_t aRank = (a.capBytes == UINT64_MAX) ? 0 : a.capBytes;
+        uint64_t bRank = (b.capBytes == UINT64_MAX) ? 0 : b.capBytes;
+        if (aRank != bRank) {
+            return aRank > bRank;
+        }
+        if (a.bound != b.bound) {
+            return a.bound;
+        }
+        if (a.stale != b.stale) {
+            return a.stale;
+        }
+        return false;
+    });
 
-    auto parseEnd = std::chrono::steady_clock::now();
-    auto parseMs = std::chrono::duration_cast<std::chrono::milliseconds>(parseEnd - parseStart).count();
-
-    UBSE_LOG_DEBUG << "[process_mem] borrow round=" << roundNum << " step=numa pid=" << pid << " src_numa=" << bestNuma
-                   << " parse_ms=" << parseMs;
-
-    return bestNuma;
-}
-
-void ProcessMemPidDecision::ExecuteBorrowRound(const std::vector<def::BorrowCandidate>& candidates, uint64_t& shortage,
-                                               uint64_t roundNum, bool emergency)
-{
-    auto& infoMgr = ProcessMemPidInfoManager::GetInstance();
-    uint64_t blockSizeBytes = GetUbseBlockSizeBytes();
-
-    for (const auto& candidate : candidates) {
-        if (shortage == 0) {
+    uint64_t filled = 0;
+    for (const auto& entry : ordered) {
+        if (shortage.bytes == 0) {
             break;
         }
-
-        // 向上取整到 blockSize: 缺口不足一个block时仍按整块迁移, 只要pid内存够就多迁一部分, shortage允许多减;
-        uint64_t amount = std::min(candidate.canMigrate, shortage);
-        amount = (blockSizeBytes == 0) ? amount : ((amount + blockSizeBytes - 1) / blockSizeBytes) * blockSizeBytes;
+        const auto& candidate = ctx.candidates[entry.index];
+        uint64_t canMigrateLeft = candidate.canMigrate;
+        auto roundIt = ctx.borrowedThisRound.find(candidate.pid);
+        if (roundIt != ctx.borrowedThisRound.end()) {
+            canMigrateLeft = (canMigrateLeft > roundIt->second) ? (canMigrateLeft - roundIt->second) : 0;
+        }
+        if (canMigrateLeft == 0) {
+            continue;
+        }
+        uint64_t cap = std::min(canMigrateLeft, shortage.bytes);
+        cap = std::min(cap, entry.capBytes);
+        uint64_t amount = CeilAlignBlock(cap, ctx.blockSizeBytes);
         if (amount == 0) {
             break;
         }
 
-        int srcNumaId = CollectSrcNuma(candidate.pid, roundNum);
-
-        std::string debtId = RecordPendingBorrow(candidate.pid, amount, srcNumaId, roundNum);
+        std::string debtId = RecordPendingBorrow(candidate.pid, amount, shortage.srcNumaId, ctx.roundNum);
         if (debtId.empty()) {
             continue;
         }
+        ctx.borrowedThisRound[candidate.pid] += amount;
 
-        if (emergency) {
-            UBSE_LOG_INFO << "[process_mem] oom emergency_borrow pid=" << candidate.pid
+        if (ctx.emergency) {
+            UBSE_LOG_INFO << "[process_mem] oom emergency_borrow " << (ctx.oomEvent ? "oom_event=" : "oom_round=")
+                          << ctx.roundNum << " pid=" << candidate.pid << " src_numa=" << shortage.srcNumaId
                           << " amount_gb=" << BytesToGbDouble(amount) << " (smap)";
         } else {
-            UBSE_LOG_INFO << "[process_mem] borrow round=" << roundNum << " step=execute pid=" << candidate.pid
-                          << " amount_gb=" << BytesToGbDouble(amount) << " same_plane_prefer=" << samePlanePrefer_
+            UBSE_LOG_INFO << "[process_mem] borrow round=" << ctx.roundNum << " step=execute pid=" << candidate.pid
+                          << " src_numa=" << shortage.srcNumaId << " amount_gb=" << BytesToGbDouble(amount)
+                          << " same_plane_prefer=" << samePlanePrefer_
                           << " timeout_ms=" << ((amount / BYTES_PER_MB / MB_128 + 1) * timeoutPer128MbMs_);
         }
 
         std::string traceId = TraceContext::GetTraceId();
-        borrowExecutor_->Execute([this, debtId, pid = candidate.pid, amount, srcNumaId, roundNum, traceId]() {
-            TraceContext::SetTraceId(traceId);
-            AsyncBorrowAndMigrate(debtId, pid, amount, srcNumaId, roundNum);
-            TraceContext::Clear();
-        });
+        if (!borrowExecutor_->Execute([this, debtId, pid = candidate.pid, amount, srcNumaId = shortage.srcNumaId,
+                                       roundNum = ctx.roundNum, traceId]() {
+                TraceContext::SetTraceId(traceId);
+                AsyncBorrowAndMigrate(debtId, pid, amount, srcNumaId, roundNum);
+                TraceContext::Clear();
+            })) {
+            // 投递失败: 槽已落账但不会被执行, 移除槽并回退本轮已借额度, 余量留待下一轮决策重借
+            UBSE_LOG_ERROR << "[process_mem] borrow round=" << ctx.roundNum << " pid=" << candidate.pid
+                           << " step=execute enqueue failed, remove debt_id=" << debtId;
+            RemoveSlotFinalize(candidate.pid, debtId);
+            auto decIt = ctx.borrowedThisRound.find(candidate.pid);
+            if (decIt != ctx.borrowedThisRound.end()) {
+                decIt->second = (decIt->second >= amount) ? (decIt->second - amount) : 0;
+            }
+            continue;
+        }
 
-        shortage = (amount >= shortage) ? 0 : (shortage - amount);
+        shortage.bytes = (amount >= shortage.bytes) ? 0 : (shortage.bytes - amount);
+        filled += amount;
+    }
+    return filled;
+}
+
+void ProcessMemPidDecision::ExecuteBorrowRound(BorrowRoundCtx& ctx, std::vector<NumaShortage>& shortages)
+{
+    for (auto& shortage : shortages) {
+        FillNumaShortage(ctx, shortage);
     }
 }
 
@@ -799,9 +1641,10 @@ std::string ProcessMemPidDecision::RecordPendingBorrow(pid_t pid, uint64_t amoun
     return slot.debtId;
 }
 
-def::AtomicMigrateResult ProcessMemPidDecision::CommitBorrowAndMigrate(
-    pid_t pid, const std::string& debtId, const CreatedDebtInfo& created, const std::map<int, uint64_t>& increments,
-    std::vector<std::pair<int, uint64_t>>& numaTargets)
+def::AtomicMigrateResult ProcessMemPidDecision::CommitBorrowAndMigrate(pid_t pid, const std::string& debtId,
+                                                                       const CreatedDebtInfo& created,
+                                                                       const std::map<int, uint64_t>& increments,
+                                                                       def::MigrateOutGroups& groups)
 {
     // 与同 pid 的被动归还/再平衡/对账迁出串行, 防止全量 migrateOut payload 互相覆盖;
     // rmrs 并发冲突(同 numa 其他操作在飞)时本次账本未变更, 放锁等待后重跑整个原子段
@@ -814,20 +1657,23 @@ def::AtomicMigrateResult ProcessMemPidDecision::CommitBorrowAndMigrate(
             infoMgr.UpdateManagedPidBorrowStateAtomic(
                 pid,
                 [&](def::BorrowState& newBorrow, def::ProcessStatus& newStatus) {
-                    if (created.capacity > 0) {
-                        auto slotIt = std::find_if(newBorrow.slots.begin(), newBorrow.slots.end(),
-                                                   [&debtId](const def::BorrowSlot& s) { return s.debtId == debtId; });
-                        if (slotIt == newBorrow.slots.end() || slotIt->status != def::BorrowSlotStatus::BORROWING) {
-                            result = def::AtomicMigrateResult::kVanish;
-                            return;
-                        }
+                    auto slotIt = std::find_if(newBorrow.slots.begin(), newBorrow.slots.end(),
+                                               [&debtId](const def::BorrowSlot& s) { return s.debtId == debtId; });
+                    bool ownSlotInFlight =
+                        (slotIt != newBorrow.slots.end() && slotIt->status == def::BorrowSlotStatus::BORROWING);
+                    if (created.capacity > 0 && !ownSlotInFlight) {
+                        result = def::AtomicMigrateResult::kVanish;
+                        return;
                     }
-                    BuildMigrateTargets(newBorrow, increments, numaTargets, pid, debtId);
-                    if (numaTargets.empty()) {
+                    // 本轮增量归入在途槽源组(借出前 RecordPendingBorrow 已按缺口 numa 记录槽源);
+                    // 槽缺失(created.capacity==0 防御)时增量不指定源
+                    int inFlightSrc = ownSlotInFlight ? slotIt->srcNumaId : -1;
+                    BuildMigrateTargets(newBorrow, increments, inFlightSrc, groups, pid, debtId);
+                    if (groups.empty()) {
                         result = def::AtomicMigrateResult::kFail;
                         return;
                     }
-                    auto migrateRet = RmrsMigrateToNumas(pid, debtId, numaTargets);
+                    auto migrateRet = RmrsMigrateToNumas(pid, debtId, groups);
                     if (migrateRet != 0) {
                         if (IsConcurrencyConflict(static_cast<uint32_t>(migrateRet))) {
                             // 并发冲突: 同 numa 迁移/归还操作在飞, 账本未变更, 放锁等待后重试
@@ -837,9 +1683,6 @@ def::AtomicMigrateResult ProcessMemPidDecision::CommitBorrowAndMigrate(
                         if (IsFaultHandling(static_cast<uint32_t>(migrateRet))) {
                             // 故障处理锁占用: 迁出未发生, 槽 migratedBytes 保持 0,
                             // 债务保留并标记 COMPLETED, 后续由主动归还回收
-                            auto slotIt =
-                                std::find_if(newBorrow.slots.begin(), newBorrow.slots.end(),
-                                             [&debtId](const def::BorrowSlot& s) { return s.debtId == debtId; });
                             if (slotIt != newBorrow.slots.end()) {
                                 slotIt->status = def::BorrowSlotStatus::COMPLETED;
                                 slotIt->migratedBytes = 0;
@@ -851,8 +1694,8 @@ def::AtomicMigrateResult ProcessMemPidDecision::CommitBorrowAndMigrate(
                         result = def::AtomicMigrateResult::kFail;
                         return;
                     }
-                    newBorrow.currentRemote +=
-                        FlushBorrowIncrements(newBorrow, numaTargets, increments, debtId, created);
+                    newBorrow.currentRemote += FlushBorrowIncrements(newBorrow, FlattenGroupsToDestTotals(groups),
+                                                                     increments, debtId, created);
                     newStatus = ComputeSlotStatus(newBorrow.slots);
                     result = def::AtomicMigrateResult::kOk;
                 },
@@ -984,29 +1827,39 @@ bool ProcessMemPidDecision::CreateNumaDebt(pid_t pid, uint64_t need, int srcNuma
 }
 
 void ProcessMemPidDecision::BuildMigrateTargets(const def::BorrowState& borrow,
-                                                const std::map<int, uint64_t>& increments,
-                                                std::vector<std::pair<int, uint64_t>>& numaTargets, pid_t pid,
-                                                const std::string& debtId)
+                                                const std::map<int, uint64_t>& increments, int inFlightSrc,
+                                                def::MigrateOutGroups& groups, pid_t pid, const std::string& debtId)
 {
-    numaTargets.clear();
+    groups.clear();
     constexpr uint64_t pageSizeBytes = 4 * 1024;
-    std::map<int, uint64_t> targets;
-    for (const auto& [numaId, migrated] : borrow.remoteNumaMigrated) {
-        targets[numaId] += migrated;
-    }
-    for (const auto& [numaId, inc] : increments) {
-        targets[numaId] += inc;
-    }
-    for (const auto& [numaId, target] : targets) {
-        uint64_t alignedBytes = target / pageSizeBytes * pageSizeBytes;
-        if (alignedBytes == 0) {
+    std::map<int, std::map<int, uint64_t>> targetsBySrc;
+    for (const auto& slot : borrow.slots) {
+        if (slot.capacity == 0 || slot.status != def::BorrowSlotStatus::COMPLETED || slot.remoteNumaId < 0) {
             continue;
         }
-        numaTargets.emplace_back(numaId, alignedBytes);
-        auto incIt = increments.find(numaId);
-        UBSE_LOG_INFO << "[process_mem] numa_target_migrate pid=" << pid << " debt_id=" << debtId << " numa=" << numaId
-                      << " target_gb=" << BytesToGbDouble(target)
-                      << " increment_gb=" << BytesToGbDouble(incIt != increments.end() ? incIt->second : 0);
+        targetsBySrc[slot.srcNumaId][slot.remoteNumaId] += slot.migratedBytes;
+    }
+    for (const auto& [numaId, inc] : increments) {
+        targetsBySrc[inFlightSrc][numaId] += inc;
+    }
+    for (const auto& [srcNumaId, targets] : targetsBySrc) {
+        def::MigrateOutGroup group;
+        group.srcNumaId = srcNumaId;
+        for (const auto& [numaId, target] : targets) {
+            uint64_t alignedBytes = target / pageSizeBytes * pageSizeBytes;
+            if (alignedBytes == 0) {
+                continue;
+            }
+            group.targets.emplace_back(numaId, alignedBytes);
+            auto incIt = increments.find(numaId);
+            uint64_t incBytes = (srcNumaId == inFlightSrc && incIt != increments.end()) ? incIt->second : 0;
+            UBSE_LOG_INFO << "[process_mem] numa_target_migrate pid=" << pid << " debt_id=" << debtId
+                          << " src_numa=" << srcNumaId << " numa=" << numaId << " target_gb=" << BytesToGbDouble(target)
+                          << " increment_gb=" << BytesToGbDouble(incBytes);
+        }
+        if (!group.targets.empty()) {
+            groups.push_back(std::move(group));
+        }
     }
 }
 
@@ -1023,7 +1876,7 @@ void ProcessMemPidDecision::FailBorrowAbort(pid_t pid, const std::string& debtId
 }
 
 bool ProcessMemPidDecision::ReuseIdleSlotCapacity(pid_t pid, const std::string& debtId, uint64_t& need,
-                                                  uint64_t roundNum)
+                                                  uint64_t roundNum, int srcNumaId)
 {
     // 超分比下调迁回后 COMPLETED 槽 capacity 保留而 migratedBytes 归 0, 远端债务块空闲;
     // 进程内存上涨时优先复用老块, 避免新建债务. 与归还/再平衡/对账迁出持同一 pid 锁串行
@@ -1044,7 +1897,9 @@ bool ProcessMemPidDecision::ReuseIdleSlotCapacity(pid_t pid, const std::string& 
             hasInFlight = true;
             break;
         }
-        if (s.status == def::BorrowSlotStatus::COMPLETED && s.remoteNumaId >= 0 && s.capacity > s.migratedBytes) {
+        if (s.status == def::BorrowSlotStatus::COMPLETED && s.remoteNumaId >= 0 && s.srcNumaId == srcNumaId &&
+            s.capacity > s.migratedBytes) {
+            // 仅同源槽可复用: 填充量按该源组记账, 跨源/未知源槽填入无法按源拆分, 回落新建债务
             reusable += s.capacity - s.migratedBytes;
         }
     }
@@ -1056,12 +1911,13 @@ bool ProcessMemPidDecision::ReuseIdleSlotCapacity(pid_t pid, const std::string& 
 
     uint64_t applied = 0;
     uint64_t rest = need;
-    std::map<int, uint64_t> reuseTargets;
+    def::MigrateOutGroups groups;
     infoMgr.UpdateManagedPidBorrowStateAtomic(
         pid,
         [&](def::BorrowState& newBorrow, def::ProcessStatus& newStatus) {
             for (auto& s : newBorrow.slots) {
-                if (s.status != def::BorrowSlotStatus::COMPLETED || s.remoteNumaId < 0 || rest == 0) {
+                if (s.status != def::BorrowSlotStatus::COMPLETED || s.remoteNumaId < 0 || s.srcNumaId != srcNumaId ||
+                    rest == 0) {
                     continue;
                 }
                 uint64_t idle = s.capacity - s.migratedBytes;
@@ -1076,12 +1932,8 @@ bool ProcessMemPidDecision::ReuseIdleSlotCapacity(pid_t pid, const std::string& 
             if (applied > 0) {
                 newBorrow.currentRemote += applied;
             }
-            // BORROWING 在途已排除, 复用后 COMPLETED 槽投影即全量目标
-            for (const auto& s : newBorrow.slots) {
-                if (s.status == def::BorrowSlotStatus::COMPLETED && s.remoteNumaId >= 0 && s.migratedBytes > 0) {
-                    reuseTargets[s.remoteNumaId] += s.migratedBytes;
-                }
-            }
+            // BORROWING 在途已排除, 复用填充只进同源槽, 填充后 COMPLETED 槽投影即各源全量目标
+            BuildMigrateTargets(newBorrow, {}, -1, groups, pid, "");
         },
         "borrow_reuse");
     if (applied != need) {
@@ -1091,11 +1943,7 @@ bool ProcessMemPidDecision::ReuseIdleSlotCapacity(pid_t pid, const std::string& 
     }
 
     need = 0;
-    std::vector<std::pair<int, uint64_t>> numaTargets;
-    for (const auto& [numaId, bytes] : reuseTargets) {
-        numaTargets.emplace_back(numaId, bytes);
-    }
-    int ret = RmrsMigrateToNumas(pid, "", numaTargets);
+    int ret = RmrsMigrateToNumas(pid, "", groups);
     if (ret != 0) {
         // 下发失败: 账本已 bump, smap 未生效, 由 CorrectSmapConfig 全量对齐自愈
         UBSE_LOG_WARN << "[process_mem] borrow round=" << roundNum << " step=reuse pid=" << pid
@@ -1113,7 +1961,7 @@ void ProcessMemPidDecision::AsyncBorrowAndMigrate(const std::string& debtId, pid
     std::map<int, uint64_t> increments;
 
     // 复用超分比下调迁回后空闲的 COMPLETED 债务块容量, 覆盖借用需求时不新建债务
-    if (ReuseIdleSlotCapacity(pid, debtId, need, roundNum)) {
+    if (ReuseIdleSlotCapacity(pid, debtId, need, roundNum, srcNumaId)) {
         RemoveSlotFinalize(pid, debtId);
         ProcessMemPidInfoManager::GetInstance().UpdateManagedPidLastMigrateTime(pid);
         return;
@@ -1135,8 +1983,8 @@ void ProcessMemPidDecision::AsyncBorrowAndMigrate(const std::string& debtId, pid
                   << " export_slot=" << created.exportSlotId << " remote_numa=" << created.remoteNumaId
                   << " src_numa=" << srcNumaId << " capacity_gb=" << BytesToGbDouble(created.capacity);
 
-    std::vector<std::pair<int, uint64_t>> numaTargets;
-    def::AtomicMigrateResult migrateResult = CommitBorrowAndMigrate(pid, debtId, created, increments, numaTargets);
+    def::MigrateOutGroups groups;
+    def::AtomicMigrateResult migrateResult = CommitBorrowAndMigrate(pid, debtId, created, increments, groups);
     if (migrateResult == def::AtomicMigrateResult::kVanish) {
         pid::bridge::ProcessMemPidBridge::MemoryReturn(debtId);
         UBSE_LOG_WARN << "[process_mem] borrow round=" << roundNum << " pid=" << pid
@@ -1156,7 +2004,7 @@ void ProcessMemPidDecision::AsyncBorrowAndMigrate(const std::string& debtId, pid
     }
     ProcessMemPidInfoManager::GetInstance().UpdateManagedPidLastMigrateTime(pid);
     UBSE_LOG_INFO << "[process_mem] borrow round=" << roundNum << " pid=" << pid << " slot_completed debt_id=" << debtId
-                  << " numa_target_migrate";
+                  << " migrate_out_gb=" << BytesToGbDouble(need) << " numa_target_migrate";
 }
 
 // 递归语义: 整笔借用容量不足(803)时对半拆成两块(need 已 block 对齐, 折半取 floor 整块, 两块
@@ -1198,25 +2046,30 @@ void ProcessMemPidDecision::SplitBorrowIntoChunks(pid_t pid, uint64_t need, int 
     for (const auto& chunk : chunks) {
         uint64_t amount = chunk.first;
         const std::string& chunkDebtId = chunk.second;
-        borrowExecutor_->Execute([this, chunkDebtId, pid, amount, srcNumaId, roundNum, traceId]() {
-            TraceContext::SetTraceId(traceId);
-            AsyncBorrowAndMigrate(chunkDebtId, pid, amount, srcNumaId, roundNum);
-            TraceContext::Clear();
-        });
+        if (!borrowExecutor_->Execute([this, chunkDebtId, pid, amount, srcNumaId, roundNum, traceId]() {
+                TraceContext::SetTraceId(traceId);
+                AsyncBorrowAndMigrate(chunkDebtId, pid, amount, srcNumaId, roundNum);
+                TraceContext::Clear();
+            })) {
+            // 投递失败: 槽已落账但不会被执行, 移除该 chunk 槽, 余量留待下一轮决策重借
+            UBSE_LOG_ERROR << "[process_mem] borrow round=" << roundNum << " pid=" << pid
+                           << " step=split enqueue chunk failed, remove debt_id=" << chunkDebtId;
+            RemoveSlotFinalize(pid, chunkDebtId);
+        }
     }
 }
 
-int ProcessMemPidDecision::RmrsMigrateToNumas(pid_t pid, const std::string& debtId,
-                                              const std::vector<std::pair<int, uint64_t>>& numaTargets)
+int ProcessMemPidDecision::RmrsMigrateToNumas(pid_t pid, const std::string& debtId, const def::MigrateOutGroups& groups)
 {
-    return pid::bridge::ProcessMemPidBridge::MigrateOutToNumas(pid, numaTargets,
-                                                               debtId.empty() ? "" : "debt_id=" + debtId);
+    return pid::bridge::ProcessMemPidBridge::MigrateOutToNumas(pid, groups, debtId.empty() ? "" : "debt_id=" + debtId);
 }
 
 void ProcessMemPidDecision::CheckTimeouts(uint64_t roundNum)
 {
     auto& infoMgr = ProcessMemPidInfoManager::GetInstance();
     auto snapshot = infoMgr.GetManagedPidCacheSnapshot();
+    // 兜底归还 RPC 移出缓存写锁: 锁内仅收集投递失败的债务(含 pid), 锁外按 pid 持锁统一执行归还
+    std::vector<std::pair<pid_t, std::string>> fallbackDebts;
 
     for (const auto& snapshotItem : snapshot) {
         pid_t pid = snapshotItem.first;
@@ -1226,8 +2079,8 @@ void ProcessMemPidDecision::CheckTimeouts(uint64_t roundNum)
         }
         infoMgr.UpdateManagedPidBorrowStateAtomic(
             pid,
-            [this, pid, roundNum](def::BorrowState& newBorrow, def::ProcessStatus& newStatus) {
-                if (!CheckPidTimeoutSlots(pid, newBorrow, roundNum)) {
+            [this, pid, roundNum, &fallbackDebts](def::BorrowState& newBorrow, def::ProcessStatus& newStatus) {
+                if (!CheckPidTimeoutSlots(pid, newBorrow, roundNum, fallbackDebts)) {
                     return;
                 }
                 newBorrow.currentRemote = 0;
@@ -1244,9 +2097,18 @@ void ProcessMemPidDecision::CheckTimeouts(uint64_t roundNum)
             },
             "borrow_timeout");
     }
+
+    for (const auto& [pid, debtId] : fallbackDebts) {
+        // 与同 pid 的借出/归还/再平衡串行, 与其余持锁归还路径保持一致, 防并发删除同一债务
+        std::lock_guard<std::mutex> pidLock(pid::bridge::ProcessMemPidBridge::GetPidOpMutex(pid));
+        auto delRet = pid::bridge::ProcessMemPidBridge::MemoryReturn(debtId);
+        UBSE_LOG_WARN << "[process_mem] borrow timeout enqueue failed, direct ubse return debt_id=" << debtId
+                      << " ubse_ret=" << delRet;
+    }
 }
 
-bool ProcessMemPidDecision::CheckPidTimeoutSlots(pid_t pid, def::BorrowState& borrow, uint64_t roundNum)
+bool ProcessMemPidDecision::CheckPidTimeoutSlots(pid_t pid, def::BorrowState& borrow, uint64_t roundNum,
+                                                 std::vector<std::pair<pid_t, std::string>>& fallbackDebts)
 {
     bool hasChanges = false;
     for (auto& slot : borrow.slots) {
@@ -1272,10 +2134,8 @@ bool ProcessMemPidDecision::CheckPidTimeoutSlots(pid_t pid, def::BorrowState& bo
         hasChanges = true;
 
         if (!EnqueueReturnDebt(pid, def::ReturnRequestItem{slot.debtId, slot.migratedBytes}, ReturnScene::TIMEOUT)) {
-            auto delRet = pid::bridge::ProcessMemPidBridge::MemoryReturn(slot.debtId);
-            UBSE_LOG_WARN << "[process_mem] borrow round=" << roundNum << " pid=" << pid
-                          << " slot_timeout enqueue failed, direct ubse return debt_id=" << slot.debtId
-                          << " ubse_ret=" << delRet;
+            // 不在此持锁执行兜底归还 RPC, 交由 CheckTimeouts 锁外按 pid 持锁统一处理
+            fallbackDebts.emplace_back(pid, slot.debtId);
         }
     }
     return hasChanges;
@@ -1306,7 +2166,24 @@ std::optional<uint64_t> ProcessMemPidDecision::ReadRemoteNumaUsedKb() const
     return collect::ProcessMemPidCollect::GetInstance().GetRemoteNumaUsedKb();
 }
 
-void ProcessMemPidDecision::BroadcastPassiveReturn(uint64_t roundNum, uint64_t nodeFree, bool emergency)
+std::optional<std::unordered_map<uint32_t, uint64_t>> ProcessMemPidDecision::ReadRemoteNumaUsedMap() const
+{
+    if (!remoteNumaUsedMapKbReader) {
+        return std::nullopt;
+    }
+    return remoteNumaUsedMapKbReader();
+}
+
+std::optional<std::unordered_map<uint32_t, collect::NumaMemKbInfo>> ProcessMemPidDecision::ReadLocalNumaMemMap()
+{
+    if (!localNumaMemMapReader) {
+        return std::nullopt;
+    }
+    return localNumaMemMapReader();
+}
+
+void ProcessMemPidDecision::BroadcastPassiveReturn(uint64_t roundNum, uint64_t nodeFree, bool emergency,
+                                                   const std::set<uint32_t>& shortageNumas)
 {
     auto nodeId = GetCurrentNodeId();
 
@@ -1320,6 +2197,7 @@ void ProcessMemPidDecision::BroadcastPassiveReturn(uint64_t roundNum, uint64_t n
 
     std::unordered_map<std::string, std::vector<def::ReturnRequestItem>> groups;
     uint64_t lentDebtCount = 0;
+    uint64_t filteredDebtCount = 0;
     for (const auto& debt : debts) {
         if (debt.lentNodeId != nodeId) {
             continue;
@@ -1328,7 +2206,17 @@ void ProcessMemPidDecision::BroadcastPassiveReturn(uint64_t roundNum, uint64_t n
         if (debt.borrowNodeId.empty() || debt.borrowNodeId == nodeId) {
             continue;
         }
-        groups[debt.borrowNodeId].push_back(def::ReturnRequestItem{debt.name, debt.size});
+        // 逐 numa 缺口只回收占用缺口本地 numa 的债务(归还释放该债占用的本节点 numa 页);
+        // 空集合不设 numa 过滤, 广播全部借出债务。命中时携带账本 id 集合(占用缺口 numa 的
+        // 账本明细), 借入方可据此精确识别该债在缺口 numa 上的划出部分
+        def::ReturnRequestItem item{debt.name, debt.size};
+        if (!shortageNumas.empty()) {
+            if (!CollectDebtShortageLentNumas(debt, shortageNumas, item.ledgerNumaIds, item.ledgerNumaSizes)) {
+                ++filteredDebtCount;
+                continue;
+            }
+        }
+        groups[debt.borrowNodeId].push_back(std::move(item));
     }
 
     std::vector<std::string> borrowerNodes;
@@ -1352,6 +2240,17 @@ void ProcessMemPidDecision::BroadcastPassiveReturn(uint64_t roundNum, uint64_t n
     if (emergency) {
         UBSE_LOG_INFO << "[process_mem] oom lender_emergency: broadcasting to " << groups.size() << " borrowers=["
                       << borrowerList << "] lent_debts=" << lentDebtCount;
+    } else if (!shortageNumas.empty()) {
+        std::string numaList;
+        for (uint32_t numaId : shortageNumas) {
+            if (!numaList.empty()) {
+                numaList += ",";
+            }
+            numaList += std::to_string(numaId);
+        }
+        UBSE_LOG_INFO << "[process_mem] return passive lender=" << nodeId << " broadcasting to " << groups.size()
+                      << " borrowers=[" << borrowerList << "] shortage_numas=[" << numaList
+                      << "] lent_debts=" << lentDebtCount << " filtered=" << filteredDebtCount;
     } else {
         UBSE_LOG_INFO << "[process_mem] return passive lender=" << nodeId << " broadcasting to " << groups.size()
                       << " borrowers=[" << borrowerList << "] (nodeFree=" << BytesToGbDouble(nodeFree)
@@ -1366,6 +2265,10 @@ uint32_t ProcessMemPidDecision::HandleReturnRequest(const std::vector<def::Retur
     }
 
     for (const auto& item : items) {
+        if (!item.ledgerNumaIds.empty()) {
+            UBSE_LOG_DEBUG << "[process_mem] return passive debt_id=" << item.name << " lender=" << item.lenderNodeId
+                           << " lender_ledger_numas=[" << JoinNumaIdsForLog(item.ledgerNumaIds) << "]";
+        }
         if (!EnqueueReturnDebt(0, item, ReturnScene::PASSIVE)) {
             UBSE_LOG_WARN << "[process_mem] return passive debt_id=" << item.name
                           << " enqueue failed (stopping/queue full)";
@@ -1421,9 +2324,35 @@ bool ProcessMemPidDecision::IsPidReturnInFlight(pid_t pid)
     return inFlightPidReturns_.count(pid) > 0;
 }
 
+void ProcessMemPidDecision::MarkPidReturnPending(pid_t pid)
+{
+    std::lock_guard<std::mutex> lock(inFlightReturnsMutex_);
+    pidReturnPending_.insert(pid);
+}
+
+void ProcessMemPidDecision::ClearPidReturnPending(pid_t pid)
+{
+    std::lock_guard<std::mutex> lock(inFlightReturnsMutex_);
+    pidReturnPending_.erase(pid);
+}
+
+bool ProcessMemPidDecision::IsPidReturnPending(pid_t pid)
+{
+    std::lock_guard<std::mutex> lock(inFlightReturnsMutex_);
+    return pidReturnPending_.count(pid) > 0;
+}
+
+bool ProcessMemPidDecision::IsPidReturnDeferred(pid_t pid)
+{
+    std::lock_guard<std::mutex> lock(deferredPidReturnsMutex_);
+    return deferredPidReturns_.count(pid) > 0;
+}
+
 bool ProcessMemPidDecision::EnqueueReturnDebt(pid_t pid, const def::ReturnRequestItem& item, ReturnScene scene)
 {
-    if (stopping_) {
+    if (!ReturnExecutorReady()) {
+        UBSE_LOG_DEBUG << "[process_mem] return " << ReturnSceneToString(scene) << " debt_id=" << item.name
+                       << " enqueue rejected: not ready";
         return false;
     }
     std::string traceId = TraceContext::GetTraceId();
@@ -1440,6 +2369,23 @@ bool ProcessMemPidDecision::ResolveReturnDebtOrFree(const def::ReturnRequestItem
     // 归还前只解析一次债务信息(pid/R2R 字段), 不再预查拦截: 债务不存在时直接调 ubse 归还接口,
     // no_exist 按成功处理(幂等); usrInfo 无 pid 时统一归还接口收尾(rmrsFree 负责数据搬迁)
     auto resRet = ResolveLocalDebt(item.name, resolved);
+    // 被动归还必须携带真实借出节点: 空借出字段会绕过下方账本核对(两者全空时核对条件不成立),
+    // 桥层已对消息级 lenderNodeId 做非空校验, 此处兜底防其他构造路径以空字段绕过
+    if (scene == ReturnScene::PASSIVE && item.lenderNodeId.empty()) {
+        UBSE_LOG_INFO << "[process_mem] return passive debt_id=" << item.name << " skip: empty lenderNodeId";
+        return false;
+    }
+    // 借入方账本核对: 被动归还请求, 须以自身账本记录核对 (借出 id, 借出 numa) 两键都对得上
+    // 才归还; 无对应/账本不可得即跳过, 等 lender 下轮重播(不重试、不直调归还接口)
+    if (scene == ReturnScene::PASSIVE && (!item.ledgerNumaIds.empty() || !item.lenderNodeId.empty()) &&
+        !DebtMatchesRequestedLedger(resRet, resolved, item)) {
+        UBSE_LOG_INFO << "[process_mem] return passive debt_id=" << item.name
+                      << " skip: own ledger check failed (ret=" << resRet << ", own_lender=" << resolved.lentNodeId
+                      << ", own_numas=[" << JoinNumaIdsForLog(resolved.lentNumaIds)
+                      << "], remote_numa=" << resolved.remoteNumaId << ", requested_lender=" << item.lenderNodeId
+                      << ", requested_numas=[" << JoinNumaIdsForLog(item.ledgerNumaIds) << "])";
+        return false;
+    }
     if (resRet != UBSE_OK || resolved.pid <= 0) {
         uint32_t backRet = (resRet == UBSE_ERR_NOT_EXIST) ? pid::bridge::ProcessMemPidBridge::MemoryReturn(item.name) :
                                                             ReturnDebtUnified(0, item, scene);
@@ -1570,10 +2516,27 @@ uint32_t ProcessMemPidDecision::DoReturnDebtOnce(pid_t pid, const def::ReturnReq
 
 bool ProcessMemPidDecision::EnqueuePidReturn(pid_t pid, ReturnScene scene, const std::vector<def::BorrowSlot>& slots)
 {
-    if (stopping_) {
+    if (!ReturnExecutorReady()) {
+        UBSE_LOG_DEBUG << "[process_mem] return " << ReturnSceneToString(scene) << " pid=" << pid
+                       << " enqueue rejected: not ready";
         return false;
     }
     return returnExecutor_->Execute([this, pid, scene, slots]() { RunPidReturn(pid, scene, slots); });
+}
+
+void ProcessMemPidDecision::EnqueuePidReturnDeferred(pid_t pid, ReturnScene scene,
+                                                     const std::vector<def::BorrowSlot>& slots)
+{
+    if (EnqueuePidReturn(pid, scene, slots)) {
+        // 本次已入队: 清除更早的待重投账本(其内容已被本次覆盖)
+        std::lock_guard<std::mutex> lock(deferredPidReturnsMutex_);
+        deferredPidReturns_.erase(pid);
+        return;
+    }
+    UBSE_LOG_WARN << "[process_mem] return " << ReturnSceneToString(scene) << " pid=" << pid
+                  << " enqueue failed, deferred to next round";
+    std::lock_guard<std::mutex> lock(deferredPidReturnsMutex_);
+    deferredPidReturns_[pid] = DeferredPidReturn{scene, slots, 0};
 }
 
 uint32_t ProcessMemPidDecision::DoPidReturnOnce(pid_t pid, ReturnScene scene, const std::vector<def::BorrowSlot>& slots,
@@ -1581,6 +2544,33 @@ uint32_t ProcessMemPidDecision::DoPidReturnOnce(pid_t pid, ReturnScene scene, co
 {
     if (slots.empty()) {
         return UBSE_OK;
+    }
+
+    // 取消纳管(进程仍存活): 归还前先全量迁回本地 —— 迁回 = 与已下发分组一一对应的迁出声明、
+    // 各 dest 目标量置 0(迁出即迁回), 页面按组回迁各组源 numa; 无已下发数据则跳过;
+    // 未收敛整批失败, 由上层退避重试(重发幂等); 进程已退出则无页面可迁
+    if (scene == ReturnScene::REMOVED && ProcessMemPidConfigManager::GetExactStartTime(pid) != 0) {
+        auto zeroGroups = BuildZeroMigrateTargets(slots);
+        if (!zeroGroups.empty()) {
+            int migrateRet = UBSE_ERROR;
+            {
+                std::lock_guard<std::mutex> pidLock(pid::bridge::ProcessMemPidBridge::GetPidOpMutex(pid));
+                migrateRet = RmrsMigrateToNumas(pid, "", zeroGroups);
+            }
+            if (migrateRet != 0) {
+                UBSE_LOG_WARN << "[process_mem] return removed pid=" << pid
+                              << " migrate back dispatch failed ret=" << migrateRet;
+                failedSlots = slots;
+                return UBSE_ERROR;
+            }
+            def::ReturnRequestItem removeItem{"remove", 0};
+            if (!WaitMigrateBackConverged(pid, removeItem, {})) {
+                UBSE_LOG_WARN << "[process_mem] return removed pid=" << pid
+                              << " migrate back not converged, retry later";
+                failedSlots = slots;
+                return UBSE_ERROR;
+            }
+        }
     }
 
     // remove/exited 归还: 账本缓存已先行删除, 不操作缓存, 全量 RPC 锁外执行(各债务相互独立)
@@ -1677,6 +2667,7 @@ void ProcessMemPidDecision::RunPidReturn(pid_t pid, ReturnScene scene, const std
         uint32_t ret = DoPidReturnOnce(pid, scene, slots, failedSlots);
         if (IsReturnDone(ret) || failedSlots.empty()) {
             ResetReturnRetryCount("pid:" + std::to_string(pid));
+            ClearPidReturnPending(pid);
             return;
         }
         scheduleRetry = true;
@@ -1724,7 +2715,8 @@ void ProcessMemPidDecision::RecoverBindDebt(pid_t pid, const ubse::mem::controll
 
 bool ProcessMemPidDecision::EnqueueOrphanReturn(const std::string& debtName)
 {
-    if (stopping_) {
+    if (!ReturnExecutorReady()) {
+        UBSE_LOG_DEBUG << "[process_mem] return orphan debt_id=" << debtName << " enqueue rejected: not ready";
         return false;
     }
     std::string traceId = TraceContext::GetTraceId();
@@ -1750,16 +2742,24 @@ void ProcessMemPidDecision::RunOrphanReturn(const std::string& debtName)
     RetryReturnEnqueue(NextReturnRetryCount(debtName), [this, debtName]() { return EnqueueOrphanReturn(debtName); });
 }
 
-void ProcessMemPidDecision::RetryReturnEnqueue(uint32_t retryCount, const std::function<bool()>& enqueue)
+bool ProcessMemPidDecision::RetryReturnEnqueue(uint32_t retryCount, const std::function<bool()>& enqueue)
 {
     if (retryCount > kMaxReturnRetry) {
-        UBSE_LOG_WARN << "[process_mem] return retry exhausted (retries=" << retryCount << "), give up";
-        return;
+        UBSE_LOG_WARN << "[process_mem] return retry exhausted (retries=" << retryCount
+                      << "), give up, leave to stranded sweep";
+        return false;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(returnRetryIntervalMs_));
-    while (!enqueue() && !stopping_) {
+    // 有界自旋: worker 不能无限阻塞等自己队列的空间(4 个归还 worker 全卡住会无人消费队列, 形成活锁);
+    // 耗尽后放弃本次入队, 槽保持 RETURNING, 由决策轮 RedriveStrandedReturns 兜底重新驱动
+    for (uint32_t i = 0; i < kMaxEnqueueSpinAttempts && !stopping_.load(); ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(returnRetryIntervalMs_));
+        if (enqueue()) {
+            return true;
+        }
     }
+    UBSE_LOG_WARN << "[process_mem] return enqueue spin exhausted (retries=" << retryCount
+                  << "), leave to stranded sweep";
+    return false;
 }
 
 uint32_t ProcessMemPidDecision::NextReturnRetryCount(const std::string& key)
@@ -1824,8 +2824,8 @@ uint32_t ProcessMemPidDecision::RecoverSmapProcessConfig()
         }
     }
 
-    // 账本无槽但 smap 残留配置(债被强行归还连账本一起删/进程退出): 下发空目标清掉,
-    // 否则内核侧残留目标使后续查询/迁移基于过期配置
+    // 账本无槽但 smap 残留配置(债被强行归还连账本一起删/进程退出): 迁回 = 与残留 dest 对应的
+    // 迁出量置 0 声明(smap 查询无源节点维度, 源不指定), 页面回迁; 否则内核侧残留目标使后续查询/迁移基于过期配置
     for (const auto& [pid, numaMap] : smapMemKb) {
         if (numaMap.empty() || IsPidReturnInFlight(pid)) {
             continue;
@@ -1835,7 +2835,13 @@ uint32_t ProcessMemPidDecision::RecoverSmapProcessConfig()
             continue; // 有槽的已在上方处理
         }
         std::lock_guard<std::mutex> pidLock(process_mem::pid::bridge::ProcessMemPidBridge::GetPidOpMutex(pid));
-        int ret = RmrsMigrateToNumas(pid, "", {});
+        def::MigrateOutGroup residualGroup;
+        residualGroup.srcNumaId = -1;
+        for (const auto& numaEntry : numaMap) {
+            residualGroup.targets.emplace_back(numaEntry.first, 0);
+        }
+        def::MigrateOutGroups residualGroups{std::move(residualGroup)};
+        int ret = RmrsMigrateToNumas(pid, "", residualGroups);
         if (IsConcurrencyConflict(static_cast<uint32_t>(ret))) {
             // 并发冲突: 同 numa 操作在飞, 本周期不重试, 下个对账周期重新检测
             UBSE_LOG_WARN << "[process_mem] recover config: pid=" << pid
@@ -1866,24 +2872,25 @@ bool ProcessMemPidDecision::CorrectSmapConfig(
     pid_t pid, const std::unordered_map<pid_t, std::unordered_map<int, uint64_t>>& smapMemKb)
 {
     auto& infoMgr = ProcessMemPidInfoManager::GetInstance();
-    auto snapshot = infoMgr.GetManagedPidCacheSnapshot();
-    auto it = snapshot.find(pid);
-    if (it == snapshot.end()) {
+    auto entryOpt = infoMgr.GetManagedPidEntry(pid);
+    if (!entryOpt.has_value()) {
         return false;
     }
-    const auto& borrow = it->second.borrow;
+    const auto& borrow = entryOpt->borrow;
     bool hasInFlight = false;
-    std::map<int, uint64_t> expectedBytes;
     for (const auto& s : borrow.slots) {
         if (s.status != def::BorrowSlotStatus::COMPLETED) {
             hasInFlight = true;
             break;
         }
-        if (s.capacity > 0 && s.remoteNumaId >= 0 && s.migratedBytes > 0) {
-            expectedBytes[s.remoteNumaId] += s.migratedBytes;
-        }
     }
-    if (hasInFlight || expectedBytes.empty()) {
+    def::MigrateOutGroups groups;
+    if (!hasInFlight) {
+        BuildMigrateTargets(borrow, {}, -1, groups, pid, "");
+    }
+    // smap 查询无源节点维度, 比对仍用 dest 聚合口径(同 dest 多源组求和)
+    auto expected = FlattenGroupsToDestTotals(groups);
+    if (hasInFlight || expected.empty()) {
         // 借出在途/归还迁回中: 配置由对应流程覆盖下发, 在此重发会清掉在途目标; 无期望目标无需修正
         return false;
     }
@@ -1891,9 +2898,9 @@ bool ProcessMemPidDecision::CorrectSmapConfig(
     static const std::unordered_map<int, uint64_t> kEmptyNumaMap;
     const auto& numaMap = (numaIt != smapMemKb.end()) ? numaIt->second : kEmptyNumaMap;
     // smap 值为下发时的 KB 截断值, 期望以 KB 口径比对, 避免亚 KB 尾数导致每轮误重发
-    bool mismatch = numaMap.size() != expectedBytes.size();
+    bool mismatch = numaMap.size() != expected.size();
     if (!mismatch) {
-        for (const auto& [nid, bytes] : expectedBytes) {
+        for (const auto& [nid, bytes] : expected) {
             auto entryIt = numaMap.find(nid);
             if (entryIt == numaMap.end() || entryIt->second != bytes / 1024) {
                 mismatch = true;
@@ -1905,13 +2912,8 @@ bool ProcessMemPidDecision::CorrectSmapConfig(
         // 配置与账本一致, 幂等收敛
         return false;
     }
-    std::vector<std::pair<int, uint64_t>> expected;
-    expected.reserve(expectedBytes.size());
-    for (const auto& [nid, bytes] : expectedBytes) {
-        expected.emplace_back(nid, bytes);
-    }
-    // 差异(缺失/多余/值不同): 全量重发账本期望目标, 内核按新目标补齐缺失并削去多余
-    int ret = RmrsMigrateToNumas(pid, "", expected);
+    // 差异(缺失/多余/值不同): 全量重发账本期望目标(分组按源), 内核按新目标补齐缺失并削去多余
+    int ret = RmrsMigrateToNumas(pid, "", groups);
     if (IsConcurrencyConflict(static_cast<uint32_t>(ret))) {
         // 并发冲突: 同 numa 操作在飞, 本周期不重试, 下个对账周期重新检测
         UBSE_LOG_WARN << "[process_mem] recover config: pid=" << pid
@@ -2091,7 +3093,9 @@ uint32_t ProcessMemPidDecision::ReconcileLedgerWithCache()
             RecoverBindDebt(pid, debt);
             ++added;
             affectedSet.insert(pid);
-        } else {
+        } else if (!IsPidReturnPending(pid) && !IsPidReturnInFlight(pid)) {
+            // REMOVED 归还流程(迁回等待/失败重试退避)已接管该 pid 的账本债务:
+            // 孤儿强还不等迁回, 在此窗口执行即丢页面
             EnqueueOrphanReturn(debt.name);
         }
     }
@@ -2186,15 +3190,15 @@ void ProcessMemPidDecision::ReconcileApplyChanges(const std::vector<pid_t>& affe
 
     auto& infoMgr = ProcessMemPidInfoManager::GetInstance();
     for (pid_t pid : affectedPids) {
-        // 与同 pid 的借出/归还/再平衡迁出串行, 恢复账本后按最新账本重发迁出
+        // 与同 pid 的借出/归还/再平衡迁出串行, 持锁期间按 pid 重取最新账本, 避免基于陈旧快照重发迁出
         std::lock_guard<std::mutex> pidLock(pid::bridge::ProcessMemPidBridge::GetPidOpMutex(pid));
-        auto snapshot = infoMgr.GetManagedPidCacheSnapshot();
-        auto it = snapshot.find(pid);
-        if (it == snapshot.end()) {
+        auto entryOpt = infoMgr.GetManagedPidEntry(pid);
+        if (!entryOpt.has_value()) {
             continue;
         }
+        const auto& entry = *entryOpt;
         bool hasInFlightSlot = false;
-        for (const auto& s : it->second.borrow.slots) {
+        for (const auto& s : entry.borrow.slots) {
             if (s.status != def::BorrowSlotStatus::COMPLETED) {
                 hasInFlightSlot = true;
                 break;
@@ -2205,24 +3209,34 @@ void ProcessMemPidDecision::ReconcileApplyChanges(const std::vector<pid_t>& affe
             continue;
         }
         RecoverPidMigratedBytes(pid, *failedNumas);
-        std::vector<std::pair<int, uint64_t>> numaTargets;
-        BuildMigrateTargets(it->second.borrow, {}, numaTargets, pid, "");
+        def::MigrateOutGroups groups;
+        BuildMigrateTargets(entry.borrow, {}, -1, groups, pid, "");
+        // 查询失败 numa 的 dest 视为账本不可信: 从所在组剔除(组内其余 dest 仍全量声明),
+        // 全组剔空则整组不下发, 其 smap 配置保持不动
         size_t skippedTargets = 0;
-        std::vector<std::pair<int, uint64_t>> migrateTargets;
-        migrateTargets.reserve(numaTargets.size());
-        for (const auto& target : numaTargets) {
-            if (failedNumas->count(target.first) > 0) {
-                ++skippedTargets;
-                continue;
+        size_t sentTargets = 0;
+        def::MigrateOutGroups migrateGroups;
+        for (const auto& group : groups) {
+            def::MigrateOutGroup filtered;
+            filtered.srcNumaId = group.srcNumaId;
+            for (const auto& target : group.targets) {
+                if (failedNumas->count(target.first) > 0) {
+                    ++skippedTargets;
+                    continue;
+                }
+                filtered.targets.push_back(target);
+                ++sentTargets;
             }
-            migrateTargets.push_back(target);
+            if (!filtered.targets.empty()) {
+                migrateGroups.push_back(std::move(filtered));
+            }
         }
-        if (migrateTargets.empty()) {
+        if (migrateGroups.empty()) {
             UBSE_LOG_WARN << "[process_mem] reconcile: pid=" << pid
                           << " all targets on query-failed numas, skip migrate reissue";
             continue;
         }
-        int ret = RmrsMigrateToNumas(pid, "", migrateTargets);
+        int ret = RmrsMigrateToNumas(pid, "", migrateGroups);
         if (IsConcurrencyConflict(static_cast<uint32_t>(ret))) {
             // 并发冲突: 同 numa 操作在飞, 本周期不重试, 下个对账周期重新判定重发
             UBSE_LOG_WARN << "[process_mem] reconcile: pid=" << pid
@@ -2233,13 +3247,13 @@ void ProcessMemPidDecision::ReconcileApplyChanges(const std::vector<pid_t>& affe
             UBSE_LOG_WARN << "[process_mem] reconcile: pid=" << pid << " skipped=" << skippedTargets
                           << " targets on query-failed numas";
         }
-        UBSE_LOG_INFO << "[process_mem] reconcile: pid=" << pid << " migrate_reissued targets=" << migrateTargets.size()
-                      << " ret=" << ret;
+        UBSE_LOG_INFO << "[process_mem] reconcile: pid=" << pid << " migrate_reissued groups=" << migrateGroups.size()
+                      << " targets=" << sentTargets << " ret=" << ret;
     }
     UBSE_LOG_INFO << "[process_mem] reconcile: applied affected=" << affectedPids.size() << " query_fail=" << queryFail;
 }
 
-uint64_t ProcessMemPidDecision::ReadSlotMigrateBytes(pid_t pid, const def::ReturnRequestItem& item)
+uint64_t ProcessMemPidDecision::ReadSlotMigrateBytes(pid_t pid, const def::ReturnRequestItem& item, int& srcNumaId)
 {
     // 归还槽已标记 RETURNING: 空 mutate 触发 remoteNumaMigrated 重建(排除归还槽),
     // 保证迁回目标不含归还数据; 不做 claim 整理, migratedBytes 保持与真实数据一致
@@ -2253,6 +3267,7 @@ uint64_t ProcessMemPidDecision::ReadSlotMigrateBytes(pid_t pid, const def::Retur
         for (const auto& slot : pidIt->second.borrow.slots) {
             if (slot.debtId == item.name) {
                 migrateBytes = slot.migratedBytes;
+                srcNumaId = slot.srcNumaId;
                 break;
             }
         }
@@ -2365,10 +3380,33 @@ uint32_t ProcessMemPidDecision::ReturnOneDebt(const def::ReturnRequestItem& item
         return ReturnDebtRemoteToRemote(item, resolved, item.size);
     }
 
-    uint64_t migrateBytes = ReadSlotMigrateBytes(pid, item);
+    int srcNuma = -1;
+    uint64_t migrateBytes = ReadSlotMigrateBytes(pid, item, srcNuma);
     if (item.size == 0 || migrateBytes == 0) {
         // 无数据在远端或未携带容量: 直接归还内存
         return ReturnDebtUnified(pid, item, ReturnScene::PASSIVE);
+    }
+    // 迁回落点判定: 债务归属(src)本地 numa 有富余才迁回本地, 避免吸收页面把紧缺 numa 压过阈值;
+    // 借出时归属的是当时缺口的 numa, 迁移回来的页面按同一归属记账(声明层契约收敛前为近似)
+    auto memMap = ReadLocalNumaMemMap();
+    if (srcNuma >= 0 && memMap.has_value() && !memMap->empty()) {
+        uint64_t localTotalKb = 0;
+        for (const auto& [numaId, mem] : *memMap) {
+            localTotalKb += mem.totalKb;
+        }
+        auto srcIt = memMap->find(static_cast<uint32_t>(srcNuma));
+        if (localTotalKb > 0 && srcIt != memMap->end()) {
+            uint64_t srcThreshold =
+                SplitThresholdToNuma(freeMemoryThresholdBytes_, srcIt->second.totalKb, localTotalKb);
+            uint64_t srcFree = srcIt->second.freeKb * 1024;
+            if (srcFree > srcThreshold + migrateBytes) {
+                return ReturnDebtToLocal(pid, item, nodeFree, ReturnScene::PASSIVE);
+            }
+            UBSE_LOG_DEBUG << "[process_mem] return passive pid=" << pid << " debt_id=" << item.name
+                           << " src_numa=" << srcNuma << " free_gb=" << BytesToGbDouble(srcFree)
+                           << " no room, remote-to-remote instead";
+            return ReturnDebtRemoteToRemote(item, resolved, migrateBytes);
+        }
     }
     if (nodeFree > freeMemoryThresholdBytes_ + migrateBytes) {
         // 本地 free 充足: 先把账本数据迁回本地, 再归还内存
@@ -2415,27 +3453,19 @@ uint32_t ProcessMemPidDecision::ReturnDebtUnified(pid_t pid, const def::ReturnRe
 uint32_t ProcessMemPidDecision::ReturnDebtToLocal(pid_t pid, const def::ReturnRequestItem& item, uint64_t& nodeFree,
                                                   ReturnScene scene)
 {
-    // 迁回: 按整理后的账本生成各远端 numa 的预期迁出量并下发改小后的 migrateOut,
-    // 被削减部分(含归还槽数据)由 smap 迁回本地, 完成后再归还内存
+    // 迁回: 按整理后的账本(含各槽迁移源)生成各远端 numa 的预期迁出量(按源分组全量声明),
+    // 下发改小后的 migrateOut, 被削减部分(含归还槽数据)由 smap 迁回本地, 完成后再归还内存
     auto& infoMgr = ProcessMemPidInfoManager::GetInstance();
-    std::vector<std::pair<int, uint64_t>> numaTargets;
+    def::MigrateOutGroups groups;
     auto snapshot = infoMgr.GetManagedPidCacheSnapshot();
     auto pidIt = snapshot.find(pid);
     if (pidIt != snapshot.end()) {
-        std::map<int, uint64_t> targets;
-        for (const auto& [numaId, migrated] : pidIt->second.borrow.remoteNumaMigrated) {
-            targets[numaId] += migrated;
-        }
-        constexpr uint64_t pageSizeBytes = 4 * 1024;
-        for (const auto& [numaId, target] : targets) {
-            // 迁出量为 0 的 numa 已全迁回(插件记录): 不下发目标, 避免为未纳管 numa 新建迁出配置
-            uint64_t aligned = target / pageSizeBytes * pageSizeBytes;
-            if (aligned > 0) {
-                numaTargets.emplace_back(numaId, aligned);
-            }
-        }
+        // 迁出量为 0 的 numa 已全迁回(插件记录): BuildMigrateTargets 不下发该目标,
+        // 避免为未纳管 numa 新建迁出配置
+        BuildMigrateTargets(pidIt->second.borrow, {}, -1, groups, pid, item.name);
     }
-    if (!numaTargets.empty()) {
+    auto convergeTargets = FlattenGroupsToDestTotals(groups);
+    if (!groups.empty()) {
         // 调用迁回接口时 currentRemote 与下发目标同步(全量重算, 失败重试幂等);
         // rmrs 并发冲突时放锁等待后重试, 迁回目标是锁外快照构建, 冲突方完成前目标不变
         std::unique_lock<std::mutex> pidLock(pid::bridge::ProcessMemPidBridge::GetPidOpMutex(pid));
@@ -2447,7 +3477,7 @@ uint32_t ProcessMemPidDecision::ReturnDebtToLocal(pid_t pid, const def::ReturnRe
                     borrow.currentRemote = ProcessMemPidInfoManager::RecomputeCurrentRemote(borrow);
                 },
                 "return_migrate_sync");
-            migrateRet = RmrsMigrateToNumas(pid, item.name, numaTargets);
+            migrateRet = RmrsMigrateToNumas(pid, item.name, groups);
             if (!IsConcurrencyConflict(static_cast<uint32_t>(migrateRet))) {
                 break;
             }
@@ -2464,9 +3494,10 @@ uint32_t ProcessMemPidDecision::ReturnDebtToLocal(pid_t pid, const def::ReturnRe
             return UBSE_ERROR;
         }
         UBSE_LOG_INFO << "[process_mem] return " << ReturnSceneToString(scene) << " pid=" << pid
-                      << " debt_id=" << item.name << " migrate_back_issued targets=" << numaTargets.size();
+                      << " debt_id=" << item.name << " migrate_back_issued groups=" << groups.size()
+                      << " targets=" << convergeTargets.size();
         // 迁回异步完成: 观测 /proc/pid/numa_maps, 各 numa 实际值符合预期迁出量(差值<10MB)后才归还内存
-        if (!WaitMigrateBackConverged(pid, item, numaTargets)) {
+        if (!WaitMigrateBackConverged(pid, item, convergeTargets)) {
             UBSE_LOG_WARN << "[process_mem] return " << ReturnSceneToString(scene) << " pid=" << pid
                           << " debt_id=" << item.name << " migrate back not converged, retry later";
             return UBSE_ERROR;
@@ -2538,31 +3569,18 @@ uint32_t ProcessMemPidDecision::ReturnDebtRemoteToRemote(const def::ReturnReques
     return UBSE_OK;
 }
 
-std::vector<std::pair<int, uint64_t>> ProcessMemPidDecision::BuildRestoreTargets(pid_t pid)
+def::MigrateOutGroups ProcessMemPidDecision::BuildRestoreTargets(pid_t pid)
 {
-    std::vector<std::pair<int, uint64_t>> restoreTargets;
+    def::MigrateOutGroups restoreGroups;
     auto snapshot = ProcessMemPidInfoManager::GetInstance().GetManagedPidCacheSnapshot();
     auto pidIt = snapshot.find(pid);
     if (pidIt == snapshot.end()) {
-        return restoreTargets;
+        return restoreGroups;
     }
-    std::map<int, uint64_t> targets;
-    for (const auto& slot : pidIt->second.borrow.slots) {
-        if (slot.status != def::BorrowSlotStatus::COMPLETED || slot.remoteNumaId < 0) {
-            continue;
-        }
-        targets[slot.remoteNumaId] += slot.migratedBytes;
-    }
-    constexpr uint64_t pageSizeBytes = 4 * 1024;
-    for (const auto& [numaId, target] : targets) {
-        // 清零槽(ZeroMigratedBytesWithoutSmap)会产生 0 值目标, 与 ReturnDebtToLocal/
-        // CorrectSmapConfig 的 0 值不下发约定一致, 避免为未纳管 numa 下发 0 值迁出声明
-        uint64_t aligned = target / pageSizeBytes * pageSizeBytes;
-        if (aligned > 0) {
-            restoreTargets.emplace_back(numaId, aligned);
-        }
-    }
-    return restoreTargets;
+    // 与 ReturnDebtToLocal/CorrectSmapConfig 同声明口径: 清零槽(ZeroMigratedBytesWithoutSmap)
+    // 产生的 0 值目标不下发, 避免为未纳管 numa 下发 0 值迁出声明
+    BuildMigrateTargets(pidIt->second.borrow, {}, -1, restoreGroups, pid, "");
+    return restoreGroups;
 }
 
 uint32_t ProcessMemPidDecision::RollbackReplacementDebt(pid_t pid, const ReplacementDebtCtx& ctx,
@@ -2587,12 +3605,12 @@ uint32_t ProcessMemPidDecision::RollbackReplacementDebt(pid_t pid, const Replace
     if (!IsReturnDone(delRet)) {
         return UBSE_ERROR;
     }
-    auto restoreTargets = BuildRestoreTargets(pid);
-    if (!restoreTargets.empty()) {
-        int restoreRet = RmrsMigrateToNumas(pid, "", restoreTargets);
+    auto restoreGroups = BuildRestoreTargets(pid);
+    if (!restoreGroups.empty()) {
+        int restoreRet = RmrsMigrateToNumas(pid, "", restoreGroups);
         UBSE_LOG_WARN << "[process_mem] return passive pid=" << pid
                       << " remote_to_remote rollback: re-place old numa=" << ctx.oldRemoteNuma
-                      << " migrate_bytes=" << migrateBytes << " targets=" << restoreTargets.size()
+                      << " migrate_bytes=" << migrateBytes << " groups=" << restoreGroups.size()
                       << " ret=" << restoreRet;
     }
     return UBSE_ERROR;
@@ -2661,6 +3679,9 @@ uint32_t ProcessMemPidDecision::MigrateDebtToReplacement(const def::ReturnReques
             def::BorrowSlot newSlot{};
             newSlot.debtId = out.debtId;
             newSlot.remoteNumaId = out.remoteNuma;
+            // 槽保留原始归属(未知源维持 -1, 与新债 usrInfo 同源): -1 使归还落点判定回退整机口径、
+            // OOM 主动归还跳过等 lender 被动
+            newSlot.srcNumaId = ctx.srcNuma;
             newSlot.capacity = item.size;
             newSlot.migratedBytes = migrateBytes;
             newSlot.status = def::BorrowSlotStatus::COMPLETED;
@@ -2860,17 +3881,11 @@ uint32_t ProcessMemPidDecision::OomPollOnce()
     }
     uint64_t nodeFree = *nodeFreeOpt;
 
-    UpdateOomFastWindow(roundNum, nodeFree);
+    UpdateOomFastWindow(roundNum);
 
-    if (nodeFree < emergencyThresholdBytes_) {
-        OomEmergencyBorrow(roundNum, nodeFree);
-        auto now = std::chrono::steady_clock::now();
-        auto sinceLast = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastEmergencyBroadcast_).count();
-        if (sinceLast >= kEmergencyBroadcastIntervalMs) {
-            BroadcastPassiveReturn(roundNum, nodeFree, true);
-            lastEmergencyBroadcast_ = now;
-        }
-    }
+    // 紧急线判定/执行/归还广播全部下沉 OomEmergencyBorrow: 按单个本地 numa 判紧急
+    // (整机 free 高但单 numa 枯竭也触发); 明细不可用跳过本轮(不退化整机口径)
+    OomEmergencyBorrow(roundNum, nodeFree);
 
     UBSE_LOG_DEBUG << "[process_mem] oom detector heartbeat oom_round=" << roundNum
                    << " LocalNumaFree=" << BytesToGbDouble(nodeFree)
@@ -2878,96 +3893,430 @@ uint32_t ProcessMemPidDecision::OomPollOnce()
     return fastPollIntervalMs_;
 }
 
-void ProcessMemPidDecision::UpdateOomFastWindow(uint64_t roundNum, uint64_t nodeFree)
+void ProcessMemPidDecision::UpdateOomFastWindow(uint64_t roundNum)
 {
     if (oomFastWindowCount_ == 0) {
-        oomFastWindowMin_ = nodeFree;
-    } else {
-        oomFastWindowMin_ = std::min(oomFastWindowMin_, nodeFree);
+        // 窗口起始建立 per-numa 空闲最小值样本; 无本地 numa 明细时样本保持空,
+        // 结算时跳过该窗口(不退化整机口径), 下轮窗口重新采样
+        oomWindowMinByNuma_.clear();
+        auto memMap = ReadLocalNumaMemMap();
+        if (memMap.has_value() && !memMap->empty()) {
+            for (const auto& [numaId, mem] : *memMap) {
+                oomWindowMinByNuma_[numaId] = mem.freeKb * 1024;
+            }
+        }
+    } else if (!oomWindowMinByNuma_.empty()) {
+        auto memMap = ReadLocalNumaMemMap();
+        if (memMap.has_value()) {
+            for (auto& [numaId, minFree] : oomWindowMinByNuma_) {
+                auto it = memMap->find(numaId);
+                if (it != memMap->end()) {
+                    minFree = std::min(minFree, it->second.freeKb * 1024);
+                }
+            }
+        }
     }
     ++oomFastWindowCount_;
     if (oomFastWindowCount_ >= observeCycles_) {
-        UBSE_LOG_DEBUG << "[process_mem] oom active window settle oom_round=" << roundNum
-                       << " samples=" << oomFastWindowCount_ << " min_gb=" << BytesToGbDouble(oomFastWindowMin_)
-                       << " threshold_gb=" << BytesToGbDouble(freeMemoryThresholdBytes_);
-        if (oomFastWindowMin_ > freeMemoryThresholdBytes_) {
-            OomActiveReturn(oomFastWindowMin_);
+        if (oomWindowMinByNuma_.empty()) {
+            // 窗口期内始终无本地 numa 明细: 本轮不结算, 下轮窗口重新采样
+            UBSE_LOG_DEBUG << "[process_mem] oom active window settle oom_round=" << roundNum
+                           << " samples=" << oomFastWindowCount_ << " skip: local numa detail unavailable";
+        } else {
+            // per-numa 窗口: 按各本地 numa 自身阈值结算, 无盈余 numa 时不下发
+            OomActiveReturnPerNuma(roundNum);
         }
         oomFastWindowCount_ = 0;
-        oomFastWindowMin_ = 0;
+        oomWindowMinByNuma_.clear();
     }
 }
 
 void ProcessMemPidDecision::OomEmergencyBorrow(uint64_t roundNum, uint64_t nodeFree)
 {
-    if (nodeFree >= freeMemoryThresholdBytes_) {
+    // per-numa 口径: 任一本地 numa free 低于其等比例 emergency 阈值即紧急,
+    // 缺口按该 numa 补足其等比例 pressing 水位(与事件借入/判缺同一占比切分);
+    // 归还广播节流(2s)后只回收占用紧急 numa 的借出债务
+    // 归还广播与本地候选无关(借出方收回远端占用), 须先于借用执行: 无候选/无缺口时归还不丢
+    auto throttledEmergencyBroadcast = [&](const std::set<uint32_t>& shortageNumas) {
+        auto now = std::chrono::steady_clock::now();
+        auto sinceLast = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastEmergencyBroadcast_).count();
+        if (sinceLast >= kEmergencyBroadcastIntervalMs) {
+            BroadcastPassiveReturn(roundNum, nodeFree, true, shortageNumas);
+            lastEmergencyBroadcast_ = now;
+        }
+    };
+
+    auto memMap = ReadLocalNumaMemMap();
+    if (!memMap.has_value() || memMap->empty()) {
+        // 本地 numa 明细不可用: 本轮跳过紧急判定(不退化整机口径), 由采集恢复后的下轮轮询接续
+        UBSE_LOG_WARN << "[process_mem] oom emergency borrow oom_round=" << roundNum
+                      << " skip: local numa detail unavailable";
         return;
     }
-    uint64_t shortage = freeMemoryThresholdBytes_ - nodeFree;
-    uint64_t pendingMigrate = GetPendingMigrateTotal();
-    shortage = (shortage > pendingMigrate) ? (shortage - pendingMigrate) : 0;
-
+    uint64_t localTotalKb = 0;
+    for (const auto& [numaId, mem] : *memMap) {
+        localTotalKb += mem.totalKb;
+    }
+    std::vector<NumaShortage> shortages;
+    std::set<uint32_t> shortageNumas;
+    for (const auto& [numaId, mem] : *memMap) {
+        uint64_t freeBytes = mem.freeKb * 1024;
+        uint64_t emgBytes = SplitThresholdToNuma(emergencyThresholdBytes_, mem.totalKb, localTotalKb);
+        if (freeBytes >= emgBytes) {
+            continue;
+        }
+        shortageNumas.insert(numaId);
+        uint64_t pressingBytes = SplitThresholdToNuma(freeMemoryThresholdBytes_, mem.totalKb, localTotalKb);
+        if (pressingBytes > freeBytes) {
+            shortages.push_back({static_cast<int>(numaId), pressingBytes - freeBytes});
+        }
+    }
+    if (shortages.empty()) {
+        return;
+    }
+    UBSE_LOG_INFO << "[process_mem] oom emergency borrow oom_round=" << roundNum
+                  << " shortage_numas=" << shortageNumas.size() << " node_free_gb=" << BytesToGbDouble(nodeFree);
+    throttledEmergencyBroadcast(shortageNumas);
+    // 借用轮(决策定时轮/其它紧急轮)在飞时跳过本轮借出: 非阻塞, 200ms 后自然重试;
+    // 归还广播先于本锁执行, 不受借用轮串行影响
+    std::unique_lock<std::mutex> roundLock(borrowRoundMutex_, std::try_to_lock);
+    if (!roundLock.owns_lock()) {
+        UBSE_LOG_DEBUG << "[process_mem] oom emergency_borrow skip: borrow round busy";
+        return;
+    }
     auto candidates = BuildCandidates(roundNum);
     if (candidates.empty()) {
         return;
     }
-    ExecuteBorrowRound(candidates, shortage, roundNum, true);
-}
-
-void ProcessMemPidDecision::OomActiveReturn(uint64_t windowMinFree)
-{
-    if (windowMinFree <= freeMemoryThresholdBytes_) {
+    // 在途未落地部分先扣减(与定时判缺同一防线), 缺口已被在途量覆盖则不重复下发;
+    // 采样缓存与后续借出共用(每 pid 一轮至多采样一次)
+    ResidenceCache residenceCache;
+    auto pendingPerSrc = BuildPendingUnlandedPerSrc(residenceCache);
+    for (auto& shortage : shortages) {
+        auto pendingIt = pendingPerSrc.find(shortage.srcNumaId);
+        if (pendingIt != pendingPerSrc.end()) {
+            shortage.bytes = (shortage.bytes > pendingIt->second) ? (shortage.bytes - pendingIt->second) : 0;
+        }
+    }
+    shortages.erase(std::remove_if(shortages.begin(), shortages.end(),
+                                   [](const NumaShortage& shortage) { return shortage.bytes == 0; }),
+                    shortages.end());
+    if (shortages.empty()) {
         return;
     }
-    uint64_t budget = windowMinFree - freeMemoryThresholdBytes_;
+    ExecuteEmergencyBorrowRound(roundNum, candidates, shortages, residenceCache);
+}
+
+void ProcessMemPidDecision::ExecuteEmergencyBorrowRound(uint64_t roundNum,
+                                                        const std::vector<def::BorrowCandidate>& candidates,
+                                                        std::vector<NumaShortage>& shortages,
+                                                        ResidenceCache& residenceCache, bool oomEvent)
+{
+    uint64_t blockSizeBytes = GetUbseBlockSizeBytes();
+    std::unordered_map<pid_t, uint64_t> borrowedThisRound;
+    BorrowRoundCtx ctx{candidates, residenceCache, borrowedThisRound, blockSizeBytes, roundNum, true, oomEvent};
+    uint64_t shortageTotal = 0;
+    for (const auto& shortage : shortages) {
+        shortageTotal += shortage.bytes;
+    }
+    auto roundStart = std::chrono::steady_clock::now();
+    ExecuteBorrowRound(ctx, shortages);
+    uint64_t remainTotal = 0;
+    for (const auto& shortage : shortages) {
+        remainTotal += shortage.bytes;
+    }
+    auto durMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - roundStart).count();
+    UBSE_LOG_INFO << "[process_mem] oom emergency_borrow " << (ctx.oomEvent ? "oom_event=" : "oom_round=") << roundNum
+                  << " step=summary"
+                  << " shortage_gb=" << BytesToGbDouble(shortageTotal)
+                  << " dispatched_gb=" << BytesToGbDouble(shortageTotal - remainTotal)
+                  << " remaining_shortage_gb=" << BytesToGbDouble(remainTotal)
+                  << " pids=" << ctx.borrowedThisRound.size() << " dur_ms=" << durMs;
+}
+
+uint32_t ProcessMemPidDecision::HandleOomAlarmEvent(int alarmFaultEvent, std::string faultInfo)
+{
+    // ras 故障线程上下文: 校验/投递后立即返回, 不阻塞 ras 对 sysSentry 的聚合 ack
+    if (alarmFaultEvent != ubse::ras::ALARM_OOM_EVENT || stopping_) {
+        return UBSE_OK;
+    }
+    std::vector<int> numaIds;
+    int reason = ParseOomEventFaultInfo(faultInfo, numaIds);
+    if (reason == kOomReasonHugepage) {
+        UBSE_LOG_DEBUG << "[process_mem] oom alarm skip: reason=" << reason << " (hugepage 2M, not smallpage)";
+        return UBSE_OK;
+    }
+    // 4K 小页 OOM 仅 reason 0(KSWAPD)/1(DIRECT_RECLAIM) 两种, 其余未知 reason 不驱动借出
+    if (reason < 0 || (reason != 0 && reason != 1)) {
+        UBSE_LOG_WARN << "[process_mem] oom alarm ignore: reason=" << reason << " fault_info=" << faultInfo;
+        return UBSE_OK;
+    }
+    uint64_t roundNum = oomEventId_.fetch_add(1) + 1;
+    std::string numaDesc;
+    for (size_t i = 0; i < numaIds.size(); ++i) {
+        if (i > 0) {
+            numaDesc += ",";
+        }
+        numaDesc += std::to_string(numaIds[i]);
+    }
+    UBSE_LOG_INFO << "[process_mem] oom alarm borrow: reason=" << reason << " numas=[" << numaDesc
+                  << "] oom_event=" << roundNum;
+    std::string traceId = TraceContext::GetTraceId();
+    if (borrowExecutor_ == nullptr ||
+        !borrowExecutor_->Execute([this, eventNumas = std::move(numaIds), roundNum, traceId]() {
+            TraceContext::SetTraceId(traceId);
+            this->OomEventRespond(eventNumas, roundNum);
+            TraceContext::Clear();
+        })) {
+        UBSE_LOG_WARN << "[process_mem] oom alarm borrow enqueue failed (stopping/executor stopped)";
+    }
+    return UBSE_OK;
+}
+
+// 事件 numa 是否有本机借出债务占用: 单次查询失败返回 nullopt(状态未知); 判定口径与
+// BroadcastPassiveReturn 的 shortageNumas 过滤一致(排除空 borrower 与自借)
+std::optional<bool> ProcessMemPidDecision::HasLentDebtOnEventNumas(const std::set<uint32_t>& eventNumas)
+{
+    auto nodeId = GetCurrentNodeId();
+    std::vector<ubse::mem::controller::UbseNumaMemoryDebtInfo> debts;
+    auto ret = ubse::mem::controller::UbseGetNumaMemDebtInfoWithNode(nodeId, debts);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_WARN << "[process_mem] oom alarm lender check: query own debts failed, ret=" << ret;
+        return std::nullopt;
+    }
+    for (const auto& debt : debts) {
+        if (debt.lentNodeId != nodeId || debt.borrowNodeId.empty() || debt.borrowNodeId == nodeId) {
+            continue;
+        }
+        if (DebtOccupiesShortageNuma(debt, eventNumas)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void ProcessMemPidDecision::OomEventRespond(const std::vector<int>& numaIds, uint64_t roundNum)
+{
+    if (stopping_) {
+        return;
+    }
+    // 事件 numa 集合: 借出债务占用判定与归还广播过滤共用同一口径(lentNumaIdList)
+    std::set<uint32_t> eventNumas;
+    for (int numaId : numaIds) {
+        eventNumas.insert(static_cast<uint32_t>(numaId));
+    }
+    // 借出方语义: 事件 numa 的页被远端借入方占用(本机借出债务) → 广播归还收回本机内存,
+    // 不再借入; 债务查询失败状态未知, 放弃本次响应, 由 200ms 紧急/周期轮询兜底
+    auto lentOnEvent = HasLentDebtOnEventNumas(eventNumas);
+    if (!lentOnEvent.has_value()) {
+        UBSE_LOG_WARN << "[process_mem] oom alarm respond oom_event=" << roundNum
+                      << " skip: own lent debt query failed, fallback to periodic polling";
+        return;
+    }
+    if (*lentOnEvent) {
+        // 事件路径在 borrow 执行器线程, 节流时刻独立原子维护, 不受周期紧急线的节流窗口影响
+        auto nowMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
+                .count();
+        int64_t lastMs = lastOomEventBroadcastMs_.load(std::memory_order_relaxed);
+        if (nowMs - lastMs < kEmergencyBroadcastIntervalMs ||
+            !lastOomEventBroadcastMs_.compare_exchange_strong(lastMs, nowMs)) {
+            UBSE_LOG_DEBUG << "[process_mem] oom alarm return(lender) round=" << roundNum
+                           << " skip: broadcast throttled";
+            return;
+        }
+        auto nodeFree = GetNodeFreeBytes();
+        UBSE_LOG_INFO << "[process_mem] oom alarm return(lender) oom_event=" << roundNum
+                      << " shortage_numas=" << eventNumas.size() << ", broadcast return to borrowers";
+        BroadcastPassiveReturn(roundNum, nodeFree.value_or(0), true, eventNumas);
+        return;
+    }
+
+    // 事件缺口 = 该事件 numa 的紧急阈值占比量(emergency_threshold × numa MemTotal 占比): 4K 分配已在
+    // 该 numa 失败即视为下穿其紧急水位, 借用量只恢复到该 numa 紧急占比水位即止(≈emergency×占比,
+    // 远小于 pressing 补足与驻留全量), 单次量小迁移来得及; 不足部分由 200ms 周期紧急线/后续事件接续;
+    // 明细不可用本轮跳过(不退化整机口径), 同样由周期紧急线兜底
+    auto memMap = ReadLocalNumaMemMap();
+    if (!memMap.has_value() || memMap->empty()) {
+        UBSE_LOG_WARN << "[process_mem] oom alarm borrow oom_event=" << roundNum
+                      << " skip: local numa detail unavailable, fallback to periodic polling";
+        return;
+    }
+    // 借用轮(决策定时轮/其它紧急轮)在飞时跳过本轮借出: 非阻塞, 由 200ms 周期紧急线兜底
+    std::unique_lock<std::mutex> roundLock(borrowRoundMutex_, std::try_to_lock);
+    if (!roundLock.owns_lock()) {
+        UBSE_LOG_DEBUG << "[process_mem] oom alarm borrow oom_event=" << roundNum << " skip: borrow round busy";
+        return;
+    }
+    auto candidates = BuildCandidates(roundNum);
+    if (candidates.empty()) {
+        return;
+    }
+    uint64_t localTotalKb = 0;
+    for (const auto& [numaId, mem] : *memMap) {
+        localTotalKb += mem.totalKb;
+    }
+    std::vector<NumaShortage> shortages;
+    shortages.reserve(numaIds.size());
+    for (int srcNumaId : numaIds) {
+        auto it = memMap->find(static_cast<uint32_t>(srcNumaId));
+        if (it == memMap->end()) {
+            continue;
+        }
+        uint64_t freeBytes = it->second.freeKb * 1024;
+        uint64_t emgBytes = SplitThresholdToNuma(emergencyThresholdBytes_, it->second.totalKb, localTotalKb);
+        if (emgBytes > freeBytes) {
+            UBSE_LOG_INFO << "[process_mem] oom alarm borrow oom_event=" << roundNum << " numa=" << srcNumaId
+                          << " free_gb=" << BytesToGbDouble(freeBytes) << " emg_target_gb=" << BytesToGbDouble(emgBytes)
+                          << " shortage_gb=" << BytesToGbDouble(emgBytes - freeBytes);
+            shortages.push_back({srcNumaId, emgBytes - freeBytes});
+        }
+    }
+    if (shortages.empty()) {
+        UBSE_LOG_WARN << "[process_mem] oom alarm borrow oom_event=" << roundNum
+                      << " skip: event numas free above emergency quota threshold (snapshot lag), "
+                      << "fallback to periodic polling";
+        return;
+    }
+    // 与快速轮同一在途防线: 先扣 per-src 未落地量(BORROWING 全额 + COMPLETED 采样观测),
+    // 前一轮事件已同步落槽, 并发/连续事件按其在途量收缩同一快照缺口, 防重复下发;
+    // 缓存复用给本轮借出准入的驻留估计
+    ResidenceCache residenceCache;
+    auto pendingPerSrc = BuildPendingUnlandedPerSrc(residenceCache);
+    for (auto& shortage : shortages) {
+        auto pendingIt = pendingPerSrc.find(shortage.srcNumaId);
+        if (pendingIt == pendingPerSrc.end() || pendingIt->second == 0) {
+            continue;
+        }
+        uint64_t rawBytes = shortage.bytes;
+        uint64_t pendingBytes = pendingIt->second;
+        shortage.bytes = (rawBytes > pendingBytes) ? (rawBytes - pendingBytes) : 0;
+        UBSE_LOG_INFO << "[process_mem] oom alarm borrow oom_event=" << roundNum << " numa=" << shortage.srcNumaId
+                      << " raw_shortage_gb=" << BytesToGbDouble(rawBytes)
+                      << " pending_gb=" << BytesToGbDouble(pendingBytes)
+                      << " effective_shortage_gb=" << BytesToGbDouble(shortage.bytes);
+    }
+    shortages.erase(std::remove_if(shortages.begin(), shortages.end(),
+                                   [](const NumaShortage& shortage) { return shortage.bytes == 0; }),
+                    shortages.end());
+    if (shortages.empty()) {
+        UBSE_LOG_INFO << "[process_mem] oom alarm borrow oom_event=" << roundNum
+                      << " skip: shortage covered by in-flight unlanded, wait for landing";
+        return;
+    }
+    UBSE_LOG_INFO << "[process_mem] oom alarm borrow oom_event=" << roundNum
+                  << " step=execute shortage_numas=" << shortages.size() << " candidates=" << candidates.size();
+    ExecuteEmergencyBorrowRound(roundNum, candidates, shortages, residenceCache, true);
+}
+
+void ProcessMemPidDecision::OomActiveReturnPerNuma(uint64_t roundNum)
+{
+    // 窗口按各本地 numa 结算: 空闲最小值超过该 numa 等比例阈值才算盈余, 盈余即该 numa 主动归还预算;
+    // 债务按借出归属(src) numa 匹配预算, 归属未知的遗留债务不参与(由 lender 被动归还覆盖)
+    auto memMap = ReadLocalNumaMemMap();
+    if (!memMap.has_value() || memMap->empty()) {
+        // 结算时 numa 明细不可用: 本轮跳过(不退化整机口径), 下轮窗口重新采样
+        UBSE_LOG_DEBUG << "[process_mem] oom active window settle oom_round=" << roundNum
+                       << " samples=" << oomFastWindowCount_ << " skip: local numa detail unavailable";
+        return;
+    }
+    uint64_t localTotalKb = 0;
+    for (const auto& [numaId, mem] : *memMap) {
+        localTotalKb += mem.totalKb;
+    }
+    if (localTotalKb == 0) {
+        return;
+    }
+
+    std::map<int, uint64_t> budgets;
+    for (const auto& [numaId, minFree] : oomWindowMinByNuma_) {
+        auto memIt = memMap->find(numaId);
+        if (memIt == memMap->end()) {
+            continue;
+        }
+        uint64_t threshold = SplitThresholdToNuma(freeMemoryThresholdBytes_, memIt->second.totalKb, localTotalKb);
+        if (minFree > threshold) {
+            budgets[static_cast<int>(numaId)] = minFree - threshold;
+            UBSE_LOG_DEBUG << "[process_mem] oom active window settle (per-numa) oom_round=" << roundNum
+                           << " samples=" << oomFastWindowCount_ << " src_numa=" << numaId
+                           << " surplus_gb=" << BytesToGbDouble(minFree - threshold);
+        }
+    }
+    if (budgets.empty()) {
+        UBSE_LOG_DEBUG << "[process_mem] oom active window settle (per-numa) oom_round=" << roundNum
+                       << " samples=" << oomFastWindowCount_ << " no numa surplus, skip";
+        return;
+    }
 
     auto& infoMgr = ProcessMemPidInfoManager::GetInstance();
     auto snapshot = infoMgr.GetManagedPidCacheSnapshot();
-
-    std::vector<std::pair<pid_t, def::ReturnRequestItem>> debts;
+    struct ActiveDebt {
+        pid_t pid;
+        def::ReturnRequestItem item;
+        int srcNumaId;
+        std::chrono::steady_clock::time_point borrowTime;
+        bool boundToSrc;
+    };
+    std::vector<ActiveDebt> debts;
     uint64_t totalRemote = 0;
-    CollectActiveReturnDebts(snapshot, debts, totalRemote);
+    for (const auto& [pid, entry] : snapshot) {
+        uint64_t boundMask = MakeBoundNumaMask(entry.numaBinding);
+        for (const auto& slot : entry.borrow.slots) {
+            if (slot.status != def::BorrowSlotStatus::COMPLETED) {
+                continue;
+            }
+            bool boundToSrc = slot.srcNumaId >= 0 && slot.srcNumaId < 64 && (boundMask & (1ULL << slot.srcNumaId)) != 0;
+            // 归还成本 = 实际迁移量: migrate=0 的债务无远端数据, 归还不涨本地 numa,
+            // 用容量找缺口会错误跳过这类零成本债务
+            debts.push_back(ActiveDebt{pid, def::ReturnRequestItem{slot.debtId, slot.migratedBytes}, slot.srcNumaId,
+                                       slot.borrowTime, boundToSrc});
+            totalRemote += slot.migratedBytes;
+        }
+    }
+    // 归属未知(src<0)排最后(无预算可匹配); 其余滞留久者先还(防饥饿, borrowTime 早先), 绑定归属 numa 的
+    // 次优先(其分配集受限, 归位即缓解该 numa 压力), 再按大额优先(预算内单笔可容纳更大债务)
+    std::sort(debts.begin(), debts.end(), [](const ActiveDebt& a, const ActiveDebt& b) {
+        if ((a.srcNumaId < 0) != (b.srcNumaId < 0)) {
+            return b.srcNumaId < 0;
+        }
+        if (a.borrowTime != b.borrowTime) {
+            return a.borrowTime < b.borrowTime;
+        }
+        if (a.boundToSrc != b.boundToSrc) {
+            return a.boundToSrc;
+        }
+        return a.item.size > b.item.size;
+    });
 
-    std::sort(debts.begin(), debts.end(), [](const auto& a, const auto& b) { return a.second.size > b.second.size; });
-
-    UBSE_LOG_INFO << "[process_mem] return active triggered: window_min_gb=" << BytesToGbDouble(windowMinFree)
-                  << " budget_gb=" << BytesToGbDouble(budget) << " total_remote_gb=" << BytesToGbDouble(totalRemote);
+    UBSE_LOG_INFO << "[process_mem] return active (per-numa) triggered oom_round=" << roundNum
+                  << " surplus_numas=" << budgets.size() << " total_remote_gb=" << BytesToGbDouble(totalRemote);
 
     uint64_t returned = 0;
-    for (const auto& [debtPid, item] : debts) {
-        if (item.size > budget) {
-            UBSE_LOG_DEBUG << "[process_mem] return active debt_id=" << item.name
-                           << " skip: size_gb=" << BytesToGbDouble(item.size)
-                           << " > budget_gb=" << BytesToGbDouble(budget);
+    for (const auto& debt : debts) {
+        if (debt.srcNumaId < 0) {
+            UBSE_LOG_DEBUG << "[process_mem] return active (per-numa) debt_id=" << debt.item.name
+                           << " skip: src numa unknown, wait for passive return";
             continue;
         }
-        if (!EnqueueReturnDebt(debtPid, item, ReturnScene::ACTIVE)) {
-            UBSE_LOG_WARN << "[process_mem] return active debt_id=" << item.name
+        auto budgetIt = budgets.find(debt.srcNumaId);
+        uint64_t remaining = (budgetIt != budgets.end()) ? budgetIt->second : 0;
+        if (remaining == 0 || debt.item.size > remaining) {
+            UBSE_LOG_DEBUG << "[process_mem] return active (per-numa) debt_id=" << debt.item.name
+                           << " src_numa=" << debt.srcNumaId << " skip: size_gb=" << BytesToGbDouble(debt.item.size)
+                           << " > budget_gb=" << BytesToGbDouble(remaining);
+            continue;
+        }
+        if (!EnqueueReturnDebt(debt.pid, debt.item, ReturnScene::ACTIVE)) {
+            UBSE_LOG_WARN << "[process_mem] return active (per-numa) debt_id=" << debt.item.name
                           << " enqueue failed (stopping/queue full)";
             continue;
         }
-        budget -= item.size;
-        returned += item.size;
+        budgetIt->second -= debt.item.size;
+        returned += debt.item.size;
     }
 
-    UBSE_LOG_INFO << "[process_mem] return active done: returned_gb=" << BytesToGbDouble(returned)
-                  << " remaining_budget_gb=" << BytesToGbDouble(budget);
-}
-
-void ProcessMemPidDecision::CollectActiveReturnDebts(const std::map<pid_t, def::ManagedPidEntry>& snapshot,
-                                                     std::vector<std::pair<pid_t, def::ReturnRequestItem>>& debts,
-                                                     uint64_t& totalRemote)
-{
-    for (const auto& [pid, entry] : snapshot) {
-        for (const auto& slot : entry.borrow.slots) {
-            if (slot.status == def::BorrowSlotStatus::COMPLETED) {
-                // 归还成本 = 实际迁移量: migrate=0 的债务无远端数据, 归还不涨本地 numa,
-                // 用容量找缺口会错误跳过这类零成本债务
-                debts.emplace_back(pid, def::ReturnRequestItem{slot.debtId, slot.migratedBytes});
-                totalRemote += slot.migratedBytes;
-            }
-        }
-    }
+    UBSE_LOG_INFO << "[process_mem] return active (per-numa) done: returned_gb=" << BytesToGbDouble(returned);
 }
 
 } // namespace process_mem::decision

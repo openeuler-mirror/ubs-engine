@@ -170,11 +170,15 @@ UbseResult SchedulerImpl::ScheduleBorrow(const SchedulerRequest& request,
         return ret;
     }
     if (nodes.empty()) {
+        // 只要还有节点未完成初始化对账，就保守地返回 RECONCILE，
+        // 若该节点长期无法完成初始化对账，上层会持续收到可重试错误。
         auto allNodes = nodeInfo_->GetAllNodes();
         for (const auto& node : allNodes) {
             auto nodePtr = nodeInfo_->GetNodeInfo(node.nodeId);
-            if (nodePtr && nodePtr->GetClusterState() == UbseNodeClusterState::UBSE_NODE_SMOOTHING) {
-                UBSE_LOG_INFO << "Node " << node.nodeId << " is in SMOOTHING state, will retry";
+            if (nodePtr && nodePtr->GetClusterState() == UbseNodeClusterState::UBSE_NODE_SMOOTHING &&
+                !nodePtr->IsReadyForScheduling()) {
+                UBSE_LOG_INFO << "Node " << node.nodeId
+                              << " is in SMOOTHING state and initial ledger is not complete, will retry";
                 return UBSE_SCHEDULER_ERROR_NODE_RECONCILE;
             }
         }
@@ -357,10 +361,25 @@ UbseResult SchedulerImpl::FillAlgoResult(const SchedulerRequest& request, const 
         if (request.GetParamOpt<bool>("isAddr").value_or(false)) {
             return SelectNumaForAddr(request, lenderInfos[0], algoResult);
         }
+        // 同一 (nodeId, numaId) 的多个 lender 聚合为单个导出：逐 lender 生成会重复对齐
+        // blockSize 放大总容量，且超出 MMI 单次借用支持的导出数量上限(exportNumaInfos<=2)
+        std::vector<adapter_plugins::mmi::UbseMemLenderInfo> mergedLenders;
         for (const auto& li : lenderInfos) {
             if (li.numaId == UINT32_MAX) {
                 continue;
             }
+            auto it = std::find_if(mergedLenders.begin(), mergedLenders.end(),
+                                   [&li](const auto& m) { return m.nodeId == li.nodeId && m.numaId == li.numaId; });
+            if (it != mergedLenders.end()) {
+                if (!ubse::utils::SafeAdd(it->lender_size, li.lender_size, it->lender_size)) {
+                    UBSE_LOG_ERROR << "lender_size overflow when merging identical lenders";
+                    return UBSE_ERROR;
+                }
+            } else {
+                mergedLenders.push_back(li);
+            }
+        }
+        for (const auto& li : mergedLenders) {
             auto ret = SelectNumaByLenderInfo(request, li, algoResult);
             if (ret != UBSE_OK) {
                 return ret;

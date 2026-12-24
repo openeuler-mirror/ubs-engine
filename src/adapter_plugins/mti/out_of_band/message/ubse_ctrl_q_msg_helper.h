@@ -62,6 +62,11 @@ public:
         return *reinterpret_cast<T*>(p);
     }
 
+    size_t Remaining() const
+    {
+        return static_cast<size_t>(end_ - start_);
+    }
+
 private:
     uint8_t* start_;
     uint8_t* end_;

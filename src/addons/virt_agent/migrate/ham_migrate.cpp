@@ -26,6 +26,7 @@
 #include <ubse_logger.h>
 #include <ubse_mem_controller.h>
 #include <ubse_node.h>
+#include <ubse_security_module.h>
 
 #include "ham_migrate_dst_info_message.h"
 #include "ham_migrate_vm_info_storage.h"
@@ -213,8 +214,12 @@ VmResult HamMigrate::ProcessResponse(const RespInfo& respInfo, UbseIpcMessage& r
         SafeDeleteArray(resp.buffer);
         return VM_ERROR;
     }
-    SendResponse(VM_OK, requestId, resp);
+    auto sendRet = SendResponse(VM_OK, requestId, resp);
     SafeDeleteArray(resp.buffer);
+    if (sendRet != VM_OK) {
+        UBSE_LOG_ERROR << "SendResponse failed, " << FormatRetCode(sendRet);
+        return sendRet;
+    }
     return VM_OK;
 }
 
@@ -422,6 +427,13 @@ VmResult HamMigrate::PidIsVm(const uint64_t pid)
     auto path = "/proc/" + std::to_string(pid) + "/numa_maps";
     std::string line;
     std::regex hugePageRegex("^(?=.*file=/dev/hugepages)(?!.*kernelpagesize_kB=2048).+$");
+    // Reading other processes' numa_maps requires CAP_SYS_PTRACE (kernel ptrace access check),
+    // enable it temporarily before reading and disable it immediately after.
+    ubse::security::CapabilityGuard ptraceGuard({CAP_SYS_PTRACE});
+    if (!ptraceGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << "Failed to enable CAP_SYS_PTRACE.";
+        return VM_ERROR;
+    }
     std::ifstream file(path);
     if (!file.is_open()) {
         std::error_code ec(errno, std::system_category());

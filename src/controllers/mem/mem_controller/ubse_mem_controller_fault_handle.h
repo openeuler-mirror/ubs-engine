@@ -21,6 +21,7 @@
 #include "ubse_thread_pool_module.h"
 
 namespace ubse::mem::controller {
+
 using ubse::common::def::UbseResult;
 using ubse::task_executor::UbseTaskExecutorPtr;
 
@@ -46,6 +47,8 @@ public:
 
 private:
     static uint32_t PanicRebootFaultEventHandler(std::string& eventId, std::string& eventMessage);
+
+    static uint32_t ShmMigrateFaultLocalEventHandler(std::string& eventId, std::string& eventMessage);
 
     static uint32_t BmcFaultHandler(ras::ALARM_FAULT_TYPE alarmFaultEvent, const std::string& faultInfo);
 

@@ -11,6 +11,8 @@
  */
 #include "ubse_mem_scheduler_request.h"
 
+#include <algorithm>
+
 #include "ubse_logger.h"
 #include "ubse_math_util.h"
 #include "ubse_mem_scheduler_node_manager.h"
@@ -128,7 +130,9 @@ SchedulerRequest SchedulerRequest::BuildFromNumaBorrow(const adapter_plugins::mm
     if (req.linkInfo.lenderSocketId != -1) {
         schedulerReq.params_["linkInfo"] = req.linkInfo;
         schedulerReq.filterNames_.emplace_back("SpecifiedLinkFilter");
-    } else if (!req.lenderLocs.empty()) {
+    }
+    // port/socket 与 numa 可同时指定，两个约束需分别过滤，不能互斥
+    if (!req.lenderLocs.empty()) {
         std::vector<adapter_plugins::mmi::UbseMemLenderInfo> lenderInfos;
         for (size_t i = 0; i < req.lenderLocs.size(); ++i) {
             adapter_plugins::mmi::UbseMemLenderInfo info{};
@@ -207,16 +211,18 @@ SchedulerRequest SchedulerRequest::BuildFromShareBorrow(const adapter_plugins::m
     schedulerReq.requestSize_ = AlignRequestSize(
         req.size, GetRequestNodeBlockSize(schedulerReq.importNodeId_, schedulerReq.requestNodeId_, info));
     schedulerReq.provideNodes_ = req.providerList;
-    schedulerReq.params_["shmRegion"] = req.shmRegion;
 
     if (req.withAffinity.enableCreateWithAffinity) {
         schedulerReq.params_["affinitySocketId"] = static_cast<int>(req.withAffinity.affinitySocketId);
     }
 
-    schedulerReq.filterNames_ = {"ConfigConsistencyFilter", "LenderRoleFilter",  "ProviderFilter",
-                                 "NodeStateFilter",         "RegionFilter",      "LendCountFilter",
-                                 "TopoReachabilityFilter",  "MaxLentSizeFilter", "SharedPoolFilter",
-                                 "FreeMemoryFilter"};
+    schedulerReq.filterNames_ = {"ConfigConsistencyFilter", "LenderRoleFilter", "ProviderFilter",
+                                 "NodeStateFilter",         "LendCountFilter",  "TopoReachabilityFilter",
+                                 "MaxLentSizeFilter",       "SharedPoolFilter", "FreeMemoryFilter"};
+    if (!req.isMigrate) {
+        schedulerReq.params_["shmRegion"] = req.shmRegion;
+        schedulerReq.filterNames_.emplace_back("RegionFilter");
+    }
     if (!req.providerList.empty()) {
         schedulerReq.filterNames_.emplace_back("RequestedProvidersFilter");
     }

@@ -14,11 +14,15 @@
 #define UBSE_MTI_UTIL_H
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 namespace ubse::mti {
+using UbseMtiGuidEidArray = std::array<uint8_t, 16>;
 bool EidStrToArray(const std::string& eidStr, std::array<uint8_t, 16>& eid);
 
 bool EidArrayToStr(const std::array<uint8_t, 16>& eid, std::string& eidStr);
+
+std::map<UbseMtiGuidEidArray, UbseMtiGuidEidArray> BuildGuidToEidMap();
 
 bool GuidStrToArray(const std::string& guidStr, std::array<uint8_t, 16>& guid);
 

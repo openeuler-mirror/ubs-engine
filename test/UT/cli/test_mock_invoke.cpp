@@ -289,7 +289,8 @@ uint32_t mock_get_id_with_hostname_ubse_invoke_call_normal(uint16_t module_code,
 {
     UbseSerialization ser;
     size_t size = 2;
-    ser << size;
+    // 与服务端 ClusterInfoPayloadSer 的 array_len_insert 保持一致的数组头格式
+    ser << ubse::serial::array_len_insert(size);
     ser << std::string("controller(1)") << std::string("standby3")
         << std::string("4245:4944:0000:0000:0000:0000:0100:0000") << "guid" << std::string("node01(2)")
         << std::string("master") << std::string("4245:4944:0000:0000:0000:0000:0200:0000") << "guid";

@@ -10,10 +10,19 @@
  * See the Mulan PSL v2 for more details.
  */
 #include "ubse_obmm_executor.h"
+#include <fcntl.h>
+#include <securec.h>
+#include <sys/mman.h>
 #include <unistd.h>
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <csignal>
+#include <cstring>
+#include <string>
 #include "ubse_conf_module.h"
+#include "ubse_cpu_burst_util.h"
+#include "ubse_logger.h"
 #include "ubse_mem_common_utils.h"
 #include "ubse_mem_def.h"
 #include "ubse_obmm_meta_restore.h"
@@ -21,11 +30,19 @@
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_prehandle_manager.h"
 
 namespace ubse::mmi {
+using ubse::utils::UbseCpuBurstUtil;
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::security;
 using namespace ubse::context;
+using ubse::adapter_plugins::mmi::MakeShmMigrateInfo;
+using ubse::adapter_plugins::mmi::SHM_MIGRATE_MAX_BLOCKS;
+using ubse::adapter_plugins::mmi::ShmMigrateImportInfo;
+using ubse::adapter_plugins::mmi::ShmMigrateIndex;
+using ubse::adapter_plugins::mmi::ShmMigrateIsExport;
+using ubse::adapter_plugins::mmi::ShmMigrateVersion;
 
 std::vector<__u32> overrideCap = {CAP_DAC_OVERRIDE};
+static std::vector<__u32> switchCap = {CAP_SYS_ADMIN, CAP_DAC_OVERRIDE};
 static const std::string OBMM_LOG_INFO = "#######UB[OBMM]########";
 static constexpr uint64_t OFFLINE_TIMEOUT_MIN_S = 10;
 static constexpr uint64_t OFFLINE_TIMEOUT_MAX_S = 1800;
@@ -33,6 +50,30 @@ static constexpr int OBMM_IMPORT_BASE_DIST = 40;
 
 uint64_t RmObmmExecutor::offlineTimeoutMs_ = DEFAULT_UNIMPORT_TIMEOUT_MS;
 bool RmObmmExecutor::offlineTimeoutConfigured_ = false;
+
+UbseResult RmObmmExecutor::MemcpyNcMt(void* dst, const void* src, size_t size, bool srcCacheable, bool dstCacheable)
+{
+    constexpr unsigned int NC_SRC = 1U << 0;
+    constexpr unsigned int NC_DST = 1U << 1;
+    if (memcpyNcMtFunc == nullptr || dst == nullptr || src == nullptr || size == 0) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "memcpy_nc_mt unavailable or invalid arguments, size=" << size;
+        return UBSE_ERROR_INVAL;
+    }
+    // 拷贝线程数：burst 生效（配额与亲和性已临时放宽）时使用 burst 线程数，否则用日常默认值
+    const unsigned int copyThreads = UbseCpuBurstUtil::GetInstance().IsActive() ? BURST_MEMCPY_COPY_THREADS :
+                                                                                  DEFAULT_MEMCPY_COPY_THREADS;
+    const unsigned int flags = (srcCacheable ? 0U : NC_SRC) | (dstCacheable ? 0U : NC_DST);
+    errno = 0;
+    void* const copyDst = memcpyNcMtFunc(dst, src, size, copyThreads, flags);
+    const int copyErrno = errno;
+    if (copyDst != dst) {
+        char buf[STR_ERROR_BUF_SIZE] = {0};
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "memcpy_nc_mt failed, size=" << size << ", errno=" << copyErrno
+                       << ", errMsg=" << RmCommonUtils::GetInstance().GetStrError(copyErrno, buf, STR_ERROR_BUF_SIZE);
+        return UBSE_ERROR;
+    }
+    return UBSE_OK;
+}
 
 UbseResult RmObmmExecutor::Init()
 {
@@ -81,6 +122,14 @@ void RmObmmExecutor::RegisterSigusr1Handler()
 UbseResult RmObmmExecutor::Exit()
 {
     UBSE_LOG_INFO << MMI_LOG_INFO << "Close obmm executor.";
+    memcpyNcMtFunc = nullptr;
+    if (accelHandle != nullptr) {
+        if (dlclose(accelHandle) != 0) {
+            UBSE_LOG_ERROR << MMI_LOG_INFO << "Close libobmm-accel.so.1 failed, error is " << dlerror();
+            return UBSE_ERROR;
+        }
+        accelHandle = nullptr;
+    }
     return UBSE_OK;
 }
 
@@ -122,6 +171,42 @@ UbseResult RmObmmExecutor::DlOpenLib(const std::string& obmmPath)
     ret = DlOpenFunName(obmmUnPreImportFunc, "obmm_unpreimport");
     if (UBSE_RESULT_FAIL(ret)) {
         return ret;
+    }
+    // 迁移切换符号为可选能力：旧版本 libobmm 可能未导出，缺失时仅告警，不阻断 obmm 基础功能加载。
+    DlOpenOptionalFunName(obmmSwitchBeginImportFunc, "obmm_switch_begin_import");
+    DlOpenOptionalFunName(obmmSwitchBeginExportFunc, "obmm_switch_begin_export");
+    DlOpenOptionalFunName(obmmSwitchEndFunc, "obmm_switch_end");
+    // 迁移拷贝符号与切换符号同为可选能力：旧版 libobmm-accel 可能缺失或未导出 memcpy_nc_mt，
+    // 缺失时仅告警，不阻断 obmm 基础功能加载；迁移拷贝路径由 MemcpyNcMt 的空指针兜底报错。
+    const auto accelRet = LoadMemcpyNcMt();
+    if (accelRet != UBSE_OK) {
+        UBSE_LOG_WARN << MMI_LOG_INFO << "memcpy_nc_mt unavailable in libobmm-accel, "
+                      << "migrate copy will fail until libobmm-accel is upgraded";
+    }
+    return UBSE_OK;
+}
+
+UbseResult RmObmmExecutor::LoadMemcpyNcMt()
+{
+    if (memcpyNcMtFunc != nullptr) {
+        return UBSE_OK;
+    }
+    constexpr auto ACCEL_PATH = "libobmm-accel.so.1";
+    accelHandle = dlopen(ACCEL_PATH, RTLD_NOW | RTLD_LOCAL);
+    if (accelHandle == nullptr) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Dlopen " << ACCEL_PATH << " failed, error is " << dlerror();
+        return UBSE_ERROR;
+    }
+    dlerror();
+    memcpyNcMtFunc = reinterpret_cast<MemcpyNcMtPtr>(dlsym(accelHandle, "memcpy_nc_mt"));
+    const auto error = dlerror();
+    if (error != nullptr || memcpyNcMtFunc == nullptr) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Get memcpy_nc_mt from " << ACCEL_PATH << " failed, error is "
+                       << (error != nullptr ? error : "null symbol");
+        memcpyNcMtFunc = nullptr;
+        dlclose(accelHandle);
+        accelHandle = nullptr;
+        return UBSE_ERROR;
     }
     return UBSE_OK;
 }
@@ -199,9 +284,14 @@ mem_id RmObmmExecutor::ObmmExport(size_t size[MAX_NUMA_NODES], int arraySize, co
         UBSE_LOG_ERROR << MMI_LOG_INFO << "ConstructExportMemDesc return null.";
         return INVALID_MEM_ID;
     }
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, true);
+    CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmExport enable CAP_DAC_OVERRIDE failed.";
+        RmCommonUtils::GetInstance().SafeFree(obmmMemDesc);
+        return INVALID_MEM_ID;
+    }
     mem_id memId = obmmExportFunc(size, obmmFlags, obmmMemDesc);
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, false);
+    overrideCapGuard.Disable();
     UBSE_LOG_INFO << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmExport returned! memid=" << memId
                   << ", obmmFlags=" << obmmFlags;
     PrintObmmMemDesc(*obmmMemDesc);
@@ -232,9 +322,13 @@ UbseResult RmObmmExecutor::ObmmUnExport(mem_id id)
         UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmUnexportFunc is nullptr, please check.";
         return UBSE_ERROR_NULLPTR;
     }
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, true);
+    CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmUnExport enable CAP_DAC_OVERRIDE failed.";
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     auto ret = obmmUnexportFunc(id, flags);
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, false);
+    overrideCapGuard.Disable();
     if (ret && errno != ENOENT) {
         char buf[STR_ERROR_BUF_SIZE] = {0};
         UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmUnExport error! memid=" << id << ", ret=" << ret
@@ -287,9 +381,14 @@ mem_id RmObmmExecutor::ObmmImport(const ubse_mem_obmm_mem_desc& desc, const Obmm
         RmCommonUtils::GetInstance().SafeFree(obmmMemDesc);
         return INVALID_MEM_ID;
     }
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, true);
+    CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmImport enable CAP_DAC_OVERRIDE failed.";
+        RmCommonUtils::GetInstance().SafeFree(obmmMemDesc);
+        return INVALID_MEM_ID;
+    }
     memid = obmmImportFunc(obmmMemDesc, obmmFlags, OBMM_IMPORT_BASE_DIST, numa);
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, false);
+    overrideCapGuard.Disable();
     if (memid == INVALID_MEM_ID) {
         char buf[STR_ERROR_BUF_SIZE] = {0};
         UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmImport error! memid=" << memid << ", flag=" << obmmFlags
@@ -323,9 +422,13 @@ UbseResult RmObmmExecutor::ObmmUnImport(mem_id id)
         UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmUnimportFunc is nullptr, please check.";
         return UBSE_ERROR_NULLPTR;
     }
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, true);
+    CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmUnImport enable CAP_DAC_OVERRIDE failed.";
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     ret = obmmUnimportFunc(id, obmmFlags);
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, false);
+    overrideCapGuard.Disable();
     if (ret && errno != ENOENT) {
         char buf[STR_ERROR_BUF_SIZE] = {0};
         UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "obmm_unimport error! memid=" << id << ", ret=" << ret
@@ -355,9 +458,14 @@ UbseResult RmObmmExecutor::ObmmUnImport(mem_id id, uint64_t timeoutMs)
         pthread_kill(targetTid, SIGUSR1);
     });
 
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, true);
+    CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO
+                       << "ObmmUnImport with timeout enable CAP_DAC_OVERRIDE failed, memid=" << id;
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     ret = obmmUnimportFunc(id, obmmFlags);
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, false);
+    overrideCapGuard.Disable();
 
     guard.Cancel();
 
@@ -373,6 +481,154 @@ UbseResult RmObmmExecutor::ObmmUnImport(mem_id id, uint64_t timeoutMs)
         return UBSE_MMI_OBMM_OP_FAILED;
     }
     UBSE_LOG_INFO << MMI_LOG_INFO << OBMM_LOG_INFO << "obmm_unimport memid=" << id << ", ret=" << ret;
+    return UBSE_OK;
+}
+
+/**
+ * 开始切换引入内存的物理后端（两阶段切换第一阶段，契约见 obmm_switch.md）。
+ * flags 固定置 KEEP_OLD_ALIVE：迁移场景旧链路预期仍有效，中止时可回退 pa0（Step1 设计 §5.3）。
+ */
+UbseResult RmObmmExecutor::ObmmSwitchBeginImport(const ObmmSwitchParam& param)
+{
+    UBSE_LOG_DEBUG << MMI_LOG_INFO << OBMM_LOG_INFO
+                   << "Start to use Obmm SwitchBeginImport interface, memId=" << param.oldImportMemId;
+    if (obmmSwitchBeginImportFunc == nullptr) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmSwitchBeginImportFunc is nullptr, please check.";
+        return UBSE_ERROR_NULLPTR;
+    }
+    if (param.priv.size() > OBMM_MAX_PRIV_LEN) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmSwitchBeginImport priv len " << param.priv.size()
+                       << " exceeds OBMM_MAX_PRIV_LEN " << OBMM_MAX_PRIV_LEN << ", memId=" << param.oldImportMemId;
+        return UBSE_ERROR_INVAL;
+    }
+    obmm_switch_import_target target{};
+    const uint16_t privLen = static_cast<uint16_t>(param.priv.size());
+    target.pa = param.newPa;
+    target.scna = param.newScna;
+    target.dcna = param.newDcna;
+    target.base_dist = param.baseDist;
+    std::copy(param.newSeid.begin(), param.newSeid.end(), target.seid);
+    std::copy(param.newDeid.begin(), param.newDeid.end(), target.deid);
+    const void* priv = param.priv.empty() ? nullptr : param.priv.data();
+    CapabilityGuard switchCapGuard(switchCap);
+    if (!switchCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO
+                       << "SwitchImport enable capability failed, memId=" << param.oldImportMemId;
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
+    errno = 0;
+    int ret = obmmSwitchBeginImportFunc(param.oldImportMemId, OBMM_SWITCH_FLAG_KEEP_OLD_ALIVE, &target, priv, privLen);
+    const int switchErrno = errno;
+    switchCapGuard.Disable();
+    if (ret != 0) {
+        char buf[STR_ERROR_BUF_SIZE] = {0};
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO
+                       << "obmm_switch_begin_import error! memId=" << param.oldImportMemId << ", ret=" << ret
+                       << ", errno=" << switchErrno
+                       << ", errMsg=" << RmCommonUtils::GetInstance().GetStrError(switchErrno, buf, STR_ERROR_BUF_SIZE);
+        if (switchErrno == EBUSY) {
+            return UBSE_ERROR_BUSY;
+        }
+        return UBSE_MMI_OBMM_OP_FAILED;
+    }
+    UBSE_LOG_INFO << MMI_LOG_INFO << OBMM_LOG_INFO << "obmm_switch_begin_import success, memId=" << param.oldImportMemId
+                  << ", privLen=" << privLen;
+    return UBSE_OK;
+}
+
+UbseResult RmObmmExecutor::ObmmSwitchBeginExport(const ObmmSwitchExportParam& param, struct obmm_mem_desc& desc)
+{
+    if (obmmSwitchBeginExportFunc == nullptr) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO
+                       << "ObmmSwitchBeginExportFunc is nullptr, memId=" << param.importMemId;
+        return UBSE_ERROR_NULLPTR;
+    }
+    if (param.importMemId == INVALID_MEM_ID || param.priv.size() > OBMM_MAX_PRIV_LEN || param.target.node_count < 1 ||
+        param.target.node_count > static_cast<int>(OBMM_MAX_LOCAL_NUMA_NODES)) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO
+                       << "ObmmSwitchBeginExport invalid parameters, memId=" << param.importMemId
+                       << ", nodeCount=" << param.target.node_count << ", privLen=" << param.priv.size();
+        return UBSE_ERROR_INVAL;
+    }
+    for (int i = param.target.node_count; i < static_cast<int>(OBMM_MAX_LOCAL_NUMA_NODES); ++i) {
+        if (param.target.size[i] != 0) {
+            UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO
+                           << "ObmmSwitchBeginExport nonzero unused NUMA size, memId=" << param.importMemId
+                           << ", numaIndex=" << i << ", size=" << param.target.size[i];
+            return UBSE_ERROR_INVAL;
+        }
+    }
+    auto memsetRet = memset_s(&desc, sizeof(desc), 0, sizeof(desc));
+    if (memsetRet != EOK) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmSwitchBeginExport memset desc failed.";
+        return UBSE_MMI_OBMM_OP_FAILED;
+    }
+    std::copy(param.seid.begin(), param.seid.end(), desc.seid);
+    std::copy(param.deid.begin(), param.deid.end(), desc.deid);
+    const void* priv = param.priv.empty() ? nullptr : param.priv.data();
+    CapabilityGuard switchCapGuard(switchCap);
+    if (!switchCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO
+                       << "SwitchExport enable capability failed, memId=" << param.importMemId;
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
+    errno = 0;
+    const int ret = obmmSwitchBeginExportFunc(param.importMemId, OBMM_SWITCH_FLAG_KEEP_OLD_ALIVE, &param.target, &desc,
+                                              priv, static_cast<uint16_t>(param.priv.size()));
+    const int switchErrno = errno;
+    switchCapGuard.Disable();
+    if (ret == 0) {
+        UBSE_LOG_INFO << MMI_LOG_INFO << OBMM_LOG_INFO << "obmm_switch_begin_export end, memId=" << param.importMemId
+                      << ", ret=" << ret << ", hasAddress=" << (desc.addr != 0);
+        return UBSE_OK;
+    }
+    char buf[STR_ERROR_BUF_SIZE] = {0};
+    UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "obmm_switch_begin_export error, memId=" << param.importMemId
+                   << ", ret=" << ret << ", errno=" << switchErrno
+                   << ", errMsg=" << RmCommonUtils::GetInstance().GetStrError(switchErrno, buf, STR_ERROR_BUF_SIZE);
+    if (switchErrno == EBUSY) {
+        return UBSE_ERROR_BUSY;
+    }
+    return UBSE_MMI_OBMM_OP_FAILED;
+}
+
+UbseResult RmObmmExecutor::ObmmSwitchEnd(mem_id oldImportMemId, bool success)
+{
+    if (obmmSwitchEndFunc == nullptr) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmSwitchEndFunc is nullptr, please check.";
+        return UBSE_ERROR_NULLPTR;
+    }
+    CapabilityGuard switchCapGuard(switchCap);
+    if (!switchCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO
+                       << "SwitchEnd enable capability failed, memId=" << oldImportMemId;
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
+    errno = 0;
+    int ret = obmmSwitchEndFunc(oldImportMemId, success ? 1 : 0);
+    const int switchErrno = errno;
+    switchCapGuard.Disable();
+    // ESTALE 表示间隙已结束；回退收尾按幂等成功处理，继续清理账本和临时 decoder。
+    // 提交仍需由上层核实实际结果，不能据此判定 end(1) 成功。
+    if (ret != 0 && !success && switchErrno == ESTALE) {
+        UBSE_LOG_INFO << MMI_LOG_INFO << OBMM_LOG_INFO
+                      << "obmm_switch_end rollback already finished, memId=" << oldImportMemId
+                      << ", errno=" << switchErrno;
+        return UBSE_OK;
+    }
+    if (ret != 0) {
+        char buf[STR_ERROR_BUF_SIZE] = {0};
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "obmm_switch_end error! memId=" << oldImportMemId
+                       << ", ret=" << ret << ", success=" << success << ", errno=" << switchErrno
+                       << ", errMsg=" << RmCommonUtils::GetInstance().GetStrError(switchErrno, buf, STR_ERROR_BUF_SIZE);
+        if (switchErrno == EAGAIN) {
+            return UBSE_ERROR_AGAIN;
+        }
+        if (switchErrno == ESTALE) {
+            return UBSE_MMI_OBMM_SWITCH_NOT_EXIST;
+        }
+        return UBSE_MMI_OBMM_OP_FAILED;
+    }
     return UBSE_OK;
 }
 
@@ -406,11 +662,24 @@ std::vector<mem_id> RmObmmExecutor::ObmmImport(const std::vector<UbseMemObmmInfo
         UBSE_LOG_ERROR << MMI_LOG_INFO << "The mem desc is invalid.";
         return {};
     }
+    if (opParam.borrowType == UbseBorrowType::SHARE_BORROW &&
+        (desc.size() > SHM_MIGRATE_MAX_BLOCKS ||
+         (!opParam.migrateInfos.empty() && opParam.migrateInfos.size() != desc.size()))) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmImport migrate marker check failed, descSize=" << desc.size()
+                       << ", maxBlocks=" << SHM_MIGRATE_MAX_BLOCKS
+                       << ", migrateInfoSize=" << opParam.migrateInfos.size();
+        return {};
+    }
     std::vector<mem_id> result;
     result.reserve(desc.size());
     for (int i = 0; i < desc.size(); i++) {
         opParam.customMeta.memidCount = desc.size();
         opParam.customMeta.exportMemid = desc[i].memId;
+        if (opParam.borrowType == UbseBorrowType::SHARE_BORROW) {
+            opParam.customMeta.migrateInfo = opParam.migrateInfos.empty() ?
+                                                 MakeShmMigrateInfo(0, i, 0, false) :
+                                                 ShmMigrateImportInfo(opParam.migrateInfos[i]);
+        }
         opParam.customMeta.decoderResult = status.decoderResult[i];
         auto importMemid = ObmmImport(desc[i].desc, opParam, numa);
         if (importMemid == 0) {
@@ -456,39 +725,6 @@ UbseResult RmObmmExecutor::ObmmUnImport(const std::vector<mem_id>& id, uint64_t 
     return UBSE_OK;
 }
 
-bool SplitObmmExportSize(const size_t size[MAX_NUMA_NODES], const size_t blockSize,
-                         std::vector<std::array<size_t, MAX_NUMA_NODES>>& result)
-{
-    size_t blockNum[MAX_NUMA_NODES]{};
-    size_t blockAll{0};
-    if (blockSize == 0u) {
-        UBSE_LOG_ERROR << MMI_LOG_INFO << "Block size=0 is invalid.";
-        return false;
-    }
-    for (int i = 0; i < MAX_NUMA_NODES; ++i) {
-        bool isOverflow = false;
-        blockNum[i] = (RmCommonUtils::GetInstance().SafeAdd(size[i], blockSize, isOverflow) - 1) / blockSize;
-        if (isOverflow) {
-            UBSE_LOG_ERROR << MMI_LOG_INFO << "Overflow occurred during addition. size[" << i << "]=" << size[i]
-                           << ", blockSize=" << blockSize;
-            return false;
-        }
-        blockAll += blockNum[i];
-    }
-    result.clear();
-    result.reserve(blockAll);
-    for (int i = 0; i < blockAll; ++i) {
-        result.push_back({});
-    }
-    int index = 0;
-    for (int i = 0; i < MAX_NUMA_NODES; ++i) {
-        for (int j = 0; j < blockNum[i]; ++j) {
-            result[index++][i] = blockSize;
-        }
-    }
-    return !result.empty();
-}
-
 std::vector<mem_id> RmObmmExecutor::ObmmExport(size_t size[MAX_NUMA_NODES], int arraySize, ObmmOpParam& opParam,
                                                std::vector<ubse_mem_obmm_mem_desc>& desc, uint64_t blockSize)
 {
@@ -510,10 +746,35 @@ std::vector<mem_id> RmObmmExecutor::ObmmExport(size_t size[MAX_NUMA_NODES], int 
                        << ", The resultTemp.size=" << resultTemp.size();
         return {};
     }
+    if (opParam.borrowType == UbseBorrowType::SHARE_BORROW) {
+        if (resultTemp.size() > SHM_MIGRATE_MAX_BLOCKS ||
+            (!opParam.migrateInfos.empty() && opParam.migrateInfos.size() != resultTemp.size())) {
+            UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmExport migrate marker check failed, blockCount=" << resultTemp.size()
+                           << ", maxBlocks=" << SHM_MIGRATE_MAX_BLOCKS
+                           << ", migrateInfoSize=" << opParam.migrateInfos.size();
+            return {};
+        }
+        if (opParam.migrateInfos.empty()) {
+            for (size_t i = 0; i < resultTemp.size(); ++i) {
+                opParam.migrateInfos.push_back(MakeShmMigrateInfo(0, i, 0, true));
+            }
+        }
+    }
+    for (size_t i = 0; i < opParam.migrateInfos.size(); ++i) {
+        if ((opParam.borrowType == UbseBorrowType::SHARE_BORROW && !ShmMigrateIsExport(opParam.migrateInfos[i])) ||
+            ShmMigrateIndex(opParam.migrateInfos[i]) != i ||
+            ShmMigrateVersion(opParam.migrateInfos[i]) != ShmMigrateVersion(opParam.migrateInfos.front())) {
+            UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmExport migrate marker invariant broken, index=" << i
+                           << ", marker=" << opParam.migrateInfos[i] << ", expectIndex=" << i
+                           << ", expectVersion=" << ShmMigrateVersion(opParam.migrateInfos.front());
+            return {};
+        }
+    }
     std::vector<mem_id> result;
     result.reserve(resultTemp.size());
     for (int i = 0; i < resultTemp.size(); ++i) {
         opParam.customMeta.memidCount = resultTemp.size();
+        opParam.customMeta.migrateInfo = opParam.migrateInfos.empty() ? 0 : opParam.migrateInfos[i];
         auto id = ObmmExport(resultTemp[i].data(), MAX_NUMA_NODES, opParam, desc[i]);
         if (id == 0) {
             ObmmUnExport(result);
@@ -567,9 +828,14 @@ UbseResult RmObmmExecutor::ObmmExportPid(ObmmPidExportParam& param, ubse_mem_obm
     UBSE_LOG_INFO << MMI_LOG_INFO << "The pid=" << param.pid << ", va="
                   << reinterpret_cast<uint64_t>(param.va) // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
                   << ", size=" << param.size;
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, true);
+    CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmExportPid enable CAP_DAC_OVERRIDE failed.";
+        RmCommonUtils::GetInstance().SafeFree(obmmMemDesc);
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     param.memid = obmmExportByPidFunc(param.pid, param.va, param.size, flag, obmmMemDesc);
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, false);
+    overrideCapGuard.Disable();
     if (param.memid == INVALID_MEM_ID) {
         UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "Export failed, memid=0. errno=" << errno
                        << ", errMsg: " << strerror(errno);
@@ -599,9 +865,13 @@ UbseResult RmObmmExecutor::ObmmQueryUBPaByMemId(uint64_t handle, unsigned long o
         UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "obmmQueryPaByMemIdFunc is null.";
         return UBSE_ERROR_NULLPTR;
     }
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, true);
+    CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmQueryUBPaByMemId enable CAP_DAC_OVERRIDE failed.";
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     auto ret = obmmQueryPaByMemIdFunc(handle, offset, pa);
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, false);
+    overrideCapGuard.Disable();
     if (ret != 0) {
         UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "obmmQueryPaByMemIdFunc error handle is " << handle << ".";
         return UBSE_MMI_OBMM_OP_FAILED;
@@ -623,9 +893,13 @@ UbseResult RmObmmExecutor::ObmmPreImport(struct obmm_preimport_info* preimport_i
         return UBSE_ERROR_NULLPTR;
     }
 
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, true);
+    CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmPreImport enable CAP_DAC_OVERRIDE failed.";
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     auto ret = obmmPreImportFunc(preimport_info, flags);
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, false);
+    overrideCapGuard.Disable();
 
     if (ret == -1 && errno == EEXIST) {
         UBSE_LOG_INFO << MMI_LOG_INFO << "The cna connect has been preOnline, scna=" << preimport_info->scna
@@ -654,9 +928,13 @@ UbseResult RmObmmExecutor::ObmmUnPreImport(struct obmm_preimport_info* preimport
         UBSE_LOG_ERROR << MMI_LOG_INFO << "The obmmPreImportFunc is nullptr, error_code=" << UBSE_ERROR_NULLPTR;
         return UBSE_ERROR_NULLPTR;
     }
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, true);
+    CapabilityGuard overrideCapGuard(overrideCap);
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << OBMM_LOG_INFO << "ObmmUnPreImport enable CAP_DAC_OVERRIDE failed.";
+        return UBSE_ERR_PERMISSION_DENIED;
+    }
     auto ret = obmmUnPreImportFunc(preimport_info, flags);
-    UbseSecurityModule::ModifyEffectiveCapabilities(overrideCap, false);
+    overrideCapGuard.Disable();
     if (ret != 0) {
         UBSE_LOG_ERROR << MMI_LOG_INFO << "obmmUnPreImportFailed, ret=" << ret << ", scna=" << preimport_info->scna
                        << ", dcna=" << preimport_info->dcna;

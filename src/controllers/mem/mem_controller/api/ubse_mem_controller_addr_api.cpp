@@ -678,6 +678,7 @@ uint32_t DealAddrAgentImport(const std::string& requestNodeId, UbseMemAddrBorrow
     decoder::utils::ImportDecoderParam importParam{};
     const uint8_t decoderId = decoder::utils::MemDecoderUtils::GetDecoderIdByPrivData(importObj.req.ubseMemPrivData);
     decoder::utils::MemDecoderUtils::SetImportDecoderParam(importParam, importObj.req.ubseMemPrivData.wrDelayComp);
+    importParam.blockSize = importObj.algoResult.blockSize;
     importParam.decoderIdx = decoderId;
     importParam.isHighSafety = IsHighSafety();
     importParam.trustRingData = importObj.req.trustRingData;
@@ -891,7 +892,7 @@ uint32_t AddrImportExpectDestroyedMasterCallBack(UbseMemOperationResp& resp, con
     if (importObj.status.state == UBSE_MEM_IMPORT_DESTROYED) {
         EraseAddrImport(importObj);
         SchedulerImpl::GetInstance().MemoryObjChangeHandler(importObj);
-        if (auto waitResult = WaitInitLedgerSuccess(exportNodeId); waitResult != UBSE_OK) {
+        if (auto waitResult = WaitInitLedgerSuccess(exportNodeId, true); waitResult != UBSE_OK) {
             BorrowFailedAdvice({MemFault::RETURN_EXPORT_IN_MAINTENANCE, name, MemType::ADDR, 0, exportNodeId,
                                 req.requestNodeId, req.requestNodeId});
             BuildOperationRespWhenFail(resp, name, req.requestNodeId, "exportNode is not working.",

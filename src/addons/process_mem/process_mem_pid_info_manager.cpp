@@ -30,7 +30,7 @@
 namespace process_mem::manager {
 UBSE_DEFINE_THIS_MODULE("process_mem");
 
-void ProcessMemPidInfoManager::Init()
+uint32_t ProcessMemPidInfoManager::Init()
 {
     RefreshProcMemConfigCache();
 
@@ -40,11 +40,18 @@ void ProcessMemPidInfoManager::Init()
     process_mem::collect::ProcessMemPidCollect::GetInstance().RegisterVmRssCollectHandler("pidVmRssCallback",
                                                                                           vmRssHandler);
 
-    process_mem::collect::ProcessMemPidCollect::GetInstance().Init();
+    auto collectRet = process_mem::collect::ProcessMemPidCollect::GetInstance().Init();
+    if (collectRet != UBSE_OK) {
+        UBSE_LOG_ERROR << "ProcessMemPidCollect init failed, ret=" << collectRet;
+        // 采集初始化失败: 自清理已注册回调与半启动执行器, 失败上抛由上层中止插件加载
+        UnInit();
+        return collectRet;
+    }
 
     RebuildManagedPidCache();
 
     UBSE_LOG_INFO << "ProcessMemPidInfoManager init done";
+    return UBSE_OK;
 }
 
 void ProcessMemPidInfoManager::UnInit()
@@ -356,17 +363,33 @@ uint32_t ProcessMemPidInfoManager::RemoveProcMemConfig(bool isPid, const std::st
         }
     }
 
+    // 删除缓存前先标记: 对账不再对这些 pid 的账本债务做孤儿强还(pid 出缓存后 IsBorrowBindable
+    // 恒 false, 迁回窗口内强还即丢页), 归还统一由下方入队的 REMOVED 流程负责
+    for (pid_t pid : returnPids) {
+        decision::ProcessMemPidDecision::GetInstance().MarkPidReturnPending(pid);
+    }
+
     EraseConfigFromCache(isPid, identifier);
 
     RebuildManagedPidCache();
+    // 与 name 删除路径的 HasExplicitPidConfig 检查对称: 删本配置后仍被其余配置(如 name)纳管的 pid
+    // 保持纳管, 不触发 REMOVED 全量迁回归还
+    auto managedAfterRebuild = GetManagedPidCacheSnapshot();
     for (pid_t pid : returnPids) {
+        if (managedAfterRebuild.find(pid) != managedAfterRebuild.end()) {
+            // 未触发归还: 撤销上面的接管标记, 否则该标记再无归还流程负责清除
+            decision::ProcessMemPidDecision::GetInstance().ClearPidReturnPending(pid);
+            UBSE_LOG_INFO << "RemoveProcMemConfig: pid=" << pid << " still managed by remaining config, keep pooling";
+            continue;
+        }
         std::vector<def::BorrowSlot> slots;
         auto it = returnLedgers.find(pid);
         if (it != returnLedgers.end()) {
             slots = it->second;
         }
-        (void)decision::ProcessMemPidDecision::GetInstance().EnqueuePidReturn(pid, decision::ReturnScene::EXITED,
-                                                                              std::move(slots));
+        // 入队失败不能吞: 标记已置、对账已让路; 但不阻塞配置删除线程, 失败由决策轮重投
+        decision::ProcessMemPidDecision::GetInstance().EnqueuePidReturnDeferred(pid, decision::ReturnScene::REMOVED,
+                                                                                std::move(slots));
     }
     return UBSE_OK;
 }
@@ -459,13 +482,30 @@ void ProcessMemPidInfoManager::RebuildManagedPidCache()
     RebuildMergePidConfigs(configSnapshot);
     std::vector<std::pair<pid_t, const def::ProcessMemNewConfigInfo*>> toFossilize;
     RebuildMergeNameConfigs(configSnapshot, toFossilize);
-
     lock.unlock();
+
     for (const auto& [pid, cfg] : toFossilize) {
         (void)FossilizePidConfig(pid, cfg->identifier, cfg->maxMemory, cfg->remoteRatio, false);
     }
 
     RebuildMergeFossils();
+
+    // 新纳入管理的 pid(fossil 合入前已做存活清理, 保留的均为活进程); 收集后放锁外做
+    // NUMA 绑定检测(/proc 文件读取)
+    std::vector<pid_t> newlyManaged;
+    {
+        std::shared_lock<std::shared_mutex> collectLock(managedPidCacheMutex_);
+        for (const auto& [pid, entry] : managedPidCache_) {
+            if (oldCache.find(pid) == oldCache.end()) {
+                newlyManaged.push_back(pid);
+            }
+        }
+    }
+    std::map<pid_t, std::optional<def::NumaBindingInfo>> newBindings;
+    for (pid_t pid : newlyManaged) {
+        newBindings[pid] = collect::ReadProcessNumaBinding(pid);
+    }
+
     std::unique_lock<std::shared_mutex> finalLock(managedPidCacheMutex_);
     for (auto& [pid, entry] : managedPidCache_) {
         auto it = oldCache.find(pid);
@@ -476,6 +516,12 @@ void ProcessMemPidInfoManager::RebuildManagedPidCache()
             entry.lastMigrateTime = it->second.lastMigrateTime;
             entry.isChild = it->second.isChild;
             entry.parentPid = it->second.parentPid;
+            entry.numaBinding = std::move(it->second.numaBinding);
+            continue;
+        }
+        auto bindingIt = newBindings.find(pid);
+        if (bindingIt != newBindings.end() && !entry.numaBinding.has_value()) {
+            entry.numaBinding = std::move(bindingIt->second);
         }
     }
     UBSE_LOG_INFO << "RebuildManagedPidCache: built " << managedPidCache_.size() << " entries";
@@ -571,7 +617,10 @@ void ProcessMemPidInfoManager::AddNameSourceToManagedPid(pid_t pid, const std::s
         std::shared_lock<std::shared_mutex> lock(managedPidCacheMutex_);
         isNew = (managedPidCache_.find(pid) == managedPidCache_.end());
     }
+    std::optional<def::NumaBindingInfo> binding;
     if (isNew) {
+        // NUMA 绑定检测与 fossil 落盘均为 I/O, 放锁外; 并发下条目已被插入则本次读取自然丢弃
+        binding = collect::ReadProcessNumaBinding(pid);
         (void)FossilizePidConfig(pid, name, maxMemory, remoteRatio, false);
     }
 
@@ -584,6 +633,7 @@ void ProcessMemPidInfoManager::AddNameSourceToManagedPid(pid_t pid, const std::s
         entry.nameConfigName = name;
         entry.maxMemory = maxMemory;
         entry.remoteRatio = remoteRatio;
+        entry.numaBinding = std::move(binding);
         managedPidCache_[pid] = entry;
     } else {
         it->second.sources |= static_cast<uint8_t>(def::ConfigSource::NAME_CONFIG);
@@ -605,6 +655,8 @@ void ProcessMemPidInfoManager::AddChildSourceToManagedPid(pid_t childPid, pid_t 
     auto it = managedPidCache_.find(childPid);
     if (it == managedPidCache_.end()) {
         lock.unlock();
+        // NUMA 绑定检测与 fossil 落盘均为 I/O, 放锁外; 并发下条目已被插入则本次读取自然丢弃
+        auto binding = collect::ReadProcessNumaBinding(childPid);
         uint32_t fosRet = FossilizePidConfig(childPid, "", maxMemory, remoteRatio, true);
         lock.lock();
         if (managedPidCache_.find(childPid) != managedPidCache_.end()) {
@@ -614,6 +666,7 @@ void ProcessMemPidInfoManager::AddChildSourceToManagedPid(pid_t childPid, pid_t 
         entry.pid = childPid;
         entry.parentPid = parentPid;
         entry.isChild = true;
+        entry.numaBinding = std::move(binding);
         if (fosRet == UBSE_OK) {
             entry.sources = static_cast<uint8_t>(def::ConfigSource::PID_CONFIG);
             entry.maxMemory = maxMemory;
@@ -679,8 +732,16 @@ void ProcessMemPidInfoManager::RemovePidSourceFromManagedPid(pid_t pid)
 
 void ProcessMemPidInfoManager::UpdateManagedPidVmRssBatch(const collect::PidCollectInfoMap& collectInfo)
 {
-    std::vector<pid_t> reusedPids;
+    // 复用 pid 的新 startTime 一并记录: 锁外读完绑定后据此校验回填, 避免期间再次复用/退出时错挂
+    std::vector<std::pair<pid_t, uint64_t>> reusedPids;
     std::map<pid_t, std::vector<def::BorrowSlot>> reusedLedgers;
+    // 绑定快照周期刷新: 借用硬准入依赖该快照排除绑定集外的 numa, 运行期改绑(尤其解除绑定)若不同步,
+    // 该进程的驻留源会被永久排除; 每 kNumBindingRefreshRounds 轮整批重读一次, 平常轮不做重 I/O
+    constexpr uint32_t kNumBindingRefreshRounds = 12;
+    std::vector<std::pair<pid_t, uint64_t>> refreshPids;
+    // startTime(/proc) 读取移出锁: 第一段锁内仅更新 vmRss 并收集需要读 startTime 的 pid
+    std::vector<pid_t> initStartPids;  // startTime==0 需补读初始 startTime
+    std::vector<pid_t> reuseCheckPids; // 有活跃账本需核对是否被复用
     {
         std::unique_lock<std::shared_mutex> lock(managedPidCacheMutex_);
         for (const auto& [pid, entry] : collectInfo.entries) {
@@ -690,7 +751,7 @@ void ProcessMemPidInfoManager::UpdateManagedPidVmRssBatch(const collect::PidColl
             }
             it->second.vmRss = entry.vmRssKb * 1024;
             if (it->second.startTime == 0) {
-                it->second.startTime = ProcessMemPidConfigManager::GetExactStartTime(pid);
+                initStartPids.push_back(pid);
                 continue;
             }
             const auto& borrow = it->second.borrow;
@@ -698,23 +759,93 @@ void ProcessMemPidInfoManager::UpdateManagedPidVmRssBatch(const collect::PidColl
                 borrow.currentRemote == 0 && borrow.remoteNumaMigrated.empty()) {
                 continue;
             }
-            uint64_t curStart = ProcessMemPidConfigManager::GetExactStartTime(pid);
+            reuseCheckPids.push_back(pid);
+        }
+    }
+    // 锁外批量读 /proc startTime, 避免持缓存写锁做文件 I/O
+    std::map<pid_t, uint64_t> startTimeByPid;
+    for (const auto pid : initStartPids) {
+        startTimeByPid[pid] = ProcessMemPidConfigManager::GetExactStartTime(pid);
+    }
+    for (const auto pid : reuseCheckPids) {
+        startTimeByPid[pid] = ProcessMemPidConfigManager::GetExactStartTime(pid);
+    }
+    {
+        std::unique_lock<std::shared_mutex> lock(managedPidCacheMutex_);
+        bool refreshRound = (++numaBindingRefreshRound_ % kNumBindingRefreshRounds == 0);
+        for (const auto pid : initStartPids) {
+            auto it = managedPidCache_.find(pid);
+            if (it != managedPidCache_.end()) {
+                it->second.startTime = startTimeByPid[pid];
+            }
+        }
+        for (const auto pid : reuseCheckPids) {
+            auto it = managedPidCache_.find(pid);
+            if (it == managedPidCache_.end()) {
+                continue;
+            }
+            uint64_t curStart = startTimeByPid[pid];
             if (curStart == 0 || curStart == it->second.startTime) {
                 continue;
             }
-            reusedPids.push_back(pid);
+            reusedPids.emplace_back(pid, curStart);
             UBSE_LOG_WARN << "[process_mem] pid=" << pid << " reused (startTime " << it->second.startTime << " -> "
-                          << curStart << "), reset stale borrow ledger for new process";
+                          << curStart << "), reset stale borrow ledger and re-detect numa binding for new process";
             reusedLedgers[pid] = it->second.borrow.slots;
             it->second.borrow = def::BorrowState{};
             it->second.processStatus = def::ProcessStatus::IDLE;
             it->second.lastMigrateTime = {};
             it->second.startTime = curStart;
+            // 旧绑定属于旧进程, 先置未知; 新绑定整读 numa_maps 是重 I/O, 放到锁外检测后回填
+            it->second.numaBinding.reset();
+        }
+        if (refreshRound) {
+            for (const auto& [pid, entry] : collectInfo.entries) {
+                auto it = managedPidCache_.find(pid);
+                if (it == managedPidCache_.end() || !it->second.numaBinding.has_value() ||
+                    it->second.numaBinding->policyNodes.empty()) {
+                    continue;
+                }
+                refreshPids.emplace_back(pid, it->second.startTime);
+            }
         }
     }
-    for (pid_t pid : reusedPids) {
-        (void)decision::ProcessMemPidDecision::GetInstance().EnqueuePidReturn(pid, decision::ReturnScene::EXITED,
-                                                                              std::move(reusedLedgers[pid]));
+    std::map<pid_t, std::optional<def::NumaBindingInfo>> reusedBindings;
+    for (const auto& reused : reusedPids) {
+        reusedBindings[reused.first] = collect::ReadProcessNumaBinding(reused.first);
+    }
+    std::map<pid_t, std::optional<def::NumaBindingInfo>> refreshBindings;
+    for (const auto& refresh : refreshPids) {
+        refreshBindings[refresh.first] = collect::ReadProcessNumaBinding(refresh.first);
+    }
+    {
+        std::unique_lock<std::shared_mutex> lock(managedPidCacheMutex_);
+        for (const auto& reused : reusedPids) {
+            auto it = managedPidCache_.find(reused.first);
+            if (it == managedPidCache_.end() || it->second.startTime != reused.second) {
+                continue;
+            }
+            it->second.numaBinding = std::move(reusedBindings[reused.first]);
+        }
+        for (const auto& refresh : refreshPids) {
+            auto it = managedPidCache_.find(refresh.first);
+            auto& freshBinding = refreshBindings[refresh.first];
+            // 读失败(进程退出中/瞬态)保留旧快照, 避免抖动回退到"未知"而无从排除
+            if (it == managedPidCache_.end() || it->second.startTime != refresh.second || !freshBinding.has_value()) {
+                continue;
+            }
+            if (it->second.numaBinding->kind != freshBinding->kind ||
+                it->second.numaBinding->policyNodes != freshBinding->policyNodes) {
+                UBSE_LOG_INFO << "[process_mem] pid=" << refresh.first
+                              << " numa binding refreshed: kind=" << static_cast<uint32_t>(freshBinding->kind)
+                              << " policy_nodes=" << freshBinding->policyNodes.size();
+            }
+            it->second.numaBinding = std::move(freshBinding);
+        }
+    }
+    for (const auto& reused : reusedPids) {
+        (void)decision::ProcessMemPidDecision::GetInstance().EnqueuePidReturn(
+            reused.first, decision::ReturnScene::EXITED, std::move(reusedLedgers[reused.first]));
     }
 }
 
@@ -942,6 +1073,16 @@ std::map<pid_t, def::ManagedPidEntry> ProcessMemPidInfoManager::GetManagedPidCac
     return managedPidCache_;
 }
 
+std::optional<def::ManagedPidEntry> ProcessMemPidInfoManager::GetManagedPidEntry(pid_t pid) const
+{
+    std::shared_lock<std::shared_mutex> lock(managedPidCacheMutex_);
+    auto it = managedPidCache_.find(pid);
+    if (it == managedPidCache_.end()) {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
 void ProcessMemPidInfoManager::RebalanceRemoteCheck()
 {
     auto snapshot = GetManagedPidCacheSnapshot();
@@ -968,10 +1109,10 @@ uint64_t RebalanceSlotTargetBytes(const def::BorrowSlot& slot, uint64_t overage)
     return newSize / pageSizeBytes * pageSizeBytes;
 }
 
-uint64_t RebalanceAggregateTargets(const def::BorrowState& borrow, uint64_t overage,
-                                   std::map<int, uint64_t>& numaTargets)
+uint64_t RebalanceAggregateTargets(const def::BorrowState& borrow, uint64_t overage, def::MigrateOutGroups& groups)
 {
-    numaTargets.clear();
+    groups.clear();
+    std::map<int, std::map<int, uint64_t>> targetsBySrc;
     uint64_t settled = 0;
     uint64_t rest = overage;
     for (const auto& slot : borrow.slots) {
@@ -986,12 +1127,22 @@ uint64_t RebalanceAggregateTargets(const def::BorrowState& borrow, uint64_t over
         settled += reduce;
         rest -= reduce;
         if (targetBytes > 0) {
-            numaTargets[slot.remoteNumaId] += targetBytes;
+            targetsBySrc[slot.srcNumaId][slot.remoteNumaId] += targetBytes;
         }
     }
     for (const auto& slot : borrow.slots) {
         if (slot.status == def::BorrowSlotStatus::BORROWING && slot.capacity > 0 && slot.remoteNumaId >= 0) {
-            numaTargets[slot.remoteNumaId] += slot.capacity;
+            targetsBySrc[slot.srcNumaId][slot.remoteNumaId] += slot.capacity;
+        }
+    }
+    for (const auto& [srcNumaId, targets] : targetsBySrc) {
+        def::MigrateOutGroup group;
+        group.srcNumaId = srcNumaId;
+        for (const auto& [numaId, target] : targets) {
+            group.targets.emplace_back(numaId, target);
+        }
+        if (!group.targets.empty()) {
+            groups.push_back(std::move(group));
         }
     }
     return settled;
@@ -1025,12 +1176,11 @@ bool ProcessMemPidInfoManager::RebalancePidRemote(pid_t pid, const def::ManagedP
 
     // 与同 pid 的借出/归还/对账迁出串行: 持锁重读账本, 保证下发目标与账本一致
     std::lock_guard<std::mutex> pidLock(process_mem::pid::bridge::ProcessMemPidBridge::GetPidOpMutex(pid));
-    auto snapshot = GetManagedPidCacheSnapshot();
-    auto it = snapshot.find(pid);
-    if (it == snapshot.end()) {
+    auto entryOpt = GetManagedPidEntry(pid);
+    if (!entryOpt.has_value()) {
         return false;
     }
-    const auto& borrow = it->second.borrow;
+    const auto& borrow = entryOpt->borrow;
     // 借出在途(BORROWING)/归还迁回中(RETURNING): 在途槽的迁出目标由借出/归还/对账对应流程
     // 维护, 削减聚合无法表达在途槽, 与对账保护一致跳过本轮(每周期重试, 在途完成后自然恢复);
     // currentRemote 本身已按 COMPLETED 口径重算不含在途量, 无需在此重算
@@ -1039,7 +1189,7 @@ bool ProcessMemPidInfoManager::RebalancePidRemote(pid_t pid, const def::ManagedP
             return false;
         }
     }
-    uint64_t expectedRemote = static_cast<uint64_t>(it->second.vmRss * it->second.remoteRatio);
+    uint64_t expectedRemote = static_cast<uint64_t>(entryOpt->vmRss * entryOpt->remoteRatio);
     if (borrow.currentRemote <= expectedRemote) {
         return false;
     }
@@ -1048,14 +1198,13 @@ bool ProcessMemPidInfoManager::RebalancePidRemote(pid_t pid, const def::ManagedP
         return false;
     }
 
-    std::map<int, uint64_t> numaTargets;
-    uint64_t settled = RebalanceAggregateTargets(borrow, overage, numaTargets);
-    if (numaTargets.empty() || settled == 0) {
+    def::MigrateOutGroups groups;
+    uint64_t settled = RebalanceAggregateTargets(borrow, overage, groups);
+    if (groups.empty() || settled == 0) {
         return false;
     }
 
-    std::vector<std::pair<int, uint64_t>> targets(numaTargets.begin(), numaTargets.end());
-    int ret = process_mem::pid::bridge::ProcessMemPidBridge::MigrateOutToNumas(pid, targets);
+    int ret = process_mem::pid::bridge::ProcessMemPidBridge::MigrateOutToNumas(pid, groups);
     if (ret != 0) {
         UBSE_LOG_ERROR << "[process_mem] rebalance pid=" << pid << " failed ret=" << ret
                        << " expected_remote=" << expectedRemote;

@@ -306,8 +306,8 @@ ubs_error_t ubse_mem_name_is_valid(const char* name)
         IPC_LOG_ERROR << "Name pointer is null";
         return UBS_ERR_NULL_POINTER;
     }
-    auto name_len = strlen(name);
-    if (name_len == 0 || name_len > UBS_MEM_MAX_NAME_LENGTH - 1) {
+    auto name_len = strnlen(name, UBS_MEM_NAME_BUFFER_SIZE);
+    if (name_len == 0 || name_len > UBS_MEM_MAX_NAME_LENGTH) {
         IPC_LOG_ERROR << "Invalid name length: " << name_len;
         return UBS_ERR_INVALID_ARG;
     }
@@ -436,7 +436,7 @@ size_t ubse_mem_fd_create_req_calc_size(const char* name)
     size_t len = 0;
 
     // 1. 计算name参数的长度
-    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
 
     // 2. 计算size参数长度
     len += sizeof(uint64_t); // size是uint64_t
@@ -468,7 +468,7 @@ ubs_error_t ubse_mem_fd_create_req_pack(const char* name, uint64_t size, const u
 {
     uint8_t* ptr = buffer;
     // 打包name
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -506,7 +506,7 @@ ubs_error_t ubse_mem_fd_create_with_lender_req_pack(const char* name, const ubs_
 {
     uint8_t* ptr = buffer;
     // 打包name
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -528,7 +528,7 @@ ubs_error_t ubse_mem_fd_create_with_candidate_req_pack(const char* name, uint64_
 {
     uint8_t* ptr = buffer;
     // 打包name
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -555,7 +555,7 @@ ubs_error_t ubse_mem_fd_permission_req_pack(const char* name, const ubs_mem_fd_o
 {
     uint8_t* ptr = buffer;
     // 打包name
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -573,7 +573,7 @@ ubs_error_t ubse_mem_numa_create_req_pack(const char* name, uint64_t size, ubs_m
 {
     uint8_t* ptr = buffer;
     // 打包name
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -590,7 +590,7 @@ ubs_error_t ubse_mem_numa_create_with_lender_req_pack(const char* name, const ub
 {
     uint8_t* ptr = buffer;
     // 打包name
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -604,7 +604,7 @@ ubs_error_t ubse_mem_numa_create_with_candidate_req_pack(const char* name, uint6
 {
     uint8_t* ptr = buffer;
     // 打包name
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -640,7 +640,7 @@ ubs_error_t ubse_mem_shm_create_req_pack(const char* name, uint64_t size, uint8_
 {
     uint8_t* ptr = buffer;
     // 打包name
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -671,7 +671,7 @@ ubs_error_t ubse_mem_shm_create_with_affinity_req_pack(const char* name, uint64_
 {
     uint8_t* ptr = buffer;
     // 打包name
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -700,7 +700,7 @@ ubs_error_t ubse_mem_shm_attach_req_pack(const char* name, const ubs_mem_fd_owne
 {
     uint8_t* ptr = buffer;
     // 打包name
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -718,7 +718,7 @@ ubs_error_t ubse_mem_shm_common_pack(const char* name, uint8_t* buffer)
 {
     uint8_t* ptr = buffer;
     // 打包name
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -824,7 +824,7 @@ ubs_error_t ubse_state_unpack_inner(unpack_ctx_t* ctx, ubs_mem_fd_desc_t* fd_des
 ubs_error_t ubse_mem_fd_desc_unpack_inner(unpack_ctx_t* ctx, ubs_mem_fd_desc_t* fd_desc)
 {
     // 解包name
-    ubs_error_t ret = unpack_string(ctx, fd_desc->name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = unpack_string(ctx, fd_desc->name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to unpack name. Error code: " << ret;
         return ret;
@@ -898,7 +898,7 @@ size_t ubse_mem_fd_create_with_lender_req_calc_size(const char* name, uint32_t l
     size_t len = 0;
 
     // 1. 计算name参数的长度
-    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
     // 2. 计算owner结构体长度
     len += sizeof(uint32_t); // uid
     len += sizeof(uint32_t); // gid
@@ -921,7 +921,7 @@ size_t ubse_mem_fd_create_with_candidate_req_calc_size(const char* name, uint32_
     size_t len = 0;
 
     // 1. 计算name参数的长度
-    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
     // 2. 计算size参数长度
     len += sizeof(uint64_t); // size是uint64_t
     // 3. 计算owner结构体长度
@@ -940,7 +940,7 @@ size_t ubse_mem_fd_permission_req_calc_size(const char* name)
     size_t len = 0;
 
     // 1. 计算name参数的长度
-    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
     // 2. 计算owner结构体长度
     len += sizeof(uint32_t); // uid
     len += sizeof(uint32_t); // gid
@@ -955,7 +955,7 @@ size_t ubse_mem_numa_create_req_calc_size(const char* name)
     size_t len = 0;
 
     // 1. 计算name参数的长度
-    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
 
     // 2. 计算size参数长度
     len += sizeof(uint64_t); // size是uint64_t
@@ -970,7 +970,7 @@ size_t ubse_mem_numa_create_with_lender_req_calc_size(const char* name, uint32_t
     size_t len = 0;
 
     // 1. 计算name参数的长度
-    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
 
     // 2. 计算lender_cnt 长度
     len += sizeof(uint32_t);
@@ -987,7 +987,7 @@ size_t ubse_mem_numa_create_with_candidate_req_calc_size(const char* name, uint3
     size_t len = 0;
 
     // 1. 计算name参数的长度
-    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
     // 2. 计算size参数长度
     len += sizeof(uint64_t); // size是uint64_t
     // 3. 计算slot_ids长度
@@ -1000,7 +1000,7 @@ size_t ubse_mem_get_memid_by_import_req_calc_size(const char* name)
     size_t len = 0;
 
     // 1. 计算name参数的长度
-    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
     // 2. 计算import_memid参数长度
     len += sizeof(uint64_t);
     return len;
@@ -1011,7 +1011,7 @@ size_t ubse_mem_shm_create_req_calc_size(const char* name, const ubs_mem_nodes_t
 {
     size_t len = 0;
     // 1. 计算name参数的长度
-    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
 
     // 2. 计算size参数长度
     len += sizeof(uint64_t);
@@ -1055,7 +1055,7 @@ size_t ubse_mem_shm_create_with_lender_req_calc_size(const char* name, const ubs
                                                      const ubs_mem_lender_t* lender)
 {
     size_t len = 0;
-    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
     len += UBS_MEM_MAX_USR_INFO_LEN;
     len += sizeof(uint64_t);
     len += sizeof(uint32_t);
@@ -1096,7 +1096,7 @@ ubs_error_t ubse_mem_shm_create_with_lender_req_pack(const char* name, const uin
                                                      const ubs_mem_lender_t* lender, uint8_t* buffer)
 {
     uint8_t* ptr = buffer;
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -1121,7 +1121,7 @@ size_t ubse_mem_shm_attach_req_calc_size(const char* name)
     size_t len = 0;
 
     // 1. 计算name参数的长度
-    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
 
     // 2. 计算owner结构体长度
     len += sizeof(uint32_t); // uid
@@ -1175,7 +1175,7 @@ ubs_error_t ubse_mem_shm_attach_req_build(ubse_api_buffer_t* ptr, const char* na
 }
 ubs_error_t ubse_mem_shm_common_req_build(ubse_api_buffer_t* ptr, const char* name)
 {
-    size_t total_len = ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1); // name
+    size_t total_len = ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH); // name
     ptr->buffer = static_cast<uint8_t*>(malloc(total_len));
     if (!ptr->buffer) {
         IPC_LOG_ERROR << "Failed to allocate memory for shm common request with size " << total_len;
@@ -1250,7 +1250,7 @@ ubs_error_t ubse_mem_fd_desc_list_unpack(const uint8_t* buffer, uint32_t len, ub
 ubs_error_t ubse_mem_numa_desc_unpack_inner(unpack_ctx_t* ctx, ubs_mem_numa_desc_t* numa_desc)
 {
     // 解包name
-    ubs_error_t ret = unpack_string(ctx, numa_desc->name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = unpack_string(ctx, numa_desc->name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to unpack name. Error code: " << ret;
         return ret;
@@ -1553,7 +1553,7 @@ ubs_error_t ubse_mem_shm_import_desc_unpack(unpack_ctx_t* ctx, ubs_mem_shm_impor
 ubs_error_t ubse_mem_shm_desc_export_unpack(unpack_ctx_t* ctx, ubs_mem_shm_desc_t* shm_desc)
 {
     // 解包name
-    ubs_error_t ret = unpack_string(ctx, shm_desc->name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = unpack_string(ctx, shm_desc->name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to unpack name. Error code: " << ret;
         return ret;
@@ -1677,10 +1677,17 @@ ubs_mem_shm_desc_t* ubse_mem_shm_desc_alloc(uint8_t* buffer, uint32_t length)
     unpack_ctx_t ctx = {buffer, length};
     // 读取 import_desc_cnt
     uint32_t import_desc_cnt{};
-    unpack_uint32(&ctx, &import_desc_cnt);
+    if (unpack_uint32(&ctx, &import_desc_cnt) != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack import desc cnt";
+        return nullptr;
+    }
 
     if (import_desc_cnt == 0) {
         return static_cast<ubs_mem_shm_desc_t*>(malloc(sizeof(ubs_mem_shm_desc_t)));
+    }
+    if (import_desc_cnt > UBS_TOPO_MAX_NODE_NUM) {
+        IPC_LOG_ERROR << "Invalid import desc count value: " << import_desc_cnt;
+        return nullptr;
     }
     ubs_mem_shm_desc_t* shm_desc = static_cast<ubs_mem_shm_desc_t*>(
         malloc(sizeof(ubs_mem_shm_desc_t) + import_desc_cnt * sizeof(ubs_mem_shm_import_desc_t)));
@@ -1916,7 +1923,7 @@ ubs_error_t ubse_node_numa_mem_list_unpack(const uint8_t* buffer, uint32_t len, 
 }
 ubs_error_t ubse_mem_shm_fault_get_req_build(const char* name, ubse_api_buffer_t* ptr)
 {
-    size_t total_len = ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1); // name
+    size_t total_len = ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH); // name
     ptr->buffer = static_cast<uint8_t*>(malloc(total_len));
     if (!ptr->buffer) {
         ubse_api_buffer_free(ptr);
@@ -1932,7 +1939,7 @@ ubs_error_t ubse_mem_shm_fault_get_req_pack(const char* name, uint8_t* buffer)
     }
     uint8_t* ptr = buffer;
     // 打包name
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -1976,7 +1983,7 @@ ubs_error_t ubse_mem_shm_fault_get_resp_unpack(uint8_t* buffer, uint32_t len, ub
 ubs_error_t ubse_urma_subdev_unpack(unpack_ctx_t* ctx, ubs_urma_dev_t* urma_dev)
 {
     ubs_error_t ret = UBS_SUCCESS;
-    ret = unpack_string(ctx, urma_dev->name, UBS_URMA_NAME_MAX);
+    ret = unpack_string(ctx, urma_dev->name, UBS_URMA_NAME_MAX - 1);
     if (ret == UBS_SUCCESS) {
         ret = unpack_uint32(ctx, &urma_dev->healthy);
     }
@@ -2002,6 +2009,17 @@ ubs_error_t ubse_urma_dev_unpack(const uint8_t* buffer, uint32_t len, ubs_urma_d
         *urma_devices = NULL;
         *urma_cnt = 0;
         return UBS_SUCCESS;
+    }
+
+    // 校验count与剩余长度匹配，防止异常响应中的超大count触发巨额内存分配：
+    // 每个设备在线数据至少包含：名称长度前缀(uint32)+healthy(uint32)+hw_res_id(uint64)，
+    // 声明的count超出剩余长度可支撑的设备数即视为数据损坏，直接拒绝
+    constexpr uint32_t UBS_URMA_DEV_MIN_WIRE_SIZE = sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint64_t);
+    if (ctx.remaining / UBS_URMA_DEV_MIN_WIRE_SIZE < *urma_cnt) {
+        IPC_LOG_ERROR << "Invalid urma cnt value: " << *urma_cnt << ", remaining: " << ctx.remaining;
+        *urma_devices = NULL;
+        *urma_cnt = 0;
+        return UBS_ERR_OUT_OF_RANGE;
     }
 
     *urma_devices = (ubs_urma_dev_t*)calloc(*urma_cnt, sizeof(ubs_urma_dev_t));
@@ -2031,15 +2049,15 @@ ubs_error_t ubse_urma_dev_info_unpack(const uint8_t* buffer, uint32_t len, ubs_u
     ctx.ptr = buffer;
     ctx.remaining = len;
     ubs_error_t ret = UBS_SUCCESS;
-    ret = unpack_string(&ctx, dev_info->bonding_path, UBS_MAX_URMA_PATH_LENGTH);
+    ret = unpack_string(&ctx, dev_info->bonding_path, UBS_MAX_URMA_PATH_LENGTH - 1);
     if (ret == UBS_SUCCESS) {
-        ret = unpack_string(&ctx, dev_info->vfe_path[0], UBS_MAX_URMA_PATH_LENGTH);
+        ret = unpack_string(&ctx, dev_info->vfe_path[0], UBS_MAX_URMA_PATH_LENGTH - 1);
     }
     if (ret == UBS_SUCCESS) {
-        ret = unpack_string(&ctx, dev_info->vfe_path[UBS_VFE_PATH_NUM - 1], UBS_MAX_URMA_PATH_LENGTH);
+        ret = unpack_string(&ctx, dev_info->vfe_path[UBS_VFE_PATH_NUM - 1], UBS_MAX_URMA_PATH_LENGTH - 1);
     }
     if (ret == UBS_SUCCESS) {
-        ret = unpack_string(&ctx, dev_info->bonding_eid, UBS_MAX_URMA_PATH_LENGTH);
+        ret = unpack_string(&ctx, dev_info->bonding_eid, UBS_MAX_URMA_PATH_LENGTH - 1);
     }
     return ret;
 }
@@ -2156,7 +2174,7 @@ ubs_error_t ubse_mem_get_memid_by_import_req_pack(const char* name, uint64_t imp
     }
     uint8_t* ptr = buffer;
     // 打包name
-    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
         return ret;
@@ -2188,6 +2206,246 @@ ubs_error_t ubse_mem_get_memid_by_import_resp_unpack(uint8_t* buffer, uint32_t l
     ret = unpack_uint64(&ctx, &mem_info->export_memid);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to unpack export_memid. Error code: " << ret;
+        return ret;
+    }
+    return UBS_SUCCESS;
+}
+
+size_t ubse_mem_shm_migrate_req_calc_size(const char* name)
+{
+    size_t len = 0;
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
+    len += sizeof(uint32_t);
+    return len;
+}
+
+ubs_error_t ubse_mem_shm_migrate_req_build(const char* name, uint32_t target_slot_id, ubse_api_buffer_t* ptr)
+{
+    if (!ptr) {
+        IPC_LOG_ERROR << "ptr is null";
+        return UBS_ERR_NULL_POINTER;
+    }
+    size_t total_len = ubse_mem_shm_migrate_req_calc_size(name);
+    if (total_len == 0 || total_len > UINT32_MAX) {
+        IPC_LOG_ERROR << "Invalid shm migrate request buffer size: " << total_len;
+        return UBS_ERR_INVALID_ARG;
+    }
+    ptr->buffer = static_cast<uint8_t*>(malloc(total_len));
+    if (!ptr->buffer) {
+        IPC_LOG_ERROR << "Failed to allocate memory for shm migrate request with size " << total_len;
+        ubse_api_buffer_free(ptr);
+        return UBS_ERR_OUT_OF_MEMORY;
+    }
+    ptr->length = total_len;
+    return UBS_SUCCESS;
+}
+
+ubs_error_t ubse_mem_shm_migrate_req_pack(const char* name, uint32_t target_slot_id, uint8_t* buffer)
+{
+    if (buffer == nullptr) {
+        return UBS_ERR_NULL_POINTER;
+    }
+    uint8_t* ptr = buffer;
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
+        return ret;
+    }
+    pack_uint32(&ptr, target_slot_id);
+    return UBS_SUCCESS;
+}
+
+ubs_error_t ubse_mem_shm_migrate_resp_unpack(uint8_t* buffer, uint32_t len, uint32_t* err_code)
+{
+    if (!buffer || !err_code) {
+        IPC_LOG_ERROR << "shm migrate resp unpack param is null";
+        return UBS_ERR_NULL_POINTER;
+    }
+    unpack_ctx_t ctx = {buffer, len};
+
+    ubs_error_t ret = unpack_uint32(&ctx, err_code);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack err_code. Error code: " << ret;
+        return ret;
+    }
+    return UBS_SUCCESS;
+}
+
+size_t ubse_mem_shm_migrate_get_req_calc_size(const char* name)
+{
+    size_t len = 0;
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
+    len += sizeof(uint32_t);
+    return len;
+}
+
+ubs_error_t ubse_mem_shm_migrate_get_req_build(const char* name, ubse_api_buffer_t* ptr)
+{
+    if (!ptr) {
+        IPC_LOG_ERROR << "ptr is null";
+        return UBS_ERR_NULL_POINTER;
+    }
+    size_t total_len = ubse_mem_shm_migrate_get_req_calc_size(name);
+    if (total_len == 0 || total_len > UINT32_MAX) {
+        IPC_LOG_ERROR << "Invalid shm migrate request buffer size: " << total_len;
+        return UBS_ERR_INVALID_ARG;
+    }
+    ptr->buffer = static_cast<uint8_t*>(malloc(total_len));
+    if (!ptr->buffer) {
+        IPC_LOG_ERROR << "Failed to allocate memory for shm migrate get request with size " << total_len;
+        ubse_api_buffer_free(ptr);
+        return UBS_ERR_OUT_OF_MEMORY;
+    }
+    ptr->length = total_len;
+    return UBS_SUCCESS;
+}
+
+ubs_error_t ubse_mem_shm_migrate_get_req_pack(const char* name, uint8_t* buffer)
+{
+    if (buffer == nullptr) {
+        return UBS_ERR_NULL_POINTER;
+    }
+    uint8_t* ptr = buffer;
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
+        return ret;
+    }
+    pack_uint32(&ptr, 0);
+    return UBS_SUCCESS;
+}
+
+ubs_error_t ubse_mem_shm_migrate_get_resp_unpack(uint8_t* buffer, uint32_t len, ubs_mem_shm_migrate_desc_t* desc,
+                                                 uint32_t* err_code)
+{
+    if (!buffer || !desc || !err_code) {
+        IPC_LOG_ERROR << "shm migrate get resp unpack param is null";
+        return UBS_ERR_NULL_POINTER;
+    }
+    unpack_ctx_t ctx = {buffer, len};
+
+    ubs_error_t ret = unpack_uint32(&ctx, err_code);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack err_code. Error code: " << ret;
+        return ret;
+    }
+    ret = unpack_string(&ctx, desc->name, UBS_MEM_NAME_BUFFER_SIZE);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack name. Error code: " << ret;
+        return ret;
+    }
+    ret = unpack_uint32(&ctx, &desc->src_slot_id);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack src_slot_id. Error code: " << ret;
+        return ret;
+    }
+    ret = unpack_uint32(&ctx, &desc->dst_slot_id);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack dst_slot_id. Error code: " << ret;
+        return ret;
+    }
+    uint32_t state = 0;
+    ret = unpack_uint32(&ctx, &state);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack state. Error code: " << ret;
+        return ret;
+    }
+    desc->state = static_cast<ubs_mem_migrate_state_t>(state);
+    ret = unpack_uint32(&ctx, &desc->total_memids);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack total_memids. Error code: " << ret;
+        return ret;
+    }
+    ret = unpack_uint32(&ctx, &desc->migrated_memids);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack migrated_memids. Error code: " << ret;
+        return ret;
+    }
+    ret = unpack_uint64(&ctx, &desc->total_size);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack total_size. Error code: " << ret;
+        return ret;
+    }
+    uint32_t fail_reason = 0;
+    ret = unpack_uint32(&ctx, &fail_reason);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack fail_reason. Error code: " << ret;
+        return ret;
+    }
+    desc->error_code = static_cast<int32_t>(fail_reason);
+    char err_msg[128] = {0};
+    ret = unpack_string(&ctx, err_msg, sizeof(err_msg) - 1);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack err_msg. Error code: " << ret;
+        return ret;
+    }
+    if (memcpy_s(desc->error_msg, sizeof(desc->error_msg), err_msg, strnlen(err_msg, sizeof(err_msg)) + 1) != EOK) {
+        return UBS_ERR_BUFFER_TOO_SMALL;
+    }
+    return UBS_SUCCESS;
+}
+
+size_t ubse_mem_shm_migrate_cancel_req_calc_size(const char* name)
+{
+    size_t len = 0;
+    len += ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
+    len += sizeof(uint32_t);
+    return len;
+}
+
+ubs_error_t ubse_mem_shm_migrate_cancel_req_build(const char* name, ubse_api_buffer_t* ptr)
+{
+    if (!ptr) {
+        IPC_LOG_ERROR << "ptr is null";
+        return UBS_ERR_NULL_POINTER;
+    }
+    size_t total_len = ubse_mem_shm_migrate_cancel_req_calc_size(name);
+    if (total_len == 0 || total_len > UINT32_MAX) {
+        IPC_LOG_ERROR << "Invalid shm migrate request buffer size: " << total_len;
+        return UBS_ERR_INVALID_ARG;
+    }
+    ptr->buffer = static_cast<uint8_t*>(malloc(total_len));
+    if (!ptr->buffer) {
+        IPC_LOG_ERROR << "Failed to allocate memory for shm migrate cancel request with size " << total_len;
+        ubse_api_buffer_free(ptr);
+        return UBS_ERR_OUT_OF_MEMORY;
+    }
+    ptr->length = total_len;
+    return UBS_SUCCESS;
+}
+
+ubs_error_t ubse_mem_shm_migrate_cancel_req_pack(const char* name, uint8_t* buffer)
+{
+    if (buffer == nullptr) {
+        return UBS_ERR_NULL_POINTER;
+    }
+    uint8_t* ptr = buffer;
+    ubs_error_t ret = pack_string(&ptr, name, UBS_MEM_MAX_NAME_LENGTH);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to pack name. Error code: " << ret;
+        return ret;
+    }
+    pack_uint32(&ptr, 0);
+    return UBS_SUCCESS;
+}
+
+ubs_error_t ubse_mem_shm_migrate_cancel_resp_unpack(uint8_t* buffer, uint32_t len, uint32_t* err_code)
+{
+    if (!buffer || !err_code) {
+        IPC_LOG_ERROR << "shm migrate cancel resp unpack param is null";
+        return UBS_ERR_NULL_POINTER;
+    }
+    unpack_ctx_t ctx = {buffer, len};
+
+    ubs_error_t ret = unpack_uint32(&ctx, err_code);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack err_code. Error code: " << ret;
+        return ret;
+    }
+    uint32_t reserved = 0;
+    ret = unpack_uint32(&ctx, &reserved);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to unpack reserved. Error code: " << ret;
         return ret;
     }
     return UBS_SUCCESS;

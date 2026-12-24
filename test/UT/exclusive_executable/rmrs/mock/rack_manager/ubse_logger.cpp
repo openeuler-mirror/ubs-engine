@@ -27,7 +27,7 @@ bool UbseLog::operator==(UbseLoggerEntry& loggerEntry)
 
 void UbseLoggerEntry::DecodeData(std::ostream& os, char* start, const char* end) {}
 
-char* UbseLoggerEntry::DecodeString(std::ostream& os, char* buffer)
+char* UbseLoggerEntry::DecodeString(std::ostream& os, char* buffer, const char* end)
 {
     return nullptr;
 }

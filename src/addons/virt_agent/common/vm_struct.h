@@ -313,12 +313,29 @@ struct AlarmNumaInfo {
 struct HugePageInfo {
     uint64_t numaId{};
     uint64_t borrowedSize{};
+    uint64_t pageSize{};
     std::string ToString() const
     {
         std::ostringstream oss;
         oss << "{";
         oss << R"("numaId": )" << numaId << R"(, )";
-        oss << R"("borrowSize": )" << borrowedSize;
+        oss << R"("borrowSize": )" << borrowedSize << R"(, )";
+        oss << R"("pageSize": )" << pageSize;
+        oss << "}";
+        return oss.str();
+    }
+};
+
+// Record the hugepage size that a borrowId is split into, so that the hugepages can be recovered at startup.
+struct HugePageBorrowRecord {
+    std::string borrowId{};
+    uint64_t pageSize{}; // hugepage size in kB
+    std::string ToString() const
+    {
+        std::ostringstream oss;
+        oss << "{";
+        oss << R"("borrowId": ")" << borrowId << R"(", )";
+        oss << R"("pageSize": )" << pageSize;
         oss << "}";
         return oss.str();
     }

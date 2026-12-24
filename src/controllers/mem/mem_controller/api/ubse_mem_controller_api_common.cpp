@@ -324,6 +324,15 @@ UbseResult ImportToAddDecoderEntry(const std::pair<uint32_t, uint32_t>& chipDieP
     status.decoderResult.clear();
     UbseMamiMemImportInfo mamiImportInfo{};
     SetMamiImportInfoByDecoderParam(chipDiePair, importDecoderParam, mamiImportInfo);
+    // aligned 仅借用类(numa/addr)按借出节点 blockSize 换算, 共享类(fd/share)保持默认值 0
+    if (importDecoderParam.type == decoder::utils::DecoderBorrowType::NUMA ||
+        importDecoderParam.type == decoder::utils::DecoderBorrowType::ADDR) {
+        if (auto ret = decoder::utils::MemDecoderUtils::GetAlignedByBlockSize(importDecoderParam.blockSize,
+                                                                              mamiImportInfo.aligned);
+            ret != UBSE_OK) {
+            return ret;
+        }
+    }
     if (importDecoderParam.isHighSafety &&
         exportObmmInfo.size() != importDecoderParam.trustRingData.lendSignedDatas.size()) {
         UBSE_LOG_ERROR << "The size of of signed data is illegal.";
@@ -374,7 +383,9 @@ UbseResult ImportToAddDecoderEntry(const std::pair<uint32_t, uint32_t>& chipDieP
         status.decoderResult.emplace_back(importResult);
     }
     UBSE_LOG_INFO << "Add decoder entry, marId=" << mamiImportInfo.marId << ", dstCNA=" << mamiImportInfo.dstCNA
-                  << ", flag=" << mamiImportInfo.flag;
+                  << ", flag=" << mamiImportInfo.flag << ", type=" << importDecoderParam.type
+                  << ", blockSize=" << importDecoderParam.blockSize << "MB"
+                  << ", aligned=" << static_cast<uint32_t>(mamiImportInfo.aligned);
     return UBSE_OK;
 }
 
@@ -442,12 +453,21 @@ uint32_t AgentInvalidateDecoderEntry(uint32_t attachSocketId, UbseMemImportStatu
         return res;
     }
     for (auto& decoderVal : status.decoderResult) {
+        if (decoderVal.handle == 0) {
+            UBSE_LOG_WARN << "Skip decoder entry with abnormal handle, handle=" << decoderVal.handle
+                          << ", marId=" << decoderVal.marId << ", curState=" << static_cast<int>(decoderVal.state)
+                          << ", targetState=" << static_cast<int>(targetState);
+            continue;
+        }
         if (!IsValidDecoderStateTransition(decoderVal.state, targetState)) {
             UBSE_LOG_WARN << "Invalid decoder state transition, skip. state=" << int(decoderVal.state)
                           << ", targetState=" << int(targetState) << ", handle=" << decoderVal.handle
                           << ", hpa=" << decoderVal.hpa << ", marId=" << decoderVal.marId;
             continue;
         }
+        UBSE_LOG_INFO << "Change decoder entry, handle=" << decoderVal.handle << ", marId=" << decoderVal.marId
+                      << ", curState=" << static_cast<int>(decoderVal.state)
+                      << ", targetState=" << static_cast<int>(targetState);
         UbseMamiMemWithdraw mamiDelInfo{chipDiePair.first, chipDiePair.second, decoderVal.marId,
                                         decoderId,         decoderVal.handle,  targetState};
         res = adapter_plugins::mti::UbseMtiInterface::GetInstance().InvalidateDecoderEntry(mamiDelInfo);
@@ -587,18 +607,23 @@ bool CheckShareDetachPermission(const UbseUdsInfo& memUds, const UbseUdsInfo& re
     return false;
 }
 
-uint32_t WaitInitLedgerSuccess(const std::string& importNode)
+uint32_t WaitInitLedgerSuccess(const std::string& nodeId, bool isUnexport)
 {
-    auto nodeInfo = nodeController::UbseNodeController::GetInstance().GetNodeById(importNode);
+    auto nodeInfo = nodeController::UbseNodeController::GetInstance().GetNodeById(nodeId);
     if (nodeInfo.nodeId.empty()) {
-        UBSE_LOG_ERROR << "nodeId:" << importNode << "is not found";
+        UBSE_LOG_ERROR << "nodeId=" << nodeId << " is not found";
         return UBSE_ERR_NODE_NOT_EXIST;
     }
-    if (UbseInitLedgerState::GetInstance().WaitInitLedgerDone(importNode, MAX_WAIT_TIME_MS)) {
+    // 预下电节点不参与本轮对账，新主无法确认导出账本。仅在解除导入成功后跳过解除导出。
+    if (isUnexport && nodeInfo.clusterState == nodeController::UbseNodeClusterState::UBSE_NODE_PRE_BMC) {
+        UBSE_LOG_INFO << "Skip unexport for PRE_BMC node, nodeId=" << nodeId;
+        return UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS;
+    }
+    if (UbseInitLedgerState::GetInstance().WaitInitLedgerDone(nodeId, MAX_WAIT_TIME_MS)) {
         return UBSE_OK;
     }
-    nodeInfo = nodeController::UbseNodeController::GetInstance().GetNodeById(importNode);
-    UBSE_LOG_WARN << "nodeId=" << importNode << ", state=" << static_cast<int32_t>(nodeInfo.clusterState);
+    nodeInfo = nodeController::UbseNodeController::GetInstance().GetNodeById(nodeId);
+    UBSE_LOG_WARN << "nodeId=" << nodeId << ", state=" << static_cast<int32_t>(nodeInfo.clusterState);
     return UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS;
 }
 } // namespace ubse::mem::controller

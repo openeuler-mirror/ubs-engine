@@ -28,7 +28,7 @@ public:
 
     virtual void TearDown();
 
-private:
+protected:
     std::unique_ptr<UbseIpcServer> server;
 };
 } // namespace ubse::ut::ipc

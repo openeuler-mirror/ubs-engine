@@ -369,7 +369,7 @@ UbseResult CheckParamValidation(const std::string& section, const std::string& c
         UBSE_LOG_WARN << "Section length invalid, " << FormatRetCode(UBSE_CONF_ERROR_KEY_OFFSETSECTION_ILLEGAL_LENGTH);
         return UBSE_CONF_ERROR_KEY_OFFSETSECTION_ILLEGAL_LENGTH;
     }
-    if (configKey.size() > CONFIG_KEY_MAX_FIELD_LENGTH || section.size() < CONFIG_MIN_FIELD_LENGTH) {
+    if (configKey.size() > CONFIG_KEY_MAX_FIELD_LENGTH || configKey.size() < CONFIG_MIN_FIELD_LENGTH) {
         UBSE_LOG_WARN << "Key length invalid, " << FormatRetCode(UBSE_CONF_ERROR_KEY_OFFSETKEY_ILLEGAL_LENGTH);
         return UBSE_CONF_ERROR_KEY_OFFSETKEY_ILLEGAL_LENGTH;
     }

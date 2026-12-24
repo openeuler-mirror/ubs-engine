@@ -2748,7 +2748,13 @@ TEST_F(TestUbseNpuManagerApi, ExecuteFreeQueueBackGroundRunsQueue)
 
     EXPECT_EQ(manager.futureProcedure_.size(), 1);
     manager.SetState(UbseNpuManagerApi::NpuManagerState::FREE_BG);
-    EXPECT_EQ(manager.state_, UbseNpuManagerApi::NpuManagerState::FREE_BG);
+    std::unique_lock<std::mutex> lock(manager.mtx_);
+    // 实测后台线程在1ms内完成并置AVAILABLE，1s超时提供1000倍余量；
+    // 过长的超时只会让后台路径回归时的失败多等数秒
+    ASSERT_TRUE(manager.cv_.wait_for(lock, std::chrono::seconds(1), [&manager]() {
+        return manager.state_ == UbseNpuManagerApi::NpuManagerState::AVAILABLE;
+    }));
+    EXPECT_TRUE(manager.futureProcedure_.empty());
 }
 
 TEST_F(TestUbseNpuManagerApi, ExecuteFreeQueueBackGroundStopsOnFailure)
@@ -2764,6 +2770,42 @@ TEST_F(TestUbseNpuManagerApi, ExecuteFreeQueueBackGroundStopsOnFailure)
     auto failOp = std::make_shared<OperationHistory>();
     failOp->operation = []() -> UbseResult {
         return UBSE_ERROR;
+    };
+    auto okOp = std::make_shared<OperationHistory>();
+    okOp->operation = []() -> UbseResult {
+        return UBSE_OK;
+    };
+    manager.futureProcedure_.push(failOp);
+    manager.futureProcedure_.push(okOp);
+
+    EXPECT_EQ(manager.futureProcedure_.size(), 2);
+    manager.SetState(UbseNpuManagerApi::NpuManagerState::FREE_BG);
+
+    std::unique_lock<std::mutex> lock(manager.mtx_);
+    ASSERT_TRUE(manager.cv_.wait_for(lock, std::chrono::seconds(5), [&manager]() {
+        return manager.state_ == UbseNpuManagerApi::NpuManagerState::AVAILABLE;
+    }));
+    // 与ExecuteFreeQueue语义一致：失败操作不弹出并中断队列，剩余操作保留
+    EXPECT_EQ(manager.futureProcedure_.size(), 2);
+    while (!manager.futureProcedure_.empty()) {
+        manager.futureProcedure_.pop();
+    }
+}
+
+TEST_F(TestUbseNpuManagerApi, ExecuteFreeQueueBackGroundStopsOnNonUbseError)
+{
+    PopulateCollection(topo_);
+    auto& manager = UbseNpuManagerApi::GetInstance();
+    manager.SetState(UbseNpuManagerApi::NpuManagerState::AVAILABLE);
+
+    while (!manager.futureProcedure_.empty()) {
+        manager.futureProcedure_.pop();
+    }
+
+    // 失败操作返回非UBSE_ERROR的具体错误码，同样应中断队列并保留未执行操作
+    auto failOp = std::make_shared<OperationHistory>();
+    failOp->operation = []() -> UbseResult {
+        return UBSE_ERR_IPC_TIMEOUT;
     };
     auto okOp = std::make_shared<OperationHistory>();
     okOp->operation = []() -> UbseResult {

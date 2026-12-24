@@ -15,6 +15,7 @@
 
 #include <sys/un.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 
@@ -53,14 +54,14 @@ protected:
         return "UnknownScenario";
     }
 
-    /**
-     * @brief Get runtime paths for building clusters within scenarios.
-     *
-     * Scenarios use this internally in their SetUpTestSuite to construct
-     * an ItClusterBuilder. Test cases should NOT call this directly —
-     * they access the cluster via the scenario's Cluster() method.
-     */
-    static ItClusterBuilder MakeBuilder()
+    /** @brief 并发模式的 workDir：按网段命名，由调度脚本统一清理。 */
+    static std::filesystem::path ConcurrentWorkDir(const char* segment)
+    {
+        return std::filesystem::path("/tmp") / (std::string("ubs_engine_it_seg") + segment);
+    }
+
+    /** @brief 串行模式的 workDir：构建目录下按 pid 命名，UDS 路径超限时回退 /tmp。 */
+    static std::filesystem::path SerialWorkDir()
     {
         // workdir 放构建目录而非 /tmp：不受运行环境 /tmp 写限制（只读 /tmp 的容器/CI 沙箱），
         // 失败现场随构建目录归档；cmake-build-* 已被 .gitignore 忽略，不污染工作区。
@@ -79,9 +80,25 @@ protected:
             IT_LOG_WARN << "BUILD_DIRECTORY is too deep for IT UDS sockets (longest " << longestUdsLen
                         << " > sun_path limit " << kSunPathLimit << "), fall back to " << workDirPath;
         }
-        auto workDir = workDirPath.string();
-        auto binaryPath = std::filesystem::path(BUILD_DIRECTORY) / "bin" / "ubse_it_daemon";
-        auto stubLibDir = std::filesystem::path(BUILD_DIRECTORY) / "lib";
+        return workDirPath;
+    }
+
+    /**
+     * @brief Get runtime paths for building clusters within scenarios.
+     *
+     * Scenarios use this internally in their SetUpTestSuite to construct
+     * an ItClusterBuilder. Test cases should NOT call this directly —
+     * they access the cluster via the scenario's Cluster() method.
+     */
+    static ItClusterBuilder MakeBuilder()
+    {
+        // 并发执行（UBSE_IT_IP_SEGMENT 已设置）时每个场景使用独立 workDir，
+        // 串行时沿用构建目录 + pid，保持原有失败现场归档方式。
+        const char* segment = std::getenv("UBSE_IT_IP_SEGMENT");
+        const bool concurrent = segment != nullptr && *segment != '\0';
+        const auto workDir = (concurrent ? ConcurrentWorkDir(segment) : SerialWorkDir()).string();
+        const auto binaryPath = std::filesystem::path(BUILD_DIRECTORY) / "bin" / "ubse_it_daemon";
+        const auto stubLibDir = std::filesystem::path(BUILD_DIRECTORY) / "lib";
         return ItClusterBuilder::FromRuntimePaths(binaryPath, workDir, stubLibDir);
     }
 
@@ -92,6 +109,10 @@ protected:
      */
     static void CleanupWorkDir(const std::string& workDir)
     {
+        // 并发模式下由 run_all_it_tests.sh 统一清理，保留失败场景的 daemon 日志供归档。
+        if (std::getenv("UBSE_IT_IP_SEGMENT") != nullptr) {
+            return;
+        }
         if (!workDir.empty()) {
             std::error_code ec;
             std::filesystem::remove_all(workDir, ec);

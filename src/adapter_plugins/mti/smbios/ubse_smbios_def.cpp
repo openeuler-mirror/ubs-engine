@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <new>
 #include <vector>
 
 #include "ubse_common_def.h"
@@ -68,27 +69,22 @@ inline void CloseFd(int fd, const char* filePath)
 
 UbseResult OpenSmbiosFile(const char* filePath, int& fd)
 {
-    std::vector<__u32> caps{CAP_DAC_OVERRIDE};
-    auto result = ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities(caps, true);
-    if (result != UBSE_OK) {
-        ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities(caps, false);
-        UBSE_LOG_ERROR << "Modify Effective Capabilities failed. ret=" << result;
+    ubse::security::CapabilityGuard capsGuard({CAP_DAC_OVERRIDE});
+    if (!capsGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << "Modify Effective Capabilities failed.";
         return UBSE_ERROR;
     }
     auto realPath = realpath(filePath, nullptr);
     if (realPath == nullptr) {
-        ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities(caps, false);
         UBSE_LOG_ERROR << "Failed to get real path of " << filePath << ", errno=" << errno;
         return UBSE_ERROR_IO;
     }
     if ((fd = open(realPath, O_RDONLY)) < 0) {
-        ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities(caps, false);
         UBSE_LOG_ERROR << "Failed to open " << realPath << ", errno=" << errno;
         free(realPath);
         return UBSE_ERROR_IO;
     }
     free(realPath);
-    ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities(caps, false);
     return UBSE_OK;
 }
 
@@ -105,7 +101,6 @@ std::vector<uint8_t> ReadSmbiosFile(off_t base, const char* filePath, uint32_t& 
     struct stat statbuf;
     int fd;
     uint32_t bufSize = 0;
-    uint8_t* ptr = nullptr;
     auto ret = OpenSmbiosFile(filePath, fd);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to open " << filePath << ", ret=" << ret;
@@ -124,25 +119,24 @@ std::vector<uint8_t> ReadSmbiosFile(off_t base, const char* filePath, uint32_t& 
         CloseFd(fd, filePath);
         return {};
     }
-    if (ptr = new (std::nothrow) uint8_t[maxLen]; ptr == nullptr) {
+    std::vector<uint8_t> buf;
+    try {
+        buf.resize(maxLen);
+    } catch (const std::bad_alloc&) {
         UBSE_LOG_ERROR << "Failed to allocate " << maxLen << " bytes";
         CloseFd(fd, filePath);
         return {};
     }
-    std::vector<uint8_t> buf(ptr, ptr + maxLen);
     if (lseek(fd, base, SEEK_SET) == -1) {
         UBSE_LOG_ERROR << "Failed to lseek " << filePath << ", errno=" << errno;
-        delete[] ptr;
         CloseFd(fd, filePath);
         return {};
     }
     if (auto ret = ReadFromFileDescriptor(fd, buf.data(), maxLen, filePath); ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to parse " << filePath << ", ret=" << ret;
-        delete[] ptr;
         CloseFd(fd, filePath);
         return {};
     }
-    delete[] ptr;
     CloseFd(fd, filePath);
     return buf;
 }

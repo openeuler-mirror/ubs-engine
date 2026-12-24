@@ -12,16 +12,18 @@
  */
 #include "migrate_info_utils.h"
 
+#include <dirent.h>
 #include <filesystem>
 #include <fstream>
 #include <regex>
 
-#include <dirent.h>
-
 #include <ubse_logger.h>
+#include <ubse_security_module.h>
 
 #include "vm_file_util.h"
 #include "vm_string_util.h"
+
+UBSE_DEFINE_THIS_MODULE("virt_agent_plugin");
 
 namespace vm {
 using namespace ubse::log;
@@ -72,6 +74,13 @@ pid_t MigrateInfoUtil::GetPidByVmUUID(const string& uuid)
 VmResult MigrateInfoUtil::GetNumaIdAndPageSizeByPid(const pid_t pid, MigrateInfoBase& numaIdAndPageSize)
 {
     auto path = MigrateInfoUtil::procPathPrefix + "/" + std::to_string(pid) + "/numa_maps";
+    // Reading other processes' numa_maps requires CAP_SYS_PTRACE (kernel ptrace access check),
+    // enable it temporarily before reading and disable it immediately after.
+    ubse::security::CapabilityGuard ptraceGuard({CAP_SYS_PTRACE});
+    if (!ptraceGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << "Failed to enable CAP_SYS_PTRACE.";
+        return VM_ERROR;
+    }
     std::ifstream file(path);
     if (!file.is_open()) {
         return VM_ERROR;

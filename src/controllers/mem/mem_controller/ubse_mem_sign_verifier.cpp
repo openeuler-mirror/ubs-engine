@@ -144,14 +144,16 @@ UbseResult ParseResponse(const std::string& rspJson, std::string& signedData, st
         }
     }
 
-    if (const UbseResult res = UbseJsonUtil::GetStrFromJsonPtr(doc, "signed_data", signedData) != UBSE_OK) {
-        UBSE_LOG_ERROR << "[MTI_MEM] Parse signed_data failed, " << FormatRetCode(res);
-        return res;
+    const UbseResult signedRes = UbseJsonUtil::GetStrFromJsonPtr(doc, "signed_data", signedData);
+    if (signedRes != UBSE_OK) {
+        UBSE_LOG_ERROR << "[MTI_MEM] Parse signed_data failed, " << FormatRetCode(signedRes);
+        return signedRes;
     }
 
-    if (const UbseResult res = UbseJsonUtil::GetStrFromJsonPtr(doc, "id", trustRingId) != UBSE_OK) {
-        UBSE_LOG_ERROR << "[MTI_MEM] Parse id failed, " << FormatRetCode(res);
-        return res;
+    const UbseResult trustRingRes = UbseJsonUtil::GetStrFromJsonPtr(doc, "id", trustRingId);
+    if (trustRingRes != UBSE_OK) {
+        UBSE_LOG_ERROR << "[MTI_MEM] Parse id failed, " << FormatRetCode(trustRingRes);
+        return trustRingRes;
     }
 
     return UBSE_OK;

@@ -529,8 +529,19 @@ void UbseUDSClient::Stop()
 
     // 停止事件循环
     StopEpoll();
+    // 回收延时触发重连的线程(它由事件循环线程创建，须先join事件循环线程)
+    if (reconnectTriggerThread_.joinable()) {
+        reconnectTriggerThread_.join();
+    }
     // 停止重连线程
     StopReconnectThread();
+
+    // 复位监听注册表: 防止finalize后残留列表在下一次重连时向服务端重注册
+    // 已无本地handler的事件(SDK重拉后注册表为空, 应由业务重新注册)
+    {
+        std::lock_guard<std::mutex> lock(longlinkNotifyMapMutex_);
+        longlinkNotifyList_.clear();
+    }
 
     IPC_LOG_INFO << "Stop completed";
 }
@@ -855,13 +866,20 @@ void UbseUDSClient::ProcessEpollEvents(struct epoll_event* events, int numEvents
         }
         if (events[i].events & (EPOLLERR | EPOLLHUP | EPOLLRDHUP)) {
             IPC_LOG_INFO << "EPOLLERR on socket " << sockFd_;
-            // 异步触发重连，避免递归
-            std::thread([this]() {
-                std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                if (running_.load()) {
-                    ReconnectAfterBroken();
+            // 异步触发重连，避免在事件循环线程内自join导致死锁
+            try {
+                if (reconnectTriggerThread_.joinable()) {
+                    reconnectTriggerThread_.join();
                 }
-            }).detach();
+                reconnectTriggerThread_ = std::thread([this]() {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                    if (running_.load()) {
+                        ReconnectAfterBroken();
+                    }
+                });
+            } catch (const std::system_error& e) {
+                IPC_LOG_ERROR << "failed to create reconnect trigger thread: " << e.what();
+            }
             return; // 直接返回，结束事件循环
         }
         if (events[i].events & EPOLLIN) {
@@ -975,6 +993,12 @@ void UbseUDSClient::HandlerServerResp()
     if (UbseSyncReq::GetInstance().IsReqIdRegister(reqId)) {
         IPC_LOG_INFO << "receive reqId=" << reqId << ", resp.";
         UbseSyncReq::GetInstance().StoreResp(reqId, response);
+    } else {
+        // reqId未注册（等待方已超时注销），body无人接收，需自行释放避免泄漏
+        if (response.freeFunc != nullptr && response.body != nullptr) {
+            response.freeFunc(response.body);
+            response.body = nullptr;
+        }
     }
 }
 
@@ -1029,6 +1053,8 @@ void UbseUDSClient::HandleRequest(UbseRequestMessage request)
             if (ret != UBSE_OK) {
                 IPC_LOG_ERROR << "send response failed";
             }
+            // 错误响应已发送，直接返回，避免下方再次SendResponse造成同一请求重复响应
+            return;
         }
         if (response.header.statusCode != UBSE_OK) {
             IPC_LOG_ERROR << "req moduleId=" << request.header.moduleCode << " req opCode=" << request.header.opCode
@@ -1063,16 +1089,19 @@ uint32_t UbseUDSClient::SendWithWait(UbseRequestMessage request, UbseResponseMes
     UbseSyncReq::GetInstance().RegisterRequest(reqId);
     request.header.clientRequestId = reqId;
     if (!IsConnected()) {
+        UbseSyncReq::GetInstance().UnregisterRequest(reqId);
         return UBSE_ERR_IPC_CONNECTION_FAILED;
     }
     // Serialized request message
     std::vector<uint8_t> buffer;
     auto ret = SerializeRequestMessage(request, buffer);
     if (ret != UBSE_OK) {
+        UbseSyncReq::GetInstance().UnregisterRequest(reqId);
         return ret;
     }
     // Send request
     if (SendMsg(sockFd_, buffer.data(), buffer.size(), DEFAULT_SEND_TIMEOUT) != UBSE_OK) {
+        UbseSyncReq::GetInstance().UnregisterRequest(reqId);
         return UBSE_ERR_IPC_CONNECTION_FAILED;
     }
     ret = UbseSyncReq::GetInstance().WaitForResp(reqId, timeoutMs, response);

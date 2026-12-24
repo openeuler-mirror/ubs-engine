@@ -13,6 +13,7 @@
 #define PROCESS_MEM_PID_INFO_MANAGER_H
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <shared_mutex>
 #include <unordered_map>
@@ -23,7 +24,7 @@
 namespace process_mem::manager {
 class ProcessMemPidInfoManager {
 public:
-    void Init();
+    uint32_t Init();
 
     void UnInit();
 
@@ -77,6 +78,8 @@ public:
     void RemoveR2rReplacedDebt(pid_t pid, const std::string& oldDebtId);
 
     std::map<pid_t, def::ManagedPidEntry> GetManagedPidCacheSnapshot() const;
+    // 单 pid 条目读取: 避免循环内逐 pid 重复整表快照(O(n²)), 持读锁仅取一个 key 的拷贝
+    std::optional<def::ManagedPidEntry> GetManagedPidEntry(pid_t pid) const;
 
 private:
     static uint32_t ValidateProcMemTarget(const def::ProcessMemNewConfigInfo& config, uint64_t& outStartTime);
@@ -97,6 +100,8 @@ private:
 
     mutable std::shared_mutex managedPidCacheMutex_;
     std::map<pid_t, def::ManagedPidEntry> managedPidCache_;
+    // 绑定快照周期刷新轮次计数(每 N 轮整批重读一次 numa_maps), 受 managedPidCacheMutex_ 保护
+    uint32_t numaBindingRefreshRound_{0};
 };
 } // namespace process_mem::manager
 #endif

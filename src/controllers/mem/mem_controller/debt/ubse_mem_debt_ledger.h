@@ -13,6 +13,7 @@
 #ifndef UBSE_MEM_DEBT_LEDGER_H
 #define UBSE_MEM_DEBT_LEDGER_H
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -147,6 +148,16 @@ public:
         }
         std::unique_lock<std::shared_mutex> lock(mutex_);
         map_[resId] = obj;
+    }
+
+    // Publish the object and determine first use against the same ledger snapshot.
+    template <typename Matches>
+    bool PutAndCheckFirst(const std::string& resId, std::shared_ptr<T> obj, Matches matches)
+    {
+        std::unique_lock<std::shared_mutex> lock(mutex_);
+        bool first = std::none_of(map_.begin(), map_.end(), [&](const auto& entry) { return matches(*entry.second); });
+        map_[resId] = std::move(obj);
+        return first;
     }
 
     /**
@@ -339,7 +350,7 @@ public:
             if (it != nodeMap_.end()) {
                 auto allResources = it->second->GetAll();
                 for (const auto& [resId, _] : allResources) {
-                    exportResIdToNodeId_.erase(resId);
+                    RemoveExportIndexIfOwned(nodeId, resId);
                 }
             }
         }
@@ -360,7 +371,7 @@ public:
                 if constexpr (IsExportObjTypeV<T>) {
                     auto allResources = it->second->GetAll();
                     for (const auto& [resId, _] : allResources) {
-                        exportResIdToNodeId_.erase(resId);
+                        RemoveExportIndexIfOwned(it->first, resId);
                     }
                 }
                 it = nodeMap_.erase(it);
@@ -482,6 +493,40 @@ public:
     }
 
     /**
+     * @brief 原子条件写回资源并重指资源ID索引（仅ExportObj类型有效）
+     * @param[in] nodeId 节点ID
+     * @param[in] resId 资源ID
+     * @param[in] match 校验函数，接收当前资源对象的常量引用，返回false表示取消本次写回
+     * @param[in] modify 修改函数，接收基于最新资源的副本引用
+     * @return 资源存在且校验通过时写回并重指索引返回true，否则不修改返回false
+     * @note 线程安全，在类型级写锁内完成"读-校验-改-写-重指索引"，避免
+     *       GetResource与PutResource两步之间被并发写路径插入导致的丢失更新；
+     *       调用方不应在回调中执行耗时或阻塞操作
+     */
+    bool PutResourceIfMatches(const std::string& nodeId, const std::string& resId,
+                              const std::function<bool(const T&)>& match, const std::function<void(T&)>& modify)
+    {
+        if constexpr (IsExportObjTypeV<T>) {
+            std::unique_lock<std::shared_mutex> lock(mutex_);
+            auto nodeIt = nodeMap_.find(nodeId);
+            if (nodeIt == nodeMap_.end() || nodeIt->second == nullptr) {
+                return false;
+            }
+            const auto current = nodeIt->second->Get(resId);
+            if (current == nullptr || !match(*current)) {
+                return false;
+            }
+            auto updated = std::make_shared<T>(*current);
+            modify(*updated);
+            nodeIt->second->Put(resId, updated);
+            exportResIdToNodeId_[resId] = nodeId;
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    /**
      * @brief 删除某个节点的某个资源
      * @param[in] nodeId 节点ID
      * @param[in] resId 资源ID
@@ -494,7 +539,7 @@ public:
             std::unique_lock<std::shared_mutex> lock(mutex_);
             auto it = nodeMap_.find(nodeId);
             if (it != nodeMap_.end() && it->second && it->second->Remove(resId)) {
-                exportResIdToNodeId_.erase(resId);
+                RemoveExportIndexIfOwned(nodeId, resId);
                 return true;
             }
             return false;
@@ -531,6 +576,26 @@ public:
     }
 
 private:
+    // 调用方持有 mutex_ 写锁；迁移期间同名导出可跨节点共存，删除不得破坏仍存在资源的可见性：
+    // 索引指向被删节点时，先探测其余节点是否仍持有同名导出，持有则重指，否则才清除索引。
+    void RemoveExportIndexIfOwned(const std::string& nodeId, const std::string& resId)
+    {
+        auto it = exportResIdToNodeId_.find(resId);
+        if (it == exportResIdToNodeId_.end() || it->second != nodeId) {
+            return;
+        }
+        for (const auto& [otherNodeId, nodePtr] : nodeMap_) {
+            if (otherNodeId == nodeId || !nodePtr) {
+                continue;
+            }
+            if (nodePtr->Get(resId) != nullptr) {
+                it->second = otherNodeId;
+                return;
+            }
+        }
+        exportResIdToNodeId_.erase(it);
+    }
+
     mutable std::shared_mutex mutex_;
     NodeMap nodeMap_;
     std::unordered_map<std::string, std::string> exportResIdToNodeId_;

@@ -13,6 +13,8 @@
 #include "test_ubse_mem_controller_common.h"
 #include <ubse_com_module.h>
 #include <ubse_error.h>
+#include <chrono>
+#include <future>
 #include <string>
 #include "ubse_election.h"
 #include "ubse_init_ledger_state.h"
@@ -49,6 +51,137 @@ void TestUbseMemControllerCommonHelper::TearDown()
     UbseInitLedgerState::GetInstance().SetInitLedgerDone(TEST_NODE_ID, false);
     Test::TearDown();
     GlobalMockObject::verify();
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, MigrationRecoveryWaitsForAllNodesAndStartsOnce)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    const std::vector<std::string> nodes{"1", "2", "3"};
+    state.SetInitLedgerDone("2", false);
+    state.SetInitLedgerDone("3", false);
+    state.ResetMigrationRecovery(true);
+    state.SetInitLedgerDone("1", true);
+    state.SetInitLedgerDone("2", true);
+    EXPECT_EQ(MigrationRecoveryAction::WAIT_FOR_RECONCILIATION, state.TryStartMigrationRecovery(nodes.size()));
+    state.SetInitLedgerDone("3", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    EXPECT_EQ(MigrationRecoveryAction::RECOVERY_ALREADY_TRIGGERED, state.TryStartMigrationRecovery(nodes.size()));
+    // 普通对账重复通知不能启动第二轮重建。
+    state.SetInitLedgerDone("3", false);
+    EXPECT_EQ(MigrationRecoveryAction::RECOVERY_ALREADY_TRIGGERED, state.TryStartMigrationRecovery(nodes.size()));
+    state.SetInitLedgerDone("3", true);
+    EXPECT_EQ(MigrationRecoveryAction::RECOVERY_ALREADY_TRIGGERED, state.TryStartMigrationRecovery(nodes.size()));
+    state.ResetMigrationRecovery(false);
+    state.SetInitLedgerDone("2", false);
+    state.SetInitLedgerDone("3", false);
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, MigrationRecoveryCountsDistinctNodes)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    state.ResetMigrationRecovery(true);
+    state.SetInitLedgerDone("2", true);
+    state.SetInitLedgerDone("2", true);
+    EXPECT_EQ(MigrationRecoveryAction::WAIT_FOR_RECONCILIATION, state.TryStartMigrationRecovery(2));
+    state.SetInitLedgerDone("3", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(2));
+    state.ResetMigrationRecovery(false);
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, MigrationRecoveryResetsOnTakeover)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    const std::vector<std::string> nodes{"1"};
+    state.ResetMigrationRecovery(true);
+    state.SetInitLedgerDone("1", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    state.ResetMigrationRecovery(true);
+    // 未重启节点不一定重新收到INIT，升主时必须主动清空旧记录。
+    EXPECT_FALSE(state.IsInitLedgerDone("1"));
+    EXPECT_EQ(MigrationRecoveryAction::WAIT_FOR_RECONCILIATION, state.TryStartMigrationRecovery(nodes.size()));
+    state.SetInitLedgerDone("1", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    state.ResetMigrationRecovery(false);
+    state.SetInitLedgerDone("1", true);
+    EXPECT_EQ(MigrationRecoveryAction::RECOVERY_ALREADY_TRIGGERED, state.TryStartMigrationRecovery(nodes.size()));
+    state.ResetMigrationRecovery(false);
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, MigrationRecoveryWaitsForFreshLedgers)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    const std::vector<std::string> nodes{"1", "2", "3", "4"};
+    for (const auto& nodeId : nodes) {
+        state.SetInitLedgerDone(nodeId, true);
+    }
+    state.ResetMigrationRecovery(true);
+    EXPECT_TRUE(state.GetInitLedgerDoneNodes().empty());
+
+    // 新主本地export先对账，目标export和import后到；完成节点数不足时不能启动扫描。
+    for (const auto& nodeId : {"2", "3", "4"}) {
+        state.SetInitLedgerDone(nodeId, true);
+        EXPECT_EQ(MigrationRecoveryAction::WAIT_FOR_RECONCILIATION, state.TryStartMigrationRecovery(nodes.size()));
+    }
+    state.SetInitLedgerDone("1", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    EXPECT_EQ(MigrationRecoveryAction::RECOVERY_ALREADY_TRIGGERED, state.TryStartMigrationRecovery(nodes.size()));
+    state.ResetMigrationRecovery(false);
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, MigrationRecoveryRetriesOnlyWhenSubmissionFails)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    const std::vector<std::string> nodes{"1"};
+    state.ResetMigrationRecovery(true);
+    state.SetInitLedgerDone("1", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    state.RetryMigrationRecovery();
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    EXPECT_EQ(MigrationRecoveryAction::RECOVERY_ALREADY_TRIGGERED, state.TryStartMigrationRecovery(nodes.size()));
+    state.ResetMigrationRecovery(false);
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, MigrationRecoveryExcludesFaultNodes)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    const std::vector<std::string> nodes{"1", "2"};
+    state.ResetMigrationRecovery(true);
+    state.SetInitLedgerDone("1", true);
+    state.SetInitLedgerDone("2", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    state.RetryMigrationRecovery();
+
+    // NODE_DOWN/RAS FAULT 登记后，故障节点不再阻塞判定；故障事实跨升主保留。
+    state.SetFaultNode("2", true);
+    EXPECT_FALSE(state.IsInitLedgerDone("2"));
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    state.RetryMigrationRecovery();
+
+    // 全部节点被故障扣除时保持等待，避免过宽放行。
+    state.SetFaultNode("1", true);
+    EXPECT_EQ(MigrationRecoveryAction::WAIT_FOR_RECONCILIATION, state.TryStartMigrationRecovery(nodes.size()));
+    state.RetryMigrationRecovery();
+
+    // 故障节点重新上线即清除故障记录，恢复参与判定；恢复的节点需重新完成账本采集后才放行。
+    state.SetInitLedgerDone("1", false);
+    state.SetFaultNode("1", false);
+    EXPECT_EQ(MigrationRecoveryAction::WAIT_FOR_RECONCILIATION, state.TryStartMigrationRecovery(nodes.size()));
+    state.SetInitLedgerDone("1", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    state.RetryMigrationRecovery();
+    state.SetFaultNode("2", false);
+    state.SetInitLedgerDone("2", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(nodes.size()));
+    state.RetryMigrationRecovery();
+
+    // 降备清空故障集合，升主保留（在 MigrationRecoveryResetsOnTakeover 已覆盖done清空语义）。
+    state.ResetMigrationRecovery(false);
+    EXPECT_TRUE(state.GetFaultNodes().empty());
+    state.ResetMigrationRecovery(true);
+    state.SetFaultNode("2", true);
+    state.ResetMigrationRecovery(true);
+    EXPECT_EQ(std::vector<std::string>({"2"}), state.GetFaultNodes());
+    state.ResetMigrationRecovery(false);
 }
 
 TEST_F(TestUbseMemControllerCommonHelper, SendParamSwitcherTest)
@@ -694,6 +827,72 @@ TEST_F(TestUbseMemControllerCommonHelper, WaitInitLedgerSuccessFailedTest)
     auto node = CreateTestNode(ubse::nodeController::UbseNodeClusterState::UBSE_NODE_SMOOTHING);
     MOCKER_CPP(&UbseNodeController::GetNodeById).stubs().will(returnValue(node));
     EXPECT_EQ(WaitInitLedgerSuccess(TEST_NODE_ID), UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS);
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, PreBmcSkipsLedgerWaitOnlyForUnexport)
+{
+    auto node = CreateTestNode(ubse::nodeController::UbseNodeClusterState::UBSE_NODE_PRE_BMC);
+    MOCKER_CPP(&UbseNodeController::GetNodeById).stubs().will(returnValue(node));
+    MOCKER_CPP(&UbseInitLedgerState::WaitInitLedgerDone).expects(once()).will(returnValue(true));
+
+    EXPECT_EQ(WaitInitLedgerSuccess(TEST_NODE_ID, true), UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS);
+    EXPECT_EQ(WaitInitLedgerSuccess(TEST_NODE_ID), UBSE_OK);
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, WaitInitLedgerSuccessReturnsPartialForMarkedNode)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    auto node = CreateTestNode(ubse::nodeController::UbseNodeClusterState::UBSE_NODE_WORKING);
+    MOCKER_CPP(&UbseNodeController::GetNodeById).stubs().will(returnValue(node));
+    state.SetInitLedgerDone(TEST_NODE_ID, true);
+
+    state.SetFaultNode(TEST_NODE_ID, true);
+    EXPECT_FALSE(state.IsInitLedgerDone(TEST_NODE_ID));
+    EXPECT_EQ(WaitInitLedgerSuccess(TEST_NODE_ID), UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS);
+    state.SetInitLedgerDone(TEST_NODE_ID, true);
+    EXPECT_TRUE(state.IsInitLedgerDone(TEST_NODE_ID));
+    EXPECT_EQ(WaitInitLedgerSuccess(TEST_NODE_ID), UBSE_OK);
+    state.SetInitLedgerDone(TEST_NODE_ID, false);
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, MigrationRecoveryCountsLateFaultOnceAndRequiresFreshLedgerOnTakeover)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    state.ResetMigrationRecovery(false);
+    state.ResetMigrationRecovery(true);
+    state.SetInitLedgerDone("1", true);
+    EXPECT_EQ(MigrationRecoveryAction::WAIT_FOR_RECONCILIATION, state.TryStartMigrationRecovery(2));
+    state.SetFaultNode("2", true);
+    state.SetFaultNode("2", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(2));
+    EXPECT_EQ(MigrationRecoveryAction::RECOVERY_ALREADY_TRIGGERED, state.TryStartMigrationRecovery(2));
+
+    state.ResetMigrationRecovery(true);
+    EXPECT_FALSE(state.IsInitLedgerDone("1"));
+    EXPECT_EQ(std::vector<std::string>({"2"}), state.GetFaultNodes());
+    EXPECT_EQ(MigrationRecoveryAction::WAIT_FOR_RECONCILIATION, state.TryStartMigrationRecovery(2));
+    state.SetInitLedgerDone("1", true);
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(2));
+    state.ResetMigrationRecovery(false);
+}
+
+TEST_F(TestUbseMemControllerCommonHelper, WaitInitLedgerDoneWakesOnFault)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    const std::string nodeId = "waiting-node";
+    std::promise<void> started;
+    auto ready = started.get_future();
+    auto result = std::async(std::launch::async, [&]() {
+        started.set_value();
+        return state.WaitInitLedgerDone(nodeId, 5000);
+    });
+    ready.wait();
+    EXPECT_EQ(result.wait_for(std::chrono::milliseconds(50)), std::future_status::timeout);
+    state.SetFaultNode(nodeId, true);
+    EXPECT_EQ(result.wait_for(std::chrono::seconds(1)), std::future_status::ready);
+    EXPECT_FALSE(result.get());
+    state.SetFaultNode(nodeId, false);
+    EXPECT_FALSE(state.WaitInitLedgerDone(nodeId, 0));
 }
 
 TEST_F(TestUbseMemControllerCommonHelper, WaitInitLedgerSuccessNodeFaultTest)

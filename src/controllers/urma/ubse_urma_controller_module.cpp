@@ -11,9 +11,7 @@
  */
 
 #include "ubse_urma_controller_module.h"
-
 #include <ubse_smbios.h>
-
 #include "ubse_com_module.h"
 #include "ubse_common_def.h"
 #include "ubse_conf.h"

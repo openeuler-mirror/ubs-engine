@@ -33,4 +33,29 @@ TEST_F(TestUbseObmmUtils, GetBasicPreImportInfos_Success)
     EXPECT_EQ(basicPreImportInfos[0].deid, 1);
     EXPECT_EQ(basicPreImportInfos[0].seid, 2);
 }
+TEST_F(TestUbseObmmUtils, ShmExportRejectsInconsistentRegionCount)
+{
+    adapter_plugins::mmi::UbseMemShareBorrowExportObj obj{};
+    obj.req.shmRegion.nodelist.resize(1);
+    obj.algoResult.exportNumaInfos.emplace_back().nodeId = "1";
+    UbseMemLocalObmmCustomMeta meta{};
+    EXPECT_EQ(GetCustomMetaFromShmExportObj(obj, meta), UBSE_ERROR_INVAL);
+}
+
+TEST_F(TestUbseObmmUtils, AddrImportRejectsInvalidNumaCountOrDecoderIndex)
+{
+    adapter_plugins::mmi::UbseMemAddrBorrowImportObj obj{};
+    obj.status.decoderResult.resize(1);
+    obj.algoResult.exportNumaInfos.resize(TOPOLOGY_MAX_NUMA_PER_SOCKET);
+    obj.algoResult.importNumaInfos.resize(TOPOLOGY_MAX_NUMA_PER_SOCKET);
+    UbseMemLocalObmmCustomMeta meta{};
+    ASSERT_EQ(GetCustomMetaFromAddrImportObj(obj, meta, 0), UBSE_OK);
+    EXPECT_EQ(GetCustomMetaFromAddrImportObj(obj, meta, -1), UBSE_ERROR_INVAL);
+    EXPECT_EQ(GetCustomMetaFromAddrImportObj(obj, meta, 1), UBSE_ERROR_INVAL);
+
+    obj.algoResult.exportNumaInfos.emplace_back();
+    obj.algoResult.importNumaInfos.emplace_back();
+    EXPECT_EQ(GetCustomMetaFromAddrImportObj(obj, meta, 0), UBSE_ERROR_INVAL);
+}
+
 } // namespace ubse::ut::mmi

@@ -46,6 +46,7 @@ struct UbseMti1825Pf {
     uint16_t pfId;
     UbseMtiUbController affinityUbController;
     UbseMtiGuid guid;
+    UbseMtiEid eid{};
     std::vector<UbseMti1825Vf> vfList;
 
     UbseMti1825Pf() = default;

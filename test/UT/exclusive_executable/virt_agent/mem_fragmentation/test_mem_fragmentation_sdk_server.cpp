@@ -15,13 +15,20 @@
 #include <ubse_api_server.h>
 #include <ubse_com.h>
 #include <ubse_election.h>
-#include <ubse_security.h>
+#include <ubse_error.h>
+#include <atomic>
 #include <chrono>
+#include <iostream>
 #include <mockcpp/mockcpp.hpp>
+#include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
+#include "src/framework/security/ubse_security_module.h"
 
+#include "adapter_plugins/mti/ubse_smbios.h"
 #include "gmock/gmock-actions.h"
+#include "hugepage_borrow_storage.h"
 #include "hugepage_handler.h"
 #include "mem_fragmentation_msg.h"
 #include "mem_fragmentation_sdk_server.h"
@@ -35,12 +42,110 @@
 #include "vm_error.h"
 
 using namespace api::server;
+using namespace ubse::adapter_plugins::smbios;
 using namespace ubse::election;
 using namespace ubse::security;
 using namespace ubse::com;
 using namespace vm;
 using namespace vm::mempooling;
 namespace ubse::ut::vm {
+
+std::string HugePagesText(const std::unordered_map<uint64_t, ::vm::mempooling::NumaPageData>& pages)
+{
+    std::string text = "[";
+    bool first = true;
+    for (const auto& entry : pages) {
+        if (!first) {
+            text += "; ";
+        }
+        text += "pageSize=" + std::to_string(entry.second.pageSize) +
+                "kB,total=" + std::to_string(entry.second.hugePageTotal) +
+                ",free=" + std::to_string(entry.second.hugePageFree);
+        first = false;
+    }
+    return text + "]";
+}
+
+namespace {
+constexpr int ASYNC_WAIT_TIMEOUT_MS = 2000;
+constexpr int ASYNC_POLL_INTERVAL_MS = 5;
+
+std::atomic<bool> g_hugePageGlobalSignaled{false};
+
+VmResult MockSetSrcNodeHugePageGlobalSignal()
+{
+    g_hugePageGlobalSignaled.store(true);
+    return VM_OK;
+}
+
+bool WaitForTaskTerminal(const std::string& taskId, AsyncTaskInfo& info, int timeoutMs = ASYNC_WAIT_TIMEOUT_MS)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (ThreadTaskManager::GetInstance().GetTaskInfo(taskId, info) == VM_OK &&
+            (info.status == AsyncTaskStatus::SUCCESS || info.status == AsyncTaskStatus::FAILED)) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(ASYNC_POLL_INTERVAL_MS));
+    }
+    return ThreadTaskManager::GetInstance().GetTaskInfo(taskId, info) == VM_OK &&
+           (info.status == AsyncTaskStatus::SUCCESS || info.status == AsyncTaskStatus::FAILED);
+}
+
+bool WaitForHugePageGlobalSignal(int timeoutMs = ASYNC_WAIT_TIMEOUT_MS)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (g_hugePageGlobalSignaled.load()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(ASYNC_POLL_INTERVAL_MS));
+    }
+    return g_hugePageGlobalSignaled.load();
+}
+
+std::atomic<bool> g_memReturnAsyncDone{false};
+
+UBSRMRSMemFreeFunc MockUBSRMRSMemFreeOKSignal()
+{
+    return [](const std::string&) {
+        g_memReturnAsyncDone.store(true);
+        return VM_OK;
+    };
+}
+
+bool WaitForMemReturnAsyncDone(int timeoutMs = ASYNC_WAIT_TIMEOUT_MS)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (g_memReturnAsyncDone.load()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(ASYNC_POLL_INTERVAL_MS));
+    }
+    return g_memReturnAsyncDone.load();
+}
+
+std::atomic<bool> g_srcNodeHugePageSignaled{false};
+
+VmResult MockSetSrcNodeHugePageSignal(const MemBorrowExecuteResult&, const uint64_t&)
+{
+    g_srcNodeHugePageSignaled.store(true);
+    return VM_OK;
+}
+
+bool WaitForSrcNodeHugePageSignal(int timeoutMs = ASYNC_WAIT_TIMEOUT_MS)
+{
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (g_srcNodeHugePageSignaled.load()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(ASYNC_POLL_INTERVAL_MS));
+    }
+    return g_srcNodeHugePageSignaled.load();
+}
+} // namespace
 
 void TestMemFragmentationSdkServer::SetUp()
 {
@@ -128,6 +233,7 @@ UBSRMRSGetNumaInfoListOnNodeFunc MockUBSRMRSGetNumaInfoListOnNodeOK()
     return [](std::vector<NumaInfo>& numaInfos) {
         NumaInfo numaInfo;
         numaInfo.metaData.nodeId = "1";
+        numaInfo.metaData.hostName = "host1";
         numaInfo.metaData.numaId = 0;
         numaInfo.metaData.isLocal = true;
         numaInfo.metaData.memTotal = globalDefaultMemTotal;
@@ -141,6 +247,23 @@ UBSRMRSGetNumaInfoListOnNodeFunc MockUBSRMRSGetNumaInfoListOnNodeOK()
 
         numaInfo.metaData.socketId = 0;
         numaInfos.push_back(numaInfo);
+
+        NumaInfo numaInfo2;
+        numaInfo2.metaData.nodeId = "1";
+        numaInfo2.metaData.hostName = "host1";
+        numaInfo2.metaData.numaId = 1;
+        numaInfo2.metaData.isLocal = true;
+        numaInfo2.metaData.memTotal = globalDefaultMemTotal;
+        numaInfo2.metaData.memFree = globalDefaultMemTotal;
+
+        NumaPageData pageData2;
+        pageData2.pageSize = 1048576;
+        pageData2.hugePageTotal = globalDefaultHugePage;
+        pageData2.hugePageFree = globalDefaultHugePage;
+        numaInfo2.metaData.numaPageInfo[1048576] = pageData2;
+
+        numaInfo2.metaData.socketId = 1;
+        numaInfos.push_back(numaInfo2);
         return VM_OK;
     };
 }
@@ -157,7 +280,6 @@ TEST_F(TestMemFragmentationSdkServer, GetNodeInfo_ShouldReturnError_WhenUBSRMRSG
 /**
  * @tc.name  : GetNodeInfo_ShouldReturnOK_WhenUBSRMRSGetNumaInfoListOnNodeReturnEmpty
  * @tc.number: GetNodeInfo_004
- * @tc.desc  : 当UBSRMRSGetNumaInfoListOnNode函数返回为空时，函数返回成功
  */
 TEST_F(TestMemFragmentationSdkServer, GetNodeInfo_ShouldReturnError_WhenUBSRMRSGetNumaInfoListOnNodeReturnEmpty)
 {
@@ -175,7 +297,6 @@ TEST_F(TestMemFragmentationSdkServer, GetNodeInfo_ShouldReturnError_WhenUBSRMRSG
 /**
  * @tc.name  : GetNodeInfo_ShouldReturnError_WhenMemcpyFailed
  * @tc.number: GetNodeInfo_005
- * @tc.desc  : 当memcpy_s函数失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, GetNodeInfo_ShouldReturnError_WhenMemcpyFailed)
 {
@@ -191,7 +312,6 @@ TEST_F(TestMemFragmentationSdkServer, GetNodeInfo_ShouldReturnError_WhenMemcpyFa
 /**
  * @tc.name  : GetNodeInfo_ShouldReturnError_WhenSendResponseFailed
  * @tc.number: GetNodeInfo_006
- * @tc.desc  : 当SendResponse函数失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, GetNodeInfo_ShouldReturnError_WhenSendResponseFailed)
 {
@@ -207,7 +327,6 @@ TEST_F(TestMemFragmentationSdkServer, GetNodeInfo_ShouldReturnError_WhenSendResp
 /**
  * @tc.name  : GetNodeInfo_ShouldReturnOk_WhenEverythingIsOk
  * @tc.number: GetNodeInfo_007
- * @tc.desc  : 当一切函数正常时，函数返回成功
  */
 TEST_F(TestMemFragmentationSdkServer, GetNodeInfo_ShouldReturnOk_WhenEverythingIsOk)
 {
@@ -223,7 +342,6 @@ TEST_F(TestMemFragmentationSdkServer, GetNodeInfo_ShouldReturnOk_WhenEverythingI
 /**
  * @tc.name  : GetVmInfo_ShouldReturnError_WhenMempoolingNotInitialized
  * @tc.number: GetVmInfo_001
- * @tc.desc  : 当mempooling未初始化时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnError_WhenMempoolingNotInitialized)
 {
@@ -235,7 +353,6 @@ TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnError_WhenMempooling
 /**
  * @tc.name  : GetVmInfo_ShouldReturnError_WhenGetUBSRMRSGetVmInfoListOnNodeFailed
  * @tc.number: GetVmInfo_002
- * @tc.desc  : 当获取UBSRMRSGetVmInfoListOnNode函数失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnError_WhenGetUBSRMRSGetVmInfoListOnNodeFailed)
 {
@@ -274,15 +391,132 @@ UBSRMRSGetVmInfoListOnNodeFunc MockUBSRMRSGetVmInfoListOnNodeOK()
         vmDomainInfo.metaData.state = "RUNNING";
         vmDomainInfo.metaData.vmCreateTime = globalDefaultTimestamp;
         vmDomainInfo.metaData.maxMem = globalDefaultMemTotal;
+
+        mempooling::VmDomainNumaInfo vmNumaInfo0;
+        vmNumaInfo0.numaId = 0;
+        vmNumaInfo0.pageSize = globalDefaultPageSize;
+        vmNumaInfo0.usedMem = globalDefaultMemSize;
+        vmNumaInfo0.socketId = 0;
+        vmNumaInfo0.isLocal = true;
+        vmDomainInfo.numaInfo[0] = vmNumaInfo0;
+        mempooling::VmDomainNumaInfo vmNumaInfo1;
+        vmNumaInfo1.numaId = 1;
+        vmNumaInfo1.pageSize = 1048576;
+        vmNumaInfo1.usedMem = globalDefaultMemSize;
+        vmNumaInfo1.socketId = 1;
+        vmNumaInfo1.isLocal = true;
+        vmDomainInfo.numaInfo[1] = vmNumaInfo1;
+
         vmDomainInfos.push_back(vmDomainInfo);
         return VM_OK;
     };
 }
 
+std::vector<uint8_t> g_capturedRespBuffer;
+std::string g_currentNodeRole = ELECTION_ROLE_MASTER;
+
+uint32_t MockSendResponseCapture(uint32_t statusCode, uint64_t requestId, UbseIpcMessage& response)
+{
+    if (response.buffer != nullptr) {
+        g_capturedRespBuffer.assign(response.buffer, response.buffer + response.length);
+    }
+    return VM_OK;
+}
+
+uint32_t MockUbseGetCurrentNodeId(std::string& currentNodeId)
+{
+    currentNodeId = "node1";
+    return VM_OK;
+}
+
+uint32_t MockUbseGetAllNodeInfosDouble(std::vector<UbseRoleInfo>& roleInfos)
+{
+    roleInfos.clear();
+    roleInfos.push_back(UbseRoleInfo("node1", g_currentNodeRole, ELECTION_NODE_ONLINE));
+    roleInfos.push_back(UbseRoleInfo("node2", ELECTION_ROLE_AGENT, ELECTION_NODE_ONLINE));
+    return VM_OK;
+}
+
+uint16_t g_mockSuperPodId = 7;
+
+uint32_t MockGetNumaInfoFromRemote(const std::string& nodeId, std::vector<mem_fragmentation::NodeInfo>& nodeInfoList)
+{
+    mem_fragmentation::NodeInfo remoteNode;
+    remoteNode.nodeId = nodeId;
+
+    NumaInfo numaInfo0;
+    numaInfo0.metaData.nodeId = nodeId;
+    numaInfo0.metaData.hostName = "host2";
+    numaInfo0.metaData.numaId = 0;
+    numaInfo0.metaData.isLocal = false;
+    numaInfo0.metaData.memTotal = globalDefaultMemTotal;
+    numaInfo0.metaData.memFree = globalDefaultMemTotal;
+    NumaPageData pageData0;
+    pageData0.pageSize = NO_2048;
+    pageData0.hugePageTotal = globalDefaultHugePage;
+    pageData0.hugePageFree = globalDefaultHugePage;
+    numaInfo0.metaData.numaPageInfo[NO_2048] = pageData0;
+    numaInfo0.metaData.socketId = 0;
+    remoteNode.numaInfos.push_back(numaInfo0);
+
+    NumaInfo numaInfo1;
+    numaInfo1.metaData.nodeId = nodeId;
+    numaInfo1.metaData.hostName = "host2";
+    numaInfo1.metaData.numaId = 1;
+    numaInfo1.metaData.isLocal = false;
+    numaInfo1.metaData.memTotal = globalDefaultMemTotal;
+    numaInfo1.metaData.memFree = globalDefaultMemTotal;
+    NumaPageData pageData1;
+    pageData1.pageSize = 1048576;
+    pageData1.hugePageTotal = globalDefaultHugePage;
+    pageData1.hugePageFree = globalDefaultHugePage;
+    numaInfo1.metaData.numaPageInfo[1048576] = pageData1;
+    numaInfo1.metaData.socketId = 1;
+    remoteNode.numaInfos.push_back(numaInfo1);
+
+    nodeInfoList.push_back(remoteNode);
+    return VM_OK;
+}
+
+uint32_t MockGetVmInfoFromRemote(const std::string& nodeId, std::vector<mem_fragmentation::VmNodeInfo>& vmNodeInfoList)
+{
+    mem_fragmentation::VmNodeInfo remoteNode;
+    remoteNode.nodeId = nodeId;
+
+    mempooling::VmDomainInfo vmDomainInfo;
+    vmDomainInfo.timestamp = globalDefaultTimestamp;
+    vmDomainInfo.metaData.hostName = "controller";
+    vmDomainInfo.metaData.nodeId = nodeId;
+    vmDomainInfo.metaData.pid = globalDefaultPid;
+    vmDomainInfo.metaData.uuid = "5f3a21b8-0e66-11f0-a3d2-0007c6034b7d";
+    vmDomainInfo.metaData.name = "test_2u2g_2";
+    vmDomainInfo.metaData.state = "RUNNING";
+    vmDomainInfo.metaData.vmCreateTime = globalDefaultTimestamp;
+    vmDomainInfo.metaData.maxMem = globalDefaultMemTotal;
+
+    mempooling::VmDomainNumaInfo vmNumaInfo0;
+    vmNumaInfo0.numaId = 0;
+    vmNumaInfo0.pageSize = globalDefaultPageSize;
+    vmNumaInfo0.usedMem = globalDefaultMemSize;
+    vmNumaInfo0.socketId = 0;
+    vmNumaInfo0.isLocal = false;
+    vmDomainInfo.numaInfo[0] = vmNumaInfo0;
+    mempooling::VmDomainNumaInfo vmNumaInfo1;
+    vmNumaInfo1.numaId = 1;
+    vmNumaInfo1.pageSize = 1048576;
+    vmNumaInfo1.usedMem = globalDefaultMemSize;
+    vmNumaInfo1.socketId = 1;
+    vmNumaInfo1.isLocal = false;
+    vmDomainInfo.numaInfo[1] = vmNumaInfo1;
+
+    remoteNode.vmInfos.push_back(vmDomainInfo);
+    vmNodeInfoList.push_back(remoteNode);
+    return VM_OK;
+}
+
 /**
  * @tc.name  : GetVmInfo_ShouldReturnError_WhenUBSRMRSGetVmInfoListOnNodeFailed
  * @tc.number: GetVmInfo_003
- * @tc.desc  : 当UBSRMRSGetVmInfoListOnNode函数失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnError_WhenUBSRMRSGetVmInfoListOnNodeFailed)
 {
@@ -296,7 +530,6 @@ TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnError_WhenUBSRMRSGet
 /**
  * @tc.name  : GetVmInfo_ShouldReturnOK_WhenUBSRMRSGetVmInfoListOnNodeReturnEmpty
  * @tc.number: GetVmInfo_004
- * @tc.desc  : 当UBSRMRSGetVmInfoListOnNode函数返回为空时，函数返回OK
  */
 TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnError_WhenUBSRMRSGetVmInfoListOnNodeReturnEmpty)
 {
@@ -312,7 +545,6 @@ TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnError_WhenUBSRMRSGet
 /**
  * @tc.name  : GetVmInfo_ShouldReturnOK_WhenMemcpyFailed
  * @tc.number: GetVmInfo_005
- * @tc.desc  : 当memcpy_s失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnOK_WhenMemcpyFailed)
 {
@@ -328,7 +560,6 @@ TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnOK_WhenMemcpyFailed)
 /**
  * @tc.name  : GetVmInfo_ShouldReturnError_WhenSendResponseFailed
  * @tc.number: GetVmInfo_006
- * @tc.desc  : 当SendResponse失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnError_WhenSendResponseFailed)
 {
@@ -344,7 +575,6 @@ TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnError_WhenSendRespon
 /**
  * @tc.name  : GetVmInfo_ShouldReturnOK_WhenEverythingIsOk
  * @tc.number: GetVmInfo_007
- * @tc.desc  : 当一切功能正常时，函数返回成功
  */
 TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnOK_WhenEverythingIsOk)
 {
@@ -357,10 +587,292 @@ TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnOK_WhenEverythingIsO
     MOCKER(SendResponse).reset();
 }
 
+TEST_F(TestMemFragmentationSdkServer, GetNodeInfoList_ShouldReturnOK_WhenCurrentNodeIsMaster)
+{
+    UbseIpcMessage req;
+    UbseRequestContext context;
+    g_currentNodeRole = ELECTION_ROLE_MASTER;
+    g_capturedRespBuffer.clear();
+    MOCKER(UbseGetAllNodeInfos).stubs().will(invoke(MockUbseGetAllNodeInfosDouble));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(invoke(MockUbseGetCurrentNodeId));
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetNumaInfoListOnNodeOK));
+    MOCKER(VirtMemFragSdk::GetNumaInfoFromRemote).stubs().will(invoke(MockGetNumaInfoFromRemote));
+    MOCKER(SendResponse).stubs().will(invoke(MockSendResponseCapture));
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).stubs().with(outBound(g_mockSuperPodId)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(VirtMemFragSdk::GetNodeInfoList(req, context), VM_OK);
+    MOCKER(UbseGetAllNodeInfos).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).reset();
+    MOCKER(VirtMemFragSdk::GetNumaInfoFromRemote).reset();
+    MOCKER(SendResponse).reset();
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).reset();
+
+    ASSERT_FALSE(g_capturedRespBuffer.empty());
+    std::cout << "[GetNodeInfoList][master] respBytes=" << g_capturedRespBuffer.size() << std::endl;
+    mem_fragmentation::MemFragmentationNodeInfoListMsg msg(g_capturedRespBuffer.data(), g_capturedRespBuffer.size());
+    EXPECT_EQ(msg.Deserialize(), VM_OK);
+    auto nodeInfoList = msg.GetNodeInfoList();
+    ASSERT_EQ(nodeInfoList.size(), 2);
+    for (const auto& node : nodeInfoList) {
+        std::cout << "[GetNodeInfoList][master] nodeId=" << node.nodeId << " isCurrent=" << node.isCurrent
+                  << " isMaster=" << node.isMaster << " numaCount=" << node.numaInfos.size() << std::endl;
+        for (const auto& numa : node.numaInfos) {
+            std::cout << "[GetNodeInfoList][master]   numaId=" << numa.metaData.numaId
+                      << " socketId=" << numa.metaData.socketId << " isLocal=" << numa.metaData.isLocal
+                      << " nodeId=" << numa.metaData.nodeId << " hostName=" << numa.metaData.hostName
+                      << " timestamp=" << numa.timestamp << " memTotal=" << numa.metaData.memTotal
+                      << "kB memFree=" << numa.metaData.memFree
+                      << "kB hugePages=" << HugePagesText(numa.metaData.numaPageInfo) << std::endl;
+        }
+    }
+    EXPECT_EQ(nodeInfoList[0].nodeId, "node1");
+    EXPECT_EQ(nodeInfoList[0].isCurrent, true);
+    EXPECT_EQ(nodeInfoList[0].isMaster, true);
+    EXPECT_EQ(nodeInfoList[0].numaInfos.size(), 2);
+    EXPECT_EQ(nodeInfoList[0].podId, "7");
+    EXPECT_EQ(nodeInfoList[1].nodeId, "node2");
+    EXPECT_EQ(nodeInfoList[1].isCurrent, false);
+    EXPECT_EQ(nodeInfoList[1].isMaster, false);
+    EXPECT_EQ(nodeInfoList[1].numaInfos.size(), 2);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetNodeInfoList_ShouldReturnOK_WhenCurrentNodeIsAgent)
+{
+    UbseIpcMessage req;
+    UbseRequestContext context;
+    g_currentNodeRole = ELECTION_ROLE_AGENT;
+    g_capturedRespBuffer.clear();
+    MOCKER(UbseGetAllNodeInfos).stubs().will(invoke(MockUbseGetAllNodeInfosDouble));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(invoke(MockUbseGetCurrentNodeId));
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetNumaInfoListOnNodeOK));
+    MOCKER(VirtMemFragSdk::GetNumaInfoFromRemote).stubs().will(invoke(MockGetNumaInfoFromRemote));
+    MOCKER(SendResponse).stubs().will(invoke(MockSendResponseCapture));
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).stubs().with(outBound(g_mockSuperPodId)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(VirtMemFragSdk::GetNodeInfoList(req, context), VM_OK);
+    MOCKER(UbseGetAllNodeInfos).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).reset();
+    MOCKER(VirtMemFragSdk::GetNumaInfoFromRemote).reset();
+    MOCKER(SendResponse).reset();
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).reset();
+
+    ASSERT_FALSE(g_capturedRespBuffer.empty());
+    std::cout << "[GetNodeInfoList][agent] respBytes=" << g_capturedRespBuffer.size() << std::endl;
+    mem_fragmentation::MemFragmentationNodeInfoListMsg msg(g_capturedRespBuffer.data(), g_capturedRespBuffer.size());
+    EXPECT_EQ(msg.Deserialize(), VM_OK);
+    auto nodeInfoList = msg.GetNodeInfoList();
+    ASSERT_EQ(nodeInfoList.size(), 2);
+    for (const auto& node : nodeInfoList) {
+        std::cout << "[GetNodeInfoList][agent] nodeId=" << node.nodeId << " isCurrent=" << node.isCurrent
+                  << " isMaster=" << node.isMaster << " numaCount=" << node.numaInfos.size() << std::endl;
+        for (const auto& numa : node.numaInfos) {
+            std::cout << "[GetNodeInfoList][agent]   numaId=" << numa.metaData.numaId
+                      << " socketId=" << numa.metaData.socketId << " isLocal=" << numa.metaData.isLocal
+                      << " nodeId=" << numa.metaData.nodeId << " hostName=" << numa.metaData.hostName
+                      << " timestamp=" << numa.timestamp << " memTotal=" << numa.metaData.memTotal
+                      << "kB memFree=" << numa.metaData.memFree
+                      << "kB hugePages=" << HugePagesText(numa.metaData.numaPageInfo) << std::endl;
+        }
+    }
+    EXPECT_EQ(nodeInfoList[0].nodeId, "node1");
+    EXPECT_EQ(nodeInfoList[0].isCurrent, true);
+    EXPECT_EQ(nodeInfoList[0].isMaster, false);
+    EXPECT_EQ(nodeInfoList[0].numaInfos.size(), 2);
+    EXPECT_EQ(nodeInfoList[0].podId, "7");
+    EXPECT_EQ(nodeInfoList[1].nodeId, "node2");
+    EXPECT_EQ(nodeInfoList[1].isCurrent, false);
+    EXPECT_EQ(nodeInfoList[1].isMaster, false);
+    EXPECT_EQ(nodeInfoList[1].numaInfos.size(), 2);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetVmInfoList_ShouldReturnOK_WhenCurrentNodeIsMaster)
+{
+    UbseIpcMessage req;
+    UbseRequestContext context;
+    g_currentNodeRole = ELECTION_ROLE_MASTER;
+    g_capturedRespBuffer.clear();
+    MOCKER(UbseGetAllNodeInfos).stubs().will(invoke(MockUbseGetAllNodeInfosDouble));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(invoke(MockUbseGetCurrentNodeId));
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetVmInfoListOnNodeOK));
+    MOCKER(VirtMemFragSdk::GetVmInfoFromRemote).stubs().will(invoke(MockGetVmInfoFromRemote));
+    MOCKER(SendResponse).stubs().will(invoke(MockSendResponseCapture));
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).stubs().with(outBound(g_mockSuperPodId)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(VirtMemFragSdk::GetVmInfoList(req, context), VM_OK);
+    MOCKER(UbseGetAllNodeInfos).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).reset();
+    MOCKER(VirtMemFragSdk::GetVmInfoFromRemote).reset();
+    MOCKER(SendResponse).reset();
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).reset();
+
+    ASSERT_FALSE(g_capturedRespBuffer.empty());
+    std::cout << "[GetVmInfoList][master] respBytes=" << g_capturedRespBuffer.size() << std::endl;
+    mem_fragmentation::MemFragmentationVmInfoListMsg msg(g_capturedRespBuffer.data(), g_capturedRespBuffer.size());
+    EXPECT_EQ(msg.Deserialize(), VM_OK);
+    auto vmNodeInfoList = msg.GetVmNodeInfoList();
+    ASSERT_EQ(vmNodeInfoList.size(), 2);
+    for (const auto& node : vmNodeInfoList) {
+        std::cout << "[GetVmInfoList][master] nodeId=" << node.nodeId << " isCurrent=" << node.isCurrent
+                  << " isMaster=" << node.isMaster << " vmCount=" << node.vmInfos.size() << std::endl;
+        for (const auto& vmInfo : node.vmInfos) {
+            std::cout << "[GetVmInfoList][master]   name=" << vmInfo.metaData.name << " uuid=" << vmInfo.metaData.uuid
+                      << " state=" << vmInfo.metaData.state << " hostName=" << vmInfo.metaData.hostName
+                      << " vmCreateTime=" << vmInfo.metaData.vmCreateTime << " maxMem=" << vmInfo.metaData.maxMem
+                      << "kB pid=" << vmInfo.metaData.pid << " timestamp=" << vmInfo.timestamp << std::endl;
+            for (const auto& entry : vmInfo.numaInfo) {
+                const auto& numa = entry.second;
+                std::cout << "[GetVmInfoList][master]     numaId=" << numa.numaId << " pageSize=" << numa.pageSize
+                          << "kB socketId=" << numa.socketId << " isLocal=" << numa.isLocal
+                          << " usedMem=" << numa.usedMem << "kB" << std::endl;
+            }
+        }
+    }
+    EXPECT_EQ(vmNodeInfoList[0].nodeId, "node1");
+    EXPECT_EQ(vmNodeInfoList[0].isCurrent, true);
+    EXPECT_EQ(vmNodeInfoList[0].isMaster, true);
+    ASSERT_EQ(vmNodeInfoList[0].vmInfos.size(), 1);
+    EXPECT_EQ(vmNodeInfoList[0].vmInfos[0].numaInfo.size(), 2);
+    EXPECT_EQ(vmNodeInfoList[0].podId, "7");
+    EXPECT_EQ(vmNodeInfoList[1].nodeId, "node2");
+    EXPECT_EQ(vmNodeInfoList[1].isCurrent, false);
+    EXPECT_EQ(vmNodeInfoList[1].isMaster, false);
+    ASSERT_EQ(vmNodeInfoList[1].vmInfos.size(), 1);
+    EXPECT_EQ(vmNodeInfoList[1].vmInfos[0].numaInfo.size(), 2);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetVmInfoList_ShouldReturnOK_WhenCurrentNodeIsStandby)
+{
+    UbseIpcMessage req;
+    UbseRequestContext context;
+    g_currentNodeRole = ELECTION_ROLE_STANDBY;
+    g_capturedRespBuffer.clear();
+    MOCKER(UbseGetAllNodeInfos).stubs().will(invoke(MockUbseGetAllNodeInfosDouble));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(invoke(MockUbseGetCurrentNodeId));
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetVmInfoListOnNodeOK));
+    MOCKER(VirtMemFragSdk::GetVmInfoFromRemote).stubs().will(invoke(MockGetVmInfoFromRemote));
+    MOCKER(SendResponse).stubs().will(invoke(MockSendResponseCapture));
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).stubs().with(outBound(g_mockSuperPodId)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(VirtMemFragSdk::GetVmInfoList(req, context), VM_OK);
+    MOCKER(UbseGetAllNodeInfos).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).reset();
+    MOCKER(VirtMemFragSdk::GetVmInfoFromRemote).reset();
+    MOCKER(SendResponse).reset();
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).reset();
+
+    ASSERT_FALSE(g_capturedRespBuffer.empty());
+    std::cout << "[GetVmInfoList][standby] respBytes=" << g_capturedRespBuffer.size() << std::endl;
+    mem_fragmentation::MemFragmentationVmInfoListMsg msg(g_capturedRespBuffer.data(), g_capturedRespBuffer.size());
+    EXPECT_EQ(msg.Deserialize(), VM_OK);
+    auto vmNodeInfoList = msg.GetVmNodeInfoList();
+    ASSERT_EQ(vmNodeInfoList.size(), 2);
+    for (const auto& node : vmNodeInfoList) {
+        std::cout << "[GetVmInfoList][standby] nodeId=" << node.nodeId << " isCurrent=" << node.isCurrent
+                  << " isMaster=" << node.isMaster << " vmCount=" << node.vmInfos.size() << std::endl;
+        for (const auto& vmInfo : node.vmInfos) {
+            std::cout << "[GetVmInfoList][standby]   name=" << vmInfo.metaData.name << " uuid=" << vmInfo.metaData.uuid
+                      << " state=" << vmInfo.metaData.state << " hostName=" << vmInfo.metaData.hostName
+                      << " vmCreateTime=" << vmInfo.metaData.vmCreateTime << " maxMem=" << vmInfo.metaData.maxMem
+                      << "kB pid=" << vmInfo.metaData.pid << " timestamp=" << vmInfo.timestamp << std::endl;
+            for (const auto& entry : vmInfo.numaInfo) {
+                const auto& numa = entry.second;
+                std::cout << "[GetVmInfoList][standby]     numaId=" << numa.numaId << " pageSize=" << numa.pageSize
+                          << "kB socketId=" << numa.socketId << " isLocal=" << numa.isLocal
+                          << " usedMem=" << numa.usedMem << "kB" << std::endl;
+            }
+        }
+    }
+    EXPECT_EQ(vmNodeInfoList[0].nodeId, "node1");
+    EXPECT_EQ(vmNodeInfoList[0].isCurrent, true);
+    EXPECT_EQ(vmNodeInfoList[0].isMaster, false);
+    ASSERT_EQ(vmNodeInfoList[0].vmInfos.size(), 1);
+    EXPECT_EQ(vmNodeInfoList[0].vmInfos[0].numaInfo.size(), 2);
+    EXPECT_EQ(vmNodeInfoList[0].podId, "7");
+    EXPECT_EQ(vmNodeInfoList[1].nodeId, "node2");
+    EXPECT_EQ(vmNodeInfoList[1].isCurrent, false);
+    EXPECT_EQ(vmNodeInfoList[1].isMaster, false);
+    ASSERT_EQ(vmNodeInfoList[1].vmInfos.size(), 1);
+    EXPECT_EQ(vmNodeInfoList[1].vmInfos[0].numaInfo.size(), 2);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoDestReceiver_ShouldFillPodId_WhenSmbiosAvailable)
+{
+    UbseByteBuffer req{};
+    UbseByteBuffer rep{};
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetNumaInfoListOnNodeOK));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(invoke(MockUbseGetCurrentNodeId));
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).stubs().with(outBound(g_mockSuperPodId)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(VirtMemFragSdk::GetRemoteNodeInfoDestReceiver(req, rep), VM_OK);
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).reset();
+
+    ASSERT_NE(rep.data, nullptr);
+    {
+        mem_fragmentation::MemFragmentationNodeInfoListMsg msg(rep.data, rep.len);
+        EXPECT_EQ(msg.Deserialize(), VM_OK);
+        auto nodeInfoList = msg.GetNodeInfoList();
+        ASSERT_EQ(nodeInfoList.size(), 1);
+        EXPECT_EQ(nodeInfoList[0].nodeId, "node1");
+        EXPECT_EQ(nodeInfoList[0].podId, "7");
+    }
+    delete[] rep.data;
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoDestReceiver_ShouldLeavePodIdEmpty_WhenSmbiosUnavailable)
+{
+    UbseByteBuffer req{};
+    UbseByteBuffer rep{};
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetNumaInfoListOnNodeOK));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(invoke(MockUbseGetCurrentNodeId));
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).stubs().will(returnValue(UBSE_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::GetRemoteNodeInfoDestReceiver(req, rep), VM_OK);
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).reset();
+
+    ASSERT_NE(rep.data, nullptr);
+    {
+        mem_fragmentation::MemFragmentationNodeInfoListMsg msg(rep.data, rep.len);
+        EXPECT_EQ(msg.Deserialize(), VM_OK);
+        auto nodeInfoList = msg.GetNodeInfoList();
+        ASSERT_EQ(nodeInfoList.size(), 1);
+        EXPECT_EQ(nodeInfoList[0].podId, "");
+    }
+    delete[] rep.data;
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoDestReceiver_ShouldFillPodId_WhenSmbiosAvailable)
+{
+    UbseByteBuffer req{};
+    UbseByteBuffer rep{};
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetVmInfoListOnNodeOK));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(invoke(MockUbseGetCurrentNodeId));
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).stubs().with(outBound(g_mockSuperPodId)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(VirtMemFragSdk::GetRemoteVmInfoDestReceiver(req, rep), VM_OK);
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).reset();
+
+    ASSERT_NE(rep.data, nullptr);
+    {
+        mem_fragmentation::MemFragmentationVmInfoListMsg msg(rep.data, rep.len);
+        EXPECT_EQ(msg.Deserialize(), VM_OK);
+        auto vmNodeInfoList = msg.GetVmNodeInfoList();
+        ASSERT_EQ(vmNodeInfoList.size(), 1);
+        EXPECT_EQ(vmNodeInfoList[0].nodeId, "node1");
+        EXPECT_EQ(vmNodeInfoList[0].podId, "7");
+    }
+    if (rep.freeFunc != nullptr) {
+        rep.freeFunc(rep.data);
+    } else {
+        delete[] rep.data;
+    }
+}
+
 /**
  * @tc.name  : ValidateRequest_ShouldReturnFalse_WhenBufferIsNull
  * @tc.number: ValidateRequest_001
- * @tc.desc  : 当传入空指针时，返回false
  */
 TEST_F(TestMemFragmentationSdkServer, ValidateRequest_ShouldReturnFalse_WhenBufferIsNull)
 {
@@ -373,7 +885,6 @@ TEST_F(TestMemFragmentationSdkServer, ValidateRequest_ShouldReturnFalse_WhenBuff
 /**
  * @tc.name  : ValidateRequest_ShouldReturnFalse_WhenLengthIsZero
  * @tc.number: ValidateRequest_002
- * @tc.desc  : 当传入长度为0时，返回false
  */
 TEST_F(TestMemFragmentationSdkServer, ValidateRequest_ShouldReturnFalse_WhenLengthIsZero)
 {
@@ -387,7 +898,6 @@ TEST_F(TestMemFragmentationSdkServer, ValidateRequest_ShouldReturnFalse_WhenLeng
 /**
  * @tc.name  : ValidateRequest_ShouldReturnTrue_WhenBufferIsValid
  * @tc.number: ValidateRequest_003
- * @tc.desc  : 当传入合法时，返回true
  */
 TEST_F(TestMemFragmentationSdkServer, ValidateRequest_ShouldReturnTrue_WhenBufferIsValid)
 {
@@ -401,7 +911,6 @@ TEST_F(TestMemFragmentationSdkServer, ValidateRequest_ShouldReturnTrue_WhenBuffe
 /**
  * @tc.name  : UpdateAntiAffinityConfig_ShouldReturnError_WhenUpdateAntiNodeIsNull
  * @tc.number: UpdateAntiAffinityConfig_001
- * @tc.desc  : 获取mempooling接口为空时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, UpdateAntiAffinityConfig_ShouldReturnError_WhenUpdateAntiNodeIsNull)
 {
@@ -429,7 +938,6 @@ UBSRMRSUpdateAntiNodeFunc MockUBSRMRSUpdateAntiNodeOK()
 /**
  * @tc.name  : UpdateAntiAffinityConfig_ShouldReturnError_WhenUpdateFails
  * @tc.number: UpdateAntiAffinityConfig_002
- * @tc.desc  : 当UBSRMRSUpdateAntiNode函数失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, UpdateAntiAffinityConfig_ShouldReturnError_WhenUpdateFails)
 {
@@ -442,7 +950,6 @@ TEST_F(TestMemFragmentationSdkServer, UpdateAntiAffinityConfig_ShouldReturnError
 /**
  * @tc.name  : UpdateAntiAffinityConfig_ShouldReturnOk_WhenUpdateSucceeds
  * @tc.number: UpdateAntiAffinityConfig_003
- * @tc.desc  : 当UBSRMRSUpdateAntiNode函数成功时，返回OK
  */
 TEST_F(TestMemFragmentationSdkServer, UpdateAntiAffinityConfig_ShouldReturnOk_WhenUpdateSucceeds)
 {
@@ -455,7 +962,6 @@ TEST_F(TestMemFragmentationSdkServer, UpdateAntiAffinityConfig_ShouldReturnOk_Wh
 /**
  * @tc.name  : ParseKey_ShouldReturnEmpty_WhenBufferIsInsufficient
  * @tc.number: ParseKey_001
- * @tc.desc  : 当buffer_size不足时，返回为空
  */
 TEST_F(TestMemFragmentationSdkServer, ParseKey_ShouldReturnEmpty_WhenBufferIsInsufficient)
 {
@@ -468,7 +974,6 @@ TEST_F(TestMemFragmentationSdkServer, ParseKey_ShouldReturnEmpty_WhenBufferIsIns
 /**
  * @tc.name  : ParseKey_ShouldReturnKey_WhenBufferIsValid
  * @tc.number: ParseKey_002
- * @tc.desc  : 当参数合法时，返回key值
  */
 TEST_F(TestMemFragmentationSdkServer, ParseKey_ShouldReturnKey_WhenBufferIsValid)
 {
@@ -481,7 +986,6 @@ TEST_F(TestMemFragmentationSdkServer, ParseKey_ShouldReturnKey_WhenBufferIsValid
 /**
  * @tc.name  : ParseValues_ShouldReturnEmpty_WhenBufferIsInsufficient
  * @tc.number: ParseValues_001
- * @tc.desc  : 当buffer_size不足时，返回为空
  */
 TEST_F(TestMemFragmentationSdkServer, ParseValues_ShouldReturnEmpty_WhenBufferIsInsufficient)
 {
@@ -494,7 +998,6 @@ TEST_F(TestMemFragmentationSdkServer, ParseValues_ShouldReturnEmpty_WhenBufferIs
 /**
  * @tc.name  : ParseValues_ShouldReturnValues_WhenBufferIsValid
  * @tc.number: ParseValues_002
- * @tc.desc  : 当参数合法时，返回value值
  */
 TEST_F(TestMemFragmentationSdkServer, ParseValues_ShouldReturnValues_WhenBufferIsValid)
 {
@@ -508,7 +1011,6 @@ TEST_F(TestMemFragmentationSdkServer, ParseValues_ShouldReturnValues_WhenBufferI
 /**
  * @tc.name  : ParseEntry_ShouldReturnEmpty_WhenKeyIsInvalid
  * @tc.number: ParseEntry_001
- * @tc.desc  : 当buffer_size不足时，返回为空
  */
 TEST_F(TestMemFragmentationSdkServer, ParseEntry_ShouldReturnEmpty_WhenKeyIsInvalid)
 {
@@ -522,7 +1024,6 @@ TEST_F(TestMemFragmentationSdkServer, ParseEntry_ShouldReturnEmpty_WhenKeyIsInva
 /**
  * @tc.name  : ParseEntry_ShouldReturnEntry_WhenBufferIsValid
  * @tc.number: ParseEntry_002
- * @tc.desc  : 当参数合法时，返回key-value
  */
 TEST_F(TestMemFragmentationSdkServer, ParseEntry_ShouldReturnEntry_WhenBufferIsValid)
 {
@@ -538,7 +1039,6 @@ TEST_F(TestMemFragmentationSdkServer, ParseEntry_ShouldReturnEntry_WhenBufferIsV
 /**
  * @tc.name  : DeserializeNodeAntiDictionary_ShouldReturnError_WhenBufferIsNull
  * @tc.number: DeserializeNodeAntiDictionary_001
- * @tc.desc  : 当buffer为空时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, DeserializeNodeAntiDictionary_ShouldReturnError_WhenBufferIsNull)
 {
@@ -549,7 +1049,6 @@ TEST_F(TestMemFragmentationSdkServer, DeserializeNodeAntiDictionary_ShouldReturn
 /**
  * @tc.name  : DeserializeNodeAntiDictionary_ShouldReturnError_WhenBufferIsInvalid
  * @tc.number: DeserializeNodeAntiDictionary_002
- * @tc.desc  : 当buffer_size不足时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, DeserializeNodeAntiDictionary_ShouldReturnError_WhenBufferIsInvalid)
 {
@@ -571,7 +1070,6 @@ uint32_t MockUbseGetAllNodeInfos(std::vector<UbseRoleInfo>& roleInfos)
 /**
  * @tc.name  : DeserializeNodeAntiDictionary_ShouldReturnOk_WhenBufferIsValid
  * @tc.number: DeserializeNodeAntiDictionary_003
- * @tc.desc  : 当参数合法时，返回ok
  */
 TEST_F(TestMemFragmentationSdkServer, DeserializeNodeAntiDictionary_ShouldReturnOk_WhenBufferIsValid)
 {
@@ -588,7 +1086,6 @@ TEST_F(TestMemFragmentationSdkServer, DeserializeNodeAntiDictionary_ShouldReturn
 /**
  * @tc.name  : DeserializeNodeAntiDictionary_ShouldReturnError_WhenEntriesCountExceedsLimit
  * @tc.number: DeserializeNodeAntiDictionary_004
- * @tc.desc  : 当entries_count超过MAX_NODE_NUM时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, DeserializeNodeAntiDictionary_ShouldReturnError_WhenEntriesCountExceedsLimit)
 {
@@ -602,7 +1099,6 @@ TEST_F(TestMemFragmentationSdkServer, DeserializeNodeAntiDictionary_ShouldReturn
 /**
  * @tc.name  : DeserializeNodeAntiDictionary_ShouldReturnError_WhenBufferExhausted
  * @tc.number: DeserializeNodeAntiDictionary_005
- * @tc.desc  : 当缓冲区耗尽时ParseEntry返回空key，循环应立即终止返回error
  */
 TEST_F(TestMemFragmentationSdkServer, DeserializeNodeAntiDictionary_ShouldReturnError_WhenBufferExhausted)
 {
@@ -617,7 +1113,6 @@ TEST_F(TestMemFragmentationSdkServer, DeserializeNodeAntiDictionary_ShouldReturn
 /**
  * @tc.name  : NodeAntiAffinity_ShouldReturnError_WhenRequestIsInvalid
  * @tc.number: NodeAntiAffinity_001
- * @tc.desc  : 当入参为空时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, NodeAntiAffinity_ShouldReturnError_WhenRequestIsInvalid)
 {
@@ -632,7 +1127,6 @@ TEST_F(TestMemFragmentationSdkServer, NodeAntiAffinity_ShouldReturnError_WhenReq
 /**
  * @tc.name  : NodeAntiAffinity_ShouldReturnError_WhenDeserializationFails
  * @tc.number: NodeAntiAffinity_002
- * @tc.desc  : 当反序列化失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, NodeAntiAffinity_ShouldReturnError_WhenDeserializationFails)
 {
@@ -650,7 +1144,6 @@ TEST_F(TestMemFragmentationSdkServer, NodeAntiAffinity_ShouldReturnError_WhenDes
 /**
  * @tc.name  : NodeAntiAffinity_ShouldReturnError_WhenUpdateFails
  * @tc.number: NodeAntiAffinity_003
- * @tc.desc  : 当UpdateAntiAffinityConfig失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, NodeAntiAffinity_ShouldReturnError_WhenUpdateFails)
 {
@@ -670,7 +1163,6 @@ TEST_F(TestMemFragmentationSdkServer, NodeAntiAffinity_ShouldReturnError_WhenUpd
 /**
  * @tc.name  : NodeAntiAffinity_ShouldReturnOk_WhenAllOperationsSucceed
  * @tc.number: NodeAntiAffinity_004
- * @tc.desc  : 当功能正常时，返回成功
  */
 TEST_F(TestMemFragmentationSdkServer, NodeAntiAffinity_ShouldReturnOk_WhenAllOperationsSucceed)
 {
@@ -681,8 +1173,32 @@ TEST_F(TestMemFragmentationSdkServer, NodeAntiAffinity_ShouldReturnOk_WhenAllOpe
     context.requestId = 1;
     MOCKER(VirtMemFragSdk::DeserializeNodeAntiDictionary).stubs().will(returnValue(VM_OK));
     MOCKER(VirtMemFragSdk::UpdateAntiAffinityConfig).stubs().will(returnValue(VM_OK));
+    MOCKER(SendResponse).stubs().will(returnValue(VM_OK));
     EXPECT_EQ(VirtMemFragSdk::NodeAntiAffinity(req, context), VM_OK);
     delete[] req.buffer;
+    MOCKER(SendResponse).reset();
+    MOCKER(VirtMemFragSdk::DeserializeNodeAntiDictionary).reset();
+    MOCKER(VirtMemFragSdk::UpdateAntiAffinityConfig).reset();
+}
+
+/**
+ * @tc.name  : NodeAntiAffinity_ShouldReturnError_WhenSendResponseFailed
+ * @tc.number: NodeAntiAffinity_005
+ * @tc.desc  : 当SendResponse失败时，函数返回失败
+ */
+TEST_F(TestMemFragmentationSdkServer, NodeAntiAffinity_ShouldReturnError_WhenSendResponseFailed)
+{
+    UbseIpcMessage req;
+    req.buffer = new uint8_t[1];
+    req.length = 1;
+    UbseRequestContext context;
+    context.requestId = 1;
+    MOCKER(VirtMemFragSdk::DeserializeNodeAntiDictionary).stubs().will(returnValue(VM_OK));
+    MOCKER(VirtMemFragSdk::UpdateAntiAffinityConfig).stubs().will(returnValue(VM_OK));
+    MOCKER(SendResponse).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::NodeAntiAffinity(req, context), VM_ERROR);
+    delete[] req.buffer;
+    MOCKER(SendResponse).reset();
     MOCKER(VirtMemFragSdk::DeserializeNodeAntiDictionary).reset();
     MOCKER(VirtMemFragSdk::UpdateAntiAffinityConfig).reset();
 }
@@ -690,7 +1206,6 @@ TEST_F(TestMemFragmentationSdkServer, NodeAntiAffinity_ShouldReturnOk_WhenAllOpe
 /**
  * @tc.name  : PackBorrowStrategyRsp_ShouldReturnOK_WhenParamIsOk
  * @tc.number: PackBorrowStrategyRsp
- * @tc.desc  : 当功能正常时，返回成功
  */
 TEST_F(TestMemFragmentationSdkServer, PackBorrowStrategyRsp_ShouldReturnOK_WhenParamIsOk)
 {
@@ -703,7 +1218,6 @@ TEST_F(TestMemFragmentationSdkServer, PackBorrowStrategyRsp_ShouldReturnOK_WhenP
 /**
  * @tc.name  : MemBorrowStrategy_ShouldReturnError_WhenReqIsNull
  * @tc.number: MemBorrowStrategy_001
- * @tc.desc  : 当入参为空时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategy_ShouldReturnError_WhenReqIsNull)
 {
@@ -715,7 +1229,6 @@ TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategy_ShouldReturnError_WhenRe
 /**
  * @tc.name  : MemBorrowStrategy_ShouldReturnError_WhenReqIsInvalid
  * @tc.number: MemBorrowStrategy_002
- * @tc.desc  : 当入参不合法时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategy_ShouldReturnError_WhenReqIsInvalid)
 {
@@ -729,7 +1242,6 @@ TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategy_ShouldReturnError_WhenRe
 /**
  * @tc.name  : MemBorrowStrategy_ShouldReturnError_WhenGetUBSRMRSMemBorrowStrategyFailed
  * @tc.number: MemBorrowStrategy_003
- * @tc.desc  : 当获取UBSRMRSMemBorrowStrategy失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategy_ShouldReturnError_WhenGetUBSRMRSMemBorrowStrategyFailed)
 {
@@ -764,7 +1276,6 @@ UBSRMRSMemBorrowStrategyFunc MockUBSRMRSMemBorrowStrategyOK()
 /**
  * @tc.name  : MemBorrowStrategy_ShouldReturnError_WhenUBSRMRSMemBorrowStrategyError
  * @tc.number: MemBorrowStrategy_004
- * @tc.desc  : 当UBSRMRSMemBorrowStrategy函数失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategy_ShouldReturnError_WhenUBSRMRSMemBorrowStrategyError)
 {
@@ -784,7 +1295,6 @@ TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategy_ShouldReturnError_WhenUB
 /**
  * @tc.name  : MemBorrowStrategy_ShouldReturnError_WhenPackBorrowStrategyRspError
  * @tc.number: MemBorrowStrategy_005
- * @tc.desc  : 当PackBorrowStrategyRsp失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategy_ShouldReturnError_WhenPackBorrowStrategyRspError)
 {
@@ -806,7 +1316,6 @@ TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategy_ShouldReturnError_WhenPa
 /**
  * @tc.name  : MemBorrowStrategy_ShouldReturnError_WhenSendResponseError
  * @tc.number: MemBorrowStrategy_006
- * @tc.desc  : 当SendResponse失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategy_ShouldReturnError_WhenSendResponseError)
 {
@@ -830,7 +1339,6 @@ TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategy_ShouldReturnError_WhenSe
 /**
  * @tc.name  : MemBorrowStrategy_ShouldReturnOK_WhenEverythingIsOk
  * @tc.number: MemBorrowStrategy_007
- * @tc.desc  : 当一切功能正常时，返回OK
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategy_ShouldReturnOK_WhenEverythingIsOk)
 {
@@ -854,75 +1362,88 @@ TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategy_ShouldReturnOK_WhenEvery
 /**
  * @tc.name  : SetSrcNodeHugePage_ShouldReturnError_WhenResultIsEmpty
  * @tc.number: SetSrcNodeHugePage_001
- * @tc.desc  : 当入参为空时，返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, SetSrcNodeHugePage_ShouldReturnError_WhenResultIsEmpty)
 {
     MemBorrowExecuteResult result{};
-    EXPECT_EQ(VirtMemFragSdk::SetSrcNodeHugePage(result), VM_ERROR);
+    EXPECT_EQ(VirtMemFragSdk::SetSrcNodeHugePage(result, HUGE_PAGE_SIZE_2M_KB), VM_ERROR);
 }
 
 /**
- * @tc.name  : SetSrcNodeHugePage_ShouldReturnError_WhenGetBorrowedSizeMapFailed
+ * @tc.name  : SetSrcNodeHugePage_ShouldReturnError_WhenSaveHugePageRecordFailed
  * @tc.number: SetSrcNodeHugePage_002
- * @tc.desc  : 当GetBorrowedSizeMap失败时，返回error
  */
-TEST_F(TestMemFragmentationSdkServer, SetSrcNodeHugePage_ShouldReturnError_WhenGetBorrowedSizeMapFailed)
+TEST_F(TestMemFragmentationSdkServer, SetSrcNodeHugePage_ShouldReturnError_WhenSaveHugePageRecordFailed)
 {
     MemBorrowExecuteResult result{};
     result.presentNumaIds.push_back(1);
-    MOCKER(MemHandler::GetBorrowedSizeMap).stubs().will(returnValue(VM_ERROR_NOMEM));
-    EXPECT_EQ(VirtMemFragSdk::SetSrcNodeHugePage(result), VM_ERROR_NOMEM);
-    MOCKER(MemHandler::GetBorrowedSizeMap).reset();
+    MOCKER(HugePageBorrowStorage::SaveBorrowPageSizes).stubs().will(returnValue(VM_ERROR_NOMEM));
+    EXPECT_EQ(VirtMemFragSdk::SetSrcNodeHugePage(result, HUGE_PAGE_SIZE_2M_KB), VM_ERROR_NOMEM);
+    MOCKER(HugePageBorrowStorage::SaveBorrowPageSizes).reset();
 }
 
-VmResult MockGetBorrowedSizeMap(const std::vector<uint16_t>& remoteNumaIds,
-                                std::map<uint16_t, uint64_t>& numaBorrowedSizeMap)
+TEST_F(TestMemFragmentationSdkServer, SetSrcNodeHugePage_ShouldReturnError_WhenPageSizeInvalid)
 {
-    uint16_t numaId = 0;
-    uint64_t borrowedSize = (::vm::NO_1024) * (::vm::NO_1024);
-    numaBorrowedSizeMap.emplace(std::make_pair(numaId, borrowedSize));
-    return VM_OK;
+    MemBorrowExecuteResult result{};
+    result.presentNumaIds.push_back(1);
+    EXPECT_EQ(VirtMemFragSdk::SetSrcNodeHugePage(result, 4096), VM_ERROR_INVAL);
 }
 
 /**
- * @tc.name  : SetSrcNodeHugePage_ShouldReturnError_WhenSetHugePagesFailed
+ * @tc.name  : SetSrcNodeHugePage_ShouldReturnError_WhenReconcileHugePagesFailed
  * @tc.number: SetSrcNodeHugePage_003
- * @tc.desc  : 当SetHugePages失败时，返回error
  */
-TEST_F(TestMemFragmentationSdkServer, SetSrcNodeHugePage_ShouldReturnError_WhenSetHugePagesFailed)
+TEST_F(TestMemFragmentationSdkServer, SetSrcNodeHugePage_ShouldReturnError_WhenReconcileHugePagesFailed)
 {
     MemBorrowExecuteResult result{};
     result.presentNumaIds.push_back(1);
-    MOCKER(ChangeOverrideCapability).stubs().will(returnValue(VM_OK));
-    MOCKER(MemHandler::GetBorrowedSizeMap).stubs().will(invoke(MockGetBorrowedSizeMap));
-    MOCKER(HugePageHandler::SetHugePages).stubs().will(returnValue(VM_ERROR_NOMEM));
-    EXPECT_EQ(VirtMemFragSdk::SetSrcNodeHugePage(result), VM_ERROR_NOMEM);
-    MOCKER(MemHandler::GetBorrowedSizeMap).reset();
-    MOCKER(HugePageHandler::SetHugePages).reset();
+    MOCKER(HugePageBorrowStorage::SaveBorrowPageSizes).stubs().will(returnValue(VM_OK));
+    MOCKER(HugePageHandler::ReconcileHugePages).stubs().will(returnValue(VM_ERROR_NOMEM));
+    EXPECT_EQ(VirtMemFragSdk::SetSrcNodeHugePage(result, HUGE_PAGE_SIZE_2M_KB), VM_ERROR_NOMEM);
+    MOCKER(HugePageBorrowStorage::SaveBorrowPageSizes).reset();
+    MOCKER(HugePageHandler::ReconcileHugePages).reset();
 }
 
 /**
  * @tc.name  : SetSrcNodeHugePage_ShouldReturnOK_WhenEverythingIsOk
  * @tc.number: SetSrcNodeHugePage_004
- * @tc.desc  : 当功能正常时，返回OK
  */
 TEST_F(TestMemFragmentationSdkServer, SetSrcNodeHugePage_ShouldReturnOK_WhenEverythingIsOk)
 {
     MemBorrowExecuteResult result{};
     result.presentNumaIds.push_back(1);
-    MOCKER(ChangeOverrideCapability).stubs().will(returnValue(VM_OK));
-    MOCKER(MemHandler::GetBorrowedSizeMap).stubs().will(invoke(MockGetBorrowedSizeMap));
-    MOCKER(HugePageHandler::SetHugePages).stubs().will(returnValue(VM_OK));
-    EXPECT_EQ(VirtMemFragSdk::SetSrcNodeHugePage(result), VM_OK);
-    MOCKER(MemHandler::GetBorrowedSizeMap).reset();
-    MOCKER(HugePageHandler::SetHugePages).reset();
+    MOCKER(HugePageBorrowStorage::SaveBorrowPageSizes).stubs().will(returnValue(VM_OK));
+    MOCKER(HugePageHandler::ReconcileHugePages).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(VirtMemFragSdk::SetSrcNodeHugePage(result, HUGE_PAGE_SIZE_1G_KB), VM_OK);
+    MOCKER(HugePageBorrowStorage::SaveBorrowPageSizes).reset();
+    MOCKER(HugePageHandler::ReconcileHugePages).reset();
+}
+
+/**
+ * @tc.name  : SetSrcNodeHugePageGlobal_ShouldReturnOK_WhenEverythingIsOk
+ * @tc.number: SetSrcNodeHugePageGlobal_001
+ */
+TEST_F(TestMemFragmentationSdkServer, SetSrcNodeHugePageGlobal_ShouldReturnOK_WhenEverythingIsOk)
+{
+    MOCKER(HugePageHandler::RecoverHugePages).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(VirtMemFragSdk::SetSrcNodeHugePageGlobal(), VM_OK);
+    MOCKER(HugePageHandler::RecoverHugePages).reset();
+}
+
+/**
+ * @tc.name  : SetSrcNodeHugePageGlobal_ShouldReturnError_WhenRecoverHugePagesFailed
+ * @tc.number: SetSrcNodeHugePageGlobal_002
+ */
+TEST_F(TestMemFragmentationSdkServer, SetSrcNodeHugePageGlobal_ShouldReturnError_WhenRecoverHugePagesFailed)
+{
+    MOCKER(HugePageHandler::RecoverHugePages).stubs().will(returnValue(VM_ERROR_NOMEM));
+    EXPECT_EQ(VirtMemFragSdk::SetSrcNodeHugePageGlobal(), VM_ERROR_NOMEM);
+    MOCKER(HugePageHandler::RecoverHugePages).reset();
 }
 
 /**
  * @tc.name  : MemBorrowExecute_ShouldReturnError_WhenReqIsNull
  * @tc.number: MemBorrowExecute_001
- * @tc.desc  : 当入参为空时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowExecute_ShouldReturnError_WhenReqIsNull)
 {
@@ -942,7 +1463,6 @@ borrow_strategy_c globalBorrowStrategy{
 /**
  * @tc.name  : MemBorrowExecute_ShouldReturnError_WhenGetUBSRMRSMemBorrowExecuteFailed
  * @tc.number: MemBorrowExecute_002
- * @tc.desc  : 当获取UBSRMRSMemBorrowExecute接口失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowExecute_ShouldReturnError_WhenGetUBSRMRSMemBorrowExecuteFailed)
 {
@@ -975,7 +1495,6 @@ UBSRMRSMemBorrowExecuteFunc MockUBSRMRSMemBorrowExecuteOK()
 /**
  * @tc.name  : MemBorrowExecute_ShouldReturnError_WhenUBSRMRSMemBorrowExecuteFailed
  * @tc.number: MemBorrowExecute_003
- * @tc.desc  : 当UBSRMRSMemBorrowExecute失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowExecute_ShouldReturnError_WhenUBSRMRSMemBorrowExecuteFailed)
 {
@@ -993,7 +1512,6 @@ TEST_F(TestMemFragmentationSdkServer, MemBorrowExecute_ShouldReturnError_WhenUBS
 /**
  * @tc.name  : MemBorrowExecute_ShouldReturnError_WhenSetSrcNodeHugePageFailed
  * @tc.number: MemBorrowExecute_004
- * @tc.desc  : 当设置大页失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowExecute_ShouldReturnError_WhenSetSrcNodeHugePageFailed)
 {
@@ -1013,7 +1531,6 @@ TEST_F(TestMemFragmentationSdkServer, MemBorrowExecute_ShouldReturnError_WhenSet
 /**
  * @tc.name  : MemBorrowExecute_ShouldReturnError_WhenPackBorrowExecuteRspFailed
  * @tc.number: MemBorrowExecute_005
- * @tc.desc  : 当打包失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowExecute_ShouldReturnError_WhenPackBorrowExecuteRspFailed)
 {
@@ -1035,7 +1552,6 @@ TEST_F(TestMemFragmentationSdkServer, MemBorrowExecute_ShouldReturnError_WhenPac
 /**
  * @tc.name  : MemBorrowExecute_ShouldReturnError_WhenSendResponseFailed
  * @tc.number: MemBorrowExecute_006
- * @tc.desc  : 当发送回信时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowExecute_ShouldReturnError_WhenSendResponseFailed)
 {
@@ -1059,7 +1575,6 @@ TEST_F(TestMemFragmentationSdkServer, MemBorrowExecute_ShouldReturnError_WhenSen
 /**
  * @tc.name  : MemBorrowExecute_ShouldReturnOK_WhenEverythingIsOk
  * @tc.number: MemBorrowExecute_007
- * @tc.desc  : 当功能正常时，返回OK
  */
 TEST_F(TestMemFragmentationSdkServer, MemBorrowExecute_ShouldReturnOK_WhenEverythingError)
 {
@@ -1081,7 +1596,6 @@ TEST_F(TestMemFragmentationSdkServer, MemBorrowExecute_ShouldReturnOK_WhenEveryt
 /**
  * @tc.name  : MemMigrateStrategy_ShouldReturnError_WhenReqIsNull
  * @tc.number: MemMigrateStrategy_001
- * @tc.desc  : 当入参为空，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemMigrateStrategy_ShouldReturnError_WhenReqIsNull)
 {
@@ -1099,7 +1613,6 @@ MemMigrateStrategySrcParam globalMemMigrateStrategySrcParam{
 /**
  * @tc.name  : MemMigrateStrategy_ShouldReturnError_WhenGetUBSRMRSMigrateStrategyFailed
  * @tc.number: MemMigrateStrategy_002
- * @tc.desc  : 当获取UBSRMRSMemMigrateStrategy时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemMigrateStrategy_ShouldReturnError_WhenGetUBSRMRSMigrateStrategyFailed)
 {
@@ -1133,7 +1646,6 @@ UBSRMRSMigrateStrategyFunc MockUBSRMRSMigrateStrategyOK()
 /**
  * @tc.name  : MemMigrateStrategy_ShouldReturnError_WhenUBSRMRSMigrateStrategyFailed
  * @tc.number: MemMigrateStrategy_003
- * @tc.desc  : 当迁移接口执行失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemMigrateStrategy_ShouldReturnError_WhenUBSRMRSMigrateStrategyFailed)
 {
@@ -1152,7 +1664,6 @@ TEST_F(TestMemFragmentationSdkServer, MemMigrateStrategy_ShouldReturnError_WhenU
 /**
  * @tc.name  : MemMigrateStrategy_ShouldReturnError_WhenPackMigrateStrategyRspFailed
  * @tc.number: MemMigrateStrategy_004
- * @tc.desc  : 当打包失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemMigrateStrategy_ShouldReturnError_WhenPackMigrateStrategyRspFailed)
 {
@@ -1173,7 +1684,6 @@ TEST_F(TestMemFragmentationSdkServer, MemMigrateStrategy_ShouldReturnError_WhenP
 /**
  * @tc.name  : MemMigrateStrategy_ShouldReturnError_WhenSendResponseFailed
  * @tc.number: MemMigrateStrategy_005
- * @tc.desc  : 当发送回信失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemMigrateStrategy_ShouldReturnError_WhenSendResponseFailed)
 {
@@ -1194,7 +1704,6 @@ TEST_F(TestMemFragmentationSdkServer, MemMigrateStrategy_ShouldReturnError_WhenS
 /**
  * @tc.name  : MemMigrateStrategy_ShouldReturnOK_WhenEverythingIsOk
  * @tc.number: MemMigrateStrategy_006
- * @tc.desc  : 当功能正常时，返回OK
  */
 TEST_F(TestMemFragmentationSdkServer, MemMigrateStrategy_ShouldReturnOK_WhenEverythingIsOk)
 {
@@ -1215,7 +1724,6 @@ TEST_F(TestMemFragmentationSdkServer, MemMigrateStrategy_ShouldReturnOK_WhenEver
 /**
  * @tc.name  : MemMigrateExecute_ShouldReturnError_WhenReqIsNull
  * @tc.number: MemMigrateExecute_001
- * @tc.desc  : 当入参为空时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemMigrateExecute_ShouldReturnError_WhenReqIsNull)
 {
@@ -1234,7 +1742,6 @@ MemMigrateExecuteSrcParam globalMemMigrateExecuteSrcParam{
 /**
  * @tc.name  : MemMigrateExecute_ShouldReturnError_WhenGetUBSRMRSMigrateExecuteFailed
  * @tc.number: MemMigrateExecute_002
- * @tc.desc  : 当获取接口失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemMigrateExecute_ShouldReturnError_WhenGetUBSRMRSMigrateExecuteFailed)
 {
@@ -1270,7 +1777,6 @@ UBSRMRSMigrateExecuteFunc MockUBSRMRSMigrateExecuteOK()
 /**
  * @tc.name  : MemMigrateExecute_ShouldReturnError_WhenUBSRMRSMigrateExecuteFailed
  * @tc.number: MemMigrateExecute_003
- * @tc.desc  : 当接口执行失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemMigrateExecute_ShouldReturnError_WhenUBSRMRSMigrateExecuteFailed)
 {
@@ -1289,7 +1795,6 @@ TEST_F(TestMemFragmentationSdkServer, MemMigrateExecute_ShouldReturnError_WhenUB
 /**
  * @tc.name  : MemMigrateExecute_ShouldReturnError_WhenSendResponseFailed
  * @tc.number: MemMigrateExecute_004
- * @tc.desc  : 当发送信息失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemMigrateExecute_ShouldReturnError_WhenSendResponseFailed)
 {
@@ -1310,7 +1815,6 @@ TEST_F(TestMemFragmentationSdkServer, MemMigrateExecute_ShouldReturnError_WhenSe
 /**
  * @tc.name  : MemMigrateExecute_ShouldReturnOK_WhenEverythingIsOK
  * @tc.number: MemMigrateExecute_005
- * @tc.desc  : 当一切正常时，返回OK
  */
 TEST_F(TestMemFragmentationSdkServer, MemMigrateExecute_ShouldReturnOK_WhenEverythingIsOK)
 {
@@ -1331,7 +1835,6 @@ TEST_F(TestMemFragmentationSdkServer, MemMigrateExecute_ShouldReturnOK_WhenEvery
 /**
  * @tc.name  : MemReturn_ShouldReturnError_WhenReqIsNull
  * @tc.number: MemReturn_001
- * @tc.desc  : 当入参为空时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemReturn_ShouldReturnError_WhenReqIsNull)
 {
@@ -1343,7 +1846,6 @@ TEST_F(TestMemFragmentationSdkServer, MemReturn_ShouldReturnError_WhenReqIsNull)
 /**
  * @tc.name  : MemReturn_ShouldReturnError_WhenNodeIdIsEmpty
  * @tc.number: MemReturn_002
- * @tc.desc  : 当NodeId为空时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemReturn_ShouldReturnError_WhenNodeIdIsEmpty)
 {
@@ -1373,7 +1875,6 @@ UBSRMRSMemFreeFunc MockUBSRMRSMemFreeOK()
 /**
  * @tc.name  : MemReturn_ShouldReturnError_WhenSendResponseError
  * @tc.number: MemReturn_005
- * @tc.desc  : 当发送信息失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemReturn_ShouldReturnError_WhenSendResponseError)
 {
@@ -1383,11 +1884,12 @@ TEST_F(TestMemFragmentationSdkServer, MemReturn_ShouldReturnError_WhenSendRespon
     std::vector<uint8_t> buffer(nodeId.begin(), nodeId.end());
     req.buffer = buffer.data();
     req.length = buffer.size();
+    g_memReturnAsyncDone.store(false);
     MOCKER(&VmConfiguration::GetNodeId).stubs().will(returnValue(std::string("1")));
-    MOCKER(MempoolingModule::UBSRMRSMemFree).stubs().will(invoke(MockUBSRMRSMemFreeOK));
+    MOCKER(MempoolingModule::UBSRMRSMemFree).stubs().will(invoke(MockUBSRMRSMemFreeOKSignal));
     MOCKER(SendResponse).stubs().will(returnValue(VM_ERROR));
     EXPECT_EQ(VirtMemFragSdk::MemReturn(req, context), VM_ERROR);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    ASSERT_TRUE(WaitForMemReturnAsyncDone());
     MOCKER(&VmConfiguration::GetNodeId).reset();
     MOCKER(MempoolingModule::UBSRMRSMemFree).reset();
     MOCKER(SendResponse).reset();
@@ -1396,7 +1898,6 @@ TEST_F(TestMemFragmentationSdkServer, MemReturn_ShouldReturnError_WhenSendRespon
 /**
  * @tc.name  : MemReturn_ShouldReturnOK_WhenEverythingIsOk
  * @tc.number: MemReturn_006
- * @tc.desc  : 当一切功能正常时，返回OK
  */
 TEST_F(TestMemFragmentationSdkServer, MemReturn_ShouldReturnOK_WhenEverythingOK)
 {
@@ -1416,7 +1917,6 @@ TEST_F(TestMemFragmentationSdkServer, MemReturn_ShouldReturnOK_WhenEverythingOK)
 /**
  * @tc.name  : MemRollback_ShouldReturnError_WhenGetUBSRMRSMemBorrowRollbackFailed
  * @tc.number: MemRollback_001
- * @tc.desc  : 当入参为空时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemRollback_ShouldReturnError_WhenGetUBSRMRSMemBorrowRollbackFailed)
 {
@@ -1453,7 +1953,6 @@ UBSRMRSMemBorrowRollbackFunc MockUBSRMRSMemBorrowRollbackOK()
 /**
  * @tc.name  : MemRollback_ShouldReturnError_WhenUBSRMRSMemBorrowRollbackFailed
  * @tc.number: MemRollback_002
- * @tc.desc  : 当执行接口失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemRollback_ShouldReturnError_WhenUBSRMRSMemBorrowRollbackFailed)
 {
@@ -1475,7 +1974,6 @@ TEST_F(TestMemFragmentationSdkServer, MemRollback_ShouldReturnError_WhenUBSRMRSM
 /**
  * @tc.name  : MemRollback_ShouldReturnError_WhenSendResponseFailed
  * @tc.number: MemRollback_003
- * @tc.desc  : 当发送信息失败时，返回error
  */
 TEST_F(TestMemFragmentationSdkServer, MemRollback_ShouldReturnError_WhenSendResponseFailed)
 {
@@ -1499,7 +1997,6 @@ TEST_F(TestMemFragmentationSdkServer, MemRollback_ShouldReturnError_WhenSendResp
 /**
  * @tc.name  : MemRollback_ShouldReturnOK_WhenEverythingIsOk
  * @tc.number: MemRollback_004
- * @tc.desc  : 当一切功能正常时，返回OK
  */
 TEST_F(TestMemFragmentationSdkServer, MemRollback_ShouldReturnOK_WhenEverythingIsOk)
 {
@@ -1536,6 +2033,7 @@ TEST_F(TestMemFragmentationSdkServer, StartMemBorrowAsync_Success)
     borrowSetting.borrow_strategy.dest_numa_infos[0].mem_sizes[0] = 1024 * 1024;
 
     borrowSetting.isAsync = true;
+    borrowSetting.page_size = HUGE_PAGE_SIZE_2M_KB;
 
     MemBorrowSettingMsg msg(borrowSetting);
     ASSERT_EQ(msg.Serialize(), VM_OK);
@@ -1543,12 +2041,13 @@ TEST_F(TestMemFragmentationSdkServer, StartMemBorrowAsync_Success)
     UbseIpcMessage req{msg.SerializedData(), msg.SerializedDataSize()};
     UbseRequestContext context{};
 
+    g_srcNodeHugePageSignaled.store(false);
     MOCKER(SendResponse).stubs().will(returnValue(VM_OK));
     MOCKER(MempoolingModule::UBSRMRSMemBorrowExecute).stubs().will(invoke(MockUBSRMRSMemBorrowExecuteOK));
-    MOCKER(VirtMemFragSdk::SetSrcNodeHugePage).stubs().will(returnValue(VM_OK));
+    MOCKER(VirtMemFragSdk::SetSrcNodeHugePage).stubs().will(invoke(MockSetSrcNodeHugePageSignal));
     uint32_t ret = VirtMemFragSdk::MemBorrowExecute(req, context);
     EXPECT_EQ(ret, VM_OK);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    ASSERT_TRUE(WaitForSrcNodeHugePageSignal());
     MOCKER(MempoolingModule::UBSRMRSMemBorrowExecute).reset();
     MOCKER(VirtMemFragSdk::SetSrcNodeHugePage).reset();
     MOCKER(SendResponse).reset();
@@ -1571,6 +2070,7 @@ TEST_F(TestMemFragmentationSdkServer, StartMemBorrowsync_Success)
     borrowSetting.borrow_strategy.dest_numa_infos[0].mem_sizes[0] = 1024 * 1024;
 
     borrowSetting.isAsync = false;
+    borrowSetting.page_size = HUGE_PAGE_SIZE_2M_KB;
 
     MemBorrowSettingMsg msg(borrowSetting);
     ASSERT_EQ(msg.Serialize(), VM_OK);
@@ -1602,7 +2102,6 @@ TEST_F(TestMemFragmentationSdkServer, TestVirtMemFragSdk_PackBorrowExecuteRsp)
 
 TEST_F(TestMemFragmentationSdkServer, MemTaskQuery_ShouldReturnOK_WhenTaskExists)
 {
-    // 准备测试数据
     std::string taskId = "test_task_123";
     async_task_info_c taskInfoC{};
     taskInfoC.task_id[0] = '\0';
@@ -1616,7 +2115,6 @@ TEST_F(TestMemFragmentationSdkServer, MemTaskQuery_ShouldReturnOK_WhenTaskExists
     taskInfoC.memBorrowResult.present_numa_ids_ptr[0] = 100;
     strcpy_s(taskInfoC.memBorrowResult.task_id, MEM_TASK_ID_MAX, "test_task_123");
 
-    // 模拟序列化
     MemTaskResultQueryMsg msg(taskInfoC);
     ASSERT_EQ(msg.Serialize(), VM_OK);
 
@@ -1889,7 +2387,6 @@ TEST_F(TestMemFragmentationSdkServer, MemBorrowStrategyByRMRSTest)
 /**
  * @tc.name  : RunBorrowExec_ShouldReturnError_WhenUBSRMRSMemBorrowExecuteIsNull
  * @tc.number: RunBorrowExec_001
- * @tc.desc  : 当获取UBSRMRSMemBorrowExecute函数指针为空时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, RunBorrowExec_ShouldReturnError_WhenUBSRMRSMemBorrowExecuteIsNull)
 {
@@ -1900,14 +2397,14 @@ TEST_F(TestMemFragmentationSdkServer, RunBorrowExec_ShouldReturnError_WhenUBSRMR
     UBSRMRSMemBorrowExecuteFunc func = nullptr;
     MOCKER(MempoolingModule::UBSRMRSMemBorrowExecute).stubs().will(returnValue(func));
 
-    EXPECT_EQ(VirtMemFragSdk::SyncRunBorrowExec(taskId, memBorrowStrategyRst, memBorrowRstC), VM_ERROR);
+    EXPECT_EQ(VirtMemFragSdk::SyncRunBorrowExec(taskId, memBorrowStrategyRst, memBorrowRstC, HUGE_PAGE_SIZE_2M_KB),
+              VM_ERROR);
     MOCKER(MempoolingModule::UBSRMRSMemBorrowExecute).reset();
 }
 
 /**
  * @tc.name  : RunBorrowExec_ShouldReturnError_WhenUBSRMRSMemBorrowExecuteFailed
  * @tc.number: RunBorrowExec_002
- * @tc.desc  : 当UBSRMRSMemBorrowExecute执行失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, RunBorrowExec_ShouldReturnError_WhenUBSRMRSMemBorrowExecuteFailed)
 {
@@ -1917,14 +2414,14 @@ TEST_F(TestMemFragmentationSdkServer, RunBorrowExec_ShouldReturnError_WhenUBSRMR
 
     MOCKER(MempoolingModule::UBSRMRSMemBorrowExecute).stubs().will(invoke(MockUBSRMRSMemBorrowExecuteError));
 
-    EXPECT_EQ(VirtMemFragSdk::SyncRunBorrowExec(taskId, memBorrowStrategyRst, memBorrowRstC), VM_ERROR);
+    EXPECT_EQ(VirtMemFragSdk::SyncRunBorrowExec(taskId, memBorrowStrategyRst, memBorrowRstC, HUGE_PAGE_SIZE_2M_KB),
+              VM_ERROR);
     MOCKER(MempoolingModule::UBSRMRSMemBorrowExecute).reset();
 }
 
 /**
  * @tc.name  : RunBorrowExec_ShouldReturnError_WhenConvertToLegacyResultFailed
  * @tc.number: RunBorrowExec_003
- * @tc.desc  : 当ConvertToLegacyResult转换失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, RunBorrowExec_ShouldReturnError_WhenConvertToLegacyResultFailed)
 {
@@ -1935,7 +2432,8 @@ TEST_F(TestMemFragmentationSdkServer, RunBorrowExec_ShouldReturnError_WhenConver
     MOCKER(MempoolingModule::UBSRMRSMemBorrowExecute).stubs().will(invoke(MockUBSRMRSMemBorrowExecuteOK));
     MOCKER(VirtMemFragSdk::ConvertToLegacyResult).stubs().will(returnValue(VM_ERROR));
 
-    EXPECT_EQ(VirtMemFragSdk::SyncRunBorrowExec(taskId, memBorrowStrategyRst, memBorrowRstC), VM_ERROR);
+    EXPECT_EQ(VirtMemFragSdk::SyncRunBorrowExec(taskId, memBorrowStrategyRst, memBorrowRstC, HUGE_PAGE_SIZE_2M_KB),
+              VM_ERROR);
     MOCKER(MempoolingModule::UBSRMRSMemBorrowExecute).reset();
     MOCKER(VirtMemFragSdk::ConvertToLegacyResult).reset();
 }
@@ -1943,7 +2441,6 @@ TEST_F(TestMemFragmentationSdkServer, RunBorrowExec_ShouldReturnError_WhenConver
 /**
  * @tc.name  : RunBorrowExec_ShouldReturnError_WhenSetMemBorrowResultFailed
  * @tc.number: RunBorrowExec_004
- * @tc.desc  : 当ThreadTaskManager::SetMemBorrowResult失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, RunBorrowExec_ShouldReturnError_WhenSetMemBorrowResultFailed)
 {
@@ -1958,7 +2455,8 @@ TEST_F(TestMemFragmentationSdkServer, RunBorrowExec_ShouldReturnError_WhenSetMem
         .stubs()
         .will(returnValue(VM_ERROR));
 
-    EXPECT_EQ(VirtMemFragSdk::SyncRunBorrowExec(taskId, memBorrowStrategyRst, memBorrowRstC), VM_ERROR);
+    EXPECT_EQ(VirtMemFragSdk::SyncRunBorrowExec(taskId, memBorrowStrategyRst, memBorrowRstC, HUGE_PAGE_SIZE_2M_KB),
+              VM_ERROR);
     MOCKER(MempoolingModule::UBSRMRSMemBorrowExecute).reset();
     MOCKER(VirtMemFragSdk::ConvertToLegacyResult).reset();
     MOCKER_CPP(&ThreadTaskManager::SetMemBorrowResult,
@@ -1969,7 +2467,6 @@ TEST_F(TestMemFragmentationSdkServer, RunBorrowExec_ShouldReturnError_WhenSetMem
 /**
  * @tc.name  : RunBorrowExec_ShouldReturnOk_WhenEverythingIsOk
  * @tc.number: RunBorrowExec_005
- * @tc.desc  : 当一切正常时，函数返回成功
  */
 TEST_F(TestMemFragmentationSdkServer, RunBorrowExec_ShouldReturnOk_WhenEverythingIsOk)
 {
@@ -1988,7 +2485,8 @@ TEST_F(TestMemFragmentationSdkServer, RunBorrowExec_ShouldReturnOk_WhenEverythin
         .stubs();
     MOCKER(VirtMemFragSdk::SetSrcNodeHugePage).stubs().will(returnValue(VM_OK));
 
-    EXPECT_EQ(VirtMemFragSdk::SyncRunBorrowExec(taskId, memBorrowStrategyRst, memBorrowRstC), VM_OK);
+    EXPECT_EQ(VirtMemFragSdk::SyncRunBorrowExec(taskId, memBorrowStrategyRst, memBorrowRstC, HUGE_PAGE_SIZE_2M_KB),
+              VM_OK);
     MOCKER(MempoolingModule::UBSRMRSMemBorrowExecute).reset();
     MOCKER(VirtMemFragSdk::ConvertToLegacyResult).reset();
     MOCKER_CPP(&ThreadTaskManager::SetMemBorrowResult,
@@ -2003,7 +2501,6 @@ TEST_F(TestMemFragmentationSdkServer, RunBorrowExec_ShouldReturnOk_WhenEverythin
 /**
  * @tc.name  : SyncMemBorrowExec_ShouldReturnError_WhenTaskCreationFailed
  * @tc.number: SyncMemBorrowExec_001
- * @tc.desc  : 当任务创建失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, SyncMemBorrowExec_ShouldReturnError_WhenTaskCreationFailed)
 {
@@ -2014,14 +2511,13 @@ TEST_F(TestMemFragmentationSdkServer, SyncMemBorrowExec_ShouldReturnError_WhenTa
         .stubs()
         .will(returnValue(std::string()));
 
-    EXPECT_EQ(VirtMemFragSdk::SyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs), VM_ERROR);
+    EXPECT_EQ(VirtMemFragSdk::SyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs, HUGE_PAGE_SIZE_2M_KB), VM_ERROR);
     MOCKER_CPP(&ThreadTaskManager::AddTask, std::string(ThreadTaskManager::*)(const std::string&)).reset();
 }
 
 /**
  * @tc.name  : SyncMemBorrowExec_ShouldReturnError_WhenRunBorrowExecFailed
  * @tc.number: SyncMemBorrowExec_002
- * @tc.desc  : 当RunBorrowExec执行失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, SyncMemBorrowExec_ShouldReturnError_WhenRunBorrowExecFailed)
 {
@@ -2036,7 +2532,7 @@ TEST_F(TestMemFragmentationSdkServer, SyncMemBorrowExec_ShouldReturnError_WhenRu
                void (ThreadTaskManager::*)(const std::string&, AsyncTaskStatus, uint32_t, const std::string&))
         .stubs();
 
-    EXPECT_EQ(VirtMemFragSdk::SyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs), VM_ERROR);
+    EXPECT_EQ(VirtMemFragSdk::SyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs, HUGE_PAGE_SIZE_2M_KB), VM_ERROR);
     MOCKER_CPP(&ThreadTaskManager::AddTask, std::string(ThreadTaskManager::*)(const std::string&)).reset();
     MOCKER(VirtMemFragSdk::SyncRunBorrowExec).reset();
     MOCKER_CPP(&ThreadTaskManager::UpdateTaskStatus,
@@ -2047,7 +2543,6 @@ TEST_F(TestMemFragmentationSdkServer, SyncMemBorrowExec_ShouldReturnError_WhenRu
 /**
  * @tc.name  : SyncMemBorrowExec_ShouldReturnOk_WhenEverythingIsOk
  * @tc.number: SyncMemBorrowExec_003
- * @tc.desc  : 当一切正常时，函数返回成功
  */
 TEST_F(TestMemFragmentationSdkServer, SyncMemBorrowExec_ShouldReturnOk_WhenEverythingIsOk)
 {
@@ -2062,7 +2557,7 @@ TEST_F(TestMemFragmentationSdkServer, SyncMemBorrowExec_ShouldReturnOk_WhenEvery
                void (ThreadTaskManager::*)(const std::string&, AsyncTaskStatus, uint32_t, const std::string&))
         .stubs();
 
-    EXPECT_EQ(VirtMemFragSdk::SyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs), VM_OK);
+    EXPECT_EQ(VirtMemFragSdk::SyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs, HUGE_PAGE_SIZE_2M_KB), VM_OK);
     MOCKER_CPP(&ThreadTaskManager::AddTask, std::string(ThreadTaskManager::*)(const std::string&)).reset();
     MOCKER(VirtMemFragSdk::SyncRunBorrowExec).reset();
     MOCKER_CPP(&ThreadTaskManager::UpdateTaskStatus,
@@ -2073,101 +2568,119 @@ TEST_F(TestMemFragmentationSdkServer, SyncMemBorrowExec_ShouldReturnOk_WhenEvery
 /**
  * @tc.name  : AsyncMemBorrowExec_ShouldReturnError_WhenTaskCreationFailed
  * @tc.number: AsyncMemBorrowExec_001
- * @tc.desc  : 当任务创建失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, AsyncMemBorrowExec_ShouldReturnError_WhenTaskCreationFailed)
 {
     std::vector<MemBorrowStrategyResult> borrowStrategyRsts{{}};
     std::vector<mem_borrow_result_c> memBorrowRstCs{};
 
+    g_hugePageGlobalSignaled.store(false);
     MOCKER_CPP(&ThreadTaskManager::AddTask, std::string(ThreadTaskManager::*)(const std::string&))
         .stubs()
         .will(returnValue(std::string()));
+    MOCKER(VirtMemFragSdk::SetSrcNodeHugePageGlobal).stubs().will(invoke(MockSetSrcNodeHugePageGlobalSignal));
 
-    EXPECT_EQ(VirtMemFragSdk::AsyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs), VM_ERROR);
+    EXPECT_EQ(VirtMemFragSdk::AsyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs, HUGE_PAGE_SIZE_2M_KB), VM_ERROR);
+    ASSERT_TRUE(WaitForHugePageGlobalSignal());
+
     MOCKER_CPP(&ThreadTaskManager::AddTask, std::string(ThreadTaskManager::*)(const std::string&)).reset();
+    MOCKER(VirtMemFragSdk::SetSrcNodeHugePageGlobal).reset();
 }
 
 /**
  * @tc.name  : AsyncMemBorrowExec_ShouldReturnError_WhenStringToCFailed
  * @tc.number: AsyncMemBorrowExec_002
- * @tc.desc  : 当StringToC转换失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, AsyncMemBorrowExec_ShouldReturnError_WhenStringToCFailed)
 {
     std::vector<MemBorrowStrategyResult> borrowStrategyRsts{{}};
     std::vector<mem_borrow_result_c> memBorrowRstCs{};
 
+    g_hugePageGlobalSignaled.store(false);
     MOCKER_CPP(&ThreadTaskManager::AddTask, std::string(ThreadTaskManager::*)(const std::string&))
         .stubs()
         .will(returnValue(std::string("task_123")));
+    MOCKER(VirtMemFragSdk::ExecBorrowCore).stubs().will(returnValue(VM_ERROR));
     MOCKER(StringToC).stubs().will(returnValue(VM_ERROR));
     MOCKER_CPP(&ThreadTaskManager::UpdateTaskStatus,
                void (ThreadTaskManager::*)(const std::string&, AsyncTaskStatus, uint32_t, const std::string&))
         .stubs();
+    MOCKER(VirtMemFragSdk::SetSrcNodeHugePageGlobal).stubs().will(invoke(MockSetSrcNodeHugePageGlobalSignal));
 
-    EXPECT_EQ(VirtMemFragSdk::AsyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs), VM_ERROR);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_EQ(VirtMemFragSdk::AsyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs, HUGE_PAGE_SIZE_2M_KB), VM_ERROR);
+    ASSERT_TRUE(WaitForHugePageGlobalSignal());
+
     MOCKER_CPP(&ThreadTaskManager::AddTask, std::string(ThreadTaskManager::*)(const std::string&)).reset();
+    MOCKER(VirtMemFragSdk::ExecBorrowCore).reset();
     MOCKER(StringToC).reset();
     MOCKER_CPP(&ThreadTaskManager::UpdateTaskStatus,
                void (ThreadTaskManager::*)(const std::string&, AsyncTaskStatus, uint32_t, const std::string&))
         .reset();
+    MOCKER(VirtMemFragSdk::SetSrcNodeHugePageGlobal).reset();
 }
 
 /**
  * @tc.name  : AsyncMemBorrowExec_ShouldReturnError_WhenThreadCreationFailed
  * @tc.number: AsyncMemBorrowExec_003
- * @tc.desc  : 当线程创建失败时，函数返回失败
  */
 TEST_F(TestMemFragmentationSdkServer, AsyncMemBorrowExec_ShouldReturnError_WhenThreadCreationFailed)
 {
     std::vector<MemBorrowStrategyResult> borrowStrategyRsts{{}};
     std::vector<mem_borrow_result_c> memBorrowRstCs{};
 
+    g_hugePageGlobalSignaled.store(false);
     MOCKER_CPP(&ThreadTaskManager::AddTask, std::string(ThreadTaskManager::*)(const std::string&))
         .stubs()
         .will(returnValue(std::string("task_123")));
+    MOCKER(VirtMemFragSdk::ExecBorrowCore).stubs().will(returnValue(VM_ERROR));
     MOCKER(StringToC).stubs().will(returnValue(VM_OK));
     MOCKER_CPP(&ThreadTaskManager::UpdateTaskStatus,
                void (ThreadTaskManager::*)(const std::string&, AsyncTaskStatus, uint32_t, const std::string&))
         .stubs();
+    MOCKER(VirtMemFragSdk::SetSrcNodeHugePageGlobal).stubs().will(invoke(MockSetSrcNodeHugePageGlobalSignal));
 
-    // 这里模拟线程创建失败的情况，实际线程创建失败会在运行时抛出异常
-    EXPECT_EQ(VirtMemFragSdk::AsyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs), VM_OK);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_EQ(VirtMemFragSdk::AsyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs, HUGE_PAGE_SIZE_2M_KB), VM_OK);
+    ASSERT_TRUE(WaitForHugePageGlobalSignal());
+
     MOCKER_CPP(&ThreadTaskManager::AddTask, std::string(ThreadTaskManager::*)(const std::string&)).reset();
+    MOCKER(VirtMemFragSdk::ExecBorrowCore).reset();
     MOCKER(StringToC).reset();
     MOCKER_CPP(&ThreadTaskManager::UpdateTaskStatus,
                void (ThreadTaskManager::*)(const std::string&, AsyncTaskStatus, uint32_t, const std::string&))
         .reset();
+    MOCKER(VirtMemFragSdk::SetSrcNodeHugePageGlobal).reset();
 }
 
 /**
  * @tc.name  : AsyncMemBorrowExec_ShouldReturnOk_WhenEverythingIsOk
  * @tc.number: AsyncMemBorrowExec_004
- * @tc.desc  : 当一切正常时，函数返回成功
  */
 TEST_F(TestMemFragmentationSdkServer, AsyncMemBorrowExec_ShouldReturnOk_WhenEverythingIsOk)
 {
     std::vector<MemBorrowStrategyResult> borrowStrategyRsts{{}};
     std::vector<mem_borrow_result_c> memBorrowRstCs{};
 
+    g_hugePageGlobalSignaled.store(false);
     MOCKER_CPP(&ThreadTaskManager::AddTask, std::string(ThreadTaskManager::*)(const std::string&))
         .stubs()
         .will(returnValue(std::string("task_123")));
+    MOCKER(VirtMemFragSdk::ExecBorrowCore).stubs().will(returnValue(VM_ERROR));
     MOCKER(StringToC).stubs().will(returnValue(VM_OK));
     MOCKER_CPP(&ThreadTaskManager::UpdateTaskStatus,
                void (ThreadTaskManager::*)(const std::string&, AsyncTaskStatus, uint32_t, const std::string&))
         .stubs();
+    MOCKER(VirtMemFragSdk::SetSrcNodeHugePageGlobal).stubs().will(invoke(MockSetSrcNodeHugePageGlobalSignal));
 
-    EXPECT_EQ(VirtMemFragSdk::AsyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs), VM_OK);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_EQ(VirtMemFragSdk::AsyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs, HUGE_PAGE_SIZE_2M_KB), VM_OK);
+    ASSERT_TRUE(WaitForHugePageGlobalSignal());
+
     MOCKER_CPP(&ThreadTaskManager::AddTask, std::string(ThreadTaskManager::*)(const std::string&)).reset();
+    MOCKER(VirtMemFragSdk::ExecBorrowCore).reset();
     MOCKER(StringToC).reset();
     MOCKER_CPP(&ThreadTaskManager::UpdateTaskStatus,
                void (ThreadTaskManager::*)(const std::string&, AsyncTaskStatus, uint32_t, const std::string&))
         .reset();
+    MOCKER(VirtMemFragSdk::SetSrcNodeHugePageGlobal).reset();
 }
 
 TEST_F(TestMemFragmentationSdkServer, BorrowResultSerializeTest)
@@ -2201,6 +2714,7 @@ TEST_F(TestMemFragmentationSdkServer, MemBorrowTest)
                 },
             },
         .borrowSize = 1024,
+        .pageSize = HUGE_PAGE_SIZE_2M_KB,
     };
     mem_fragmentation::MemFragmentationMemBorrowParamMsg reqMsg(borrowParam, true);
     if (const auto ret = reqMsg.Serialize(); ret != VM_OK) {
@@ -2411,4 +2925,1138 @@ TEST_F(TestMemFragmentationSdkServer, PageSwapEnableTest)
     MOCKER(MempoolingModule::UBSRMRSSmapEnableProcessMigrateGrouped).reset();
     MOCKER(SendResponse).reset();
 }
+
+/**
+ * @tc.name  : Heartbeat_ShouldReturnOK_WhenSendResponseOK
+ * @tc.number: Heartbeat_001
+ */
+TEST_F(TestMemFragmentationSdkServer, Heartbeat_ShouldReturnOK_WhenSendResponseOK)
+{
+    UbseIpcMessage req;
+    UbseRequestContext context;
+    MOCKER(SendResponse).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(VirtMemFragSdk::Heartbeat(req, context), VM_OK);
+    MOCKER(SendResponse).reset();
+}
+
+/**
+ * @tc.name  : Heartbeat_ShouldReturnError_WhenSendResponseFailed
+ * @tc.number: Heartbeat_002
+ */
+TEST_F(TestMemFragmentationSdkServer, Heartbeat_ShouldReturnError_WhenSendResponseFailed)
+{
+    UbseIpcMessage req;
+    UbseRequestContext context;
+    MOCKER(SendResponse).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::Heartbeat(req, context), VM_ERROR);
+    MOCKER(SendResponse).reset();
+}
+
+// ======================= Remote info / register / sync return coverage =======================
+
+uint32_t g_lastSyncResponseStatus = 0xFFFFFFFF;
+uint32_t g_remoteFreeCount = 0;
+uint32_t g_capturedRpcServiceId = 0;
+
+uint32_t MockSendResponseCaptureStatus(uint32_t statusCode, uint64_t requestId, UbseIpcMessage& response)
+{
+    (void)requestId;
+    g_lastSyncResponseStatus = statusCode;
+    if (response.buffer != nullptr) {
+        g_capturedRespBuffer.assign(response.buffer, response.buffer + response.length);
+    }
+    return VM_OK;
+}
+
+uint32_t MockUbseGetMasterInfoSuccess(UbseRoleInfo& roleInfo)
+{
+    roleInfo.nodeId = "masterNode";
+    roleInfo.nodeRole = ELECTION_ROLE_MASTER;
+    return VM_OK;
+}
+
+uint32_t MockUbseRpcSendInvokeFree(const UbseComEndpoint& endpoint, const UbseByteBuffer& reqData, void* ctx,
+                                   const UbseComRespHandler& handler)
+{
+    (void)ctx;
+    (void)handler;
+    g_capturedRpcServiceId = endpoint.serviceId;
+    if (reqData.freeFunc != nullptr && reqData.data != nullptr) {
+        reqData.freeFunc(reqData.data);
+    }
+    return VM_OK;
+}
+
+uint32_t MockUbseRpcSendReturnOk(const UbseComEndpoint& endpoint, const UbseByteBuffer& reqData, void* ctx,
+                                 const UbseComRespHandler& handler)
+{
+    (void)endpoint;
+    (void)reqData;
+    (void)ctx;
+    (void)handler;
+    return VM_OK;
+}
+
+void TestReleaseBuffer(uint8_t* data)
+{
+    if (data != nullptr) {
+        ++g_remoteFreeCount;
+        delete[] data;
+    }
+}
+
+mem_fragmentation::NodeInfo MakeRemoteNodeInfo(const std::string& nodeId)
+{
+    mem_fragmentation::NodeInfo nodeInfo;
+    nodeInfo.nodeId = nodeId;
+    NumaInfo numaInfo;
+    numaInfo.metaData.nodeId = nodeId;
+    numaInfo.metaData.numaId = 0;
+    numaInfo.metaData.memTotal = globalDefaultMemTotal;
+    numaInfo.metaData.memFree = globalDefaultMemTotal;
+    nodeInfo.numaInfos.push_back(numaInfo);
+    return nodeInfo;
+}
+
+mem_fragmentation::VmNodeInfo MakeRemoteVmNodeInfo(const std::string& nodeId)
+{
+    mem_fragmentation::VmNodeInfo vmNodeInfo;
+    vmNodeInfo.nodeId = nodeId;
+    mempooling::VmDomainInfo vmDomainInfo;
+    vmDomainInfo.metaData.nodeId = nodeId;
+    vmDomainInfo.metaData.name = "vm_remote";
+    vmNodeInfo.vmInfos.push_back(vmDomainInfo);
+    return vmNodeInfo;
+}
+
+uint8_t* MakeSerializedNodeInfoListBuffer(const std::vector<mem_fragmentation::NodeInfo>& nodeInfoList, size_t& len)
+{
+    mem_fragmentation::MemFragmentationNodeInfoListMsg msg(nodeInfoList);
+    if (msg.Serialize() != VM_OK) {
+        len = 0;
+        return nullptr;
+    }
+    len = msg.SerializedDataSize();
+    auto* buffer = new uint8_t[len];
+    memcpy_s(buffer, len, msg.SerializedData(), len);
+    return buffer;
+}
+
+uint8_t* MakeSerializedVmInfoListBuffer(const std::vector<mem_fragmentation::VmNodeInfo>& vmNodeInfoList, size_t& len)
+{
+    mem_fragmentation::MemFragmentationVmInfoListMsg msg(vmNodeInfoList);
+    if (msg.Serialize() != VM_OK) {
+        len = 0;
+        return nullptr;
+    }
+    len = msg.SerializedDataSize();
+    auto* buffer = new uint8_t[len];
+    memcpy_s(buffer, len, msg.SerializedData(), len);
+    return buffer;
+}
+
+TEST_F(TestMemFragmentationSdkServer, QueryRegister_ShouldReturnError_WhenRegisterIpcHandlerFailed)
+{
+    MOCKER(RegisterIpcHandler).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::QueryRegister(), VM_ERROR);
+    MOCKER(RegisterIpcHandler).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, QueryRegister_ShouldReturnOk_WhenAllRegisterSucceed)
+{
+    MOCKER(RegisterIpcHandler).stubs().will(returnValue(VM_OK));
+    EXPECT_EQ(VirtMemFragSdk::QueryRegister(), VM_OK);
+    MOCKER(RegisterIpcHandler).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetNumaInfoFromRemote_ShouldReturnError_WhenGetMasterInfoFailed)
+{
+    std::vector<mem_fragmentation::NodeInfo> numaInfoList;
+    MOCKER(UbseGetMasterInfo).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::GetNumaInfoFromRemote("node2", numaInfoList), VM_ERROR);
+    MOCKER(UbseGetMasterInfo).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetNumaInfoFromRemote_ShouldReturnError_WhenMemcpyFailed)
+{
+    std::vector<mem_fragmentation::NodeInfo> numaInfoList;
+    MOCKER(UbseGetMasterInfo).stubs().will(invoke(MockUbseGetMasterInfoSuccess));
+    MOCKER(memcpy_s).stubs().will(returnValue(1));
+    EXPECT_EQ(VirtMemFragSdk::GetNumaInfoFromRemote("node2", numaInfoList), VM_ERROR);
+    MOCKER(UbseGetMasterInfo).reset();
+    MOCKER(memcpy_s).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetNumaInfoFromRemote_ShouldReturnError_WhenRpcSendFailed)
+{
+    std::vector<mem_fragmentation::NodeInfo> numaInfoList;
+    MOCKER(UbseGetMasterInfo).stubs().will(invoke(MockUbseGetMasterInfoSuccess));
+    MOCKER(UbseRpcSend).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::GetNumaInfoFromRemote("node2", numaInfoList), VM_ERROR);
+    MOCKER(UbseGetMasterInfo).reset();
+    MOCKER(UbseRpcSend).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetNumaInfoFromRemote_ShouldReturnOk_AndFreeNodeIdBuffer)
+{
+    std::vector<mem_fragmentation::NodeInfo> numaInfoList;
+    g_capturedRpcServiceId = 0;
+    MOCKER(UbseGetMasterInfo).stubs().will(invoke(MockUbseGetMasterInfoSuccess));
+    MOCKER(UbseRpcSend).stubs().will(invoke(MockUbseRpcSendInvokeFree));
+    EXPECT_EQ(VirtMemFragSdk::GetNumaInfoFromRemote("node2", numaInfoList), VM_OK);
+    MOCKER(UbseGetMasterInfo).reset();
+    MOCKER(UbseRpcSend).reset();
+    EXPECT_EQ(g_capturedRpcServiceId, BIG_MEM_VM_GET_NODE_NUMA_INFO_TO_MASTER);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoSrcHandler_ShouldDoNothing_WhenCtxIsNull)
+{
+    UbseByteBuffer respData{};
+    VirtMemFragSdk::GetRemoteNodeInfoSrcHandler(nullptr, respData, VM_OK);
+    SUCCEED();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoSrcHandler_ShouldFreeData_WhenResCodeNotOk)
+{
+    std::vector<mem_fragmentation::NodeInfo> nodeInfoList{MakeRemoteNodeInfo("node2")};
+    size_t len = 0;
+    uint8_t* buffer = MakeSerializedNodeInfoListBuffer(nodeInfoList, len);
+    ASSERT_NE(buffer, nullptr);
+    g_remoteFreeCount = 0;
+    UbseByteBuffer respData{buffer, len, TestReleaseBuffer};
+    nodeInfoList.clear();
+
+    VirtMemFragSdk::GetRemoteNodeInfoSrcHandler(&nodeInfoList, respData, VM_ERROR);
+
+    EXPECT_TRUE(nodeInfoList.empty());
+    EXPECT_EQ(g_remoteFreeCount, 1);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoSrcHandler_ShouldFreeData_WhenDeserializeFailed)
+{
+    uint8_t* buffer = new uint8_t[4]{0, 0, 0, 0};
+    g_remoteFreeCount = 0;
+    UbseByteBuffer respData{buffer, 4, TestReleaseBuffer};
+    std::vector<mem_fragmentation::NodeInfo> nodeInfoList;
+
+    VirtMemFragSdk::GetRemoteNodeInfoSrcHandler(&nodeInfoList, respData, VM_OK);
+
+    EXPECT_TRUE(nodeInfoList.empty());
+    EXPECT_EQ(g_remoteFreeCount, 1);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoSrcHandler_ShouldClearList_WhenNodeInfoListEmpty)
+{
+    std::vector<mem_fragmentation::NodeInfo> emptyList{};
+    size_t len = 0;
+    uint8_t* buffer = MakeSerializedNodeInfoListBuffer(emptyList, len);
+    ASSERT_NE(buffer, nullptr);
+    g_remoteFreeCount = 0;
+    UbseByteBuffer respData{buffer, len, TestReleaseBuffer};
+    std::vector<mem_fragmentation::NodeInfo> nodeInfoList{MakeRemoteNodeInfo("stale")};
+
+    VirtMemFragSdk::GetRemoteNodeInfoSrcHandler(&nodeInfoList, respData, VM_OK);
+
+    EXPECT_TRUE(nodeInfoList.empty());
+    EXPECT_EQ(g_remoteFreeCount, 1);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoSrcHandler_ShouldFillList_WhenDataValid)
+{
+    std::vector<mem_fragmentation::NodeInfo> nodeInfoListToSend{MakeRemoteNodeInfo("node2"),
+                                                                MakeRemoteNodeInfo("node3")};
+    size_t len = 0;
+    uint8_t* buffer = MakeSerializedNodeInfoListBuffer(nodeInfoListToSend, len);
+    ASSERT_NE(buffer, nullptr);
+    g_remoteFreeCount = 0;
+    UbseByteBuffer respData{buffer, len, TestReleaseBuffer};
+    std::vector<mem_fragmentation::NodeInfo> nodeInfoList;
+
+    VirtMemFragSdk::GetRemoteNodeInfoSrcHandler(&nodeInfoList, respData, VM_OK);
+
+    ASSERT_EQ(nodeInfoList.size(), 1);
+    EXPECT_EQ(nodeInfoList[0].nodeId, "node2");
+    EXPECT_EQ(nodeInfoList[0].numaInfos.size(), 1);
+    EXPECT_EQ(g_remoteFreeCount, 1);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoMasterReceiver_ShouldReturnError_WhenReqInvalid)
+{
+    UbseByteBuffer req{};
+    UbseByteBuffer rep{};
+    EXPECT_EQ(VirtMemFragSdk::GetRemoteNodeInfoMasterReceiver(req, rep), VM_ERROR);
+    if (rep.freeFunc != nullptr && rep.data != nullptr) {
+        rep.freeFunc(rep.data);
+    }
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoMasterReceiver_ShouldReturnError_WhenRpcSendFailed)
+{
+    uint8_t nodeId[] = "node2";
+    UbseByteBuffer req{nodeId, 5, nullptr};
+    UbseByteBuffer rep{};
+    MOCKER(UbseRpcSend).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::GetRemoteNodeInfoMasterReceiver(req, rep), VM_ERROR);
+    MOCKER(UbseRpcSend).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoMasterReceiver_ShouldReturnOk_WhenRpcSendSucceed)
+{
+    uint8_t nodeId[] = "node2";
+    UbseByteBuffer req{nodeId, 5, nullptr};
+    UbseByteBuffer rep{};
+    MOCKER(UbseRpcSend).stubs().will(invoke(MockUbseRpcSendReturnOk));
+    EXPECT_EQ(VirtMemFragSdk::GetRemoteNodeInfoMasterReceiver(req, rep), VM_OK);
+    MOCKER(UbseRpcSend).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoMasterHandler_ShouldDoNothing_WhenCtxIsNull)
+{
+    UbseByteBuffer respData{};
+    VirtMemFragSdk::GetRemoteNodeInfoMasterHandler(nullptr, respData, VM_OK);
+    SUCCEED();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoMasterHandler_ShouldDoNothing_WhenResCodeNotOk)
+{
+    UbseByteBuffer rep{};
+    uint8_t data[] = {1, 2, 3};
+    UbseByteBuffer respData{data, 3, nullptr};
+    VirtMemFragSdk::GetRemoteNodeInfoMasterHandler(&rep, respData, VM_ERROR);
+    EXPECT_EQ(rep.data, nullptr);
+    EXPECT_EQ(rep.len, 0);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoMasterHandler_ShouldSetEmpty_WhenRespDataEmpty)
+{
+    UbseByteBuffer rep{};
+    UbseByteBuffer respData{};
+    VirtMemFragSdk::GetRemoteNodeInfoMasterHandler(&rep, respData, VM_OK);
+    EXPECT_EQ(rep.data, nullptr);
+    EXPECT_EQ(rep.len, 0);
+    EXPECT_FALSE(static_cast<bool>(rep.freeFunc));
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoMasterHandler_ShouldCopyData_WhenRespDataValid)
+{
+    UbseByteBuffer rep{};
+    uint8_t data[] = {1, 2, 3, 4};
+    UbseByteBuffer respData{data, sizeof(data), nullptr};
+    VirtMemFragSdk::GetRemoteNodeInfoMasterHandler(&rep, respData, VM_OK);
+    ASSERT_NE(rep.data, nullptr);
+    EXPECT_EQ(rep.len, sizeof(data));
+    EXPECT_EQ(rep.data[0], 1);
+    EXPECT_EQ(rep.data[3], 4);
+    ASSERT_TRUE(static_cast<bool>(rep.freeFunc));
+    rep.freeFunc(rep.data);
+}
+
+TEST_F(TestMemFragmentationSdkServer, NodeInfoListSerialize_ShouldReturnOk_WhenListValid)
+{
+    std::vector<mem_fragmentation::NodeInfo> nodeInfoList{MakeRemoteNodeInfo("node1")};
+    UbseIpcMessage resp{};
+    EXPECT_EQ(VirtMemFragSdk::NodeInfoListSerialize(nodeInfoList, resp), VM_OK);
+    ASSERT_NE(resp.buffer, nullptr);
+    EXPECT_GT(resp.length, 0U);
+    mem_fragmentation::MemFragmentationNodeInfoListMsg msg(resp.buffer, resp.length);
+    EXPECT_EQ(msg.Deserialize(), VM_OK);
+    EXPECT_EQ(msg.GetNodeInfoList().size(), 1);
+    delete[] resp.buffer;
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetVmInfoFromRemote_ShouldReturnError_WhenGetMasterInfoFailed)
+{
+    std::vector<mem_fragmentation::VmNodeInfo> vmInfoList;
+    MOCKER(UbseGetMasterInfo).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::GetVmInfoFromRemote("node2", vmInfoList), VM_ERROR);
+    MOCKER(UbseGetMasterInfo).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetVmInfoFromRemote_ShouldReturnError_WhenMemcpyFailed)
+{
+    std::vector<mem_fragmentation::VmNodeInfo> vmInfoList;
+    MOCKER(UbseGetMasterInfo).stubs().will(invoke(MockUbseGetMasterInfoSuccess));
+    MOCKER(memcpy_s).stubs().will(returnValue(1));
+    EXPECT_EQ(VirtMemFragSdk::GetVmInfoFromRemote("node2", vmInfoList), VM_ERROR);
+    MOCKER(UbseGetMasterInfo).reset();
+    MOCKER(memcpy_s).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetVmInfoFromRemote_ShouldReturnError_WhenRpcSendFailed)
+{
+    std::vector<mem_fragmentation::VmNodeInfo> vmInfoList;
+    MOCKER(UbseGetMasterInfo).stubs().will(invoke(MockUbseGetMasterInfoSuccess));
+    MOCKER(UbseRpcSend).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::GetVmInfoFromRemote("node2", vmInfoList), VM_ERROR);
+    MOCKER(UbseGetMasterInfo).reset();
+    MOCKER(UbseRpcSend).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetVmInfoFromRemote_ShouldReturnOk_AndFreeNodeIdBuffer)
+{
+    std::vector<mem_fragmentation::VmNodeInfo> vmInfoList;
+    g_capturedRpcServiceId = 0;
+    MOCKER(UbseGetMasterInfo).stubs().will(invoke(MockUbseGetMasterInfoSuccess));
+    MOCKER(UbseRpcSend).stubs().will(invoke(MockUbseRpcSendInvokeFree));
+    EXPECT_EQ(VirtMemFragSdk::GetVmInfoFromRemote("node2", vmInfoList), VM_OK);
+    MOCKER(UbseGetMasterInfo).reset();
+    MOCKER(UbseRpcSend).reset();
+    EXPECT_EQ(g_capturedRpcServiceId, BIG_MEM_VM_GET_NODE_VM_INFO_TO_MASTER);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoSrcHandler_ShouldDoNothing_WhenCtxIsNull)
+{
+    UbseByteBuffer respData{};
+    VirtMemFragSdk::GetRemoteVmInfoSrcHandler(nullptr, respData, VM_OK);
+    SUCCEED();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoSrcHandler_ShouldFreeData_WhenResCodeNotOk)
+{
+    std::vector<mem_fragmentation::VmNodeInfo> vmNodeInfoList{MakeRemoteVmNodeInfo("node2")};
+    size_t len = 0;
+    uint8_t* buffer = MakeSerializedVmInfoListBuffer(vmNodeInfoList, len);
+    ASSERT_NE(buffer, nullptr);
+    g_remoteFreeCount = 0;
+    UbseByteBuffer respData{buffer, len, TestReleaseBuffer};
+    vmNodeInfoList.clear();
+
+    VirtMemFragSdk::GetRemoteVmInfoSrcHandler(&vmNodeInfoList, respData, VM_ERROR);
+
+    EXPECT_TRUE(vmNodeInfoList.empty());
+    EXPECT_EQ(g_remoteFreeCount, 1);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoSrcHandler_ShouldFreeData_WhenDeserializeFailed)
+{
+    uint8_t* buffer = new uint8_t[4]{0, 0, 0, 0};
+    g_remoteFreeCount = 0;
+    UbseByteBuffer respData{buffer, 4, TestReleaseBuffer};
+    std::vector<mem_fragmentation::VmNodeInfo> vmNodeInfoList;
+
+    VirtMemFragSdk::GetRemoteVmInfoSrcHandler(&vmNodeInfoList, respData, VM_OK);
+
+    EXPECT_TRUE(vmNodeInfoList.empty());
+    EXPECT_EQ(g_remoteFreeCount, 1);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoSrcHandler_ShouldClearList_WhenVmInfoListEmpty)
+{
+    std::vector<mem_fragmentation::VmNodeInfo> emptyList{};
+    size_t len = 0;
+    uint8_t* buffer = MakeSerializedVmInfoListBuffer(emptyList, len);
+    ASSERT_NE(buffer, nullptr);
+    g_remoteFreeCount = 0;
+    UbseByteBuffer respData{buffer, len, TestReleaseBuffer};
+    std::vector<mem_fragmentation::VmNodeInfo> vmNodeInfoList{MakeRemoteVmNodeInfo("stale")};
+
+    VirtMemFragSdk::GetRemoteVmInfoSrcHandler(&vmNodeInfoList, respData, VM_OK);
+
+    EXPECT_TRUE(vmNodeInfoList.empty());
+    EXPECT_EQ(g_remoteFreeCount, 1);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoSrcHandler_ShouldFillList_WhenDataValid)
+{
+    std::vector<mem_fragmentation::VmNodeInfo> vmNodeInfoListToSend{MakeRemoteVmNodeInfo("node2"),
+                                                                    MakeRemoteVmNodeInfo("node3")};
+    size_t len = 0;
+    uint8_t* buffer = MakeSerializedVmInfoListBuffer(vmNodeInfoListToSend, len);
+    ASSERT_NE(buffer, nullptr);
+    g_remoteFreeCount = 0;
+    UbseByteBuffer respData{buffer, len, TestReleaseBuffer};
+    std::vector<mem_fragmentation::VmNodeInfo> vmNodeInfoList;
+
+    VirtMemFragSdk::GetRemoteVmInfoSrcHandler(&vmNodeInfoList, respData, VM_OK);
+
+    ASSERT_EQ(vmNodeInfoList.size(), 1);
+    EXPECT_EQ(vmNodeInfoList[0].nodeId, "node2");
+    EXPECT_EQ(vmNodeInfoList[0].vmInfos.size(), 1);
+    EXPECT_EQ(g_remoteFreeCount, 1);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoMasterReceiver_ShouldReturnError_WhenReqInvalid)
+{
+    UbseByteBuffer req{};
+    UbseByteBuffer rep{};
+    EXPECT_EQ(VirtMemFragSdk::GetRemoteVmInfoMasterReceiver(req, rep), VM_ERROR);
+    if (rep.freeFunc != nullptr && rep.data != nullptr) {
+        rep.freeFunc(rep.data);
+    }
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoMasterReceiver_ShouldReturnError_WhenRpcSendFailed)
+{
+    uint8_t nodeId[] = "node2";
+    UbseByteBuffer req{nodeId, 5, nullptr};
+    UbseByteBuffer rep{};
+    MOCKER(UbseRpcSend).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::GetRemoteVmInfoMasterReceiver(req, rep), VM_ERROR);
+    MOCKER(UbseRpcSend).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoMasterReceiver_ShouldReturnOk_WhenRpcSendSucceed)
+{
+    uint8_t nodeId[] = "node2";
+    UbseByteBuffer req{nodeId, 5, nullptr};
+    UbseByteBuffer rep{};
+    MOCKER(UbseRpcSend).stubs().will(invoke(MockUbseRpcSendReturnOk));
+    EXPECT_EQ(VirtMemFragSdk::GetRemoteVmInfoMasterReceiver(req, rep), VM_OK);
+    MOCKER(UbseRpcSend).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoMasterHandler_ShouldDoNothing_WhenCtxIsNull)
+{
+    UbseByteBuffer respData{};
+    VirtMemFragSdk::GetRemoteVmInfoMasterHandler(nullptr, respData, VM_OK);
+    SUCCEED();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoMasterHandler_ShouldDoNothing_WhenResCodeNotOk)
+{
+    UbseByteBuffer rep{};
+    uint8_t data[] = {1, 2, 3};
+    UbseByteBuffer respData{data, 3, nullptr};
+    VirtMemFragSdk::GetRemoteVmInfoMasterHandler(&rep, respData, VM_ERROR);
+    EXPECT_EQ(rep.data, nullptr);
+    EXPECT_EQ(rep.len, 0);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoMasterHandler_ShouldSetEmpty_WhenRespDataEmpty)
+{
+    UbseByteBuffer rep{};
+    UbseByteBuffer respData{};
+    VirtMemFragSdk::GetRemoteVmInfoMasterHandler(&rep, respData, VM_OK);
+    EXPECT_EQ(rep.data, nullptr);
+    EXPECT_EQ(rep.len, 0);
+    EXPECT_FALSE(static_cast<bool>(rep.freeFunc));
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoMasterHandler_ShouldCopyData_WhenRespDataValid)
+{
+    UbseByteBuffer rep{};
+    uint8_t data[] = {5, 6, 7, 8};
+    UbseByteBuffer respData{data, sizeof(data), nullptr};
+    VirtMemFragSdk::GetRemoteVmInfoMasterHandler(&rep, respData, VM_OK);
+    ASSERT_NE(rep.data, nullptr);
+    EXPECT_EQ(rep.len, sizeof(data));
+    EXPECT_EQ(rep.data[0], 5);
+    EXPECT_EQ(rep.data[3], 8);
+    ASSERT_TRUE(static_cast<bool>(rep.freeFunc));
+    rep.freeFunc(rep.data);
+}
+
+TEST_F(TestMemFragmentationSdkServer, VmInfoListSerialize_ShouldReturnOk_WhenListValid)
+{
+    std::vector<mem_fragmentation::VmNodeInfo> vmNodeInfoList{MakeRemoteVmNodeInfo("node1")};
+    UbseIpcMessage resp{};
+    EXPECT_EQ(VirtMemFragSdk::VmInfoListSerialize(vmNodeInfoList, resp), VM_OK);
+    ASSERT_NE(resp.buffer, nullptr);
+    EXPECT_GT(resp.length, 0U);
+    mem_fragmentation::MemFragmentationVmInfoListMsg msg(resp.buffer, resp.length);
+    EXPECT_EQ(msg.Deserialize(), VM_OK);
+    EXPECT_EQ(msg.GetVmNodeInfoList().size(), 1);
+    delete[] resp.buffer;
+}
+
+TEST_F(TestMemFragmentationSdkServer, StartMemReturnSync_ShouldSendErrorCode_WhenMemFreePointerNull)
+{
+    UbseRequestContext context{};
+    UBSRMRSMemFreeFunc nullFunc = nullptr;
+    g_lastSyncResponseStatus = 0xFFFFFFFF;
+    MOCKER(MempoolingModule::UBSRMRSMemFree).stubs().will(returnValue(nullFunc));
+    MOCKER(SendResponse).stubs().will(invoke(MockSendResponseCaptureStatus));
+    EXPECT_EQ(VirtMemFragSdk::StartMemReturnSync("task-1", "node1", context), VM_OK);
+    MOCKER(MempoolingModule::UBSRMRSMemFree).reset();
+    MOCKER(SendResponse).reset();
+    EXPECT_EQ(g_lastSyncResponseStatus, VM_ERROR);
+}
+
+TEST_F(TestMemFragmentationSdkServer, StartMemReturnSync_ShouldSendErrorCode_WhenMemFreeFailed)
+{
+    UbseRequestContext context{};
+    g_lastSyncResponseStatus = 0xFFFFFFFF;
+    MOCKER(MempoolingModule::UBSRMRSMemFree).stubs().will(invoke(MockUBSRMRSMemFreeError));
+    MOCKER(SendResponse).stubs().will(invoke(MockSendResponseCaptureStatus));
+    EXPECT_EQ(VirtMemFragSdk::StartMemReturnSync("task-2", "node1", context), VM_OK);
+    MOCKER(MempoolingModule::UBSRMRSMemFree).reset();
+    MOCKER(SendResponse).reset();
+    EXPECT_EQ(g_lastSyncResponseStatus, VM_ERROR);
+}
+
+TEST_F(TestMemFragmentationSdkServer, StartMemReturnSync_ShouldSendOkCode_WhenMemFreeSucceed)
+{
+    UbseRequestContext context{};
+    g_lastSyncResponseStatus = 0xFFFFFFFF;
+    MOCKER(MempoolingModule::UBSRMRSMemFree).stubs().will(invoke(MockUBSRMRSMemFreeOK));
+    MOCKER(SendResponse).stubs().will(invoke(MockSendResponseCaptureStatus));
+    EXPECT_EQ(VirtMemFragSdk::StartMemReturnSync("task-3", "node1", context), VM_OK);
+    MOCKER(MempoolingModule::UBSRMRSMemFree).reset();
+    MOCKER(SendResponse).reset();
+    EXPECT_EQ(g_lastSyncResponseStatus, VM_OK);
+}
+
+TEST_F(TestMemFragmentationSdkServer, StartMemReturnSync_ShouldReturnError_WhenPackTaskIdFailed)
+{
+    UbseRequestContext context{};
+    MOCKER(MempoolingModule::UBSRMRSMemFree).stubs().will(invoke(MockUBSRMRSMemFreeOK));
+    MOCKER(memcpy_s).stubs().will(returnValue(1));
+    EXPECT_EQ(VirtMemFragSdk::StartMemReturnSync("task-4", "node1", context), VM_ERROR);
+    MOCKER(MempoolingModule::UBSRMRSMemFree).reset();
+    MOCKER(memcpy_s).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, StartMemReturnSync_ShouldReturnError_WhenSendResponseFailed)
+{
+    UbseRequestContext context{};
+    MOCKER(MempoolingModule::UBSRMRSMemFree).stubs().will(invoke(MockUBSRMRSMemFreeOK));
+    MOCKER(SendResponse).stubs().will(returnValue(VM_ERROR_DESERIALIZE_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::StartMemReturnSync("task-5", "node1", context), VM_ERROR_DESERIALIZE_ERROR);
+    MOCKER(MempoolingModule::UBSRMRSMemFree).reset();
+    MOCKER(SendResponse).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetNodeInfoList_ShouldReturnError_WhenGetAllNodeInfosFailed)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    MOCKER(UbseGetAllNodeInfos).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::GetNodeInfoList(req, context), VM_ERROR);
+    MOCKER(UbseGetAllNodeInfos).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetNodeInfoList_ShouldReturnError_WhenGetCurrentNodeIdFailed)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    MOCKER(UbseGetAllNodeInfos).stubs().will(invoke(MockUbseGetAllNodeInfosDouble));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::GetNodeInfoList(req, context), VM_ERROR);
+    MOCKER(UbseGetAllNodeInfos).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetNodeInfoList_ShouldReturnError_WhenGetRemoteNumaInfoFailed)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    g_currentNodeRole = ELECTION_ROLE_MASTER;
+    MOCKER(UbseGetAllNodeInfos).stubs().will(invoke(MockUbseGetAllNodeInfosDouble));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(invoke(MockUbseGetCurrentNodeId));
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetNumaInfoListOnNodeOK));
+    MOCKER(VirtMemFragSdk::GetNumaInfoFromRemote).stubs().will(returnValue(VM_ERROR));
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).stubs().with(outBound(g_mockSuperPodId)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(VirtMemFragSdk::GetNodeInfoList(req, context), VM_ERROR);
+    MOCKER(UbseGetAllNodeInfos).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).reset();
+    MOCKER(VirtMemFragSdk::GetNumaInfoFromRemote).reset();
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetNodeInfoList_ShouldReturnError_WhenSendResponseFailed)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    g_currentNodeRole = ELECTION_ROLE_MASTER;
+    MOCKER(UbseGetAllNodeInfos).stubs().will(invoke(MockUbseGetAllNodeInfosDouble));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(invoke(MockUbseGetCurrentNodeId));
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetNumaInfoListOnNodeOK));
+    MOCKER(VirtMemFragSdk::GetNumaInfoFromRemote).stubs().will(invoke(MockGetNumaInfoFromRemote));
+    MOCKER(SendResponse).stubs().will(returnValue(VM_ERROR));
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).stubs().with(outBound(g_mockSuperPodId)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(VirtMemFragSdk::GetNodeInfoList(req, context), VM_ERROR);
+    MOCKER(UbseGetAllNodeInfos).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).reset();
+    MOCKER(VirtMemFragSdk::GetNumaInfoFromRemote).reset();
+    MOCKER(SendResponse).reset();
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetVmInfoList_ShouldReturnError_WhenGetAllNodeInfosFailed)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    MOCKER(UbseGetAllNodeInfos).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::GetVmInfoList(req, context), VM_ERROR);
+    MOCKER(UbseGetAllNodeInfos).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetVmInfoList_ShouldReturnError_WhenGetCurrentNodeIdFailed)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    MOCKER(UbseGetAllNodeInfos).stubs().will(invoke(MockUbseGetAllNodeInfosDouble));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(returnValue(VM_ERROR));
+    EXPECT_EQ(VirtMemFragSdk::GetVmInfoList(req, context), VM_ERROR);
+    MOCKER(UbseGetAllNodeInfos).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetVmInfoList_ShouldReturnError_WhenGetRemoteVmInfoFailed)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    g_currentNodeRole = ELECTION_ROLE_MASTER;
+    MOCKER(UbseGetAllNodeInfos).stubs().will(invoke(MockUbseGetAllNodeInfosDouble));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(invoke(MockUbseGetCurrentNodeId));
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetVmInfoListOnNodeOK));
+    MOCKER(VirtMemFragSdk::GetVmInfoFromRemote).stubs().will(returnValue(VM_ERROR));
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).stubs().with(outBound(g_mockSuperPodId)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(VirtMemFragSdk::GetVmInfoList(req, context), VM_ERROR);
+    MOCKER(UbseGetAllNodeInfos).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).reset();
+    MOCKER(VirtMemFragSdk::GetVmInfoFromRemote).reset();
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetVmInfoList_ShouldReturnError_WhenSendResponseFailed)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    g_currentNodeRole = ELECTION_ROLE_MASTER;
+    MOCKER(UbseGetAllNodeInfos).stubs().will(invoke(MockUbseGetAllNodeInfosDouble));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(invoke(MockUbseGetCurrentNodeId));
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetVmInfoListOnNodeOK));
+    MOCKER(VirtMemFragSdk::GetVmInfoFromRemote).stubs().will(invoke(MockGetVmInfoFromRemote));
+    MOCKER(SendResponse).stubs().will(returnValue(VM_ERROR));
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).stubs().with(outBound(g_mockSuperPodId)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(VirtMemFragSdk::GetVmInfoList(req, context), VM_ERROR);
+    MOCKER(UbseGetAllNodeInfos).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).reset();
+    MOCKER(VirtMemFragSdk::GetVmInfoFromRemote).reset();
+    MOCKER(SendResponse).reset();
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).reset();
+}
+
+// ======================= Additional branch coverage =======================
+
+UBSRMRSGetNumaInfoListOnNodeFunc MockUBSRMRSGetNumaInfoListOnNodeTooMany()
+{
+    return [](std::vector<NumaInfo>& numaInfos) {
+        numaInfos.resize(MAX_NUMA_NUM + 1);
+        return VM_OK;
+    };
+}
+
+UBSRMRSGetNumaInfoListOnNodeFunc MockUBSRMRSGetNumaInfoListOnNodeThrow()
+{
+    return [](std::vector<NumaInfo>&) -> uint32_t {
+        throw std::runtime_error("numa info exception");
+    };
+}
+
+UBSRMRSGetVmInfoListOnNodeFunc MockUBSRMRSGetVmInfoListOnNodeTooMany()
+{
+    return [](std::vector<mempooling::VmDomainInfo>& vmInfoList) {
+        vmInfoList.resize(MAX_VM_NUM + 1);
+        return VM_OK;
+    };
+}
+
+UBSRMRSGetVmInfoListOnNodeFunc MockUBSRMRSGetVmInfoListOnNodeThrow()
+{
+    return [](std::vector<mempooling::VmDomainInfo>&) -> uint32_t {
+        throw std::runtime_error("vm info exception");
+    };
+}
+
+uint32_t MockGetNumaInfoFromRemoteEmpty(const std::string&, std::vector<mem_fragmentation::NodeInfo>& nodeInfoList)
+{
+    nodeInfoList.clear();
+    return VM_OK;
+}
+
+uint32_t MockGetVmInfoFromRemoteEmpty(const std::string&, std::vector<mem_fragmentation::VmNodeInfo>& vmNodeInfoList)
+{
+    vmNodeInfoList.clear();
+    return VM_OK;
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoSrcHandler_ShouldFillList_WhenFreeFuncIsNull)
+{
+    std::vector<mem_fragmentation::NodeInfo> nodeInfoListToSend{MakeRemoteNodeInfo("node2")};
+    size_t len = 0;
+    uint8_t* buffer = MakeSerializedNodeInfoListBuffer(nodeInfoListToSend, len);
+    ASSERT_NE(buffer, nullptr);
+    UbseByteBuffer respData{buffer, len, nullptr};
+    std::vector<mem_fragmentation::NodeInfo> nodeInfoList;
+
+    VirtMemFragSdk::GetRemoteNodeInfoSrcHandler(&nodeInfoList, respData, VM_OK);
+
+    ASSERT_EQ(nodeInfoList.size(), 1);
+    EXPECT_EQ(nodeInfoList[0].nodeId, "node2");
+    EXPECT_EQ(nodeInfoList[0].numaInfos.size(), 1);
+    delete[] buffer;
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoSrcHandler_ShouldNotClearList_WhenResCodeNotOkAndFreeFuncNull)
+{
+    std::vector<mem_fragmentation::NodeInfo> nodeInfoListToSend{MakeRemoteNodeInfo("node2")};
+    size_t len = 0;
+    uint8_t* buffer = MakeSerializedNodeInfoListBuffer(nodeInfoListToSend, len);
+    ASSERT_NE(buffer, nullptr);
+    UbseByteBuffer respData{buffer, len, nullptr};
+    std::vector<mem_fragmentation::NodeInfo> nodeInfoList{MakeRemoteNodeInfo("stale")};
+
+    VirtMemFragSdk::GetRemoteNodeInfoSrcHandler(&nodeInfoList, respData, VM_ERROR);
+
+    ASSERT_EQ(nodeInfoList.size(), 1);
+    EXPECT_EQ(nodeInfoList[0].nodeId, "stale");
+    delete[] buffer;
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoMasterHandler_ShouldSetEmpty_WhenMemcpyFailed)
+{
+    UbseByteBuffer rep{};
+    uint8_t data[] = {1, 2, 3, 4};
+    UbseByteBuffer respData{data, sizeof(data), nullptr};
+    MOCKER(memcpy_s).stubs().will(returnValue(1));
+
+    VirtMemFragSdk::GetRemoteNodeInfoMasterHandler(&rep, respData, VM_OK);
+
+    MOCKER(memcpy_s).reset();
+    EXPECT_EQ(rep.data, nullptr);
+    EXPECT_EQ(rep.len, 0U);
+    EXPECT_FALSE(static_cast<bool>(rep.freeFunc));
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteNodeInfoDestReceiver_ShouldReturnError_WhenGetCurrentNodeIdFailed)
+{
+    UbseByteBuffer req{};
+    UbseByteBuffer rep{};
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetNumaInfoListOnNodeOK));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(returnValue(VM_ERROR));
+
+    EXPECT_EQ(VirtMemFragSdk::GetRemoteNodeInfoDestReceiver(req, rep), VM_ERROR);
+
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    EXPECT_EQ(rep.data, nullptr);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoSrcHandler_ShouldFillList_WhenFreeFuncIsNull)
+{
+    std::vector<mem_fragmentation::VmNodeInfo> vmNodeInfoListToSend{MakeRemoteVmNodeInfo("node2")};
+    size_t len = 0;
+    uint8_t* buffer = MakeSerializedVmInfoListBuffer(vmNodeInfoListToSend, len);
+    ASSERT_NE(buffer, nullptr);
+    UbseByteBuffer respData{buffer, len, nullptr};
+    std::vector<mem_fragmentation::VmNodeInfo> vmNodeInfoList;
+
+    VirtMemFragSdk::GetRemoteVmInfoSrcHandler(&vmNodeInfoList, respData, VM_OK);
+
+    ASSERT_EQ(vmNodeInfoList.size(), 1);
+    EXPECT_EQ(vmNodeInfoList[0].nodeId, "node2");
+    EXPECT_EQ(vmNodeInfoList[0].vmInfos.size(), 1);
+    delete[] buffer;
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoSrcHandler_ShouldNotClearList_WhenResCodeNotOkAndFreeFuncNull)
+{
+    std::vector<mem_fragmentation::VmNodeInfo> vmNodeInfoListToSend{MakeRemoteVmNodeInfo("node2")};
+    size_t len = 0;
+    uint8_t* buffer = MakeSerializedVmInfoListBuffer(vmNodeInfoListToSend, len);
+    ASSERT_NE(buffer, nullptr);
+    UbseByteBuffer respData{buffer, len, nullptr};
+    std::vector<mem_fragmentation::VmNodeInfo> vmNodeInfoList{MakeRemoteVmNodeInfo("stale")};
+
+    VirtMemFragSdk::GetRemoteVmInfoSrcHandler(&vmNodeInfoList, respData, VM_ERROR);
+
+    ASSERT_EQ(vmNodeInfoList.size(), 1);
+    EXPECT_EQ(vmNodeInfoList[0].nodeId, "stale");
+    delete[] buffer;
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoMasterHandler_ShouldSetEmpty_WhenMemcpyFailed)
+{
+    UbseByteBuffer rep{};
+    uint8_t data[] = {5, 6, 7, 8};
+    UbseByteBuffer respData{data, sizeof(data), nullptr};
+    MOCKER(memcpy_s).stubs().will(returnValue(1));
+
+    VirtMemFragSdk::GetRemoteVmInfoMasterHandler(&rep, respData, VM_OK);
+
+    MOCKER(memcpy_s).reset();
+    EXPECT_EQ(rep.data, nullptr);
+    EXPECT_EQ(rep.len, 0U);
+    EXPECT_FALSE(static_cast<bool>(rep.freeFunc));
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoDestReceiver_ShouldReturnError_WhenGetVmInfoListFails)
+{
+    UbseByteBuffer req{};
+    UbseByteBuffer rep{};
+    UBSRMRSGetVmInfoListOnNodeFunc nullFunc = nullptr;
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).stubs().will(returnValue(nullFunc));
+
+    EXPECT_EQ(VirtMemFragSdk::GetRemoteVmInfoDestReceiver(req, rep), VM_ERROR);
+
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).reset();
+    EXPECT_EQ(rep.data, nullptr);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetRemoteVmInfoDestReceiver_ShouldReturnError_WhenGetCurrentNodeIdFailed)
+{
+    UbseByteBuffer req{};
+    UbseByteBuffer rep{};
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetVmInfoListOnNodeOK));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(returnValue(VM_ERROR));
+
+    EXPECT_EQ(VirtMemFragSdk::GetRemoteVmInfoDestReceiver(req, rep), VM_ERROR);
+
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    EXPECT_EQ(rep.data, nullptr);
+}
+
+TEST_F(TestMemFragmentationSdkServer, VmInfoListSerialize_ShouldReturnError_WhenNodeCountExceedsLimit)
+{
+    std::vector<mem_fragmentation::VmNodeInfo> vmNodeInfoList;
+    for (uint32_t i = 0; i <= MAX_NODE_NUM; ++i) {
+        vmNodeInfoList.push_back(MakeRemoteVmNodeInfo("node" + std::to_string(i)));
+    }
+    UbseIpcMessage resp{};
+
+    EXPECT_EQ(VirtMemFragSdk::VmInfoListSerialize(vmNodeInfoList, resp), VM_ERROR);
+    EXPECT_EQ(resp.buffer, nullptr);
+    EXPECT_EQ(resp.length, 0U);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetNodeInfoList_ShouldSkipRemoteNode_WhenRemoteInfoEmpty)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    g_currentNodeRole = ELECTION_ROLE_MASTER;
+    g_capturedRespBuffer.clear();
+    MOCKER(UbseGetAllNodeInfos).stubs().will(invoke(MockUbseGetAllNodeInfosDouble));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(invoke(MockUbseGetCurrentNodeId));
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetNumaInfoListOnNodeOK));
+    MOCKER(VirtMemFragSdk::GetNumaInfoFromRemote).stubs().will(invoke(MockGetNumaInfoFromRemoteEmpty));
+    MOCKER(SendResponse).stubs().will(invoke(MockSendResponseCapture));
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).stubs().with(outBound(g_mockSuperPodId)).will(returnValue(UBSE_OK));
+
+    EXPECT_EQ(VirtMemFragSdk::GetNodeInfoList(req, context), VM_OK);
+
+    MOCKER(UbseGetAllNodeInfos).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).reset();
+    MOCKER(VirtMemFragSdk::GetNumaInfoFromRemote).reset();
+    MOCKER(SendResponse).reset();
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).reset();
+
+    ASSERT_FALSE(g_capturedRespBuffer.empty());
+    mem_fragmentation::MemFragmentationNodeInfoListMsg msg(g_capturedRespBuffer.data(), g_capturedRespBuffer.size());
+    ASSERT_EQ(msg.Deserialize(), VM_OK);
+    auto nodeInfoList = msg.GetNodeInfoList();
+    ASSERT_EQ(nodeInfoList.size(), 1);
+    EXPECT_EQ(nodeInfoList[0].nodeId, "node1");
+    EXPECT_TRUE(nodeInfoList[0].isCurrent);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetVmInfoList_ShouldSkipRemoteNode_WhenRemoteInfoEmpty)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    g_currentNodeRole = ELECTION_ROLE_MASTER;
+    g_capturedRespBuffer.clear();
+    MOCKER(UbseGetAllNodeInfos).stubs().will(invoke(MockUbseGetAllNodeInfosDouble));
+    MOCKER(UbseGetCurrentNodeId).stubs().will(invoke(MockUbseGetCurrentNodeId));
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetVmInfoListOnNodeOK));
+    MOCKER(VirtMemFragSdk::GetVmInfoFromRemote).stubs().will(invoke(MockGetVmInfoFromRemoteEmpty));
+    MOCKER(SendResponse).stubs().will(invoke(MockSendResponseCapture));
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).stubs().with(outBound(g_mockSuperPodId)).will(returnValue(UBSE_OK));
+
+    EXPECT_EQ(VirtMemFragSdk::GetVmInfoList(req, context), VM_OK);
+
+    MOCKER(UbseGetAllNodeInfos).reset();
+    MOCKER(UbseGetCurrentNodeId).reset();
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).reset();
+    MOCKER(VirtMemFragSdk::GetVmInfoFromRemote).reset();
+    MOCKER(SendResponse).reset();
+    MOCKER_CPP(&UbseSmbios::GetSuperPodId).reset();
+
+    ASSERT_FALSE(g_capturedRespBuffer.empty());
+    mem_fragmentation::MemFragmentationVmInfoListMsg msg(g_capturedRespBuffer.data(), g_capturedRespBuffer.size());
+    ASSERT_EQ(msg.Deserialize(), VM_OK);
+    auto vmNodeInfoList = msg.GetVmNodeInfoList();
+    ASSERT_EQ(vmNodeInfoList.size(), 1);
+    EXPECT_EQ(vmNodeInfoList[0].nodeId, "node1");
+    EXPECT_TRUE(vmNodeInfoList[0].isCurrent);
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetNodeInfo_ShouldReturnError_WhenNumaInfoCountExceedsLimit)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode)
+        .stubs()
+        .will(invoke(MockUBSRMRSGetNumaInfoListOnNodeTooMany));
+
+    EXPECT_EQ(VirtMemFragSdk::GetNodeInfo(req, context), VM_ERROR);
+
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetNodeInfo_ShouldReturnError_WhenNumaInfoListThrows)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetNumaInfoListOnNodeThrow));
+
+    EXPECT_EQ(VirtMemFragSdk::GetNodeInfo(req, context), VM_ERROR);
+
+    MOCKER(MempoolingModule::UBSRMRSGetNumaInfoListOnNode).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnError_WhenVmInfoCountExceedsLimit)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetVmInfoListOnNodeTooMany));
+
+    EXPECT_EQ(VirtMemFragSdk::GetVmInfo(req, context), VM_ERROR);
+
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, GetVmInfo_ShouldReturnError_WhenVmInfoListThrows)
+{
+    UbseIpcMessage req{};
+    UbseRequestContext context{};
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).stubs().will(invoke(MockUBSRMRSGetVmInfoListOnNodeThrow));
+
+    EXPECT_EQ(VirtMemFragSdk::GetVmInfo(req, context), VM_ERROR);
+
+    MOCKER(MempoolingModule::UBSRMRSGetVmInfoListOnNode).reset();
+}
+
+TEST_F(TestMemFragmentationSdkServer, ExecuteAsyncMemReturn_ShouldMarkTaskFailed_WhenMemFreePointerNull)
+{
+    auto& mgr = ThreadTaskManager::GetInstance();
+    mgr.ClearAllTasks();
+    const std::string taskId = mgr.AddTask("memreturn");
+    UbseRequestContext context{};
+    UBSRMRSMemFreeFunc nullFunc = nullptr;
+    MOCKER(MempoolingModule::UBSRMRSMemFree).stubs().will(returnValue(nullFunc));
+
+    VirtMemFragSdk::ExecuteAsyncMemReturn(taskId, "node1", context);
+
+    MOCKER(MempoolingModule::UBSRMRSMemFree).reset();
+    AsyncTaskInfo info{};
+    ASSERT_EQ(mgr.GetTaskInfo(taskId, info), VM_OK);
+    EXPECT_EQ(info.status, AsyncTaskStatus::FAILED);
+    EXPECT_EQ(info.resultCode, VM_ERROR);
+    mgr.ClearAllTasks();
+}
+
+TEST_F(TestMemFragmentationSdkServer, ExecuteAsyncMemReturn_ShouldMarkTaskFailed_WhenMemFreeFailed)
+{
+    auto& mgr = ThreadTaskManager::GetInstance();
+    mgr.ClearAllTasks();
+    const std::string taskId = mgr.AddTask("memreturn");
+    UbseRequestContext context{};
+    MOCKER(MempoolingModule::UBSRMRSMemFree).stubs().will(invoke(MockUBSRMRSMemFreeError));
+
+    VirtMemFragSdk::ExecuteAsyncMemReturn(taskId, "node1", context);
+
+    MOCKER(MempoolingModule::UBSRMRSMemFree).reset();
+    AsyncTaskInfo info{};
+    ASSERT_EQ(mgr.GetTaskInfo(taskId, info), VM_OK);
+    EXPECT_EQ(info.status, AsyncTaskStatus::FAILED);
+    EXPECT_EQ(info.resultCode, VM_ERROR);
+    mgr.ClearAllTasks();
+}
+
+TEST_F(TestMemFragmentationSdkServer, ExecuteAsyncMemReturn_ShouldMarkTaskSuccess_WhenMemFreeSucceed)
+{
+    auto& mgr = ThreadTaskManager::GetInstance();
+    mgr.ClearAllTasks();
+    const std::string taskId = mgr.AddTask("memreturn");
+    UbseRequestContext context{};
+    MOCKER(MempoolingModule::UBSRMRSMemFree).stubs().will(invoke(MockUBSRMRSMemFreeOK));
+
+    VirtMemFragSdk::ExecuteAsyncMemReturn(taskId, "node1", context);
+
+    MOCKER(MempoolingModule::UBSRMRSMemFree).reset();
+    AsyncTaskInfo info{};
+    ASSERT_EQ(mgr.GetTaskInfo(taskId, info), VM_OK);
+    EXPECT_EQ(info.status, AsyncTaskStatus::SUCCESS);
+    EXPECT_EQ(info.resultCode, VM_OK);
+    mgr.ClearAllTasks();
+}
+
+TEST_F(TestMemFragmentationSdkServer, StartMemReturnAsync_ShouldReturnOk_AndMarkTaskSuccess)
+{
+    auto& mgr = ThreadTaskManager::GetInstance();
+    mgr.ClearAllTasks();
+    const std::string taskId = mgr.AddTask("memreturn");
+    UbseRequestContext context{};
+    MOCKER(MempoolingModule::UBSRMRSMemFree).stubs().will(invoke(MockUBSRMRSMemFreeOK));
+    MOCKER(SendResponse).stubs().will(returnValue(VM_OK));
+
+    EXPECT_EQ(VirtMemFragSdk::StartMemReturnAsync(taskId, "node1", context), VM_OK);
+
+    AsyncTaskInfo info{};
+    ASSERT_TRUE(WaitForTaskTerminal(taskId, info));
+    MOCKER(MempoolingModule::UBSRMRSMemFree).reset();
+    MOCKER(SendResponse).reset();
+    ASSERT_EQ(mgr.GetTaskInfo(taskId, info), VM_OK);
+    EXPECT_EQ(info.status, AsyncTaskStatus::SUCCESS);
+    EXPECT_EQ(info.resultCode, VM_OK);
+    mgr.ClearAllTasks();
+}
+
+TEST_F(TestMemFragmentationSdkServer, StartMemReturnAsync_ShouldReturnError_WhenSendResponseFailed)
+{
+    auto& mgr = ThreadTaskManager::GetInstance();
+    mgr.ClearAllTasks();
+    const std::string taskId = mgr.AddTask("memreturn");
+    UbseRequestContext context{};
+    MOCKER(MempoolingModule::UBSRMRSMemFree).stubs().will(invoke(MockUBSRMRSMemFreeOK));
+    MOCKER(SendResponse).stubs().will(returnValue(VM_ERROR_DESERIALIZE_ERROR));
+
+    EXPECT_EQ(VirtMemFragSdk::StartMemReturnAsync(taskId, "node1", context), VM_ERROR_DESERIALIZE_ERROR);
+
+    AsyncTaskInfo info{};
+    ASSERT_TRUE(WaitForTaskTerminal(taskId, info));
+    MOCKER(MempoolingModule::UBSRMRSMemFree).reset();
+    MOCKER(SendResponse).reset();
+    EXPECT_EQ(info.status, AsyncTaskStatus::SUCCESS);
+    EXPECT_EQ(info.resultCode, VM_OK);
+    mgr.ClearAllTasks();
+}
+
+TEST_F(TestMemFragmentationSdkServer, StartMemReturnAsync_ShouldReturnError_WhenPackTaskIdFailed)
+{
+    auto& mgr = ThreadTaskManager::GetInstance();
+    mgr.ClearAllTasks();
+    const std::string taskId = mgr.AddTask("memreturn");
+    UbseRequestContext context{};
+    MOCKER(MempoolingModule::UBSRMRSMemFree).stubs().will(invoke(MockUBSRMRSMemFreeOK));
+    MOCKER(memcpy_s).stubs().will(returnValue(1));
+
+    EXPECT_EQ(VirtMemFragSdk::StartMemReturnAsync(taskId, "node1", context), VM_ERROR);
+
+    AsyncTaskInfo info{};
+    ASSERT_TRUE(WaitForTaskTerminal(taskId, info));
+    MOCKER(MempoolingModule::UBSRMRSMemFree).reset();
+    MOCKER(memcpy_s).reset();
+    EXPECT_EQ(info.status, AsyncTaskStatus::SUCCESS);
+    EXPECT_EQ(info.resultCode, VM_OK);
+    mgr.ClearAllTasks();
+}
+
+TEST_F(TestMemFragmentationSdkServer, AsyncMemBorrowExec_ShouldReturnOk_WhenBorrowListEmpty)
+{
+    std::vector<MemBorrowStrategyResult> borrowStrategyRsts{};
+    std::vector<mem_borrow_result_c> memBorrowRstCs{};
+
+    EXPECT_EQ(VirtMemFragSdk::AsyncMemBorrowExec(borrowStrategyRsts, memBorrowRstCs, HUGE_PAGE_SIZE_2M_KB), VM_OK);
+    EXPECT_TRUE(memBorrowRstCs.empty());
+}
+
 } // namespace ubse::ut::vm

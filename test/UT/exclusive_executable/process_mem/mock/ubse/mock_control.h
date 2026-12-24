@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -66,8 +67,19 @@ void MockSetExecutorAsync(bool async);
 void MockWaitExecutorIdle();
 } // namespace ubse::task_executor
 
+namespace ubse::log {
+// 测试期日志捕获: 每条 UBSE_LOG 语句在表达式结束时作为一条记录落盘
+void MockClearLogs();
+std::vector<std::string> MockGetLogs();
+bool MockHasLogContaining(const std::string& substr);
+} // namespace ubse::log
+
 namespace ubse::config {
 void MockSetFilterRootProcess(bool enabled);
+// 插件配置项桩: section -> (key -> 原始字符串); 按 (section, key) 匹配, 不在表内的按键缺失处理
+// (返回对应错误码, 不改写入参)
+void MockSetConfValues(const std::map<std::string, std::map<std::string, std::string>>& values);
+void MockClearConfValues();
 // RAII 守卫：在用例体内关闭 filter_root_process，使以 root 运行时 getpid() 也能被纳入受管缓存，
 // 作用域结束时恢复默认值（true），避免影响其它依赖 root 过滤行为的用例。
 class ScopedRootFilterDisabled {

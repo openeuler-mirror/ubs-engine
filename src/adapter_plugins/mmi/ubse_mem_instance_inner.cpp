@@ -12,8 +12,16 @@
 
 #include "ubse_mem_instance_inner.h"
 
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <algorithm>
+#include <cstring>
+
+#include "ubse_cpu_burst_util.h"
 #include "ubse_error.h"
 #include "ubse_file_util.h"
+#include "ubse_logger.h"
 #include "ubse_mem_common_utils.h"
 #include "ubse_mem_def.h"
 #include "ubse_mem_obj_restore.h"
@@ -35,6 +43,7 @@ using namespace ubse::log;
 using namespace ubse::mmi::restore;
 
 static int LOCAL_NUMA_MAX{0};
+bool IsValidUbMemPrivData(UbMemPrivData& ubPrivData);
 
 uint32_t MemInstanceInnerNumaBorrow::MemNumaImportExecutor(UbseMemNumaBorrowImportObj& importObj)
 {
@@ -196,7 +205,7 @@ uint32_t MemInstanceInnerFdBorrow::MemFdImportPermissionExecutor(UbseMemFdBorrow
     bool success = true;
     // 设置权限
     std::vector<__u32> caps = {CAP_FOWNER, CAP_CHOWN};
-    UbseSecurityModule::ModifyEffectiveCapabilities(caps, true);
+    ubse::security::CapabilityGuard capsGuard(caps);
     for (const auto& OBMMDevice : OBMMDevices) {
         if (UbseFileUtil::CheckFileExists(OBMMDevice)) {
             bool res = UbseFileUtil::SetFileAttributes(OBMMDevice, owner.uid, owner.gid, owner.mode);
@@ -210,7 +219,6 @@ uint32_t MemInstanceInnerFdBorrow::MemFdImportPermissionExecutor(UbseMemFdBorrow
             success = false;
         }
     }
-    UbseSecurityModule::ModifyEffectiveCapabilities(caps, false);
     return success ? UBSE_OK : UBSE_ERROR;
 }
 
@@ -304,6 +312,22 @@ void MemInstanceInnerCommon::RollbackExport(const std::vector<mem_id>& memids)
 
 uint32_t MemInstanceInnerShm::MemShmImportExecutor(UbseMemShareBorrowImportObj& importObj)
 {
+    if (importObj.exportObmmInfo.size() > SHM_MIGRATE_MAX_BLOCKS ||
+        (!importObj.migrateInfos.empty() && importObj.migrateInfos.size() != importObj.exportObmmInfo.size())) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO
+                       << "MemShmImport migrate marker check failed, blockCount=" << importObj.exportObmmInfo.size()
+                       << ", maxBlocks=" << SHM_MIGRATE_MAX_BLOCKS
+                       << ", migrateInfoSize=" << importObj.migrateInfos.size();
+        return UBSE_ERROR_INVAL;
+    }
+    if (importObj.migrateInfos.empty()) {
+        for (size_t i = 0; i < importObj.exportObmmInfo.size(); ++i) {
+            importObj.migrateInfos.push_back(MakeShmMigrateInfo(0, i, 0, false));
+        }
+    }
+    for (auto& info : importObj.migrateInfos) {
+        info = ShmMigrateImportInfo(info);
+    }
     // 自己map自己的情况
     auto exportNodeId = importObj.algoResult.exportNumaInfos[0].nodeId;
     if (exportNodeId == importObj.importNodeId) {
@@ -340,6 +364,7 @@ uint32_t MemInstanceInnerShm::MemShmImportExecutor(UbseMemShareBorrowImportObj& 
     }
     ObmmOpParam obmmOpParam{UbseBorrowType::SHARE_BORROW, importObj.shareAttr.owner.uid, importObj.shareAttr.owner.gid,
                             customMeta};
+    obmmOpParam.migrateInfos = importObj.migrateInfos;
     obmmOpParam.mode = importObj.shareAttr.owner.mode;
     CopyUbMemPrivData(obmmOpParam.privData, importObj.req.ubseMemPrivData);
     auto memids =
@@ -393,6 +418,208 @@ uint32_t MemInstanceInnerShm::MemShmUnImportExecutor(const UbseMemShareBorrowImp
     return ret;
 }
 
+uint32_t MemInstanceInnerShm::MemShmSwitchBeginImportExecutor(const UbseMemShmSwitchObj& switchObj)
+{
+    if (switchObj.oldImportMemId == 0 || switchObj.newPa == 0) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Switch param illegal, name=" << switchObj.name
+                       << ", memid=" << switchObj.oldImportMemId << ", hasNewPa=" << (switchObj.newPa != 0);
+        return UBSE_ERROR_INVAL;
+    }
+    ObmmSwitchParam param;
+    param.oldImportMemId = switchObj.oldImportMemId;
+    param.newPa = switchObj.newPa;
+    param.newScna = switchObj.newScna;
+    param.newDcna = switchObj.newDcna;
+    param.baseDist = switchObj.baseDist;
+    param.newSeid = switchObj.newSeid;
+    param.newDeid = switchObj.newDeid;
+    param.priv = switchObj.priv;
+    return RmObmmExecutor::GetInstance().ObmmSwitchBeginImport(param);
+}
+
+uint32_t MemInstanceInnerShm::MemShmSwitchBeginExportExecutor(const UbseMemShmSwitchExportObj& switchObj,
+                                                              ubse_mem_obmm_mem_desc& desc)
+{
+    if (switchObj.importMemId == 0 || switchObj.exportFlags != 0 || switchObj.blockLength == 0) {
+        return UBSE_ERROR_INVAL;
+    }
+    size_t sizes[MAX_NUMA_NODES]{};
+    for (const auto& numa : switchObj.exportObj.algoResult.exportNumaInfos) {
+        if (numa.numaId < 0 || numa.numaId >= OBMM_MAX_LOCAL_NUMA_NODES || numa.size == 0 ||
+            numa.size % switchObj.blockLength != 0 || sizes[numa.numaId] != 0) {
+            UBSE_LOG_ERROR << MMI_LOG_INFO << "Invalid switch export layout, numaId=" << numa.numaId
+                           << ", size=" << numa.size << ", blockLength=" << switchObj.blockLength;
+            return UBSE_ERROR_INVAL;
+        }
+        sizes[numa.numaId] = numa.size;
+    }
+    std::vector<std::array<size_t, MAX_NUMA_NODES>> blocks;
+    if (!SplitObmmExportSize(sizes, switchObj.blockLength, blocks) ||
+        blocks.size() != switchObj.exportObj.migrateInfos.size() || switchObj.blockIndex >= blocks.size()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Invalid switch export block, index=" << switchObj.blockIndex
+                       << ", blocks=" << blocks.size() << ", markers=" << switchObj.exportObj.migrateInfos.size();
+        return UBSE_ERROR_INVAL;
+    }
+    ObmmSwitchExportParam param{};
+    param.importMemId = switchObj.importMemId;
+    const auto& block = blocks[switchObj.blockIndex];
+    for (size_t i = 0; i < OBMM_MAX_LOCAL_NUMA_NODES; ++i) {
+        param.target.size[i] = block[i];
+        if (block[i] != 0) {
+            param.target.node_count = static_cast<int>(i + 1);
+        }
+    }
+    const auto totalSize = switchObj.blockLength;
+    param.seid = switchObj.seid;
+    param.deid = switchObj.deid;
+    param.priv = switchObj.priv;
+    if (param.priv.empty()) {
+        UbseMemLocalObmmCustomMeta customMeta{};
+        if (switchObj.exportObj.algoResult.exportNumaInfos.empty()) {
+            UBSE_LOG_ERROR << MMI_LOG_INFO
+                           << "Mapped export NUMA decision missing, name=" << switchObj.exportObj.req.name
+                           << ", blockIndex=" << switchObj.blockIndex;
+            return UBSE_ERROR_INVAL;
+        }
+        // 与正常导出一致，块设备 priv 携带完整调度模板；本块实际分配由设备 size 和 NUMA 分配参数承载，
+        // 不能改写模板容量，否则恢复侧会重建出幻影多 NUMA 布局和错误总量。
+        if (GetCustomMetaFromShmExportObj(switchObj.exportObj, customMeta) != UBSE_OK) {
+            UBSE_LOG_ERROR << MMI_LOG_INFO
+                           << "MemShmSwitchBeginExport get custom meta failed, importMemId=" << switchObj.importMemId
+                           << ", blockIndex=" << switchObj.blockIndex;
+            return UBSE_ERROR_INVAL;
+        }
+        if (switchObj.blockIndex >= switchObj.exportObj.migrateInfos.size()) {
+            UBSE_LOG_ERROR << MMI_LOG_INFO
+                           << "MemShmSwitchBeginExport blockIndex out of range, blockIndex=" << switchObj.blockIndex
+                           << ", migrateInfoSize=" << switchObj.exportObj.migrateInfos.size();
+            return UBSE_ERROR_INVAL;
+        }
+        customMeta.migrateInfo = switchObj.exportObj.migrateInfos[switchObj.blockIndex];
+        if (!ShmMigrateIsExport(customMeta.migrateInfo)) {
+            UBSE_LOG_ERROR << MMI_LOG_INFO
+                           << "MemShmSwitchBeginExport marker is not export, name=" << switchObj.exportObj.req.name
+                           << ", blockIndex=" << switchObj.blockIndex << ", marker=" << customMeta.migrateInfo;
+            return UBSE_ERROR_INVAL;
+        }
+        customMeta.memidCount = switchObj.exportObj.migrateInfos.size();
+        UbMemPrivData privData{};
+        CopyUbMemPrivData(privData, switchObj.exportObj.req.ubseMemPrivData);
+        if (!IsValidUbMemPrivData(privData)) {
+            ConstructUbMemPrivData(privData, 0, 0);
+        }
+        ObmmEncodedMeta encoded{};
+        uint32_t length{};
+        const auto encodeRet = EncodeObmmCustomMeta(customMeta, privData, encoded, length);
+        if (encodeRet != UBSE_OK) {
+            UBSE_LOG_ERROR << MMI_LOG_INFO
+                           << "MemShmSwitchBeginExport priv pack failed, importMemId=" << switchObj.importMemId
+                           << ", blockIndex=" << switchObj.blockIndex << ", ret=" << encodeRet;
+            return encodeRet;
+        }
+        param.priv.assign(encoded.begin(), encoded.begin() + length);
+    }
+    // switch begin_export 仅输出 tokenid/addr；其余账本字段由 UBSE 构造。
+    ubse_mem_obmm_mem_desc exportDesc{};
+    exportDesc.length = totalSize;
+    for (size_t i = 0; i < sizeof(uint32_t); ++i) {
+        exportDesc.seid |= static_cast<uint32_t>(param.seid[i]) << (i * 8U);
+        exportDesc.deid |= static_cast<uint32_t>(param.deid[i]) << (i * 8U);
+    }
+    // scna/dcna/marId 属于具体导入链路，由 GetCnaInfoWhenImport 在准备导入请求时填入。
+    obmm_mem_desc rawDesc{};
+    const auto ret = RmObmmExecutor::GetInstance().ObmmSwitchBeginExport(param, rawDesc);
+    if (ret == UBSE_OK) {
+        exportDesc.tokenid = rawDesc.tokenid;
+        exportDesc.addr = rawDesc.addr;
+        desc = exportDesc;
+    }
+    return ret;
+}
+
+uint32_t MemInstanceInnerShm::MemShmSwitchEndExecutor(const UbseMemShmSwitchObj& switchObj, bool success)
+{
+    return RmObmmExecutor::GetInstance().ObmmSwitchEnd(switchObj.oldImportMemId, success);
+}
+
+uint32_t MemInstanceInnerShm::MemShmMigrateCopyExecutor(uint64_t memId, uint64_t size, bool srcCacheable,
+                                                        bool dstCacheable)
+{
+    constexpr uint64_t SWITCH_OLD = 1ULL << 61;
+    constexpr uint64_t SWITCH_NEW = 1ULL << 60;
+    constexpr uint64_t HUGETLB_PMD = 1ULL << 63; //见 obmm_shmdev(4)
+    if (memId == 0 || size == 0) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Migrate copy invalid arguments failed, memId=" << memId << ", size=" << size;
+        return UBSE_ERROR_INVAL;
+    }
+    UbseCpuBurstGuard burstScope;
+    const auto path = "/dev/obmm_shmdev" + std::to_string(memId);
+    // 粒度不允许混用，读取失败回退 4K；须在 CapabilityGuard 前读取（其析构会移除 CAP_DAC_OVERRIDE）。
+    uint8_t mmapGranu = static_cast<uint8_t>(ObmmMmapGranu::PAGE);
+    const auto granuRet = RmObmmDevRead::GetMmapGranu(memId, mmapGranu);
+    if (granuRet != UBSE_OK || mmapGranu > static_cast<uint8_t>(ObmmMmapGranu::PMD)) {
+        UBSE_LOG_WARN << MMI_LOG_INFO << "Migrate copy read mmap_granu failed, use PAGE granularity, memId=" << memId
+                      << ", size=" << size << ", ret=" << granuRet;
+        mmapGranu = static_cast<uint8_t>(ObmmMmapGranu::PAGE);
+    }
+    const bool usePmd = mmapGranu == static_cast<uint8_t>(ObmmMmapGranu::PMD);
+    ubse::security::CapabilityGuard overrideCapGuard({CAP_DAC_OVERRIDE});
+    if (!overrideCapGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Migrate copy enable capability failed, memId=" << memId << ", size=" << size;
+        return UBSE_ERROR;
+    }
+    const int openFlags = O_RDWR | (dstCacheable ? 0 : O_SYNC);
+    const int fd = open(path.c_str(), openFlags);
+    if (fd < 0) {
+        char buf[STR_ERROR_BUF_SIZE] = {0};
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Migrate copy open failed, memId=" << memId << ", size=" << size
+                       << ", errno=" << errno
+                       << ", errMsg=" << RmCommonUtils::GetInstance().GetStrError(errno, buf, STR_ERROR_BUF_SIZE);
+        return UBSE_ERROR;
+    }
+    const auto length = static_cast<size_t>(size);
+    // 映射长度按粒度向上对齐，实际拷贝仍按 size。
+    const size_t pageSize = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    const size_t alignSize = usePmd ? pageSize * 512U : pageSize;
+    const size_t mapLength = (length + alignSize - 1) / alignSize * alignSize;
+    const auto hugeFlag = usePmd ? HUGETLB_PMD : 0U;
+    const auto oldOffset = static_cast<off_t>(hugeFlag | SWITCH_OLD);
+    const auto newOffset = static_cast<off_t>(hugeFlag | SWITCH_NEW);
+    void* oldMap = mmap(nullptr, mapLength, PROT_READ | PROT_WRITE, MAP_SHARED, fd, oldOffset);
+    if (oldMap == MAP_FAILED) {
+        char buf[STR_ERROR_BUF_SIZE] = {0};
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Migrate copy mmap old backend failed, memId=" << memId << ", size=" << size
+                       << ", errno=" << errno
+                       << ", errMsg=" << RmCommonUtils::GetInstance().GetStrError(errno, buf, STR_ERROR_BUF_SIZE);
+        close(fd);
+        return UBSE_ERROR;
+    }
+    void* newMap = mmap(nullptr, mapLength, PROT_READ | PROT_WRITE, MAP_SHARED, fd, newOffset);
+    if (newMap == MAP_FAILED) {
+        char buf[STR_ERROR_BUF_SIZE] = {0};
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Migrate copy mmap new backend failed, memId=" << memId << ", size=" << size
+                       << ", errno=" << errno
+                       << ", errMsg=" << RmCommonUtils::GetInstance().GetStrError(errno, buf, STR_ERROR_BUF_SIZE);
+        munmap(oldMap, mapLength);
+        close(fd);
+        return UBSE_ERROR;
+    }
+    const auto copyRet = RmObmmExecutor::GetInstance().MemcpyNcMt(newMap, oldMap, length, srcCacheable, dstCacheable);
+    if (copyRet != UBSE_OK) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Migrate copy failed, memId=" << memId << ", size=" << size
+                       << ", ret=" << copyRet;
+    }
+    const int dstUnmapRet = munmap(newMap, mapLength);
+    const int srcUnmapRet = munmap(oldMap, mapLength);
+    const int closeRet = close(fd);
+    if (dstUnmapRet != 0 || srcUnmapRet != 0 || closeRet != 0) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Migrate copy cleanup failed, memId=" << memId << ", dstUnmap=" << dstUnmapRet
+                       << ", srcUnmap=" << srcUnmapRet << ", close=" << closeRet;
+        return UBSE_ERROR;
+    }
+    return copyRet;
+}
+
 bool IsValidUbMemPrivData(UbMemPrivData& ubPrivData)
 {
     return !(ubPrivData.one_pth == 0 && ubPrivData.wr_delay_comp == 0 && ubPrivData.reduce_delay_comp == 0 &&
@@ -417,6 +644,7 @@ uint32_t MemInstanceInnerShm::MemShmExportExecutor(UbseMemShareBorrowExportObj& 
         return UBSE_ERROR_INVAL;
     }
     ObmmOpParam opParam{UbseBorrowType::SHARE_BORROW, exportObj.req.udsInfo.uid, exportObj.req.udsInfo.gid, customMeta};
+    opParam.migrateInfos = exportObj.migrateInfos;
     CopyUbMemPrivData(opParam.privData, exportObj.req.ubseMemPrivData);
     if (!IsValidUbMemPrivData(opParam.privData)) {
         ConstructUbMemPrivData(opParam.privData, 0, 0);
@@ -431,6 +659,7 @@ uint32_t MemInstanceInnerShm::MemShmExportExecutor(UbseMemShareBorrowExportObj& 
     for (size_t i = 0; i < memIdList.size(); i++) {
         exportObj.status.exportObmmInfo.push_back({memIdList[i], obmmMemDesc[i]});
     }
+    exportObj.migrateInfos = opParam.migrateInfos;
     exportObj.status.errCode = UBSE_OK;
     return UBSE_OK;
 }
@@ -479,18 +708,20 @@ uint32_t MemInstanceInnerCommon::MemGetObjData(NodeMemDebtInfo& memBorrowObj,
         UBSE_LOG_ERROR << MMI_LOG_INFO << "MemGetObjDataFdNuma failed, ret=" << ret;
         return ret;
     }
-    ret = ConstructShareImportObj(localObmmMetaData.ShmImportMetaData, memBorrowObj.shareImportObjMap);
+    // 卸载残缺共享对象前，按整个 name 核对切换状态和迁移版本，两侧使用同一份保护集合。
+    const auto protectedNames = GetProtectedShareNames(localObmmMetaData);
+    ret = ConstructShareImportObj(localObmmMetaData.ShmImportMetaData, memBorrowObj.shareImportObjMap, protectedNames);
     if (UBSE_RESULT_FAIL(ret)) {
         UBSE_LOG_ERROR << MMI_LOG_INFO << "ConstructShareImportObj failed, ret=" << ret;
         return ret;
     }
-    ret = ConstructShareExportObj(localObmmMetaData.ShmExportMetaData, memBorrowObj.shareExportObjMap);
+    ret = ConstructShareExportObj(localObmmMetaData.ShmExportMetaData, memBorrowObj.shareExportObjMap, protectedNames);
     if (UBSE_RESULT_FAIL(ret)) {
         UBSE_LOG_ERROR << MMI_LOG_INFO << "ConstructShareExportObj failed, ret=" << ret;
         return ret;
     }
-    ret =
-        ConstructShareImportObjFromExportMetaData(localObmmMetaData.ShmExportMetaData, memBorrowObj.shareImportObjMap);
+    ret = ConstructShareImportObjFromExportMetaData(localObmmMetaData.ShmExportMetaData, memBorrowObj.shareImportObjMap,
+                                                    protectedNames);
     if (UBSE_RESULT_FAIL(ret)) {
         UBSE_LOG_ERROR << MMI_LOG_INFO << "ConstructShareImportObjFromExportMetaData failed, ret=" << ret;
         return ret;
@@ -770,15 +1001,15 @@ UbseResult MemInstanceInnerAddrBorrow::GenerateAddrRemoteNuma(int& remoteNumaId)
     return UBSE_MMI_OBMM_OP_FAILED;
 }
 
-void RollBackPreOnline(std::vector<obmm_preimport_info>& obmmPreImportInfos,
+void RollBackPreOnline(std::vector<ObmmPreImportInfoPtr>& obmmPreImportInfos,
                        std::vector<PreImportHandleRecord>& preImportHandleRecords)
 {
     for (size_t i = 0; i < obmmPreImportInfos.size(); ++i) {
-        auto tempObmmPreImportInfo = obmmPreImportInfos[i];
-        auto ret = RmObmmExecutor::GetInstance().ObmmUnPreImport(&tempObmmPreImportInfo, 0u);
+        const auto& tempObmmPreImportInfo = obmmPreImportInfos[i];
+        auto ret = RmObmmExecutor::GetInstance().ObmmUnPreImport(tempObmmPreImportInfo.get(), 0u);
         if (UBSE_RESULT_FAIL(ret)) {
-            UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmUnPreImport failed, scna= " << tempObmmPreImportInfo.scna
-                           << ", dcna= " << tempObmmPreImportInfo.dcna;
+            UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmUnPreImport failed, scna=" << tempObmmPreImportInfo->scna
+                           << ", dcna=" << tempObmmPreImportInfo->dcna << ", ret=" << ret;
             continue;
         }
         if (i < preImportHandleRecords.size()) {
@@ -808,7 +1039,7 @@ UbseResult SetPreImportDecoderParam(const SocketCnaInfo& cnaTopoInfo, uint64_t p
 UbseResult MemPreImport(BasicPreImportInfo& basicPreImportInfo,
                         const mem::decoder::utils::PreImportDecoderParam& preImportDecoderParam,
                         const adapter_plugins::mti::mami::UbseMamiMemImportResult importValue,
-                        std::vector<obmm_preimport_info>& obmmPreImportInfos,
+                        std::vector<ObmmPreImportInfoPtr>& obmmPreImportInfos,
                         std::vector<PreImportHandleRecord>& preImportHandleRecords)
 {
     auto ret = UBSE_OK;
@@ -817,30 +1048,28 @@ UbseResult MemPreImport(BasicPreImportInfo& basicPreImportInfo,
                                              preImportDecoderParam.marId, 0};
     std::vector<uint64_t> preImportHandles{};
     basicPreImportInfo.pa = importValue.hpa;
-    auto preImportInfo = ConstructPreImportInfo(basicPreImportInfo);
+    ObmmPreImportInfoPtr preImportInfo(ConstructPreImportInfo(basicPreImportInfo), std::free);
     if (!preImportInfo) {
         UBSE_LOG_ERROR << MMI_LOG_INFO << "PreImportInfo is nullptr.";
         mem::decoder::utils::UbseMemPrehandleManager::GetInstance().RollbackPreImportHandle(loc, importValue.handle);
         RollBackPreOnline(obmmPreImportInfos, preImportHandleRecords);
         return UBSE_ERROR_INVAL;
     }
-    ret = RmObmmExecutor::GetInstance().ObmmPreImport(preImportInfo, 0u);
+    ret = RmObmmExecutor::GetInstance().ObmmPreImport(preImportInfo.get(), 0u);
     if (UBSE_RESULT_FAIL(ret)) {
-        UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmPreImport failed.";
-        RmCommonUtils::GetInstance().SafeFree(preImportInfo);
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "ObmmPreImport failed, ret=" << ret;
         mem::decoder::utils::UbseMemPrehandleManager::GetInstance().RollbackPreImportHandle(loc, importValue.handle);
         RollBackPreOnline(obmmPreImportInfos, preImportHandleRecords);
         return ret;
     }
-    obmmPreImportInfos.push_back(*preImportInfo);
+    obmmPreImportInfos.push_back(std::move(preImportInfo));
     preImportHandleRecords.push_back({loc, importValue.handle});
-    RmCommonUtils::GetInstance().SafeFree(preImportInfo);
 
     return ret;
 }
 
 UbseResult GetDcna(const UbsePortInfo portInfo, const SocketCnaInfo cnaTopoInfo,
-                   std::vector<obmm_preimport_info>& obmmPreImportInfos,
+                   std::vector<ObmmPreImportInfoPtr>& obmmPreImportInfos,
                    std::vector<PreImportHandleRecord>& preImportHandleRecords, uint64_t preImportSize)
 {
     uint32_t portId;
@@ -886,6 +1115,8 @@ UbseResult GetDcna(const UbsePortInfo portInfo, const SocketCnaInfo cnaTopoInfo,
     ret = MemPreImport(basicPreImportInfo, preImportDecoderParam, importValue, obmmPreImportInfos,
                        preImportHandleRecords);
     if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Memory pre-import failed, scna=" << basicPreImportInfo.scna
+                       << ", dcna=" << basicPreImportInfo.dcna << ", ret=" << ret;
         return ret;
     }
     return UBSE_OK;
@@ -893,7 +1124,7 @@ UbseResult GetDcna(const UbsePortInfo portInfo, const SocketCnaInfo cnaTopoInfo,
 
 UbseResult PreOnlineHandler(const std::vector<SocketCnaInfo>& cnaTopoInfos, uint64_t preImportSize)
 {
-    std::vector<obmm_preimport_info> obmmPreImportInfos{};
+    std::vector<ObmmPreImportInfoPtr> obmmPreImportInfos{};
     std::vector<PreImportHandleRecord> preImportHandleRecords{};
     auto nodeInfos = UbseNodeController::GetInstance().GetAllNodes();
     for (auto& cnaTopoInfo : cnaTopoInfos) {

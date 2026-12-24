@@ -14,15 +14,22 @@
 
 #include <dirent.h>
 #include <securec.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <sstream>
 #include <string>
+#include <vector>
 
-#include "ubse_conf.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
+#include "ubse_security_module.h"
 #include "ubse_timer.h"
 #include "process_mem_pid_config_manager.h"
 #include "process_mem_pid_decision.h"
@@ -83,6 +90,17 @@ std::optional<uint64_t> ReadNumaMemUsedKb(uint32_t numaId)
     }
     return *totalKb - *freeKb;
 }
+
+// 单本地 numa 的 (MemFree, MemTotal)KB; 任一字段缺失或异常按整轮失败处理
+std::optional<NumaMemKbInfo> ReadLocalNumaMemKb(uint32_t numaId)
+{
+    auto freeKb = ReadNumaMemFreeKb(numaId);
+    auto totalKb = ReadNumaMemKbField(numaId, "MemTotal");
+    if (!freeKb.has_value() || !totalKb.has_value() || *totalKb < *freeKb) {
+        return std::nullopt;
+    }
+    return NumaMemKbInfo{*freeKb, *totalKb};
+}
 } // namespace
 
 // 远端借用会以新 NUMA 形式出现在本节点, /sys/.../node<N>/remote 属性标识(1=远端)
@@ -121,19 +139,9 @@ std::vector<pid_t> GetChildrenPids(pid_t parentPid)
 
 uint32_t ProcessMemPidCollect::Init()
 {
-    const std::string section = "process_mem";
-    const std::string collectIntervalKey = "collect_process_interval";
-    uint32_t collectInterval = 0;
-    ubse::config::UbseGetUInt(section, collectIntervalKey, collectInterval);
-    constexpr uint32_t defaultCollectInterval = 5;
-    constexpr uint32_t maxCollectInterval = 3600;
-    if (collectInterval < 1 || collectInterval > maxCollectInterval) {
-        collectInterval = defaultCollectInterval;
-    }
-
-    const std::string filterRootKey = "filter_root_process";
-    filterRootProcesses_ = true;
-    ubse::config::UbseGetBool(section, filterRootKey, filterRootProcesses_);
+    const uint32_t collectInterval = static_cast<uint32_t>(
+        ProcessMemPidConfigManager::LoadUIntConfig("process_mem", "collect_process_interval", 5, 1, 3600, "s"));
+    filterRootProcesses_ = ProcessMemPidConfigManager::LoadBoolConfig("process_mem", "filter_root_process", true);
 
     collectExecutor_ = ubse::task_executor::UbseTaskExecutor::Create("ProcMemCollect", 1, 16);
     if (collectExecutor_ == nullptr || !collectExecutor_->Start()) {
@@ -141,8 +149,14 @@ uint32_t ProcessMemPidCollect::Init()
         return UBSE_ERROR;
     }
 
-    UbseTimerHandlerRegister(
-        "numaDistributionCollectTimer", [this]() -> uint32_t { return this->CycleCollectNumaInfo(); }, collectInterval);
+    if (UbseTimerHandlerRegister(
+            "numaDistributionCollectTimer", [this]() -> uint32_t { return this->CycleCollectNumaInfo(); },
+            collectInterval) != UBSE_OK) {
+        UBSE_LOG_ERROR << "ProcessMemPidCollect register numaDistributionCollectTimer failed";
+        collectExecutor_->Wait();
+        collectExecutor_->Stop();
+        return UBSE_ERROR;
+    }
     UBSE_LOG_INFO << "ProcessMemPidCollect Init: collect_interval=" << collectInterval
                   << "s, filter_root=" << (filterRootProcesses_ ? "on" : "off");
     return UBSE_OK;
@@ -562,13 +576,21 @@ void ProcessMemPidCollect::CollectChildProcesses(uint64_t roundNum, const std::s
 
 void ProcessMemPidCollect::DoCollectRound(uint64_t roundNum)
 {
+    // RAII 复位 running 标志: 中途任一异常也能在退出时清掉, 避免背压跳过后续采集
+    struct RunningResetGuard {
+        ProcessMemPidCollect* self;
+        ~RunningResetGuard()
+        {
+            self->collectionRunning_.store(false, std::memory_order_release);
+        }
+    } resetGuard{this};
+
     auto roundStart = std::chrono::steady_clock::now();
 
     auto scanRet = ScanProcPids();
     if (!scanRet) {
         UBSE_LOG_ERROR << "[process_mem] collect round=" << roundNum << " /proc scan failed, skip round";
         prevRoundFinished_.store(true, std::memory_order_release);
-        collectionRunning_.store(false, std::memory_order_release);
         return;
     }
     std::set<pid_t> curPids = std::move(*scanRet);
@@ -615,7 +637,6 @@ void ProcessMemPidCollect::DoCollectRound(uint64_t roundNum)
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - roundStart).count(),
         std::memory_order_release);
     prevRoundFinished_.store(true, std::memory_order_release);
-    collectionRunning_.store(false, std::memory_order_release);
 
     prevManagedCount_ = LogRoundSummary(roundNum, results,
                                         ProcessMemPidInfoManager::GetInstance().GetManagedPidCacheSnapshot().size(),
@@ -638,6 +659,8 @@ void ProcessMemPidCollect::CollectNodeFreeMemory(uint64_t roundNum)
     uint64_t localFreeKb = 0;
     uint64_t remoteUsedKb = 0;
     bool foundAny = false;
+    std::unordered_map<uint32_t, NumaMemKbInfo> localNumaMap;
+    std::unordered_map<uint32_t, uint64_t> remoteNumaUsedMap;
     for (uint32_t numaId = 0; numaId < kMaxNumaNum; ++numaId) {
         auto isRemote = ReadNumaRemoteAttr(numaId);
         if (!isRemote.has_value()) {
@@ -650,33 +673,39 @@ void ProcessMemPidCollect::CollectNodeFreeMemory(uint64_t roundNum)
                               << " MemUsed failed, clear snapshot";
                 std::lock_guard<std::mutex> lock(numaSnapshotMutex_);
                 localNumaFreeKbSnapshot_ = std::nullopt;
-                remoteNumaUsedKbSnapshot_ = std::nullopt;
+                remoteNumaUsedMapKbSnapshot_ = std::nullopt;
+                localNumaMemMapSnapshot_ = std::nullopt;
                 return;
             }
             remoteUsedKb += *usedKb;
+            remoteNumaUsedMap.emplace(numaId, *usedKb);
             continue;
         }
-        auto freeKb = ReadNumaMemFreeKb(numaId);
-        if (!freeKb.has_value()) {
+        auto memInfo = ReadLocalNumaMemKb(numaId);
+        if (!memInfo.has_value()) {
             UBSE_LOG_WARN << "[process_mem] collect round=" << roundNum << " read local numa=" << numaId
-                          << " MemFree failed, clear snapshot";
+                          << " MemFree/MemTotal failed, clear snapshot";
             std::lock_guard<std::mutex> lock(numaSnapshotMutex_);
             localNumaFreeKbSnapshot_ = std::nullopt;
-            remoteNumaUsedKbSnapshot_ = std::nullopt;
+            remoteNumaUsedMapKbSnapshot_ = std::nullopt;
+            localNumaMemMapSnapshot_ = std::nullopt;
             return;
         }
-        localFreeKb += *freeKb;
+        localNumaMap.emplace(numaId, *memInfo);
+        localFreeKb += memInfo->freeKb;
         foundAny = true;
     }
     if (!foundAny) {
         std::lock_guard<std::mutex> lock(numaSnapshotMutex_);
         localNumaFreeKbSnapshot_ = std::nullopt;
-        remoteNumaUsedKbSnapshot_ = std::nullopt;
+        remoteNumaUsedMapKbSnapshot_ = std::nullopt;
+        localNumaMemMapSnapshot_ = std::nullopt;
         return;
     }
     std::lock_guard<std::mutex> lock(numaSnapshotMutex_);
     localNumaFreeKbSnapshot_ = localFreeKb;
-    remoteNumaUsedKbSnapshot_ = remoteUsedKb;
+    remoteNumaUsedMapKbSnapshot_ = std::move(remoteNumaUsedMap);
+    localNumaMemMapSnapshot_ = std::move(localNumaMap);
     UBSE_LOG_DEBUG << "[process_mem] collect round=" << roundNum << " local numa free=" << localFreeKb
                    << "kB remote numa used=" << remoteUsedKb << "kB";
 }
@@ -690,7 +719,26 @@ std::optional<uint64_t> ProcessMemPidCollect::GetLocalNumaFreeKb()
 std::optional<uint64_t> ProcessMemPidCollect::GetRemoteNumaUsedKb()
 {
     std::lock_guard<std::mutex> lock(numaSnapshotMutex_);
-    return remoteNumaUsedKbSnapshot_;
+    if (!remoteNumaUsedMapKbSnapshot_.has_value()) {
+        return std::nullopt;
+    }
+    uint64_t totalKb = 0;
+    for (const auto& entry : *remoteNumaUsedMapKbSnapshot_) {
+        totalKb += entry.second;
+    }
+    return totalKb;
+}
+
+std::optional<std::unordered_map<uint32_t, uint64_t>> ProcessMemPidCollect::GetRemoteNumaUsedMapKb()
+{
+    std::lock_guard<std::mutex> lock(numaSnapshotMutex_);
+    return remoteNumaUsedMapKbSnapshot_;
+}
+
+std::optional<std::unordered_map<uint32_t, NumaMemKbInfo>> ProcessMemPidCollect::GetLocalNumaMemMap()
+{
+    std::lock_guard<std::mutex> lock(numaSnapshotMutex_);
+    return localNumaMemMapSnapshot_;
 }
 
 uint32_t ProcessMemPidCollect::RegisterVmRssCollectHandler(const std::string& name, VmRssCollectHandler handler)
@@ -763,6 +811,13 @@ uint32_t ProcessMemPidCollect::CollectProcessNumaMemDistribution(
 {
     std::string pidPath = "/proc/" + std::to_string(pid) + "/numa_maps";
 
+    // 跨属主读取 other 进程的 numa_maps 需要 CAP_SYS_PTRACE 通过内核 ptrace 校验, 仅读取期间开启
+    ubse::security::CapabilityGuard ptraceGuard({CAP_SYS_PTRACE});
+    if (!ptraceGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << "[process_mem] enable CAP_SYS_PTRACE failed, pid=" << pid;
+        return UBSE_ERROR;
+    }
+
     std::ifstream file(pidPath);
     if (!file.is_open()) {
         UBSE_LOG_ERROR << "pidPath is " << pidPath << "pid=" << std::to_string(pid) << " numa_maps not exists";
@@ -775,6 +830,372 @@ uint32_t ProcessMemPidCollect::CollectProcessNumaMemDistribution(
     }
     file.close();
 
+    return UBSE_OK;
+}
+
+// 解析内核节点列表格式 "0-1,3" (%*pbl 输出): 数字整段消费 + uint32 上界 + 区间合法性/总量上限保护,
+// 防脏行放大
+bool ParseNumaListString(const std::string& text, std::vector<uint32_t>& nodes)
+{
+    constexpr uint32_t kMaxParsedNumaNum = 1024;
+    std::vector<uint32_t> parsed;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        size_t comma = text.find(',', pos);
+        std::string item = text.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+        size_t dash = item.find('-');
+        std::string beginText = item.substr(0, dash);
+        std::string endText = (dash == std::string::npos) ? beginText : item.substr(dash + 1);
+        uint64_t begin = 0;
+        uint64_t end = 0;
+        size_t beginLen = 0;
+        size_t endLen = 0;
+        try {
+            begin = std::stoull(beginText, &beginLen);
+            end = (dash == std::string::npos) ? begin : std::stoull(endText, &endLen);
+        } catch (const std::exception&) {
+            return false;
+        }
+        // 数字须整段消费(stoull 遇尾随字符静默截断, 拒 "0-1-2" 类残留); end 收敛 uint32 上界:
+        // 防记录回绕, 亦防 end==UINT64_MAX 时 end-begin+1 回绕绕过总量保护
+        if (beginLen != beginText.size() || (dash != std::string::npos && endLen != endText.size()) || end < begin ||
+            end > UINT32_MAX || end - begin + 1 > kMaxParsedNumaNum ||
+            parsed.size() + (end - begin + 1) > kMaxParsedNumaNum) {
+            return false;
+        }
+        for (uint64_t n = begin; n <= end; ++n) {
+            parsed.push_back(static_cast<uint32_t>(n));
+        }
+        if (comma == std::string::npos) {
+            break;
+        }
+        pos = comma + 1;
+    }
+    if (parsed.empty()) {
+        return false;
+    }
+    nodes = std::move(parsed);
+    return true;
+}
+
+// 扫描 numa_maps 单行的策略 token: bind[:=flags]:list / interleave[:=flags]:list / prefer:N;
+// v5.15+ MPOL_PREFERRED_MANY 渲染为 "prefer (many):list" 两 token, 此处归一处理;
+// 行内多策略不一致或列表解析失败 → MIXED(节点保留首见), 无策略 token → nullopt
+std::optional<def::NumaBindingKind> ScanNumaMapsPolicyLine(const std::vector<std::string>& tokens,
+                                                           std::vector<uint32_t>& nodes)
+{
+    std::optional<def::NumaBindingKind> kind;
+    bool mixed = false;
+    nodes.clear();
+    auto apply = [&kind, &mixed, &nodes](def::NumaBindingKind curKind, const std::vector<uint32_t>& curNodes) {
+        if (mixed) {
+            return;
+        }
+        if (!kind.has_value()) {
+            kind = curKind;
+            nodes = curNodes;
+        } else if (*kind != curKind || nodes != curNodes) {
+            mixed = true;
+        }
+    };
+    for (size_t i = 0; i < tokens.size(); ++i) {
+        std::string token = tokens[i];
+        if (token == "prefer" && i + 1 < tokens.size() && tokens[i + 1].compare(0, 7, "(many):") == 0) {
+            token = "prefer:" + tokens[i + 1].substr(7);
+            ++i;
+        }
+        size_t colon = token.find(':');
+        if (colon == std::string::npos) {
+            continue; // default/local/huge/地址/N<id>=/anon= 等中性 token
+        }
+        std::string mode = token.substr(0, colon);
+        size_t eq = mode.find('=');
+        if (eq != std::string::npos) {
+            mode = mode.substr(0, eq); // bind=relative:0-1 的 flags 后缀
+        }
+        def::NumaBindingKind curKind;
+        if (mode == "bind") {
+            curKind = def::NumaBindingKind::BIND;
+        } else if (mode == "interleave") {
+            curKind = def::NumaBindingKind::INTERLEAVE;
+        } else if (mode == "prefer" || mode == "prefer-many") {
+            curKind = def::NumaBindingKind::PREFER;
+        } else {
+            continue; // file=/N0=/mapped= 等非策略 token
+        }
+        std::vector<uint32_t> curNodes;
+        // 防御: 旧内核 prefer:many 表示未指定节点的软偏好, 节点集留空
+        if (curKind != def::NumaBindingKind::PREFER || token.substr(colon + 1) != "many") {
+            if (!ParseNumaListString(token.substr(colon + 1), curNodes)) {
+                mixed = true; // 策略存在但列表不可解析: 保守记未知
+                continue;
+            }
+        }
+        apply(curKind, curNodes);
+    }
+    if (mixed) {
+        return def::NumaBindingKind::MIXED;
+    }
+    return kind;
+}
+
+const char* NumaBindingKindName(def::NumaBindingKind kind)
+{
+    switch (kind) {
+        case def::NumaBindingKind::NONE:
+            return "none";
+        case def::NumaBindingKind::BIND:
+            return "bind";
+        case def::NumaBindingKind::INTERLEAVE:
+            return "interleave";
+        case def::NumaBindingKind::PREFER:
+            return "prefer";
+        case def::NumaBindingKind::MIXED:
+            return "mixed";
+        default:
+            return "unknown";
+    }
+}
+
+std::string NumaListToString(const std::vector<uint32_t>& nodes)
+{
+    std::string out;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        if (i != 0) {
+            out += ",";
+        }
+        out += std::to_string(nodes[i]);
+    }
+    return out.empty() ? "-" : out;
+}
+
+// 无 CAP_SYS_PTRACE permitted 位时开启会持续失败(每个 pid/每轮刷新), WARN 仅首次打印, 其余降 DEBUG
+void LogPtraceCapabilityDegrade(pid_t pid)
+{
+    static std::atomic<bool> warned{false};
+    if (warned.exchange(true, std::memory_order_relaxed)) {
+        UBSE_LOG_DEBUG << "[process_mem] enable CAP_SYS_PTRACE failed, pid=" << pid << ", continue best-effort read";
+        return;
+    }
+    UBSE_LOG_WARN << "[process_mem] enable CAP_SYS_PTRACE failed, degrade to best-effort /proc read "
+                     "(cross-owner read may fail without the capability)";
+}
+
+// 读取进程 NUMA 绑定快照: numa_maps 各 VMA 策略 token;
+// 进程不存在/numa_maps 不可读返回 nullopt(纳管流程对读取失败不敏感)
+std::optional<def::NumaBindingInfo> ReadProcessNumaBinding(pid_t pid)
+{
+    std::string numaMapsPath = "/proc/" + std::to_string(pid) + "/numa_maps";
+    // 跨属主读取 other 进程的 numa_maps 需要 CAP_SYS_PTRACE 通过内核 ptrace 校验, 仅读取期间开启(RAII 析构关闭);
+    // 开启失败不影响同属主读取, 降级为 best-effort
+    ubse::security::CapabilityGuard ptraceGuard(std::vector<__u32>{CAP_SYS_PTRACE});
+    if (!ptraceGuard.IsEnabled()) {
+        LogPtraceCapabilityDegrade(pid);
+    }
+    std::ifstream file(numaMapsPath);
+    if (!file.is_open()) {
+        UBSE_LOG_DEBUG << "[process_mem] pid=" << pid << " read numa binding failed: cannot open " << numaMapsPath;
+        return std::nullopt;
+    }
+
+    def::NumaBindingInfo info{};
+    std::optional<def::NumaBindingKind> accKind;
+    std::string line;
+    while (std::getline(file, line)) {
+        std::vector<std::string> tokens;
+        std::istringstream iss(line);
+        std::string token;
+        while (iss >> token) {
+            tokens.push_back(token);
+        }
+        std::vector<uint32_t> lineNodes;
+        auto lineKind = ScanNumaMapsPolicyLine(tokens, lineNodes);
+        if (!lineKind.has_value()) {
+            continue;
+        }
+        if (!accKind.has_value()) {
+            accKind = lineKind;
+            info.policyNodes = std::move(lineNodes);
+            continue;
+        }
+        if (*accKind == def::NumaBindingKind::MIXED || *lineKind == def::NumaBindingKind::MIXED ||
+            *accKind != *lineKind || info.policyNodes != lineNodes) {
+            accKind = def::NumaBindingKind::MIXED; // 保留首见节点集
+        }
+    }
+    file.close();
+    info.kind = accKind.value_or(def::NumaBindingKind::NONE);
+
+    if (info.kind != def::NumaBindingKind::NONE) {
+        UBSE_LOG_INFO << "[process_mem] pid=" << pid
+                      << " numa binding captured: kind=" << NumaBindingKindName(info.kind)
+                      << " policy_nodes=" << NumaListToString(info.policyNodes);
+    } else {
+        UBSE_LOG_DEBUG << "[process_mem] pid=" << pid << " numa binding captured: unbound";
+    }
+    return info;
+}
+
+namespace {
+struct ProcVmaRange {
+    uint64_t start{0};
+    uint64_t end{0};
+};
+
+constexpr size_t kMinSamplePages = 16;
+constexpr size_t kMaxSamplePages = 4096;
+// 稀疏补抽: 有效(驻留)样本低于标称 1/4 视为虚拟地址稀释(虚拟 ≫ 驻留), 放大重抽一轮
+constexpr size_t kSparseValidRatioDen = 4;
+
+bool ParseSampleableProcMaps(pid_t pid, std::vector<ProcVmaRange>& vmas)
+{
+    std::ifstream file("/proc/" + std::to_string(pid) + "/maps");
+    if (!file.is_open()) {
+        return false;
+    }
+    std::string line;
+    while (std::getline(file, line)) {
+        size_t dashPos = line.find('-');
+        if (dashPos == std::string::npos) {
+            continue;
+        }
+        size_t spacePos = line.find(' ', dashPos);
+        if (spacePos == std::string::npos) {
+            continue;
+        }
+        // PROT_NONE (---) 区域不可能驻留页, 采样只会产出 -ENOENT, 跳过
+        if (line.compare(spacePos + 1, 3, "---") == 0) {
+            continue;
+        }
+        uint64_t start = strtoull(line.substr(0, dashPos).c_str(), nullptr, 16);
+        uint64_t end = strtoull(line.substr(dashPos + 1, spacePos - dashPos - 1).c_str(), nullptr, 16);
+        if (end > start) {
+            vmas.push_back({start, end});
+        }
+    }
+    return !vmas.empty();
+}
+
+// 按 VMA 长度加权均匀抽取 samplePages 个页对齐地址; THP 大页按 4K 槽位计数,
+// 大页字节占比与槽位数成正比, 采样占比天然按字节加权, 无 numa_maps 大页按 1 页计的低估问题
+void DrawSampleAddresses(const std::vector<ProcVmaRange>& vmas, const std::vector<uint64_t>& cumPages,
+                         uint64_t totalPages, size_t samplePages, size_t pageSize, std::vector<void*>& pages)
+{
+    pages.resize(samplePages);
+    if (totalPages == 0) {
+        return;
+    }
+    std::mt19937_64 rng(std::random_device{}());
+    for (size_t i = 0; i < samplePages; ++i) {
+        uint64_t target = rng() % totalPages;
+        // 二分定位目标页所属 VMA: upper_bound 减一即"最后一个 cumPages <= target"的下标,
+        // 与线性扫描等价; 每样本 O(n) → O(log n), VMA 千级进程的抽址成本降一个数量级
+        size_t idx =
+            static_cast<size_t>(std::upper_bound(cumPages.begin(), cumPages.end(), target) - cumPages.begin()) - 1;
+        pages[i] = reinterpret_cast<void*>(vmas[idx].start + (target - cumPages[idx]) * pageSize);
+    }
+}
+} // namespace
+
+uint32_t ProcessMemPidCollect::CollectProcessNumaMemDistributionBySample(
+    pid_t pid, std::unordered_map<uint32_t, size_t>& numaMemDistribution, size_t samplePages)
+{
+    numaMemDistribution.clear();
+
+    // 读 /proc/<pid>/maps 与 move_pages 查询均受内核 ptrace 校验, 跨属主需 CAP_SYS_PTRACE, 仅采样期间开启
+    // (RAII 析构关闭); 开启失败不影响同属主采样, 降级为 best-effort
+    ubse::security::CapabilityGuard ptraceGuard(std::vector<__u32>{CAP_SYS_PTRACE});
+    if (!ptraceGuard.IsEnabled()) {
+        LogPtraceCapabilityDegrade(pid);
+    }
+
+    std::vector<ProcVmaRange> vmas;
+    if (!ParseSampleableProcMaps(pid, vmas)) {
+        UBSE_LOG_WARN << "pid=" << pid << " sample: parse /proc maps failed (exited?)";
+        return UBSE_ERROR;
+    }
+
+    size_t pageSize = GetPageSize();
+    if (pageSize == 0) {
+        return UBSE_ERROR;
+    }
+    std::vector<uint64_t> cumPages;
+    cumPages.reserve(vmas.size());
+    uint64_t totalPages = 0;
+    for (const auto& vma : vmas) {
+        cumPages.push_back(totalPages);
+        totalPages += (vma.end - vma.start) / pageSize;
+    }
+    if (totalPages == 0) {
+        return UBSE_ERROR;
+    }
+    samplePages = std::min(std::max(samplePages, kMinSamplePages), kMaxSamplePages);
+
+    // 抽样按虚拟地址长度均匀: 对"虚拟 ≫ 驻留"进程(未 touch anon/大文件映射), 驻留样本被稀释,
+    // σ 按有效样本数放大; 有效样本不足标称 1/4 时按第一轮驻留率外推放大重抽一轮(上限
+    // kMaxSamplePages), 仍为均匀抽样故无偏
+    std::unordered_map<uint32_t, size_t> nodeCounts;
+    uint64_t validTotal = 0;
+    size_t issuedSamples = samplePages;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        std::vector<void*> pages;
+        DrawSampleAddresses(vmas, cumPages, totalPages, issuedSamples, pageSize, pages);
+
+        // 查询模式 (nodes=NULL): 只返回每页所在节点, 不迁移任何页面, 可安全周期性调用
+        std::vector<int> status(issuedSamples, 0);
+        auto ret = syscall(SYS_move_pages, pid, issuedSamples, pages.data(), nullptr, status.data(), 0);
+        if (ret != 0) {
+            UBSE_LOG_WARN << "pid=" << pid << " sample: move_pages failed errno=" << errno;
+            if (attempt == 0) {
+                return UBSE_ERROR;
+            }
+            break; // 补抽失败沿用第一轮结果
+        }
+
+        nodeCounts.clear();
+        validTotal = 0;
+        for (auto node : status) {
+            if (node >= 0) {
+                ++nodeCounts[static_cast<uint32_t>(node)];
+                ++validTotal;
+            }
+        }
+
+        if (attempt > 0 || validTotal >= issuedSamples / kSparseValidRatioDen) {
+            break;
+        }
+        // 目标: 有效样本补回标称值(第一轮驻留率外推), 受上限截断
+        size_t boosted = samplePages * samplePages / std::max<size_t>(validTotal, 1);
+        boosted = std::min(boosted, kMaxSamplePages);
+        if (boosted <= issuedSamples) {
+            break;
+        }
+        UBSE_LOG_DEBUG << "pid=" << pid << " sample sparse: valid=" << validTotal << "/" << issuedSamples
+                       << " boost to " << boosted;
+        issuedSamples = boosted;
+    }
+    if (validTotal == 0) {
+        UBSE_LOG_DEBUG << "pid=" << pid << " sample: no resident page among " << issuedSamples << " samples";
+        return UBSE_ERROR;
+    }
+
+    // 按"驻留样本占比 × VmRSS"估计各节点字节数, 与 numa_maps 语义一致(分布总和≈实际驻留量)
+    uint64_t vmRssKb = 0;
+    uint32_t uid = 0;
+    if (!ReadProcStatusVmRss(pid, vmRssKb, uid)) {
+        UBSE_LOG_WARN << "pid=" << pid << " sample: read VmRSS failed (exited?)";
+        return UBSE_ERROR;
+    }
+    uint64_t rssBytes = vmRssKb * 1024;
+    for (const auto& [numaId, count] : nodeCounts) {
+        uint64_t bytes = rssBytes * count / validTotal;
+        if (bytes > 0) {
+            numaMemDistribution[numaId] = bytes;
+        }
+    }
+
+    UBSE_LOG_DEBUG << "pid=" << pid << " sample: issued=" << issuedSamples << " valid=" << validTotal
+                   << " vmas=" << vmas.size() << " rss_kb=" << vmRssKb;
     return UBSE_OK;
 }
 

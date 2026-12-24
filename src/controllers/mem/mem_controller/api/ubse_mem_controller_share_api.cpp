@@ -11,6 +11,16 @@
  */
 #include "ubse_mem_controller_share_api.h"
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <unordered_set>
+
 #include "ubse_com_module.h"
 #include "ubse_context.h"
 #include "ubse_election.h"
@@ -18,6 +28,7 @@
 #include "ubse_logger.h"
 #include "ubse_logger_audit.h"
 #include "ubse_mem_advice.h"
+#include "ubse_mem_common_utils.h"
 #include "ubse_mem_configuration.h"
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_debt_ledger.h"
@@ -32,10 +43,12 @@
 #include "ubse_topo_util.h"
 #include "../logging_lock_guard.h"
 #include "../ubse_mem_account.h"
+#include "../ubse_mem_async_processor.h"
 #include "../ubse_mem_controller_api.h"
 #include "../ubse_mem_controller_ledger.h"
 #include "../ubse_mem_rpc_processor.h"
 #include "message/ubse_mem_simpo_types.h"
+#include "migrate/ubse_mem_controller_migrate_api.h"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -55,6 +68,8 @@ using namespace ubse::adapter_plugins::mmi;
 using namespace ubse::utils;
 
 const std::string ClusterHandlerKey = "NODE_CLUSTER_HDL";
+
+const auto SWITCH_GAP_END_SETTLE_TIME = std::chrono::milliseconds(1500);
 
 void FindShareBorrowObjByNameWhenBorrow(const std::string& name, std::vector<UbseMemShareBorrowExportObj>& exportObjs,
                                         std::vector<UbseMemShareBorrowImportObj>& importObjs)
@@ -274,7 +289,8 @@ bool ValidateAffinityParams(const UbseMemShareBorrowReq& req)
     return found;
 }
 
-void RegisterExportObjectDebtInfo(const UbseMemShareBorrowExportObj& exportObj, const std::string& name)
+/* 借出对象登记账本(导出节点视角): 普通借用路径专用(迁移 新导出准备 在 migrate_api.cpp 直调账本同款操作) */
+static void RegisterExportObjectDebtInfo(const UbseMemShareBorrowExportObj& exportObj, const std::string& name)
 {
     UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().PutResource(
         exportObj.algoResult.exportNumaInfos[0].nodeId, name, exportObj);
@@ -286,6 +302,43 @@ static uint32_t ShareBorrowFailed(const UbseMemShareBorrowReq& req, UbseMemOpera
     BorrowFailedAdvice({faultCode, req.name, MemType::SHM, req.size, "", "", req.requestNodeId});
     BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, msg, errCode, MemOperationType::SHARED_BORROW);
     return errCode;
+}
+
+/* 统一决策入口: 特性检查 + (非迁移)名字存在性检查 + 亲和性校验 + SetNodeIndex + ShareAllocate。
+ * isMigrate=true: 跳过名字存在性检查(老obj必然存在, 互斥由迁移会话保证)。
+ * 成功时 exportObj.algoResult 已填好决策结果; 失败返回 API 级错误码, 由调用方构建 resp/advice。 */
+uint32_t ShareBorrowSchedule(const UbseMemShareBorrowReq& req, UbseMemShareBorrowExportObj& exportObj, bool isMigrate)
+{
+    if (!IsMemShareModeFeatureSupported(req.ubseMemPrivData.cacheableFlag)) {
+        return UBSE_ERR_NOT_SUPPORTED;
+    }
+    if (!isMigrate) {
+        std::vector<UbseMemShareBorrowExportObj> exportObjs;
+        std::vector<UbseMemShareBorrowImportObj> importObjs;
+        FindShareBorrowObjByNameWhenBorrow(req.name, exportObjs, importObjs);
+        if (!exportObjs.empty() || !importObjs.empty()) {
+            return UBSE_ERR_EXISTED;
+        }
+    }
+    if (!ValidateAffinityParams(req)) {
+        return UBSE_ERR_SHM_AFFINITY_PARAMS_ABNORMAL;
+    }
+    exportObj.req = req;
+    exportObj.req.isMigrate = isMigrate;
+    exportObj.status.state = UBSE_MEM_SCHEDULING;
+    if (SetNodeIndex(exportObj.req) != UBSE_OK) {
+        UBSE_LOG_ERROR << "[MMC] Failed to SetNodeIndex, name=" << exportObj.req.name
+                       << ", requestNodeId=" << exportObj.req.requestNodeId << ", requestId=" << req.requestId;
+        return UBSE_ERR_INTERNAL;
+    }
+    auto ret = ShareAllocate(req, exportObj);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "[MMC] Failed to allocate, name=" << exportObj.req.name
+                       << ", requestNodeId=" << exportObj.req.requestNodeId << ", " << FormatRetCode(ret)
+                       << ", requestId=" << req.requestId;
+        return UBSE_ERR_ALLOCATE;
+    }
+    return UBSE_OK;
 }
 
 uint32_t UbseMemShareBorrow(const UbseMemShareBorrowReq& req, UbseMemOperationResp& resp)
@@ -300,36 +353,31 @@ uint32_t UbseMemShareBorrow(const UbseMemShareBorrowReq& req, UbseMemOperationRe
     auto name = normalizedReq.name;
     resp.name = name;
     resp.requestId = normalizedReq.requestId;
-    if (!IsMemShareModeFeatureSupported(normalizedReq.ubseMemPrivData.cacheableFlag)) {
+    if (const auto ret = UbseMemShmMigrateService::GetInstance().CheckOperationAllowed(name); ret != UBSE_OK) {
+        return ShareBorrowFailed(normalizedReq, resp,
+                                 "Migration blocks new use; check migration status and error code.", ret,
+                                 MemFault::BORROW_NAME_EXIST);
+    }
+    UbseMemShareBorrowExportObj exportObj;
+    auto ret = ShareBorrowSchedule(normalizedReq, exportObj, false);
+    if (ret == UBSE_ERR_NOT_SUPPORTED) {
         BorrowFailedAdvice(
             {MemFault::SHARED_CHIP_MODE_NOT_SUPPORTED, name, MemType::SHM, req.size, "", "", requestNodeId});
         BuildMemFeatureNotSupportedResp(resp, name, requestNodeId, MemOperationType::SHARED_BORROW);
-        return UBSE_ERR_NOT_SUPPORTED;
+        return ret;
     }
-    std::vector<UbseMemShareBorrowExportObj> exportObjs;
-    std::vector<UbseMemShareBorrowImportObj> importObjs;
-    FindShareBorrowObjByNameWhenBorrow(name, exportObjs, importObjs);
-    if (!exportObjs.empty() || !importObjs.empty()) {
+    if (ret == UBSE_ERR_EXISTED) {
         return ShareBorrowFailed(normalizedReq, resp, "Resource Exist.", UBSE_ERR_EXISTED, MemFault::BORROW_NAME_EXIST);
     }
-    if (!ValidateAffinityParams(normalizedReq)) {
+    if (ret == UBSE_ERR_SHM_AFFINITY_PARAMS_ABNORMAL) {
         return ShareBorrowFailed(normalizedReq, resp, "Invalid Affinity parameters",
                                  UBSE_ERR_SHM_AFFINITY_PARAMS_ABNORMAL, MemFault::SHARED_BORROW_CHECK_FAILED);
     }
-    UbseMemShareBorrowExportObj exportObj;
-    exportObj.req = normalizedReq;
-    exportObj.status.state = UBSE_MEM_SCHEDULING;
-    if (SetNodeIndex(exportObj.req) != UBSE_OK) {
-        UBSE_LOG_ERROR << "[MMC] Failed to SetNodeIndex, name=" << exportObj.req.name
-                       << ", requestNodeId=" << exportObj.req.requestNodeId << ", requestId=" << req.requestId;
+    if (ret == UBSE_ERR_INTERNAL) {
         return ShareBorrowFailed(normalizedReq, resp, "SetNodeIndex Failed.", UBSE_ERR_INTERNAL,
                                  MemFault::BORROW_SCHEDULE_FAILED);
     }
-    auto ret = ShareAllocate(normalizedReq, exportObj);
     if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "[MMC] Failed to allocate, name=" << exportObj.req.name
-                       << ", requestNodeId=" << exportObj.req.requestNodeId << ", " << FormatRetCode(ret)
-                       << ", requestId=" << resp.requestId;
         return ShareBorrowFailed(normalizedReq, resp, "Failed to allocate", UBSE_ERR_ALLOCATE,
                                  MemFault::BORROW_SCHEDULE_FAILED);
     }
@@ -696,6 +744,10 @@ uint32_t PrepareShareAttachImportObj(const UbseMemShareAttachReq& req, UbseMemOp
     }
 
     importObj.exportObmmInfo = exportObjs[0].status.exportObmmInfo;
+    importObj.migrateInfos = exportObjs[0].migrateInfos;
+    for (auto& info : importObj.migrateInfos) {
+        info = ShmMigrateImportInfo(info);
+    }
     importObj.algoResult = exportObjs[0].algoResult;
     importObj.req = exportObjs[0].req;
     if (GetCnaTopoByPeerNodeInfo(req, exportObjs[0], resp, importObj) != UBSE_OK) {
@@ -723,6 +775,12 @@ uint32_t UbseMemShareAttach(const UbseMemShareAttachReq& req, UbseMemOperationRe
     // deleteAndBorrowLock 避免attach时获取到export对象后, delete紧跟着对export进行删除,导致单边导入账本
     auto deleteAndBorrowLock = LoggingLockGuard(req.name, LoggingLockGuard::LockType::READ);
     resp.requestId = req.requestId;
+    if (const auto ret = UbseMemShmMigrateService::GetInstance().CheckOperationAllowed(req.name); ret != UBSE_OK) {
+        BuildOperationRespWhenFail(resp, req.name, req.requestNodeId,
+                                   "Migration blocks new use; check migration status and error code.", ret,
+                                   MemOperationType::SHARED_ATTACH);
+        return ret;
+    }
     if (!IsMemShareFeatureSupported()) {
         BorrowFailedAdvice(
             {MemFault::SHARED_CHIP_NOT_SUPPORTED, req.name, MemType::SHM, req.size, "", "", req.requestNodeId});
@@ -789,7 +847,13 @@ uint32_t UbseMemShareDetach(const UbseMemShareDetachReq& req, UbseMemOperationRe
     UBSE_LOG_INFO << "Share detach begins, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", requestId=" << req.requestId << ", realRequestNodeId=" << realRequestNodeId;
     auto lock = LoggingLockGuard(req.name + "_" + req.requestNodeId);
+    auto migrateLock = LoggingLockGuard(req.name, LoggingLockGuard::LockType::READ);
     resp.requestId = req.requestId;
+    if (const auto ret = UbseMemShmMigrateService::GetInstance().CheckOperationAllowed(req.name, true);
+        ret != UBSE_OK) {
+        return ShareDetachFailed(req, resp, "Migration in progress blocks detach.", ret,
+                                 MemFault::SHARED_DETACH_REQ_CONFLICT);
+    }
     if (!IsMemShareFeatureSupported()) {
         BorrowFailedAdvice(
             {MemFault::SHARED_RETURN_CHIP_NOT_SUPPORTED, req.name, MemType::SHM, 0, "", "", req.requestNodeId});
@@ -891,16 +955,11 @@ uint32_t SendShareExport(const UbseMemShareBorrowExportObj& exportObj, const std
     return res;
 }
 
-uint32_t ShareExportRunningAgentCallback(UbseMemOperationResp& resp, UbseMemShareBorrowExportObj& exportObj,
-                                         const std::string& name, const std::string& requestNodeId,
-                                         const std::string& exportNodeId)
+uint32_t ShareExportExecute(UbseMemShareBorrowExportObj& exportObj, const std::string& exportNodeId)
 {
-    UBSE_LOG_INFO << "Share export running agent callback. name=" << name << ", requestId=" << exportObj.req.requestId;
-    auto& ledger = UbseMemDebtLedger::GetInstance();
-    auto existingObj = ledger.GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(exportNodeId, exportObj.req.name);
-    if (existingObj && existingObj->status.state == ubse::adapter_plugins::mmi::UBSE_MEM_EXPORT_SUCCESS) {
-        return UBSE_OK;
-    }
+    UBSE_LOG_INFO << "share migrate export, name=" << exportObj.req.name << ", requestId=" << exportObj.req.requestId;
+    auto name = exportObj.req.name;
+    auto requestNodeId = exportObj.req.requestNodeId;
     ShareExportUpdateState(exportObj, UBSE_MEM_EXPORT_RUNNING);
     if (auto ret = UbseMmiInterface::GetInstance().ShmExportExecutor(exportObj); ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to export, name=" << name << ", requestNodeId=" << requestNodeId
@@ -910,7 +969,7 @@ uint32_t ShareExportRunningAgentCallback(UbseMemOperationResp& resp, UbseMemShar
         exportObj.errorCode = ret;
         exportObj.status.state = UBSE_MEM_EXPORT_DESTROYED;
         EraseShareExport(exportObj);
-        return SendShareExport(exportObj, name, exportNodeId);
+        return ret;
     }
     UBSE_LOG_INFO << "Success to export share, name=" << name << ", requestId=" << exportObj.req.requestId;
     UBSE_AUDIT_RUNTIME_ALLOC << name << " on Node: " << exportNodeId << " ShareMemory Export"
@@ -923,14 +982,31 @@ uint32_t ShareExportRunningAgentCallback(UbseMemOperationResp& resp, UbseMemShar
         if (const auto ret = UbseMemSignVerifier::SignAndVerify(trustReq, exportObj.req.trustRingData.lendSignedDatas);
             ret != UBSE_OK) {
             UBSE_LOG_ERROR << "Failed to sign for lend information, " << FormatRetCode(ret);
-            EraseShareExport(exportObj);
             exportObj.errorCode = ret;
             exportObj.status.state = UBSE_MEM_EXPORT_DESTROYED;
-            return SendShareExport(exportObj, name, exportNodeId);
+            EraseShareExport(exportObj);
+            return ret;
         }
     }
     exportObj.req.trustRingData.ClearReqSignedDataMemory();
     ShareExportUpdateState(exportObj, UBSE_MEM_EXPORT_SUCCESS);
+    return UBSE_OK;
+}
+
+uint32_t ShareExportRunningAgentCallback(UbseMemOperationResp& resp, UbseMemShareBorrowExportObj& exportObj,
+                                         const std::string& name, const std::string& requestNodeId,
+                                         const std::string& exportNodeId)
+{
+    UBSE_LOG_INFO << "Share export running agent callback. name=" << name << ", requestId=" << exportObj.req.requestId;
+    auto& ledger = UbseMemDebtLedger::GetInstance();
+    auto existingObj = ledger.GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(exportNodeId, exportObj.req.name);
+    if (existingObj && existingObj->status.state == ubse::adapter_plugins::mmi::UBSE_MEM_EXPORT_SUCCESS) {
+        return UBSE_OK;
+    }
+    if (auto ret = ShareExportExecute(exportObj, exportNodeId); ret != UBSE_OK) {
+        // 账本清理由异步归还链负责。
+        return SendShareExport(exportObj, name, exportNodeId);
+    }
     return SendShareExport(exportObj, name, exportNodeId);
 }
 
@@ -994,9 +1070,47 @@ uint32_t ShareExportAgentCallback(const std::string& exportNodeId, UbseMemShareB
     return ShareExportDestroyingAgentCallback(resp, exportObj, name, requestNodeId, exportNodeId);
 }
 
+static void EraseReleasedShareMigrateSession(const std::string& name)
+{
+    // 调用方持有同名资源锁。旧源删除完成不代表整个共享内存已释放，
+    // 必须检查所有节点的导出和导入账本，不能只依赖当前名称索引。
+    const auto hasResource = [&name](const auto& maps) {
+        for (const auto& [nodeId, nodeMap] : maps) {
+            if (nodeMap != nullptr && nodeMap->Get(name) != nullptr) {
+                UBSE_LOG_INFO << "Retain migrate session while shared resource exists, name=" << name
+                              << ", nodeId=" << nodeId;
+                return true;
+            }
+        }
+        return false;
+    };
+    auto& ledger = UbseMemDebtLedger::GetInstance();
+    if (hasResource(ledger.GetDebtMap<UbseMemShareBorrowExportObj>().GetAllNodeMaps()) ||
+        hasResource(ledger.GetDebtMap<UbseMemShareBorrowImportObj>().GetAllNodeMaps())) {
+        return;
+    }
+    UbseMemShmMigrateSessionManager::GetInstance().EraseTerminalSession(name);
+}
+
 static uint32_t ShareExportReturnCallback(const std::string& exportNodeId, UbseMemShareBorrowExportObj& exportObj,
                                           UbseMemOperationResp& resp)
 {
+    // DeleteShareExport的内部清理没有请求方；账本已删除时，重复通知不再回收账户。
+    if (exportObj.returnReq.requestNodeId.empty() &&
+        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(
+            exportNodeId, exportObj.req.name) == nullptr) {
+        return UBSE_OK;
+    }
+    // 迟到回包防护：任何账户或账本变更前，先核验回包是否属于当前账本资源；
+    // 上一轮删除结果与当前迁移标记或设备memId不一致时只记录，不操作当前资源。
+    const auto current = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(
+        exportNodeId, exportObj.req.name);
+    if (current != nullptr && !IsSameExportResource(*current, exportObj)) {
+        UBSE_LOG_WARN << "Ignore stale export delete result, name=" << exportObj.req.name << ", nodeId=" << exportNodeId
+                      << ", requestId=" << exportObj.req.requestId << ", currentState=" << current->status.state
+                      << ", resultState=" << exportObj.status.state;
+        return UBSE_OK;
+    }
     if (!HasAgentAlreadyReported<UbseMemShareBorrowExportObj>(
             exportObj.req.name, exportNodeId, &UbseMemShareBorrowExportObj::isDestroyedReportReceived)) {
         UBSE_LOG_INFO << "No need to callback for export destroyed, name=" << exportObj.req.name
@@ -1009,10 +1123,15 @@ static uint32_t ShareExportReturnCallback(const std::string& exportNodeId, UbseM
     resp.requestNodeId = requestNodeId;
     resp.requestId = req.requestId;
     if (exportObj.status.state == UBSE_MEM_EXPORT_DESTROYED) {
-        EraseShareExport(exportObj);
         UBSE_LOG_INFO << "shm callback exportObjStateChange, name=" << exportObj.req.name
                       << ", requestId=" << exportObj.req.requestId;
-        SchedulerImpl::GetInstance().MemoryObjChangeHandler(exportObj);
+        // 先确认调度账户回收，避免账本先删后账户失败。
+        if (const auto ret = SchedulerImpl::GetInstance().MemoryObjChangeHandler(exportObj); ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "shm export account cleanup failed, name=" << exportObj.req.name << ", ret=" << ret;
+            return ret;
+        }
+        EraseShareExport(exportObj);
+        EraseReleasedShareMigrateSession(exportObj.req.name);
         UBSE_LOG_INFO << "shm return, name=" << exportObj.req.name << ", requestId=" << exportObj.req.requestId;
         // requestNodeId为空则当前场景为对账删除导出账本
         if (requestNodeId.empty()) {
@@ -1088,12 +1207,6 @@ uint32_t UbseMemShareBorrowExportObjCallback(const UbseMemShareBorrowExportObj& 
 {
     UbseRoleInfo currentNodeInfo{};
     UbseGetCurrentNodeInfo(currentNodeInfo);
-    UbseRoleInfo masterInfo{};
-    auto ret = UbseGetMasterInfo(masterInfo);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_INFO << "Failed to get master's info, " << FormatRetCode(ret);
-        return ret;
-    }
     if (exportObj.algoResult.exportNumaInfos.empty()) {
         UBSE_LOG_WARN << "The exportObj with no export numa info will be ignored.";
         return UBSE_ERROR;
@@ -1222,6 +1335,64 @@ uint32_t ShareImportRunningAgentCallBack(UbseMemOperationResp& resp, UbseMemShar
     return res;
 }
 
+UbseMemShareBorrowImportObj BuildShareUnimportRequest(const UbseMemShareBorrowImportObj& importObj)
+{
+    auto request = importObj;
+    const auto exp = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(
+        importObj.importNodeId, importObj.req.name);
+    if (!exp) {
+        return request;
+    }
+    std::unordered_set<uint64_t> exportIds;
+    for (const auto& block : exp->status.exportObmmInfo) {
+        if (block.memIdStatus != UB_MEM_SWITCHING && block.desc.length != 0) {
+            exportIds.insert(block.memId);
+        }
+    }
+    auto& results = request.status.importResults;
+    const auto before = results.size();
+    results.erase(std::remove_if(results.begin(), results.end(),
+                                 [&](const auto& block) { return exportIds.count(block.memId) != 0; }),
+                  results.end());
+    if (before != results.size()) {
+        UBSE_LOG_INFO << "Unimport skips blocks has exported, name=" << importObj.req.name
+                      << ", requestId=" << importObj.req.requestId << ", total=" << before
+                      << ", skipped=" << (before - results.size());
+    }
+    return request;
+}
+
+bool CloseStuckSwitchGapBlocks(const UbseMemShareBorrowImportObj& importObj)
+{
+    if (!UbseMmiInterface::GetInstance().IsShmSwitchSupported()) {
+        UBSE_LOG_WARN << "shm switch not supported, name=" << importObj.req.name;
+        return false;
+    }
+    const auto& importResults = importObj.status.importResults;
+    bool triggered = false;
+    for (size_t b = 0; b < importResults.size(); ++b) {
+        ubse::adapter_plugins::mmi::ObmmSwitchState switchState{};
+        if (UbseMmiInterface::GetInstance().ReadShmSwitchState(importResults[b].memId, switchState) != UBSE_OK) {
+            UBSE_LOG_WARN << "Read switch state failed during unimport, name=" << importObj.req.name
+                          << ", indexId=" << b << ", memId=" << importResults[b].memId;
+            continue;
+        }
+        // obmm gap态：等待switch_end，其余状态不执行end
+        if (switchState != ubse::adapter_plugins::mmi::ObmmSwitchState::AWAIT_READY) {
+            continue;
+        }
+        UbseMemShmSwitchObj device{};
+        device.name = importObj.req.name;
+        device.importNodeId = importObj.importNodeId;
+        device.oldImportMemId = importResults[b].memId;
+        triggered = true;
+        const auto ret = UbseMmiInterface::GetInstance().ShmSwitchEndExecutor(device, false);
+        UBSE_LOG_WARN << "Close stuck switch gap on unimport, name=" << importObj.req.name << ", indexId=" << b
+                      << ", memId=" << importResults[b].memId << ", ret=" << ret;
+    }
+    return triggered;
+}
+
 uint32_t ShareImportDestroyingHandler(UbseMemOperationResp& resp, UbseMemShareBorrowImportObj& importObj,
                                       const std::string& name, const std::string& requestNodeId)
 {
@@ -1235,7 +1406,16 @@ uint32_t ShareImportDestroyingHandler(UbseMemOperationResp& resp, UbseMemShareBo
         return UBSE_OK;
     }
     ShareImportUpdateState(importObj, UBSE_MEM_IMPORT_DESTROYING);
-    if (auto ret = UbseMmiInterface::GetInstance().ShmUnImportExecutor(importObj); ret != UBSE_OK) {
+    auto request = BuildShareUnimportRequest(importObj);
+    auto ret = UbseMmiInterface::GetInstance().ShmUnImportExecutor(request);
+    if (ret != UBSE_OK && CloseStuckSwitchGapBlocks(request)) {
+        std::this_thread::sleep_for(SWITCH_GAP_END_SETTLE_TIME); // 等待end(0)生效,兜底路径耗时长可接受
+        // 残留gap已通过end(0)回退结束切换，重试一次unimport
+        UBSE_LOG_WARN << "Retry share unimport after closing stuck switch gap, name=" << name
+                      << ", requestId=" << importObj.req.requestId;
+        ret = UbseMmiInterface::GetInstance().ShmUnImportExecutor(request);
+    }
+    if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to unimport name=" << name << ", requestId=" << importObj.req.requestId;
         BorrowFailedAdvice({MemFault::RETURN_OBMM_IMPORT_FAILED, importObj.req.name, MemType::SHM, 0,
                             importObj.algoResult.exportNumaInfos[0].nodeId, importObj.importNodeId, requestNodeId});
@@ -1347,6 +1527,11 @@ static uint32_t ShareImportMasterDestroyCallback(UbseMemShareBorrowImportObj& im
         UBSE_LOG_INFO << "this is shm callback before shm importObjstateChange, name=" << importObj.req.name
                       << ", requestId=" << importObj.req.requestId;
         SchedulerImpl::GetInstance().MemoryObjChangeHandler(importObj);
+        if (resp.requestNodeId.empty()) {
+            // 迁移场景为无请求方删除，不再构建响应
+            UBSE_LOG_WARN << "resp.requestNodeId is empty, skip to report";
+            return UBSE_OK;
+        }
         auto ret = BuildOperationRespWhenSuccess(resp, UBSE_OK, MemOperationType::SHARED_DETACH);
         if (ret != UBSE_OK) {
             BorrowFailedAdvice(
@@ -1357,6 +1542,10 @@ static uint32_t ShareImportMasterDestroyCallback(UbseMemShareBorrowImportObj& im
         return ret;
     }
     ShareImportUpdateState(importObj, importObj.status.state);
+    if (resp.requestNodeId.empty()) {
+        UBSE_LOG_WARN << "resp.requestNodeId is empty, skip to report";
+        return importObj.errorCode;
+    }
     auto ret = BuildOperationRespWhenFail(resp, importObj.req.name, importObj.req.requestNodeId, "Failed to unimport.",
                                           importObj.errorCode, MemOperationType::SHARED_DETACH);
     if (ret != UBSE_OK) {
@@ -1472,6 +1661,10 @@ uint32_t UbseMemShareReturn(const UbseMemReturnReq& req, UbseMemOperationResp& r
                   << ", requestId=" << req.requestId << ", realRequestNodeId=" << realRequestNodeId;
     auto lock = LoggingLockGuard(req.name);
     InitializeResponse(req, resp);
+    if (const auto ret = UbseMemShmMigrateService::GetInstance().CheckOperationAllowed(req.name, true);
+        ret != UBSE_OK) {
+        return ReturnFailed(req, resp, ret, "Migration in progress blocks delete.");
+    }
     if (!IsMemShareFeatureSupported()) {
         BorrowFailedAdvice(
             {MemFault::SHARED_RETURN_CHIP_NOT_SUPPORTED, req.name, MemType::SHM, 0, "", "", req.requestNodeId});
@@ -1525,8 +1718,12 @@ uint32_t AddShareImport(const UbseMemShareBorrowImportObj& importObj)
 {
     auto copy = importObj;
     if (copy.status.state == UBSE_MEM_IMPORT_DESTROYED) {
+        const auto ret = SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
+        if (ret != UBSE_OK) {
+            return ret;
+        }
         EraseShareImport(copy);
-        return SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
+        return UBSE_OK;
     }
     UBSE_LOG_INFO << "Add share import, name=" << copy.req.name << ", import node=" << importObj.importNodeId;
     ShareImportUpdateState(copy, copy.status.state);
@@ -1537,8 +1734,12 @@ uint32_t AddShareExport(const UbseMemShareBorrowExportObj& exportObj)
 {
     auto copy = exportObj;
     if (copy.status.state == UBSE_MEM_EXPORT_DESTROYED) {
+        const auto ret = SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
+        if (ret != UBSE_OK) {
+            return ret;
+        }
         EraseShareExport(copy);
-        return SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
+        return UBSE_OK;
     }
     UBSE_LOG_INFO << "Add share export, name=" << copy.req.name;
     ShareExportUpdateState(copy, copy.status.state);
@@ -1550,6 +1751,8 @@ uint32_t DeleteShareExport(const UbseMemShareBorrowExportObj& exportObj)
     auto copy = exportObj;
     copy.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
     copy.status.state = UBSE_MEM_EXPORT_DESTROYING;
+    // 新一轮删除请求需复位防重标记，否则上一轮失败回包遗留的true会使本次成功回包被忽略。
+    copy.isDestroyedReportReceived = false;
     if (exportObj.algoResult.exportNumaInfos.empty()) {
         UBSE_LOG_WARN << "The exportObj with no export numa info will be ignored.";
         return UBSE_ERROR;
@@ -1557,5 +1760,21 @@ uint32_t DeleteShareExport(const UbseMemShareBorrowExportObj& exportObj)
     UBSE_LOG_INFO << "Force delete. name=" << copy.req.name;
     ShareExportUpdateState(copy, UBSE_MEM_EXPORT_DESTROYING);
     return SendShareExportObj(copy, true, exportObj.algoResult.exportNumaInfos[0].nodeId);
+}
+
+uint32_t DeleteShareImport(const UbseMemShareBorrowImportObj& importObj)
+{
+    auto copy = importObj;
+    copy.status.expectState = UBSE_MEM_IMPORT_DESTROYED;
+    copy.status.state = UBSE_MEM_IMPORT_DESTROYING;
+    copy.isDestroyedReportReceived = false;
+    if (importObj.importNodeId.empty()) {
+        UBSE_LOG_WARN << "The importObj with no import node will be ignored, name=" << copy.req.name;
+        return UBSE_ERROR;
+    }
+    UBSE_LOG_INFO << "Force delete import. name=" << copy.req.name << ", importNodeId=" << copy.importNodeId
+                  << ", requestId=" << copy.req.requestId;
+    ShareImportUpdateState(copy, UBSE_MEM_IMPORT_DESTROYING);
+    return SendShareImportObj(copy, true, importObj.importNodeId);
 }
 } // namespace ubse::mem::controller

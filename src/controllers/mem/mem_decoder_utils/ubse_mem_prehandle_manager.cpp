@@ -202,29 +202,6 @@ uint64_t UbseMemPrehandleManager::GetPresizeByDcna(uint32_t dcna)
     return dcnaToSize[dcna];
 }
 
-void UbseMemPrehandleManager::RollbackHandle(const decoder::utils::DecoderEntryLoc& loc,
-                                             const std::vector<uint64_t>& handles)
-{
-    std::lock_guard<std::mutex> lock(handleLock);
-    for (const auto& handle : handles) {
-        for (auto& preInfo : preHandleMap[loc]) {
-            if (preInfo.importResult.handle == handle) {
-                continue;
-            }
-        }
-    }
-}
-
-void UbseMemPrehandleManager::RollbackHandle(const decoder::utils::DecoderEntryLoc& loc, uint64_t handle)
-{
-    std::lock_guard<std::mutex> lock(handleLock);
-    for (auto& preInfo : preHandleMap[loc]) {
-        if (preInfo.importResult.handle == handle) {
-            continue;
-        }
-    }
-}
-
 void UbseMemPrehandleManager::RollbackPreImportHandle(const decoder::utils::DecoderEntryLoc& loc)
 {
     std::lock_guard<std::mutex> lock(handleLock);

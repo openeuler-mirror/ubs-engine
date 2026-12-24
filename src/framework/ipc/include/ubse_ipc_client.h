@@ -21,6 +21,10 @@
 extern "C" {
 #endif
 
+/* runtime initialize拒绝码(finalize进行中): 中立码, 由SDK层(ubs_engine.c)映射为对外错误码,
+ * 避免框架错误码表与SDK错误码表产生数值耦合 */
+#define UBSE_SDK_RUNTIME_INIT_REJECTED 1
+
 typedef struct {
     uint8_t* buffer;
     uint32_t length;
@@ -32,6 +36,56 @@ typedef struct {
  * @param socket_path The file path where the socket will be located.
  */
 void ubse_socket_path_set(const char* socket_path);
+
+/**
+ * @brief 上报一条入口层审计（CLI命令级审计使用）
+ *
+ * 审计日志由daemon落账, 身份以连接凭证(uid/pid)为准; 上报类型决定日志类型(操作审计/安全审计)
+ *
+ * @param audit_type 审计类型, ubse_audit_type_t: UBSE_AUDIT_TYPE_OPERATE 或 UBSE_AUDIT_TYPE_SECURITY
+ * @param interface_name 审计接口名，如"ubsectl"
+ * @param success 非0：成功；0：失败
+ * @param err_code 失败时的错误码，成功传0
+ * @param content 审计内容
+ * @return uint32_t UBSE_OK：上报成功；否则为建连/发送失败码，或daemon拒绝上报时的响应状态码（如上报方不在白名单、
+ *                           参数非法），调用方需自行决定是否提示（审计为旁路，不应改变业务结果）
+ */
+uint32_t ubse_audit_report(int audit_type, const char* interface_name, int success, int err_code, const char* content);
+
+/**
+ * @brief 查询本进程是否已向daemon发送过业务请求(审计上报除外)
+ * 客户端入口层据此判断命令是否已由daemon的请求级审计覆盖: 未发送过业务请求的命令(如仅在本进程内完成的命令)需由入口层自行上报
+ * @return int 1：已发送过；0：未发送过
+ */
+int ubse_ipc_has_sent_request(void);
+
+/**
+ * @brief Initializes the SDK client runtime state machine.
+ *
+ * Transitions the runtime state from FINALIZED to READY (fork child re-init
+ * path). Rejected with UBSE_SDK_RUNTIME_INIT_REJECTED if a finalize is still
+ * in progress (FINALIZING). Calling on an already-READY runtime is a no-op
+ * success. Also registers the pthread_atfork guard on first call.
+ *
+ * @return uint32_t UBSE_OK on success, UBSE_SDK_RUNTIME_INIT_REJECTED if finalize is in progress.
+ */
+uint32_t ubse_sdk_runtime_initialize(void);
+
+/**
+ * @brief Finalizes the SDK client runtime: drains in-flight calls, stops the
+ * long-link worker threads and clears registered fault handlers.
+ *
+ * Contract: void-returning and idempotent; concurrent calls are NOT supported
+ * and callers must serialize calls externally (the SDK provides no internal
+ * concurrency synchronization; a second call during FINALIZING returns
+ * immediately with an error log as defensive detection only, not a
+ * concurrency-support guarantee). Calls originating from inside an SDK
+ * callback are rejected (detected via thread-local flag) to prevent
+ * self-deadlock. Blocks until all in-flight SDK business calls complete
+ * (drain wait), then flushes pending async SDK call-level audit reports
+ * and stops the audit worker thread before tearing down the long link.
+ */
+void ubse_sdk_runtime_finalize(void);
 
 /**
  * @brief Invokes a remote API interface

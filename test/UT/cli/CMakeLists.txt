@@ -12,6 +12,7 @@ target_link_libraries(ubse_cli_ut PUBLIC
         cert_api_static
         boundscheck
         ubse_cli_consumer
+        ubse_node_message
         ubse_mem_message_simpo_interface
 )
 target_include_directories(ubse_cli_ut PUBLIC ${CMAKE_SOURCE_DIR}/src/cli)

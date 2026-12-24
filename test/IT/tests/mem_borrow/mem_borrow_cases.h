@@ -225,11 +225,35 @@ void RunP0ShmAttachOk01(ubse::it::infra::ItCluster& cluster);
 void RunP0ShmAttachNotReady01(ubse::it::infra::ItCluster& cluster);
 void RunP0ShmAttachDup01(ubse::it::infra::ItCluster& cluster);
 
-// P0-ShmAttach-BoundMax-01: name=47字节边界，节点1/2均attach校验出参，shm_get校验整体账本
+// P0-ShmAttach-BoundMax-01: name=64字节边界，节点1/2均attach校验出参，shm_get校验整体账本
 void RunP0ShmAttachBoundMax01(ubse::it::infra::ItCluster& cluster);
 
 // P0-ShmCreateAttach-Ok-01: 双节点创建1024M共享内存，节点1映射成功
 void RunP0ShmCreateAttachOk01(ubse::it::infra::ItCluster& cluster);
+void RunShmMigrateLedger(ubse::it::infra::ItCluster& cluster, bool targetAttached, bool failBegin = false);
+
+// 迁移主备切换续跑：迁移进行中 kill 旧主，新主对账后自动续跑迁移会话
+void RunShmMigrateResumeAfterMasterSwitch(ubse::it::infra::ItCluster& cluster);
+// 续跑窗口内 migrate_get 进度可见：migrated_memids 只增不减
+void RunShmMigrateResumeGetProgressDuringRecovery(ubse::it::infra::ItCluster& cluster);
+// 旧主降级为备后不再应答迁移会话，新主独占迁移控制权
+void RunShmMigrateOldMasterBackAsStandbyNotAnswer(ubse::it::infra::ItCluster& cluster);
+// 续跑不重拷贝已提交前缀：新主对账后从已提交水位继续拷贝
+void RunShmMigrateResumeWithCommittedPrefix(ubse::it::infra::ItCluster& cluster);
+// 迁移源节点被 kill 后新主续跑迁移
+void RunShmMigrateResumeAfterKillSourceNode(ubse::it::infra::ItCluster& cluster);
+// 迁移参与者离线时新主延迟登记迁移会话，节点回归后再续跑
+void RunShmMigrateResumeDeferredWhenParticipantOffline(ubse::it::infra::ItCluster& cluster);
+// 续跑失败保留：恢复窗口注入目标switch_end失败，续跑收敛FAILED且已提交块保留、账本ABNORMAL
+void RunShmMigrateResumeFailRollback(ubse::it::infra::ItCluster& cluster);
+// 恢复窗口取消：kill旧主异步重启，窗口内发起migrate_cancel，会话收敛任一终态不残留
+void RunShmMigrateResumeCancelInWindow(ubse::it::infra::ItCluster& cluster);
+// 续跑完成后可对同一段共享内存再次发起迁移
+void RunShmMigrateReMigrateAfterResume(ubse::it::infra::ItCluster& cluster);
+// 多块迁移中 kill 主后新主续跑，逐块推进直至完成
+void RunShmMigrateResumeMultiblockMasterRestart(ubse::it::infra::ItCluster& cluster);
+// 新主恢复窗口拦截：migrate_get 返回 MASTER_NOT_READY 而非 NOT_EXIST
+void RunShmMigrateGetNoNotExistDuringMasterSwitch(ubse::it::infra::ItCluster& cluster);
 
 // ==================== ubs_mem_shm_get ====================
 void RunP0ShmGetNotExist01(ubse::it::infra::ItCluster& cluster);
@@ -286,8 +310,8 @@ void RunP0CliCreateShareOverLen01(ubse::it::infra::ItCluster& cluster);
 // P0-CliShare-LongOption-01: CLI create/attach/detach/delete share with long option
 void RunP0CliShareLongOption01(ubse::it::infra::ItCluster& cluster);
 
-// P0-CliCreateShare-NameLen47-Ok-01: CLI create share name=47 chars, 4M
-void RunP0CliCreateShareNameLen47Ok01(ubse::it::infra::ItCluster& cluster);
+// P0-CliCreateShare-NameLen64-Ok-01: CLI create share name=64 chars, 4M
+void RunP0CliCreateShareNameLen64Ok01(ubse::it::infra::ItCluster& cluster);
 
 // P0-CliDelMem-Ok-01: CLI delete numa/fd/share 成功
 void RunP0CliDelMemOk01(ubse::it::infra::ItCluster& cluster);

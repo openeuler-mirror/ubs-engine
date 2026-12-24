@@ -36,13 +36,13 @@ using namespace ubse::mem::controller;
 
 constexpr const char* PUBLIC_NAME_OPTION = "name";
 constexpr const char* PUBLIC_NAME_OPTION_TIP =
-    "Input a unique name. The name must not exceed 47 characters "
+    "Input a unique name. The name must not exceed 64 bytes "
     "and can only include English letters, numbers, dots, colons, underscores, and hyphens.";
 constexpr const char* PUBLIC_NAME_OPTION_REQUIRED =
-    "ERROR: The request option -n or --name is required, and the supported name must not exceed 47 characters and can "
+    "ERROR: The request option -n or --name is required, and the supported name must not exceed 64 bytes and can "
     "only include English letters, numbers, dots, colons, underscores, and hyphens.";
 constexpr const char* PUBLIC_NAME_PARAM_INVALID =
-    "ERROR: Invalid name. The name must not exceed 47 characters and can only include English letters, numbers, dots, "
+    "ERROR: Invalid name. The name must not exceed 64 bytes and can only include English letters, numbers, dots, "
     "colons, underscores, and hyphens.";
 
 constexpr const char* DISPLAY_MEM_T_OPTION = "type";
@@ -55,7 +55,7 @@ constexpr const char* DISPLAY_MEM_BORROW_TYPE_OPTION_TIP =
     "Input the borrow-type to filter memory account. The option is as follows: "
     "fd, numa, share. Supported only when the type parameter is borrow_detail.";
 constexpr const char* DISPLAY_MEM_NAME_OPTION_TIP =
-    "Input a unique name to filter memory account. The name must not exceed 47 characters and can only include English "
+    "Input a unique name to filter memory account. The name must not exceed 64 bytes and can only include English "
     "letters, numbers, dots, colons, underscores, and hyphens. Supported only when the type parameter is "
     "borrow_detail.";
 constexpr const char* DISPLAY_MEM_TYPE_OPTION_REQUIRED =
@@ -161,7 +161,7 @@ static const uint16_t MEM_NODE_BORROW_OP_CODE = UBSE_MEM_CLI_NODE_BORROW;
 static const uint16_t MEMORY_DELETE_OP_CODE = UBSE_MEM_CLI_DELETE_MEMORY;
 static const uint16_t MEMORY_NUMA_STATE_QUERY_OP_CODE = UBSE_MEM_CLI_NUMA_STATE_QUERY;
 const int8_t MEM_SUCCESS_CODE = UBSE_OK;
-const int MAX_NAME_LENGTH = 47;
+const int MAX_NAME_LENGTH = 64;
 const uint32_t REQUEST_BUFFER_CAPACITY = 8;
 const int8_t RETRY_WAIT_TIME = 10;
 constexpr size_t NODE_LENGTH = 80;
@@ -185,13 +185,13 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliQueryNodeBorrowIn
     uint32_t ret = ubse_invoke_call(MEM_MODULE_CODE, MEM_NODE_BORROW_OP_CODE, &ubse_req_buffer, &ubse_res_buffer);
     UbseCliBufferGuard ubseCliBufferGuard(ubse_res_buffer);
     if (ret != UBSE_OK) {
-        return UbseCliStringPromptReply(GetErrorMessage(ret));
+        return UbseCliErrorPromptReply(GetErrorMessage(ret), static_cast<int>(ret));
     }
     UbseDeSerialization ubse_de_serial(ubse_res_buffer.buffer, ubse_res_buffer.length);
     size_t node_borrow_account_size{};
     ubse_de_serial >> array_len_capture(node_borrow_account_size);
     if (!ubse_de_serial.Check()) {
-        return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
     }
     if (node_borrow_account_size == 0) {
         return UbseCliStringPromptReply(NODE_BORROW_EMPTY);
@@ -213,7 +213,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliQueryNodeBorrowIn
         uint64_t size{};
         ubse_de_serial >> borrowSlotId >> borrowHostname >> lendSlotId >> lendHostname >> size;
         if (!ubse_de_serial.Check()) {
-            return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+            return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
         }
         variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_1, FormatHostnameSlot(borrowHostname, borrowSlotId));
         variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_2, FormatHostnameSlot(lendHostname, lendSlotId));
@@ -230,13 +230,13 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliQueryNodeLendInfo
     uint32_t ret = ubse_invoke_call(UBSE_MEM, UBSE_MEM_CLI_NODE_LEND, &ubse_req_buffer, &ubse_res_buffer);
     UbseCliBufferGuard ubseCliBufferGuard(ubse_res_buffer);
     if (ret != UBSE_OK) {
-        return UbseCliStringPromptReply(GetErrorMessage(ret));
+        return UbseCliErrorPromptReply(GetErrorMessage(ret), static_cast<int>(ret));
     }
     UbseDeSerialization ubse_de_serial(ubse_res_buffer.buffer, ubse_res_buffer.length);
     size_t node_borrow_account_size{};
     ubse_de_serial >> array_len_capture(node_borrow_account_size);
     if (!ubse_de_serial.Check()) {
-        return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
     }
     if (node_borrow_account_size == 0) {
         return UbseCliStringPromptReply(NODE_BORROW_EMPTY);
@@ -258,7 +258,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliQueryNodeLendInfo
         uint64_t size{};
         ubse_de_serial >> borrowSlotId >> borrowHostname >> lendSlotId >> lendHostname >> size;
         if (!ubse_de_serial.Check()) {
-            return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+            return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
         }
         variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_1, FormatHostnameSlot(lendHostname, lendSlotId));
         variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_2, FormatHostnameSlot(borrowHostname, borrowSlotId));
@@ -297,7 +297,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliProcessNumaStatus
             deSerialization >> numaInfo.node >> numaInfo.numa >> numaInfo.total >> numaInfo.used >> numaInfo.freeSize >>
                 numaInfo.used_percent;
             if (!deSerialization.Check()) {
-                return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+                return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
             }
             variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_1, numaInfo.node);
             variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_2, numaInfo.numa);
@@ -369,7 +369,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliProcessNumaStatus
     std::string pageSizeType;
     deSerialization >> pageSizeType;
     if (!deSerialization.Check()) {
-        return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
     }
     std::string largeTotalCol = pageSizeType + "_total";
     std::string largeFreeCol = pageSizeType + "_free";
@@ -383,7 +383,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliProcessNumaStatus
     for (size_t i = 0; i < numaInfoSize; i++) {
         row = variable_cell_builder.UbseCliAddRow();
         if (FillNumaStatusRow(variable_cell_builder, row, show2MColumns, deSerialization) != UBSE_OK) {
-            return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+            return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
         }
     }
     variable_cell_builder.UbseCliAddBottomlineSeparate();
@@ -397,7 +397,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliQueryNumaStatus(b
         uint8_t flag = 1;
         ubse_req_serial << flag;
         if (!ubse_req_serial.Check()) {
-            return UbseCliStringPromptReply(SERIALIZATION_ERROR);
+            return UbseCliErrorPromptReply(SERIALIZATION_ERROR);
         }
     }
     ubse_api_buffer_t ubse_req_buffer{ubse_req_serial.GetBuffer(), static_cast<uint32_t>(ubse_req_serial.GetLength())};
@@ -405,13 +405,13 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliQueryNumaStatus(b
     uint32_t ret = ubse_invoke_call(UBSE_MEM, UBSE_MEM_CLI_NUMA_STATUS, &ubse_req_buffer, &ubse_res_buffer);
     UbseCliBufferGuard ubseCliBufferGuard(ubse_res_buffer);
     if (ret != UBSE_OK) {
-        return UbseCliStringPromptReply(GetErrorMessage(ret));
+        return UbseCliErrorPromptReply(GetErrorMessage(ret), static_cast<int>(ret));
     }
     UbseDeSerialization ubse_de_serial(ubse_res_buffer.buffer, ubse_res_buffer.length);
     size_t numaInfoSize{};
     ubse_de_serial >> array_len_capture(numaInfoSize);
     if (!ubse_de_serial.Check()) {
-        return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
     }
     if (numaInfoSize == 0) {
         return UbseCliStringPromptReply(BORROW_DETAIL_EMPTY);
@@ -427,13 +427,13 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::QueryMemConfig()
     uint32_t ret = ubse_invoke_call(UBSE_MEM, UBSE_MEM_CLI_CONFIG, &ubse_req_buffer, &ubse_res_buffer);
     UbseCliBufferGuard ubseCliBufferGuard(ubse_res_buffer);
     if (ret != UBSE_OK) {
-        return UbseCliStringPromptReply(GetErrorMessage(ret));
+        return UbseCliErrorPromptReply(GetErrorMessage(ret), static_cast<int>(ret));
     }
     UbseDeSerialization ubse_de_serial(ubse_res_buffer.buffer, ubse_res_buffer.length);
     size_t node_size;
     ubse_de_serial >> array_len_capture(node_size);
     if (!ubse_de_serial.Check()) {
-        return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
     }
     if (node_size == 0) {
         return UbseCliStringPromptReply(NODE_BORROW_EMPTY);
@@ -452,7 +452,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::QueryMemConfig()
         bool isLender{};
         ubse_de_serial >> ubs_node >> isLender;
         if (!ubse_de_serial.Check()) {
-            return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+            return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
         }
         variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_1, ubs_node);
         variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_2, isLender ? "true" : "false");
@@ -473,25 +473,25 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliMemQueryFunc(
     auto it_borrow_type = params.find(DISPLAY_MEM_BT_OPTION);
     auto it_name = params.find(DISPLAY_MEM_N_OPTION);
     if (it_kind == params.end()) {
-        return UbseCliStringPromptReply(DISPLAY_MEM_TYPE_OPTION_REQUIRED);
+        return UbseCliErrorPromptReply(DISPLAY_MEM_TYPE_OPTION_REQUIRED);
     }
     std::string kind = it_kind->second;
     if (kind == "borrow_detail") {
         auto it_all = params.find(DISPLAY_MEM_ALL_OPTION);
         if (it_all != params.end()) {
-            return UbseCliStringPromptReply(DISPLAY_MEM_ALL_OPTION_UNSUPPORT);
+            return UbseCliErrorPromptReply(DISPLAY_MEM_ALL_OPTION_UNSUPPORT);
         }
         UbseCliMemDisplayBorrowDetail::Filter fliter;
         std::string borrow_type{};
         if (it_borrow_type != params.end()) {
             if (!CheckBorrowDetailType(it_borrow_type->second)) {
-                return UbseCliStringPromptReply(DISPLAY_MEM_BORROW_TYPE_PARAM_INVALID);
+                return UbseCliErrorPromptReply(DISPLAY_MEM_BORROW_TYPE_PARAM_INVALID);
             }
             fliter.type = it_borrow_type->second;
         }
         if (it_name != params.end()) {
             if (!CheckName(it_name->second)) {
-                return UbseCliStringPromptReply(DISPLAY_MEM_NAME_PARAM_INVALID);
+                return UbseCliErrorPromptReply(DISPLAY_MEM_NAME_PARAM_INVALID);
             }
             fliter.name = it_name->second;
         }
@@ -500,13 +500,13 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliMemQueryFunc(
     } else {
         auto it_all = params.find(DISPLAY_MEM_ALL_OPTION);
         if (it_all != params.end() && kind != "numa_status") {
-            return UbseCliStringPromptReply(DISPLAY_MEM_ALL_OPTION_UNSUPPORT);
+            return UbseCliErrorPromptReply(DISPLAY_MEM_ALL_OPTION_UNSUPPORT);
         }
         if (it_name != params.end()) {
-            return UbseCliStringPromptReply(DISPLAY_MEM_NAME_OPTION_UNSUPPORT);
+            return UbseCliErrorPromptReply(DISPLAY_MEM_NAME_OPTION_UNSUPPORT);
         }
         if (it_borrow_type != params.end()) {
-            return UbseCliStringPromptReply(DISPLAY_MEM_BORROW_TYPE_OPTION_UNSUPPORT);
+            return UbseCliErrorPromptReply(DISPLAY_MEM_BORROW_TYPE_OPTION_UNSUPPORT);
         }
         if (kind == "node_borrow") {
             return UbseCliQueryNodeBorrowInfo();
@@ -518,7 +518,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliMemQueryFunc(
             return QueryMemConfig();
         }
     }
-    return UbseCliStringPromptReply(DISPLAY_MEM_TYPE_PARAM_INVALID);
+    return UbseCliErrorPromptReply(DISPLAY_MEM_TYPE_PARAM_INVALID);
 }
 
 std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::DisplayProcessMemFunc(
@@ -526,11 +526,11 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::DisplayProcessMemFunc(
 {
     auto it = params.find("type");
     if (it == params.end()) {
-        return UbseCliStringPromptReply("ERROR: The request option -t or --type is required, and the supported params "
-                                        "are as follows: config, proc_detail.");
+        return UbseCliErrorPromptReply("ERROR: The request option -t or --type is required, and the supported params "
+                                       "are as follows: config, proc_detail.");
     }
     if (it->second != "config" && it->second != "proc_detail") {
-        return UbseCliStringPromptReply(
+        return UbseCliErrorPromptReply(
             "ERROR: Invalid type. The supported params are as follows: config, proc_detail.");
     }
     UbseCliMemPid memPid{};
@@ -549,16 +549,16 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliCheckMemoryStatus
     uint32_t ret = ubse_invoke_call(UBSE_MEM, UBSE_MEM_CLI_CHECK_STATUS, &ubse_req_buffer, &ubse_res_buffer);
     UbseCliBufferGuard ubseCliBufferGuard(ubse_res_buffer);
     if (ret != UBSE_OK) {
-        return UbseCliStringPromptReply(GetErrorMessage(ret));
+        return UbseCliErrorPromptReply(GetErrorMessage(ret), static_cast<int>(ret));
     }
     UbseDeSerialization ubse_de_serial(ubse_res_buffer.buffer, ubse_res_buffer.length);
     size_t size = 0;
     ubse_de_serial >> size;
     if (!ubse_de_serial.Check()) {
-        return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
     }
     if (size == 0) {
-        return UbseCliStringPromptReply(MEMORY_EMPTY_ERROR);
+        return UbseCliStringPromptReply(MEMORY_EMPTY_ERROR); // 查询成功但结果为空，审计按成功语义记录
     }
     return UbseCliMemoryStatusData(ubse_de_serial, size);
 }
@@ -580,7 +580,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliMemoryStatusData(
         std::string detail{};
         ubse_de_serial >> node >> status >> detail;
         if (!ubse_de_serial.Check()) {
-            return UbseCliStringPromptReply(DE_SERIALIZATION_ERROR);
+            return UbseCliErrorPromptReply(DE_SERIALIZATION_ERROR);
         }
         variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_1, node);
         variable_cell_builder.UbseCliSetCellData(row, UBSE_CLI_NUM_2, status);
@@ -745,7 +745,7 @@ std::shared_ptr<UbseCliResultEcho> HandleTimeoutRetry(const std::string& name)
         UbseSerialization timeOutSerial;
         timeOutSerial << name;
         if (!timeOutSerial.Check()) {
-            return UbseCliRegModule::UbseCliStringPromptReply(SERIALIZATION_ERROR);
+            return UbseCliRegModule::UbseCliErrorPromptReply(SERIALIZATION_ERROR);
         }
         ubse_api_buffer_t requestBuffer{timeOutSerial.GetBuffer(), static_cast<uint32_t>(timeOutSerial.GetLength())};
         ubse_api_buffer_t responseBuffer;
@@ -756,20 +756,21 @@ std::shared_ptr<UbseCliResultEcho> HandleTimeoutRetry(const std::string& name)
             return UbseCliRegModule::UbseCliStringPromptReply("Delete successfully");
         }
         if (ret != UBSE_OK) {
-            return UbseCliRegModule::UbseCliStringPromptReply(MakeInternalErrorString(ret));
+            return UbseCliRegModule::UbseCliErrorPromptReply(MakeInternalErrorString(ret), static_cast<int>(ret));
         }
         auto parsed = ParseResponseBuffer(responseBuffer);
         if (!parsed.success) {
-            return UbseCliRegModule::UbseCliStringPromptReply(parsed.errorMsg);
+            return UbseCliRegModule::UbseCliErrorPromptReply(parsed.errorMsg);
         }
         switch (parsed.stage) {
             case UbseMemStage::UBSE_EXIST:
                 return UbseCliRegModule::UbseCliStringPromptReply(
                     FormatMemoryInfoReply(parsed.name, parsed.numaId, parsed.importNode, parsed.exportNode));
             case UbseMemStage::UBSE_ERR_ONLY_IMPORT:
-                return UbseCliRegModule::UbseCliStringPromptReply(
+                return UbseCliRegModule::UbseCliErrorPromptReply(
                     FormatMemoryInfoReply(parsed.name, parsed.numaId, parsed.importNode, parsed.exportNode) +
-                    "\nbut export node is fault");
+                        "\nbut export node is fault",
+                    static_cast<int>(UbseMemStage::UBSE_ERR_ONLY_IMPORT));
             case UbseMemStage::UBSE_CREATING:
             case UbseMemStage::UBSE_DELETING:
                 sleep(RETRY_WAIT_TIME);
@@ -778,7 +779,7 @@ std::shared_ptr<UbseCliResultEcho> HandleTimeoutRetry(const std::string& name)
             case UbseMemStage::UBSE_NOT_EXIST:
                 return UbseCliRegModule::UbseCliStringPromptReply("Delete successfully");
             default:
-                return UbseCliRegModule::UbseCliStringPromptReply(MakeInternalErrorString(ret));
+                return UbseCliRegModule::UbseCliErrorPromptReply(MakeInternalErrorString(ret), static_cast<int>(ret));
         }
     }
 }
@@ -866,7 +867,7 @@ static bool ValidateCommonParams(const std::map<std::string, std::string>& param
         return false;
     }
 
-    if (itSize == params.end() || !SizeIsMatch(itSize->second, size)) {
+    if (!SizeIsMatch(itSize->second, size)) {
         errorMsg = CREATE_MEM_SIZE_PARAM_INVALID;
         return false;
     }
@@ -878,31 +879,31 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::CreateMemoryFunc(
     const std::map<std::string, std::string>& params)
 {
     if (!UbseCliRegModule::DisableTimeoutTimer()) {
-        return UbseCliStringPromptReply(SET_TIMER_ERROR);
+        return UbseCliErrorPromptReply(SET_TIMER_ERROR);
     }
     auto it = params.find(CREATE_MEM_T_OPTION);
     if (it == params.end()) {
-        return UbseCliStringPromptReply(CREATE_MEM_TYPE_OPTION_REQUIRED);
+        return UbseCliErrorPromptReply(CREATE_MEM_TYPE_OPTION_REQUIRED);
     }
     const std::string& type = it->second;
     if (type != "numa" && type != "share" && type != "fd") {
-        return UbseCliStringPromptReply(CREATE_MEM_TYPE_PARAM_INVALID);
+        return UbseCliErrorPromptReply(CREATE_MEM_TYPE_PARAM_INVALID);
     }
     auto allowedParams = GetAllowedParams(type);
     std::string errorMsg;
     if (!ValidateParamsWhitelist(params, allowedParams, errorMsg)) {
-        return UbseCliStringPromptReply(errorMsg);
+        return UbseCliErrorPromptReply(errorMsg);
     }
     std::string name;
     size_t size{};
     if (!ValidateCommonParams(params, name, size, errorMsg)) {
-        return UbseCliStringPromptReply(errorMsg);
+        return UbseCliErrorPromptReply(errorMsg);
     }
     UbseCliMemCreate memCreate{};
     if (type == "numa") {
         auto itLink = params.find(CREATE_MEM_L_OPTION);
         if (itLink != params.end() && !LinkIsMatch(itLink->second)) {
-            return UbseCliStringPromptReply(CREATE_MEM_LINK_PARAM_INVALID);
+            return UbseCliErrorPromptReply(CREATE_MEM_LINK_PARAM_INVALID);
         }
         auto linkValue = (itLink != params.end()) ? itLink->second : "";
         return memCreate.UbseCliCreateNumaMem(name, size, linkValue);
@@ -910,7 +911,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::CreateMemoryFunc(
         auto itRegion = params.find(CREATE_MEM_R_OPTION);
         std::vector<uint32_t> region{};
         if (itRegion != params.end() && !ParseRegionString(itRegion->second, region)) {
-            return UbseCliStringPromptReply(CREATE_MEM_REGION_PARAM_INVALID);
+            return UbseCliErrorPromptReply(CREATE_MEM_REGION_PARAM_INVALID);
         }
         return memCreate.UbseCliCreateShareMem(name, size, region);
     } else {
@@ -991,25 +992,25 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::RemoveProcessMemFunc(
     const std::map<std::string, std::string>& params)
 {
     if (!UbseCliRegModule::DisableTimeoutTimer()) {
-        return UbseCliStringPromptReply(SET_TIMER_ERROR);
+        return UbseCliErrorPromptReply(SET_TIMER_ERROR);
     }
     auto pidIt = params.find(PID_OPTION);
     auto nameIt = params.find(NAME_OPTION);
     if (pidIt == params.end() && nameIt == params.end()) {
-        return UbseCliStringPromptReply("ERROR: The request option -p/--pid or -n/--name is required.");
+        return UbseCliErrorPromptReply("ERROR: The request option -p/--pid or -n/--name is required.");
     }
     if (pidIt != params.end() && nameIt != params.end()) {
-        return UbseCliStringPromptReply("ERROR: --pid and --name are mutually exclusive.");
+        return UbseCliErrorPromptReply("ERROR: --pid and --name are mutually exclusive.");
     }
     if (nameIt != params.end()) {
         if (!CheckProcName(nameIt->second)) {
-            return UbseCliStringPromptReply(FormatNameParamError(MAX_PROC_NAME_LENGTH));
+            return UbseCliErrorPromptReply(FormatNameParamError(MAX_PROC_NAME_LENGTH));
         }
         return DoRemoveByName(nameIt->second);
     }
     auto errMsg = ValidatePid(pidIt->second);
     if (!errMsg.empty()) {
-        return UbseCliStringPromptReply("ERROR: " + errMsg);
+        return UbseCliErrorPromptReply("ERROR: " + errMsg);
     }
     return DoRemoveByPid(pidIt->second);
 }
@@ -1041,27 +1042,27 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::DeleteMemoryFunc(
     const std::map<std::string, std::string>& params)
 {
     if (!UbseCliRegModule::DisableTimeoutTimer()) {
-        return UbseCliStringPromptReply(SET_TIMER_ERROR);
+        return UbseCliErrorPromptReply(SET_TIMER_ERROR);
     }
     auto name = params.find(DELETE_MEM_N_OPTION);
     if (name == params.end()) {
-        return UbseCliStringPromptReply(DELETE_MEM_NAME_OPTION_REQUIRED);
+        return UbseCliErrorPromptReply(DELETE_MEM_NAME_OPTION_REQUIRED);
     }
     if (!CheckName(name->second)) {
-        return UbseCliStringPromptReply(DELETE_MEM_NAME_PARAM_INVALID);
+        return UbseCliErrorPromptReply(DELETE_MEM_NAME_PARAM_INVALID);
     }
     std::string deleteType = "numa";
     auto type = params.find(DELETE_MEM_T_OPTION);
     if (type != params.end()) {
         if (!CheckDeleteType(type->second)) {
-            return UbseCliStringPromptReply(DELETE_MEM_TYPE_PARAM_INVALID);
+            return UbseCliErrorPromptReply(DELETE_MEM_TYPE_PARAM_INVALID);
         }
         deleteType = type->second;
     }
     UbseSerialization serial;
     serial << name->second << deleteType;
     if (!serial.Check()) {
-        return UbseCliStringPromptReply(SERIALIZATION_ERROR);
+        return UbseCliErrorPromptReply(SERIALIZATION_ERROR);
     }
     ubse_api_buffer_t reqBuffer{serial.GetBuffer(), static_cast<uint32_t>(serial.GetLength())};
     ubse_api_buffer_t resBuffer{};
@@ -1072,7 +1073,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::DeleteMemoryFunc(
         return HandleTimeoutRetry(name->second);
     }
     if (ret != UBSE_OK) {
-        return UbseCliStringPromptReply(GetErrorMessage(ret));
+        return UbseCliErrorPromptReply(GetErrorMessage(ret), static_cast<int>(ret));
     }
     UbseDeSerialization deserial{resBuffer.buffer, resBuffer.length};
     uint32_t errorCode{0};
@@ -1082,10 +1083,10 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::DeleteMemoryFunc(
         return UbseCliStringPromptReply("Delete successfully");
     }
     if (deserial.Check() && errorCode == UBSE_ERR_NOT_SUPPORTED) {
-        return UbseCliStringPromptReply(GetErrorMessage(errorCode));
+        return UbseCliErrorPromptReply(GetErrorMessage(errorCode), static_cast<int>(errorCode));
     }
     EnsureDotAtEnd(errMsg);
-    return UbseCliStringPromptReply("ERROR: " + errMsg);
+    return UbseCliErrorPromptReply("ERROR: " + errMsg, static_cast<int>(errorCode));
 }
 
 UbseCliCommandInfo UbseCliRegMemModule::CreateMemory()
@@ -1130,14 +1131,14 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::ShmMemoryAttachFunc(
     const std::map<std::string, std::string>& params)
 {
     if (!UbseCliRegModule::DisableTimeoutTimer()) {
-        return UbseCliStringPromptReply(SET_TIMER_ERROR);
+        return UbseCliErrorPromptReply(SET_TIMER_ERROR);
     }
     auto itName = params.find(ATTACH_MEM_N_OPTION);
     if (itName == params.end()) {
-        return UbseCliStringPromptReply(ATTACH_MEM_NAME_OPTION_REQUIRED);
+        return UbseCliErrorPromptReply(ATTACH_MEM_NAME_OPTION_REQUIRED);
     }
     if (!CheckName(itName->second)) {
-        return UbseCliStringPromptReply(ATTACH_MEM_NAME_PARAM_INVALID);
+        return UbseCliErrorPromptReply(ATTACH_MEM_NAME_PARAM_INVALID);
     }
     UbseCliMemAttach memAttach{};
     return memAttach.UbseCliAttachMem(itName->second);
@@ -1147,14 +1148,14 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::ShmMemoryDetachFunc(
     const std::map<std::string, std::string>& params)
 {
     if (!UbseCliRegModule::DisableTimeoutTimer()) {
-        return UbseCliStringPromptReply(SET_TIMER_ERROR);
+        return UbseCliErrorPromptReply(SET_TIMER_ERROR);
     }
     auto itName = params.find(DETACH_MEM_N_OPTION);
     if (itName == params.end()) {
-        return UbseCliStringPromptReply(DETACH_MEM_NAME_OPTION_REQUIRED);
+        return UbseCliErrorPromptReply(DETACH_MEM_NAME_OPTION_REQUIRED);
     }
     if (!CheckName(itName->second)) {
-        return UbseCliStringPromptReply(DETACH_MEM_NAME_PARAM_INVALID);
+        return UbseCliErrorPromptReply(DETACH_MEM_NAME_PARAM_INVALID);
     }
     UbseCliMemDetach memDetach{};
     return memDetach.UbseCliDetachMem(itName->second);
@@ -1382,21 +1383,21 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::ChangeProcessMemFunc(
     const std::map<std::string, std::string>& params)
 {
     if (!UbseCliRegModule::DisableTimeoutTimer()) {
-        return UbseCliStringPromptReply(SET_TIMER_ERROR);
+        return UbseCliErrorPromptReply(SET_TIMER_ERROR);
     }
 
     process_mem::def::ProcessMemNewConfigInfo newConfig{};
     auto errMsg = ValidateChangePidName(params, newConfig);
     if (!errMsg.empty()) {
-        return UbseCliStringPromptReply(errMsg);
+        return UbseCliErrorPromptReply(errMsg);
     }
     errMsg = ValidateChangeSize(params, newConfig);
     if (!errMsg.empty()) {
-        return UbseCliStringPromptReply(errMsg);
+        return UbseCliErrorPromptReply(errMsg);
     }
     errMsg = ValidateChangeRemoteRatio(params, newConfig);
     if (!errMsg.empty()) {
-        return UbseCliStringPromptReply(errMsg);
+        return UbseCliErrorPromptReply(errMsg);
     }
 
     UbseCliMemPid memPid{};

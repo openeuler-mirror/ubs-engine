@@ -12,7 +12,9 @@
 
 #ifndef UBSE_MANAGER_RM_OBMM_EXECUTOR_H
 #define UBSE_MANAGER_RM_OBMM_EXECUTOR_H
+#include <array>
 #include <csignal>
+#include <cstddef>
 #include <vector>
 
 #include <dlfcn.h>
@@ -25,6 +27,7 @@
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_mem_types.h"
+#include "ubse_mmi_def.h"
 #include "ubse_mmi_interface.h"
 #include "ubse_mmi_obmm_def.h"
 #include "ubse_mmi_timeout_manager.h"
@@ -39,6 +42,9 @@ using ubse::security::UbseSecurityModule;
 
 constexpr int INVALID_MEM_ID = 0;
 constexpr auto OBMM_OFFLINE_TIMEOUT_CONFIG_KEY = "obmm.memory.offline.timeout";
+constexpr unsigned int DEFAULT_MEMCPY_COPY_THREADS = 2; // 默认CPU核数,过多线程也无意义
+// 已临时提高 CPUQuota 并放宽亲和性时的拷贝线程数
+constexpr unsigned int BURST_MEMCPY_COPY_THREADS = 24;
 constexpr uint64_t MS_PER_SECOND = 1000;
 constexpr uint64_t DEFAULT_UNIMPORT_TIMEOUT_MS = 100 * MS_PER_SECOND;
 using ObmmExportPtr = mem_id (*)(const size_t length[OBMM_MAX_LOCAL_NUMA_NODES], unsigned long flags,
@@ -50,6 +56,33 @@ using ObmmExportByPidPtr = mem_id (*)(int pid, void* va, size_t size, unsigned l
 using ObmmQueryPaByMemIdPtr = int (*)(mem_id id, unsigned long offset, unsigned long* pa);
 using ObmmPreImportPtr = int (*)(struct obmm_preimport_info* preimport_info, unsigned long flags);
 using ObmmUnPreImportPtr = int (*)(const struct obmm_preimport_info* preimport_info, unsigned long flags);
+
+using ObmmSwitchBeginImportPtr = int (*)(mem_id id, unsigned long flags, const struct obmm_switch_import_target* target,
+                                         const void* priv, uint16_t privLen);
+using ObmmSwitchBeginExportPtr = int (*)(mem_id id, unsigned long flags, const struct obmm_switch_export_target* target,
+                                         struct obmm_mem_desc* desc, const void* priv, uint16_t privLen);
+using ObmmSwitchEndPtr = int (*)(mem_id id, int success);
+
+/* ObmmSwitchBeginImport 的私有语义入参（对接层对内暴露，Step1 设计 §3.3）。
+ * EID 按 128bit 字节携带，禁止把既有 desc 的 uint32 seid/deid 截断表示直接充当 EID（Step1 设计 §8 O3）。 */
+struct ObmmSwitchParam {
+    mem_id oldImportMemId{INVALID_MEM_ID};          /* 待切换的导入 memId */
+    uint64_t newPa{0};                              /* 新链路物理地址 */
+    uint32_t newScna{0};                            /* 使用方侧 CNA（导入节点侧） */
+    uint32_t newDcna{0};                            /* 提供方侧 CNA（新导出节点侧） */
+    uint8_t baseDist{0};                            /* 新链路 NUMA 距离 */
+    std::array<uint8_t, UBSE_EID_LENGTH> newSeid{}; /* 使用方侧 EID，128bit 小端 */
+    std::array<uint8_t, UBSE_EID_LENGTH> newDeid{}; /* 提供方侧 EID，128bit 小端 */
+    std::vector<uint8_t> priv{};                    /* 待生效私有数据（可为空），switch_end(1) 后替换 */
+};
+
+struct ObmmSwitchExportParam {
+    mem_id importMemId{INVALID_MEM_ID};
+    obmm_switch_export_target target{};
+    std::array<uint8_t, UBSE_EID_LENGTH> seid{};
+    std::array<uint8_t, UBSE_EID_LENGTH> deid{};
+    std::vector<uint8_t> priv{};
+};
 
 struct ObmmPidExportParam {
     int pid;
@@ -72,6 +105,7 @@ struct ObmmPidExportParam {
 
 class RmObmmExecutor {
 public:
+    UbseResult MemcpyNcMt(void* dst, const void* src, size_t size, bool srcCacheable, bool dstCacheable);
     UbseResult Init();
     UbseResult Exit();
 
@@ -98,6 +132,17 @@ public:
     UbseResult ObmmPreImport(struct obmm_preimport_info* preimport_info, unsigned long flags);
     UbseResult ObmmUnPreImport(struct obmm_preimport_info* preimport_info, unsigned long flags);
 
+    UbseResult ObmmSwitchBeginImport(const ObmmSwitchParam& param);
+    UbseResult ObmmSwitchBeginExport(const ObmmSwitchExportParam& param, struct obmm_mem_desc& desc);
+    UbseResult ObmmSwitchEnd(mem_id oldImportMemId, bool success);
+
+    // 迁移切换符号为可选能力（旧版本 libobmm 可能未导出），供 mem controller 在 accept 入口校验拦截。
+    bool IsSwitchSupported() const
+    {
+        return obmmSwitchBeginImportFunc != nullptr && obmmSwitchBeginExportFunc != nullptr &&
+               obmmSwitchEndFunc != nullptr;
+    }
+
     UbseResult DlOpenLib(const std::string& obmmPath);
     mem_id ObmmDevChangeUidGid(uint64_t memId, bool importMem, const ObmmOpParam& opParam);
 
@@ -118,6 +163,17 @@ public:
             return UBSE_ERROR;
         }
         return UBSE_OK;
+    }
+
+    // 可选符号加载：缺失时仅告警不失败，不 dlclose（用于版本兼容的 obmm_switch_* 符号）。
+    template <typename T>
+    void DlOpenOptionalFunName(T& funPtr, const std::string& funName)
+    {
+        funPtr =
+            reinterpret_cast<T>(dlsym(handle, funName.c_str())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+        if (funPtr == nullptr) {
+            UBSE_LOG_WARN << MMI_LOG_INFO << "Optional obmmFunc not found in libobmm.so, fun name is " << funName;
+        }
     }
 
     virtual ~RmObmmExecutor() = default;
@@ -145,8 +201,8 @@ public:
             CAP_FOWNER,
             CAP_CHOWN,
         };
-        auto ret = UbseSecurityModule::ModifyEffectiveCapabilities(caps, true);
-        if (ret != UBSE_OK) {
+        ubse::security::CapabilityGuard capsGuard(caps);
+        if (!capsGuard.IsEnabled()) {
             UBSE_LOG_ERROR << MMI_LOG_INFO << "Add capabilities failed.";
             return false;
         }
@@ -154,15 +210,12 @@ public:
         // mode为0不修改权限
         if (groupAllowedMode != 0 && chmod(basicString.c_str(), groupAllowedMode) != 0) {
             UBSE_LOG_ERROR << MMI_LOG_INFO << "chmod error, errno is " << errno;
-            UbseSecurityModule::ModifyEffectiveCapabilities(caps, false);
             return false;
         }
         if (chown(basicString.c_str(), uid, gid) != 0) {
             UBSE_LOG_ERROR << MMI_LOG_INFO << "chown error, errno is " << errno;
-            UbseSecurityModule::ModifyEffectiveCapabilities(caps, false);
             return false;
         }
-        UbseSecurityModule::ModifyEffectiveCapabilities(caps, false);
         return true;
     }
 
@@ -181,6 +234,8 @@ private:
     static constexpr auto OBMM_PATH = "libobmm.so.1";
     bool preOnlineSwitch{false};
     void* handle{nullptr};
+    void* accelHandle{nullptr};
+    UbseResult LoadMemcpyNcMt();
     static uint64_t offlineTimeoutMs_;     // 从配置文件obmm.memory.offline.timeout获取
     static bool offlineTimeoutConfigured_; // 是否显式配置了obmm.memory.offline.timeout
 
@@ -194,6 +249,11 @@ private:
     ObmmQueryPaByMemIdPtr obmmQueryPaByMemIdFunc{};
     ObmmPreImportPtr obmmPreImportFunc{};
     ObmmUnPreImportPtr obmmUnPreImportFunc{};
+    ObmmSwitchBeginImportPtr obmmSwitchBeginImportFunc{};
+    ObmmSwitchBeginExportPtr obmmSwitchBeginExportFunc{};
+    ObmmSwitchEndPtr obmmSwitchEndFunc{};
+    using MemcpyNcMtPtr = void* (*)(void*, const void*, size_t, unsigned int, unsigned int);
+    MemcpyNcMtPtr memcpyNcMtFunc{};
 };
 #undef MODULE_LOG_NAME
 } // namespace ubse::mmi

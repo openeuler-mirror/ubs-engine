@@ -136,7 +136,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
             break;
         case 3:
             RunMsg<MemFragmentationVmInfoMsg>(body, bodyLen, [](auto& m) {
-                auto v = m.GetVmInfo();
+                std::vector<vm_domain_info_for_c> v;
+                (void)m.GetVmInfo(v);
                 g_sink ^= v.size();
             });
             break;

@@ -17,6 +17,7 @@
 #include "ubse_mem_debt_info_query.h"
 #include "ubse_mem_util.h"
 #include "ubse_os_util.h"
+#include "ubse_security_module.h"
 #include "message/ubse_mem_remote_numa_status.h"
 #include "message/ubse_mem_simpo_types.h"
 namespace ubse::mem::controller {
@@ -491,20 +492,28 @@ UbseResult PreOnLineHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
     PreOnLineReq preOnLineReq{};
     PreOnLineResp preOnLineResp{};
     preOnLineResp.ret = UBSE_OK;
-    uint8_t* buffer;
+    uint8_t* buffer = nullptr;
     size_t size = 0;
     UbseResult ret = DeSerializePreOnLine(preOnLineReq, req.data, req.len);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "deSerialize pre online cna failed, " << FormatRetCode(ret);
         preOnLineResp.ret = ret;
-        SerializePreOnlineResp(preOnLineResp, buffer, size);
+        ret = SerializePreOnlineResp(preOnLineResp, buffer, size);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "serialize pre online resp failed, " << FormatRetCode(ret);
+            return ret;
+        }
         resp = {buffer, size, [size](uint8_t* p) noexcept {
                     SafeDeleteArray(p, size);
                 }};
         return UBSE_OK;
     }
     OperatePreOnLine(preOnLineReq);
-    SerializePreOnlineResp(preOnLineResp, buffer, size);
+    ret = SerializePreOnlineResp(preOnLineResp, buffer, size);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "serialize pre online resp failed, " << FormatRetCode(ret);
+        return ret;
+    }
     resp = {buffer, size, [size](uint8_t* p) noexcept {
                 SafeDeleteArray(p, size);
             }};
@@ -543,20 +552,28 @@ UbseResult PreOnLineReplyHandler(const UbseByteBuffer& req, UbseByteBuffer& resp
     PreOnLineResp preOnLineReply{};
     PreOnLineResp preOnLineResp{};
     preOnLineResp.ret = UBSE_OK;
-    uint8_t* buffer;
+    uint8_t* buffer = nullptr;
     size_t size = 0;
     UbseResult ret = DeSerializePreOnLineResp(preOnLineReply, req.data, req.len);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "deSerialize pre online reply failed, " << FormatRetCode(ret);
         preOnLineResp.ret = ret;
-        SerializePreOnlineResp(preOnLineResp, buffer, size);
+        ret = SerializePreOnlineResp(preOnLineResp, buffer, size);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "serialize pre online reply failed, " << FormatRetCode(ret);
+            return ret;
+        }
         resp = {buffer, size, [size](uint8_t* p) noexcept {
                     SafeDeleteArray(p, size);
                 }};
         return UBSE_OK;
     }
     handlePreOnLineTask(preOnLineReply);
-    SerializePreOnlineResp(preOnLineResp, buffer, size);
+    ret = SerializePreOnlineResp(preOnLineResp, buffer, size);
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "serialize pre online reply failed, " << FormatRetCode(ret);
+        return ret;
+    }
     resp = {buffer, size, [size](uint8_t* p) noexcept {
                 SafeDeleteArray(p, size);
             }};
@@ -565,7 +582,14 @@ UbseResult PreOnLineReplyHandler(const UbseByteBuffer& req, UbseByteBuffer& resp
 
 UbseResult GetLocalNumaInfoByPid(const uint64_t& pid, uint32_t& numaId, uint32_t& socketId)
 {
+    // /proc/<pid>/numa_maps 属于其他进程, 读取需要 CAP_SYS_PTRACE, 按需获取后立即归还
+    ubse::security::CapabilityGuard ptraceGuard({CAP_SYS_PTRACE});
+    if (!ptraceGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << "Change ptrace capability failed, pid=" << pid;
+        return UBSE_ERROR;
+    }
     auto ret = UbseOsUtil::GetNumaIdByPid(pid, numaId);
+    ptraceGuard.Disable();
     if (ret != UBSE_OK) {
         return ret;
     }

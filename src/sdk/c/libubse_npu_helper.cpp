@@ -90,7 +90,7 @@ static ubs_error_t InnerUnpackNpuDeviceId(UnpackCtx& ctx, npu_attr_t* attr)
 }
 
 static constexpr size_t UB_DEVICES_TYPE_PACKED_SIZE =
-    8; // ubs_ub_devices_type_t（device_type:1 + slot_id:1 + chip_id:1 + die_id:1 + pf_id:2 + vf_id:2）
+    12; // ubs_ub_devices_type_t（device_type:1 + slot_id:1 + chip_id:1 + die_id:1 + pf_id:2 + vf_id:2 + eid:4）
 static_assert(sizeof(ubs_ub_devices_type_t) >= UB_DEVICES_TYPE_PACKED_SIZE,
               "struct size must not be smaller than packed size");
 
@@ -178,6 +178,9 @@ static ubs_error_t InnerUnpackUbDeviceType(UnpackCtx& ctx, ubs_ub_devices_type_t
     if (UnpackValue(ctx, devType.vf_id) != UBS_SUCCESS) {
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
+    if (UnpackValue(ctx, devType.eid) != UBS_SUCCESS) {
+        return UBS_ERR_BUFFER_TOO_SMALL;
+    }
     return UBS_SUCCESS;
 }
 
@@ -201,12 +204,14 @@ static ubs_error_t InnerUnpackUbctrl(UnpackCtx& ctx, ubs_ub_devices_list_t& devi
 
     if (UnpackArray(ctx, item.attr->guid, MACRO_UBSE_UB_DEVICE_GUID_SIZE) != UBS_SUCCESS) {
         SecureFreeAttr(item.attr);
+        item.attr = nullptr;
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
 
     auto ret = InnerUnpackUbCtrlDeviceId(ctx, item.attr);
     if (ret != UBS_SUCCESS) {
         SecureFreeAttr(item.attr);
+        item.attr = nullptr;
         return ret;
     }
 
@@ -242,22 +247,26 @@ static ubs_error_t InnerUnpackNicPfe(UnpackCtx& ctx, ubs_ub_devices_list_t& devi
 
     if (InnerUnpackNicPfeDeviceId(ctx, item.attr) != UBS_SUCCESS) {
         SecureFreeAttr(item.attr);
+        item.attr = nullptr;
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
 
     if (UnpackArray(ctx, item.attr->guid, MACRO_UBSE_UB_DEVICE_GUID_SIZE) != UBS_SUCCESS) {
         SecureFreeAttr(item.attr);
+        item.attr = nullptr;
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
 
     if (UnpackArray(ctx, item.attr->bus_instance_guid, MACRO_UBSE_UB_DEVICE_GUID_SIZE) != UBS_SUCCESS) {
         SecureFreeAttr(item.attr);
+        item.attr = nullptr;
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
 
     for (size_t i = 0; i < subDevCnt; i++) {
         if (InnerUnpackUbDeviceType(ctx, item.attr->affinity_devices[i]) != UBS_SUCCESS) {
             SecureFreeAttr(item.attr);
+            item.attr = nullptr;
             return UBS_ERR_BUFFER_TOO_SMALL;
         }
     }
@@ -294,22 +303,26 @@ static ubs_error_t InnerUnpackNicVfe(UnpackCtx& ctx, ubs_ub_devices_list_t& devi
 
     if (InnerUnpackNicVfeDeviceId(ctx, item.attr) != UBS_SUCCESS) {
         SecureFreeAttr(item.attr);
+        item.attr = nullptr;
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
 
     if (UnpackArray(ctx, item.attr->guid, MACRO_UBSE_UB_DEVICE_GUID_SIZE) != UBS_SUCCESS) {
         SecureFreeAttr(item.attr);
+        item.attr = nullptr;
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
 
     if (UnpackArray(ctx, item.attr->bus_instance_guid, MACRO_UBSE_UB_DEVICE_GUID_SIZE) != UBS_SUCCESS) {
         SecureFreeAttr(item.attr);
+        item.attr = nullptr;
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
 
     for (size_t i = 0; i < subDevCnt; i++) {
         if (InnerUnpackUbDeviceType(ctx, item.attr->affinity_devices[i]) != UBS_SUCCESS) {
             SecureFreeAttr(item.attr);
+            item.attr = nullptr;
             return UBS_ERR_BUFFER_TOO_SMALL;
         }
     }
@@ -345,22 +358,26 @@ static ubs_error_t InnerUnpackNpu(UnpackCtx& ctx, ubs_ub_devices_list_t& deviceL
 
     if (InnerUnpackNpuDeviceId(ctx, item.attr) != UBS_SUCCESS) {
         SecureFreeAttr(item.attr);
+        item.attr = nullptr;
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
 
     if (UnpackArray(ctx, item.attr->guid, MACRO_UBSE_UB_DEVICE_GUID_SIZE) != UBS_SUCCESS) {
         SecureFreeAttr(item.attr);
+        item.attr = nullptr;
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
 
     if (UnpackArray(ctx, item.attr->bus_instance_guid, MACRO_UBSE_UB_DEVICE_GUID_SIZE) != UBS_SUCCESS) {
         SecureFreeAttr(item.attr);
+        item.attr = nullptr;
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
 
     for (size_t i = 0; i < subDevCnt; i++) {
         if (InnerUnpackUbDeviceType(ctx, item.attr->affinity_devices[i]) != UBS_SUCCESS) {
             SecureFreeAttr(item.attr);
+            item.attr = nullptr;
             return UBS_ERR_BUFFER_TOO_SMALL;
         }
     }
@@ -395,12 +412,14 @@ static ubs_error_t InnerUnpackBusi(UnpackCtx& ctx, ubs_ub_devices_list_t& device
 
     if (UnpackArray(ctx, item.attr->guid, MACRO_UBSE_UB_DEVICE_GUID_SIZE) != UBS_SUCCESS) {
         SecureFreeAttr(item.attr);
+        item.attr = nullptr;
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
 
     for (size_t i = 0; i < subDevCnt; i++) {
         if (InnerUnpackUbDeviceType(ctx, item.attr->sub_devices[i]) != UBS_SUCCESS) {
             SecureFreeAttr(item.attr);
+            item.attr = nullptr;
             return UBS_ERR_BUFFER_TOO_SMALL;
         }
     }
@@ -569,6 +588,9 @@ static ubs_error_t PackUbDeviceType(PackCtx& ctx, const ubs_ub_devices_type_t& d
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
     if (PackValue(ctx, devType.vf_id) != UBS_SUCCESS) {
+        return UBS_ERR_BUFFER_TOO_SMALL;
+    }
+    if (PackValue(ctx, devType.eid) != UBS_SUCCESS) {
         return UBS_ERR_BUFFER_TOO_SMALL;
     }
     return UBS_SUCCESS;

@@ -1,6 +1,9 @@
 // Copyright (c) Huawei Technologies Co., Ltd. 2024-2024. All rights reserved.
 #include "test_alarm_handler.h"
 
+#include <rapidjson/document.h>
+#include <ubse_election.h>
+
 #include "ubse_error.h"
 #include "ubse_event.h"
 #include "ubse_ras.h"
@@ -11,6 +14,13 @@
 #include "status_manager.h"
 
 using namespace vm;
+
+// Free functions defined in alarm_handler.cpp (no public header declaration).
+namespace vm {
+VmResult ParseNodeLocInfo(const std::string& nodeLocInfoStr, Notify& notify);
+VmResult ParseNodeLocInfoJson(rapidjson::Value& pstJson, const std::string& key, Notify& notify);
+} // namespace vm
+
 namespace ubse::vm::ut {
 TestAlarmHandler::TestAlarmHandler() = default;
 
@@ -223,7 +233,7 @@ EscapeAlgorithmFunc MockGetStrategyAlgorithmReturnNull()
     return nullptr;
 }
 
-VMNodeLocInfo expectedNodeLocInfo = {"node0", "testHostId", {0}, {0}}; // 告警节点位置
+VMNodeLocInfo expectedNodeLocInfo = {"node0", "testHostId", {0}, {0}};
 NodeLocInfo curNodeLoc = NodeLocInfo{
     .hostId = expectedNodeLocInfo.hostId,
     .socketId = expectedNodeLocInfo.socketId,
@@ -630,7 +640,6 @@ TEST_F(TestAlarmHandler, OomEventHandlerNoAsyncBorrow)
     MOCKER(AlarmHandler::GenAlarmNumaInfo).stubs().will(returnValue(VM_OK));
     MOCKER(AlarmHandler::HandlerNoUsedBorrowIds).stubs().will(returnValue(true));
     MOCKER(AlarmHandler::AlarmEventHandler).stubs().will(returnValue(VM_OK));
-    // 巨页等待是独立用例的职责，此处打桩避免真实 30s 轮询拖慢/触发单用例超时
     MOCKER(&AlarmHandler::WaitForFreeHugePage).stubs().will(returnValue(VM_OK));
     VmResult ret = AlarmHandler::OomEventHandler(notify);
     EXPECT_EQ(ret, VM_OK);
@@ -781,7 +790,6 @@ TEST_F(TestAlarmHandler, ProcessOomActionsFullSuccess)
     MOCKER(AlarmHandler::GetVirtDebtInfos).reset();
 }
 
-// 无异步借还场景下 WaitForFreeHugePage 超时失败：仅记录日志，不影响返回值
 TEST_F(TestAlarmHandler, ProcessOomActionsWaitForFreeHugePageFail)
 {
     Notify notify{.nodeId = "node0", .socketId = 0, .numaId = 1, .waterNotify = false, .oomEventFlag = true};
@@ -878,5 +886,202 @@ TEST_F(TestAlarmHandler, ProcessOomActionsAsyncBorrowSuccess)
     MOCKER(AlarmHandler::HandlerNoUsedBorrowIds).reset();
     MOCKER(AlarmHandler::GenAlarmNumaInfo).reset();
     MOCKER(AlarmHandler::GetVirtDebtInfos).reset();
+}
+
+// ===================== ParseOomMsg Tests =====================
+
+TEST_F(TestAlarmHandler, ParseOomMsgEmptyInput)
+{
+    uint16_t numaCount = 0;
+    std::vector<uint16_t> numaIds{};
+    uint8_t reason = 0;
+    EXPECT_EQ(AlarmHandler::ParseOomMsg("", numaCount, numaIds, reason), VM_ERROR);
+    EXPECT_TRUE(numaIds.empty());
+}
+
+TEST_F(TestAlarmHandler, ParseOomMsgFormatError)
+{
+    uint16_t numaCount = 0;
+    std::vector<uint16_t> numaIds{};
+    uint8_t reason = 0;
+    EXPECT_EQ(AlarmHandler::ParseOomMsg("1_2", numaCount, numaIds, reason), VM_ERROR);
+    EXPECT_TRUE(numaIds.empty());
+}
+
+TEST_F(TestAlarmHandler, ParseOomMsgCountMismatch)
+{
+    uint16_t numaCount = 0;
+    std::vector<uint16_t> numaIds{};
+    uint8_t reason = 0;
+    EXPECT_EQ(AlarmHandler::ParseOomMsg("2_1_2", numaCount, numaIds, reason), VM_ERROR);
+    EXPECT_TRUE(numaIds.empty());
+}
+
+TEST_F(TestAlarmHandler, ParseOomMsgInvalidNumber)
+{
+    uint16_t numaCount = 0;
+    std::vector<uint16_t> numaIds{};
+    uint8_t reason = 0;
+    EXPECT_EQ(AlarmHandler::ParseOomMsg("x_1_2", numaCount, numaIds, reason), VM_ERROR);
+}
+
+TEST_F(TestAlarmHandler, ParseOomMsgSuccess)
+{
+    uint16_t numaCount = 0;
+    std::vector<uint16_t> numaIds{};
+    uint8_t reason = 0;
+    EXPECT_EQ(AlarmHandler::ParseOomMsg("1_3_2", numaCount, numaIds, reason), VM_OK);
+    EXPECT_EQ(numaCount, 1);
+    ASSERT_EQ(numaIds.size(), 1);
+    EXPECT_EQ(numaIds[0], 3);
+    EXPECT_EQ(reason, 2);
+}
+
+// ===================== OomAdapter Tests =====================
+
+uint32_t MockUbseGetCurrentNodeOk(ubse::election::UbseRoleInfo& curNodeInfo)
+{
+    curNodeInfo.nodeId = "node0";
+    return UBSE_OK;
+}
+
+uint32_t MockUbseGetNodeNumaInfoEmpty(const std::string&, std::vector<UbseNodeNumaInfo>&)
+{
+    return UBSE_OK;
+}
+
+uint32_t MockUbseGetNodeNumaInfoNotFound(const std::string&, std::vector<UbseNodeNumaInfo>& numaNodeInfoList)
+{
+    UbseNodeNumaInfo info{};
+    info.numaId = 5;
+    info.socketId = 2;
+    numaNodeInfoList.push_back(info);
+    return UBSE_OK;
+}
+
+uint32_t MockUbseGetNodeNumaInfoMatch(const std::string&, std::vector<UbseNodeNumaInfo>& numaNodeInfoList)
+{
+    UbseNodeNumaInfo info{};
+    info.numaId = 3;
+    info.socketId = 1;
+    numaNodeInfoList.push_back(info);
+    return UBSE_OK;
+}
+
+TEST_F(TestAlarmHandler, OomAdapterUnexpectedEvent)
+{
+    EXPECT_EQ(AlarmHandler::OomAdapter(static_cast<ubse::ras::ALARM_FAULT_TYPE>(999), "1_0_2"),
+              static_cast<uint32_t>(VM_ERROR));
+}
+
+TEST_F(TestAlarmHandler, OomAdapterParseFail)
+{
+    EXPECT_EQ(AlarmHandler::OomAdapter(ubse::ras::ALARM_OOM_EVENT, ""), static_cast<uint32_t>(VM_ERROR));
+}
+
+TEST_F(TestAlarmHandler, OomAdapterNonHugePageReason)
+{
+    // reason=1 != HUGE_PAGE_OOM(2): ignored and returns VM_OK
+    EXPECT_EQ(AlarmHandler::OomAdapter(ubse::ras::ALARM_OOM_EVENT, "1_0_1"), static_cast<uint32_t>(VM_OK));
+}
+
+TEST_F(TestAlarmHandler, OomAdapterGetCurrentNodeFail)
+{
+    MOCKER(ubse::election::UbseGetCurrentNodeInfo).stubs().will(returnValue(UBSE_ERR_AUTH_FAILED));
+    EXPECT_EQ(AlarmHandler::OomAdapter(ubse::ras::ALARM_OOM_EVENT, "1_0_2"), static_cast<uint32_t>(VM_ERROR));
+    MOCKER(ubse::election::UbseGetCurrentNodeInfo).reset();
+}
+
+TEST_F(TestAlarmHandler, OomAdapterNumaInfoEmpty)
+{
+    MOCKER(ubse::election::UbseGetCurrentNodeInfo).stubs().will(invoke(MockUbseGetCurrentNodeOk));
+    MOCKER(UbseGetNodeNumaInfoByNodeId).stubs().will(invoke(MockUbseGetNodeNumaInfoEmpty));
+    EXPECT_EQ(AlarmHandler::OomAdapter(ubse::ras::ALARM_OOM_EVENT, "1_0_2"), static_cast<uint32_t>(VM_ERROR));
+    MOCKER(UbseGetNodeNumaInfoByNodeId).reset();
+    MOCKER(ubse::election::UbseGetCurrentNodeInfo).reset();
+}
+
+TEST_F(TestAlarmHandler, OomAdapterNumaNotFound)
+{
+    MOCKER(ubse::election::UbseGetCurrentNodeInfo).stubs().will(invoke(MockUbseGetCurrentNodeOk));
+    MOCKER(UbseGetNodeNumaInfoByNodeId).stubs().will(invoke(MockUbseGetNodeNumaInfoNotFound));
+    EXPECT_EQ(AlarmHandler::OomAdapter(ubse::ras::ALARM_OOM_EVENT, "1_0_2"), static_cast<uint32_t>(VM_ERROR));
+    MOCKER(UbseGetNodeNumaInfoByNodeId).reset();
+    MOCKER(ubse::election::UbseGetCurrentNodeInfo).reset();
+}
+
+TEST_F(TestAlarmHandler, OomAdapterSuccessDispatch)
+{
+    MOCKER(ubse::election::UbseGetCurrentNodeInfo).stubs().will(invoke(MockUbseGetCurrentNodeOk));
+    MOCKER(UbseGetNodeNumaInfoByNodeId).stubs().will(invoke(MockUbseGetNodeNumaInfoMatch));
+    MOCKER(AlarmHandler::OomEventHandler).stubs().will(returnValue(VM_OK));
+    // oomNumaId == 3 matches the mocked topology entry
+    EXPECT_EQ(AlarmHandler::OomAdapter(ubse::ras::ALARM_OOM_EVENT, "1_3_2"), static_cast<uint32_t>(VM_OK));
+    MOCKER(AlarmHandler::OomEventHandler).reset();
+    MOCKER(UbseGetNodeNumaInfoByNodeId).reset();
+    MOCKER(ubse::election::UbseGetCurrentNodeInfo).reset();
+}
+
+// ===================== ParseNodeLocInfo Tests =====================
+
+TEST_F(TestAlarmHandler, ParseNodeLocInfoEmpty)
+{
+    Notify notify{};
+    EXPECT_EQ(::vm::ParseNodeLocInfo("", notify), VM_ERROR_INVAL);
+}
+
+TEST_F(TestAlarmHandler, ParseNodeLocInfoNormal)
+{
+    Notify notify{};
+    EXPECT_EQ(::vm::ParseNodeLocInfo("nodeA/1/2", notify), VM_OK);
+    EXPECT_EQ(notify.nodeId, "nodeA");
+    EXPECT_EQ(notify.socketId, 1);
+    EXPECT_EQ(notify.numaId, 2);
+}
+
+TEST_F(TestAlarmHandler, ParseNodeLocInfoExtraLevelIgnored)
+{
+    Notify notify{};
+    EXPECT_EQ(::vm::ParseNodeLocInfo("nodeA/1/2/9", notify), VM_OK);
+    EXPECT_EQ(notify.nodeId, "nodeA");
+    EXPECT_EQ(notify.socketId, 1);
+    EXPECT_EQ(notify.numaId, 2);
+}
+
+// ===================== ParseNodeLocInfoJson Tests =====================
+
+TEST_F(TestAlarmHandler, ParseNodeLocInfoJsonMissingKey)
+{
+    rapidjson::Document doc;
+    doc.Parse("{\"other\":\"nodeA/1/2\"}");
+    Notify notify{};
+    EXPECT_EQ(::vm::ParseNodeLocInfoJson(doc, "numaLoc", notify), VM_ERROR);
+}
+
+TEST_F(TestAlarmHandler, ParseNodeLocInfoJsonNotString)
+{
+    rapidjson::Document doc;
+    doc.Parse("{\"numaLoc\":123}");
+    Notify notify{};
+    EXPECT_EQ(::vm::ParseNodeLocInfoJson(doc, "numaLoc", notify), VM_ERROR);
+}
+
+TEST_F(TestAlarmHandler, ParseNodeLocInfoJsonInvalidValue)
+{
+    rapidjson::Document doc;
+    doc.Parse("{\"numaLoc\":\"\"}");
+    Notify notify{};
+    EXPECT_EQ(::vm::ParseNodeLocInfoJson(doc, "numaLoc", notify), VM_ERROR_INVAL);
+}
+
+TEST_F(TestAlarmHandler, ParseNodeLocInfoJsonSuccess)
+{
+    rapidjson::Document doc;
+    doc.Parse("{\"numaLoc\":\"nodeB/0/4\"}");
+    Notify notify{};
+    EXPECT_EQ(::vm::ParseNodeLocInfoJson(doc, "numaLoc", notify), VM_OK);
+    EXPECT_EQ(notify.nodeId, "nodeB");
+    EXPECT_EQ(notify.socketId, 0);
+    EXPECT_EQ(notify.numaId, 4);
 }
 } // namespace ubse::vm::ut

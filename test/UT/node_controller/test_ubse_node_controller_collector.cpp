@@ -422,6 +422,30 @@ TEST_F(TestNodeControllerCollector, CollectNrHugePages2048)
     RemoveNrPageDir();
 }
 
+TEST_F(TestNodeControllerCollector, CollectHugePagePoolBytesEnumeratesAllHstates)
+{
+    std::string certDir = std::filesystem::current_path().string();
+    NR_PAGE_PREFIX_PATH = certDir + "pool";
+    const std::string hstateDir = NR_PAGE_PREFIX_PATH + "0/hugepages/";
+    std::filesystem::create_directories(hstateDir + "hugepages-2048kB");
+    std::filesystem::create_directories(hstateDir + "hugepages-1048576kB");
+    std::ofstream(hstateDir + "hugepages-2048kB/nr_hugepages") << "512";
+    std::ofstream(hstateDir + "hugepages-1048576kB/nr_hugepages") << "1";
+
+    uint64_t poolBytes = 0;
+    CollectHugePagePoolBytes(0, poolBytes);
+    EXPECT_EQ(poolBytes, 512ULL * 2 * 1024 * 1024 + 1024ULL * 1024 * 1024);
+    std::filesystem::remove_all(NR_PAGE_PREFIX_PATH + "0");
+}
+
+TEST_F(TestNodeControllerCollector, CollectHugePagePoolBytesOpenDirFailed)
+{
+    NR_PAGE_PREFIX_PATH = "";
+    uint64_t poolBytes = 123;
+    CollectHugePagePoolBytes(0, poolBytes);
+    EXPECT_EQ(poolBytes, 0);
+}
+
 int CreateFreePageFile(const std::string& content)
 {
     std::string certDir = std::filesystem::current_path().string();
@@ -528,6 +552,8 @@ UbseResult MockCollectCpuList(uint32_t numa, std::vector<uint16_t>& cpuList)
 TEST_F(TestNodeControllerCollector, CollectNumaInfo)
 {
     UbseNodeInfo ubseNodeInfo{};
+    // CapabilityGuard 提权入口打桩，避免依赖用例运行环境的 capability 授予情况
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities).stubs().will(returnValue(UBSE_OK));
     MOCKER(GetLocalNumas).stubs().will(returnValue(UBSE_ERROR)).then(invoke(MockGetLocalNumas));
     EXPECT_EQ(CollectNumaInfo(ubseNodeInfo, "1"), UBSE_ERROR);
 

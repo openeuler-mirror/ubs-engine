@@ -11,9 +11,14 @@
  */
 
 #include "ubse_mmi_timeout_manager.h"
+
 #include <algorithm>
 
+#include "ubse_logger.h"
+#include "ubse_mem_types.h"
+
 namespace ubse::mmi {
+UBSE_DEFINE_THIS_MODULE("ubse");
 
 UbseMmiTimeoutManager::UbseMmiTimeoutManager()
 {
@@ -50,12 +55,19 @@ uint64_t UbseMmiTimeoutManager::Register(uint64_t timeoutMs, std::function<void(
 
 void UbseMmiTimeoutManager::Unregister(uint64_t handle)
 {
-    std::lock_guard<std::mutex> lock(mtx_);
+    if (handle == 0) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO << "Cannot unregister timeout, invalid handle=" << handle;
+        return;
+    }
+    std::unique_lock<std::mutex> lock(mtx_);
     auto it = std::find_if(entries_.begin(), entries_.end(), [handle](const Entry& e) { return e.handle == handle; });
     if (it != entries_.end()) {
         entries_.erase(it);
+        cv_.notify_one();
     }
-    cv_.notify_one();
+    if (std::this_thread::get_id() != thread_.get_id()) {
+        callbackDone_.wait(lock, [this, handle]() { return runningHandle_ != handle; });
+    }
 }
 
 void UbseMmiTimeoutManager::Run()
@@ -84,9 +96,12 @@ void UbseMmiTimeoutManager::Run()
             if (it != entries_.end()) {
                 auto callback = std::move(it->callback);
                 entries_.erase(it);
+                runningHandle_ = earliestHandle;
                 lock.unlock();
                 callback();
                 lock.lock();
+                runningHandle_ = 0;
+                callbackDone_.notify_all();
             }
         }
     }
@@ -104,10 +119,7 @@ UbseMmiTimeoutGuard::~UbseMmiTimeoutGuard()
 
 void UbseMmiTimeoutGuard::Cancel()
 {
-    bool expected = false;
-    if (cancelled_.compare_exchange_strong(expected, true)) {
-        UbseMmiTimeoutManager::Instance().Unregister(handle_);
-    }
+    UbseMmiTimeoutManager::Instance().Unregister(handle_);
 }
 
 } // namespace ubse::mmi

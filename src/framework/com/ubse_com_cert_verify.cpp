@@ -26,6 +26,7 @@
 #include <cstring>
 #include <string>
 
+#include "ubse_com_cert_peer_identity.h"
 #include "ubse_common_def.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
@@ -142,6 +143,8 @@ void SetExpectedLocalNodeId(const std::string& nodeId)
 int CertVerifyCallback(void* x509ctx, const char* crlPath)
 {
     UBSE_LOG_INFO << "CertVerifyCallback: start";
+    // 先取走本次握手的对端地址：无论后面成败都清空，避免残留到同一线程的下一次握手
+    const std::string handshakePeer = cert::TakeHandshakePeer();
 
     // 本端证书自校验：本端导入的证书 otherName 必须与本节点 nodeid 一致，
     // 不一致说明证书与本节点不匹配，直接拒绝本次握手，避免使用错误身份的证书建链。
@@ -174,6 +177,18 @@ int CertVerifyCallback(void* x509ctx, const char* crlPath)
     }
 
     UBSE_LOG_INFO << "CertVerifyCallback: peer certificate chain verification passed";
+
+    // 采集对端证书身份：otherName 就是该节点合法的 nodeId，供建链阶段与自报的 nodeId 比对
+    if (!handshakePeer.empty()) {
+        X509* peerCert = X509_STORE_CTX_get0_cert(ctx);
+        char otherName[CERT_OTHER_NAME_MAX_LEN] = {0};
+        const bool hasOtherName = peerCert != nullptr &&
+                                  GetCertSanOtherName(peerCert, CERT_OTHER_NAME_OID, otherName, sizeof(otherName));
+        cert::RecordPeerCertNodeId(handshakePeer, hasOtherName ? std::string(otherName) : std::string());
+    } else {
+        // 能进到证书校验回调说明 TLS 已开启，此时拿不到对端地址只可能是出向登记失效
+        UBSE_LOG_ERROR << "PEER_CERT_NO_ADDRESS, handshake has no peer address";
+    }
     return VERIFY_SUCCESS;
 }
 

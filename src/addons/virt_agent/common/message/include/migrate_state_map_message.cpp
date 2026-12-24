@@ -36,6 +36,9 @@ VmResult MigrateStateMapMessage::Serialize()
             out << enum_v(vmBasicInfo.vmMigrateStatus);
             out << vmBasicInfo.vmMigrateInTime;
             size_t numaMemInfoSize = vmBasicInfo.numaMemInfo.size();
+            if (numaMemInfoSize > MAX_NUMA_NUM) {
+                return VM_ERROR_INVAL;
+            }
             out << numaMemInfoSize;
             for (auto& [numaId, vmDomainNumaInfo] : vmBasicInfo.numaMemInfo) {
                 out << vmDomainNumaInfo.socketId;
@@ -76,10 +79,19 @@ VmResult MigrateStateMapMessage::Deserialize()
         in >> vmBasicInfo.vmMigrateInTime;
         size_t numaMemInfoSize = 0;
         in >> numaMemInfoSize;
+        if (!in.Check()) {
+            return VM_ERROR;
+        }
+        if (numaMemInfoSize > MAX_NUMA_NUM) {
+            return VM_ERROR_DESERIALIZE_ERROR;
+        }
         for (size_t j = 0; j < numaMemInfoSize; ++j) {
             mempooling::VmDomainNumaInfo vmDomainNumaInfo{};
             in >> vmDomainNumaInfo.socketId;
             in >> vmDomainNumaInfo.numaId;
+            if (!in.Check()) {
+                return VM_ERROR;
+            }
             vmBasicInfo.numaMemInfo.emplace(vmDomainNumaInfo.numaId, vmDomainNumaInfo);
             VMNodeLocInfo numaLoc{};
             numaLoc.socketId = vmDomainNumaInfo.socketId;

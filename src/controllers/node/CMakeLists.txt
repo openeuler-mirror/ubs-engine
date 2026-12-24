@@ -1,3 +1,5 @@
+add_subdirectory(message)
+
 add_library(ubse_node_controller STATIC
         ubse_node_controller.cpp
         ubse_node_controller_module.cpp
@@ -28,6 +30,7 @@ target_link_libraries(ubse_node_controller PRIVATE
         ubse_context
         ubse_timer
         ubse_serial
+        ubse_node_message
         ubse_ras
         api_server
         ubse_http
@@ -43,3 +46,6 @@ target_link_libraries(ubse_node_controller PRIVATE
 
 add_library(ubse_node_controller_register_config OBJECT ubse_node_controller_register_config.cpp)
 target_link_libraries(ubse_node_controller_register_config PRIVATE ubse_config ubse_utils ubse_controller_includes)
+
+# add_ut(node_controller) 按 module 名链接 ${module} 目标，提供别名指向真实库
+add_library(node_controller ALIAS ubse_node_controller)
