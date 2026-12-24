@@ -62,7 +62,7 @@ TEST_F(TestUbseCliMainUtils, ValidateStartupConditionsRejectsNullArgv)
 TEST_F(TestUbseCliMainUtils, ValidateStartupConditionsRejectsTooManyArgs)
 {
     // 44超过公共CLI参数上限43。
-    std::vector<char *> argv(44, const_cast<char *>("arg"));
+    std::vector<char*> argv(44, const_cast<char*>("arg"));
 
     testing::internal::CaptureStdout();
     EXPECT_EQ(UbseCliValidateStartupConditions(static_cast<int>(argv.size()), argv.data()), UBSE_ERROR);
@@ -74,7 +74,7 @@ TEST_F(TestUbseCliMainUtils, ValidateStartupConditionsAcceptsNormalInput)
 {
     // 仅包含程序名是合法输入，命令校验在后续流程处理。
     char program[] = "ubsectl";
-    char *argv[] = {program};
+    char* argv[] = {program};
 
     EXPECT_EQ(UbseCliValidateStartupConditions(1, argv), UBSE_OK);
 }
@@ -85,7 +85,7 @@ TEST_F(TestUbseCliMainUtils, BuildArgsSkipsProgramNameAndReservesExtraCapacity)
     char program[] = "ubsectl";
     char command[] = "display";
     char type[] = "node";
-    char *argv[] = {program, command, type};
+    char* argv[] = {program, command, type};
 
     auto args = UbseCliBuildArgs(3, argv, 5);
 

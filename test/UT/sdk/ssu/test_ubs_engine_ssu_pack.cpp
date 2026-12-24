@@ -10,10 +10,10 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <gtest/gtest.h>
 #include <cstring>
 #include <functional>
 #include <string>
-#include <gtest/gtest.h>
 
 #include <securec.h>
 
@@ -33,10 +33,10 @@ using namespace ubs::sdk;
 /**
  * 分配指定容量的缓冲区, 通过 filler 填充内容, 并按实际写入字节数设置 length
  */
-static ubse_api_buffer_t BuildBuffer(size_t capacity, const std::function<void(PackCtx &)> &filler)
+static ubse_api_buffer_t BuildBuffer(size_t capacity, const std::function<void(PackCtx&)>& filler)
 {
     ubse_api_buffer_t buf{};
-    buf.buffer = static_cast<uint8_t *>(malloc(capacity));
+    buf.buffer = static_cast<uint8_t*>(malloc(capacity));
     if (buf.buffer == nullptr) {
         return buf;
     }
@@ -47,7 +47,7 @@ static ubse_api_buffer_t BuildBuffer(size_t capacity, const std::function<void(P
 }
 
 /** 从 UnpackCtx 读取字符串并比较 */
-static bool CheckString(UnpackCtx &ctx, const char *expected)
+static bool CheckString(UnpackCtx& ctx, const char* expected)
 {
     char actual[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     if (unpackString(ctx, actual, UBS_SSU_MAX_DEV_PATH_LENGTH - 1) != UBS_SUCCESS) {
@@ -57,9 +57,9 @@ static bool CheckString(UnpackCtx &ctx, const char *expected)
 }
 
 /** 构造一个完整的 NameSpaceInfo 二进制 (含 1 个 hostNqn) */
-static void PackNamespaceInfo(PackCtx &ctx, const char *tgtEid, const char *tgtNqn, const char *nsUuid,
-                              uint32_t nsId, const char *nsDevPath, uint64_t nsSize, uint32_t lbaFormat,
-                              uint32_t nqnCount, const char *hostNqn)
+static void PackNamespaceInfo(PackCtx& ctx, const char* tgtEid, const char* tgtNqn, const char* nsUuid, uint32_t nsId,
+                              const char* nsDevPath, uint64_t nsSize, uint32_t lbaFormat, uint32_t nqnCount,
+                              const char* hostNqn)
 {
     packString(ctx, tgtEid, UBS_SSU_MAX_EID_LENGTH - 1);
     packString(ctx, tgtNqn, UBS_SSU_MAX_NQN_LENGTH - 1);
@@ -75,8 +75,8 @@ static void PackNamespaceInfo(PackCtx &ctx, const char *tgtEid, const char *tgtN
 }
 
 /** 构造一个 AllocResultPack 二进制 */
-static void PackAllocResult(PackCtx &ctx, const char *name, uint8_t strategy, uint32_t nsCount,
-                            const char *resourceUuid = "resource-uuid-001")
+static void PackAllocResult(PackCtx& ctx, const char* name, uint8_t strategy, uint32_t nsCount,
+                            const char* resourceUuid = "resource-uuid-001")
 {
     packString(ctx, name, UBS_SSU_MAX_NAME_LENGTH - 1);
     packValue(ctx, strategy);
@@ -455,13 +455,13 @@ TEST(SsuFeDeviceFreePack, ValidParamsPacksCorrectly)
 TEST(SsuSpaceAllocUnpack, NullBufferReturnsNullPointer)
 {
     ubse_api_buffer_t buf{};
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     EXPECT_EQ(ubs_ssu_space_alloc_unpack(buf, &result), UBS_ERR_NULL_POINTER);
 }
 
 TEST(SsuSpaceAllocUnpack, NullResultReturnsNullPointer)
 {
-    auto buf = BuildBuffer(512, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(512, [](PackCtx& ctx) {
         PackAllocResult(ctx, "alloc_result", static_cast<uint8_t>(UBS_SSU_ALLOC_STRATEGY_LINEAR), 1);
     });
     EXPECT_EQ(ubs_ssu_space_alloc_unpack(buf, nullptr), UBS_ERR_NULL_POINTER);
@@ -472,18 +472,18 @@ TEST(SsuSpaceAllocUnpack, BufferTooSmallReturnsError)
 {
     ubse_api_buffer_t buf{};
     buf.length = 2;
-    buf.buffer = static_cast<uint8_t *>(malloc(buf.length));
-    ubs_ssu_alloc_result_t *result = nullptr;
+    buf.buffer = static_cast<uint8_t*>(malloc(buf.length));
+    ubs_ssu_alloc_result_t* result = nullptr;
     EXPECT_NE(ubs_ssu_space_alloc_unpack(buf, &result), UBS_SUCCESS);
     ubse_api_buffer_free(&buf);
 }
 
 TEST(SsuSpaceAllocUnpack, ValidBufferUnpacksCorrectly)
 {
-    auto buf = BuildBuffer(512, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(512, [](PackCtx& ctx) {
         PackAllocResult(ctx, "alloc_result", static_cast<uint8_t>(UBS_SSU_ALLOC_STRATEGY_STRIPED), 1);
     });
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     EXPECT_EQ(ubs_ssu_space_alloc_unpack(buf, &result), UBS_SUCCESS);
     ASSERT_NE(result, nullptr);
     EXPECT_STREQ(result->name, "alloc_result");
@@ -506,13 +506,13 @@ TEST(SsuSpaceAllocUnpack, ValidBufferUnpacksCorrectly)
 // 会污染后续条目布局并被断言捕获，防止uuid后第二条目整体错位
 TEST(SsuAllocInfoListUnpack, TwoItemsRoundTripKeepsFieldsAligned)
 {
-    auto buf = BuildBuffer(1024, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(1024, [](PackCtx& ctx) {
         packValue(ctx, static_cast<uint32_t>(2));
         PackAllocResult(ctx, "alloc_first", static_cast<uint8_t>(UBS_SSU_ALLOC_STRATEGY_LINEAR), 1);
         PackAllocResult(ctx, "alloc_second", static_cast<uint8_t>(UBS_SSU_ALLOC_STRATEGY_STRIPED), 1,
                         "resource-uuid-002");
     });
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     uint32_t result_cnt = 0;
     EXPECT_EQ(ubs_ssu_alloc_info_list_unpack(buf, &results, &result_cnt), UBS_SUCCESS);
     ASSERT_NE(results, nullptr);
@@ -534,14 +534,14 @@ TEST(SsuAllocInfoListUnpack, TwoItemsRoundTripKeepsFieldsAligned)
 // 由实现回滚释放，出参归零，调用方free对nullptr安全
 TEST(SsuAllocInfoListUnpack, TruncatedSecondItemReturnsErrorAndCleansUp)
 {
-    auto buf = BuildBuffer(1024, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(1024, [](PackCtx& ctx) {
         packValue(ctx, static_cast<uint32_t>(2));
         PackAllocResult(ctx, "alloc_first", static_cast<uint8_t>(UBS_SSU_ALLOC_STRATEGY_LINEAR), 1);
         PackAllocResult(ctx, "alloc_second", static_cast<uint8_t>(UBS_SSU_ALLOC_STRATEGY_STRIPED), 1);
     });
     ASSERT_GT(buf.length, 16U);
     buf.length -= 16; // 截断第二条目尾部resourceUuid字段
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     uint32_t result_cnt = 0;
     EXPECT_NE(ubs_ssu_alloc_info_list_unpack(buf, &results, &result_cnt), UBS_SUCCESS);
     EXPECT_EQ(results, nullptr);
@@ -552,10 +552,10 @@ TEST(SsuAllocInfoListUnpack, TruncatedSecondItemReturnsErrorAndCleansUp)
 
 TEST(SsuSpaceAllocUnpack, ZeroNamespacesUnpacksCorrectly)
 {
-    auto buf = BuildBuffer(128, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(128, [](PackCtx& ctx) {
         PackAllocResult(ctx, "empty_ns", static_cast<uint8_t>(UBS_SSU_ALLOC_STRATEGY_LINEAR), 0);
     });
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     EXPECT_EQ(ubs_ssu_space_alloc_unpack(buf, &result), UBS_SUCCESS);
     ASSERT_NE(result, nullptr);
     EXPECT_EQ(result->namespace_cnt, 0U);
@@ -569,31 +569,31 @@ TEST(SsuSpaceAllocUnpack, ZeroNamespacesUnpacksCorrectly)
 TEST(SsuAllocInfoListUnpack, NullBufferReturnsNullPointer)
 {
     ubse_api_buffer_t buf{};
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_alloc_info_list_unpack(buf, &results, &cnt), UBS_ERR_NULL_POINTER);
 }
 
 TEST(SsuAllocInfoListUnpack, NullOutputsReturnNullPointer)
 {
-    auto buf = BuildBuffer(64, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(64, [](PackCtx& ctx) {
         uint32_t listSize = 0;
         packValue(ctx, listSize);
     });
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_alloc_info_list_unpack(buf, nullptr, &cnt), UBS_ERR_NULL_POINTER);
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     EXPECT_EQ(ubs_ssu_alloc_info_list_unpack(buf, &results, nullptr), UBS_ERR_NULL_POINTER);
     ubse_api_buffer_free(&buf);
 }
 
 TEST(SsuAllocInfoListUnpack, EmptyListUnpacksCorrectly)
 {
-    auto buf = BuildBuffer(64, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(64, [](PackCtx& ctx) {
         uint32_t listSize = 0;
         packValue(ctx, listSize);
     });
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     uint32_t cnt = 99;
     EXPECT_EQ(ubs_ssu_alloc_info_list_unpack(buf, &results, &cnt), UBS_SUCCESS);
     EXPECT_EQ(cnt, 0U);
@@ -603,12 +603,12 @@ TEST(SsuAllocInfoListUnpack, EmptyListUnpacksCorrectly)
 
 TEST(SsuAllocInfoListUnpack, ValidListUnpacksCorrectly)
 {
-    auto buf = BuildBuffer(512, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(512, [](PackCtx& ctx) {
         uint32_t listSize = 1;
         packValue(ctx, listSize);
         PackAllocResult(ctx, "list_result_1", static_cast<uint8_t>(UBS_SSU_ALLOC_STRATEGY_STRIPED), 1);
     });
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_alloc_info_list_unpack(buf, &results, &cnt), UBS_SUCCESS);
     EXPECT_EQ(cnt, 1U);
@@ -625,7 +625,7 @@ TEST(SsuAllocInfoListUnpack, ValidListUnpacksCorrectly)
 TEST(SsuNsStatsGetUnpack, NullBufferReturnsNullPointer)
 {
     ubse_api_buffer_t buf{};
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_ns_stats_get_unpack(buf, &stats, &cnt), UBS_ERR_NULL_POINTER);
 }
@@ -634,8 +634,8 @@ TEST(SsuNsStatsGetUnpack, BufferTooSmallReturnsError)
 {
     ubse_api_buffer_t buf{};
     buf.length = 2;
-    buf.buffer = static_cast<uint8_t *>(malloc(buf.length));
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    buf.buffer = static_cast<uint8_t*>(malloc(buf.length));
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 0;
     EXPECT_NE(ubs_ssu_ns_stats_get_unpack(buf, &stats, &cnt), UBS_SUCCESS);
     ubse_api_buffer_free(&buf);
@@ -643,11 +643,11 @@ TEST(SsuNsStatsGetUnpack, BufferTooSmallReturnsError)
 
 TEST(SsuNsStatsGetUnpack, EmptyListUnpacksCorrectly)
 {
-    auto buf = BuildBuffer(64, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(64, [](PackCtx& ctx) {
         uint32_t listSize = 0;
         packValue(ctx, listSize);
     });
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 99;
     EXPECT_EQ(ubs_ssu_ns_stats_get_unpack(buf, &stats, &cnt), UBS_SUCCESS);
     EXPECT_EQ(cnt, 0U);
@@ -657,7 +657,7 @@ TEST(SsuNsStatsGetUnpack, EmptyListUnpacksCorrectly)
 
 TEST(SsuNsStatsGetUnpack, ValidListUnpacksCorrectly)
 {
-    auto buf = BuildBuffer(256, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(256, [](PackCtx& ctx) {
         uint32_t listSize = 1;
         packValue(ctx, listSize);
         packString(ctx, "uuid-stats-1", UBS_SSU_MAX_UUID_LENGTH - 1);
@@ -668,7 +668,7 @@ TEST(SsuNsStatsGetUnpack, ValidListUnpacksCorrectly)
         uint64_t usedSize = 1ULL * 1024 * 1024 * 1024;
         packValue(ctx, usedSize);
     });
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_ns_stats_get_unpack(buf, &stats, &cnt), UBS_SUCCESS);
     EXPECT_EQ(cnt, 1U);
@@ -686,27 +686,27 @@ TEST(SsuNsStatsGetUnpack, ValidListUnpacksCorrectly)
 TEST(SsuConnectInfoGetUnpack, NullBufferReturnsNullPointer)
 {
     ubse_api_buffer_t buf{};
-    ubs_ssu_connect_info_t *info = nullptr;
+    ubs_ssu_connect_info_t* info = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_connect_info_get_unpack(buf, &info, &cnt), UBS_ERR_NULL_POINTER);
 }
 
 TEST(SsuConnectInfoGetUnpack, NullOutputsReturnNullPointer)
 {
-    auto buf = BuildBuffer(64, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(64, [](PackCtx& ctx) {
         uint32_t listSize = 0;
         packValue(ctx, listSize);
     });
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_connect_info_get_unpack(buf, nullptr, &cnt), UBS_ERR_NULL_POINTER);
-    ubs_ssu_connect_info_t *info = nullptr;
+    ubs_ssu_connect_info_t* info = nullptr;
     EXPECT_EQ(ubs_ssu_connect_info_get_unpack(buf, &info, nullptr), UBS_ERR_NULL_POINTER);
     ubse_api_buffer_free(&buf);
 }
 
 TEST(SsuConnectInfoGetUnpack, ValidListUnpacksCorrectly)
 {
-    auto buf = BuildBuffer(512, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(512, [](PackCtx& ctx) {
         uint32_t listSize = 1;
         packValue(ctx, listSize);
         packString(ctx, "src_eid", UBS_SSU_MAX_EID_LENGTH - 1);
@@ -717,7 +717,7 @@ TEST(SsuConnectInfoGetUnpack, ValidListUnpacksCorrectly)
         uint32_t nsId = 7;
         packValue(ctx, nsId);
     });
-    ubs_ssu_connect_info_t *info = nullptr;
+    ubs_ssu_connect_info_t* info = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_connect_info_get_unpack(buf, &info, &cnt), UBS_SUCCESS);
     EXPECT_EQ(cnt, 1U);
@@ -737,18 +737,18 @@ TEST(SsuConnectInfoGetUnpack, ValidListUnpacksCorrectly)
 TEST(SsuFeDeviceListUnpack, NullBufferReturnsNullPointer)
 {
     ubse_api_buffer_t buf{};
-    ubs_ub_fe_t *feList = nullptr;
+    ubs_ub_fe_t* feList = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_fe_device_list_unpack(buf, &feList, &cnt), UBS_ERR_NULL_POINTER);
 }
 
 TEST(SsuFeDeviceListUnpack, EmptyListUnpacksCorrectly)
 {
-    auto buf = BuildBuffer(64, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(64, [](PackCtx& ctx) {
         uint32_t listSize = 0;
         packValue(ctx, listSize);
     });
-    ubs_ub_fe_t *feList = nullptr;
+    ubs_ub_fe_t* feList = nullptr;
     uint32_t cnt = 99;
     EXPECT_EQ(ubs_ssu_fe_device_list_unpack(buf, &feList, &cnt), UBS_SUCCESS);
     EXPECT_EQ(cnt, 0U);
@@ -758,7 +758,7 @@ TEST(SsuFeDeviceListUnpack, EmptyListUnpacksCorrectly)
 
 TEST(SsuFeDeviceListUnpack, ValidListUnpacksCorrectly)
 {
-    auto buf = BuildBuffer(256, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(256, [](PackCtx& ctx) {
         uint32_t listSize = 1;
         packValue(ctx, listSize);
         // FePack
@@ -793,7 +793,7 @@ TEST(SsuFeDeviceListUnpack, ValidListUnpacksCorrectly)
         bindGuid[0] = 0xCC;
         packArray(ctx, bindGuid, UBS_SSU_GUID_LENGTH);
     });
-    ubs_ub_fe_t *feList = nullptr;
+    ubs_ub_fe_t* feList = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_fe_device_list_unpack(buf, &feList, &cnt), UBS_SUCCESS);
     EXPECT_EQ(cnt, 1U);
@@ -817,33 +817,33 @@ TEST(SsuFeDeviceListUnpack, ValidListUnpacksCorrectly)
 TEST(SsuSpaceAttachUnpack, NullBufferReturnsNullPointer)
 {
     ubse_api_buffer_t buf{};
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_space_attach_unpack(buf, &paths, &cnt), UBS_ERR_NULL_POINTER);
 }
 
 TEST(SsuSpaceAttachUnpack, NullOutputsReturnNullPointer)
 {
-    auto buf = BuildBuffer(64, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(64, [](PackCtx& ctx) {
         uint32_t count = 0;
         packValue(ctx, count);
     });
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_space_attach_unpack(buf, nullptr, &cnt), UBS_ERR_NULL_POINTER);
-    char **paths = nullptr;
+    char** paths = nullptr;
     EXPECT_EQ(ubs_ssu_space_attach_unpack(buf, &paths, nullptr), UBS_ERR_NULL_POINTER);
     ubse_api_buffer_free(&buf);
 }
 
 TEST(SsuSpaceAttachUnpack, ValidListUnpacksCorrectly)
 {
-    auto buf = BuildBuffer(256, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(256, [](PackCtx& ctx) {
         uint32_t count = 2;
         packValue(ctx, count);
         packString(ctx, "/dev/ns0", UBS_SSU_MAX_DEV_PATH_LENGTH - 1);
         packString(ctx, "/dev/ns1", UBS_SSU_MAX_DEV_PATH_LENGTH - 1);
     });
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_space_attach_unpack(buf, &paths, &cnt), UBS_SUCCESS);
     EXPECT_EQ(cnt, 2U);
@@ -858,11 +858,11 @@ TEST(SsuSpaceAttachUnpack, ValidListUnpacksCorrectly)
 
 TEST(SsuSpaceAttachUnpack, EmptyListUnpacksCorrectly)
 {
-    auto buf = BuildBuffer(64, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(64, [](PackCtx& ctx) {
         uint32_t count = 0;
         packValue(ctx, count);
     });
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 99;
     EXPECT_EQ(ubs_ssu_space_attach_unpack(buf, &paths, &cnt), UBS_SUCCESS);
     EXPECT_EQ(cnt, 0U);
@@ -875,7 +875,7 @@ TEST(SsuSpaceAttachUnpack, EmptyListUnpacksCorrectly)
 TEST(SsuLinearSpaceAttachUnpack, NullBufferReturnsNullPointer)
 {
     ubse_api_buffer_t buf{};
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     EXPECT_EQ(ubs_ssu_linear_space_attach_unpack(buf, &paths, &cnt, devPath), UBS_ERR_NULL_POINTER);
@@ -883,12 +883,12 @@ TEST(SsuLinearSpaceAttachUnpack, NullBufferReturnsNullPointer)
 
 TEST(SsuLinearSpaceAttachUnpack, NullDevPathReturnsNullPointer)
 {
-    auto buf = BuildBuffer(64, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(64, [](PackCtx& ctx) {
         uint32_t count = 0;
         packValue(ctx, count);
         packString(ctx, "/dev/agg", UBS_SSU_MAX_DEV_PATH_LENGTH - 1);
     });
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_linear_space_attach_unpack(buf, &paths, &cnt, nullptr), UBS_ERR_NULL_POINTER);
     ubse_api_buffer_free(&buf);
@@ -896,14 +896,14 @@ TEST(SsuLinearSpaceAttachUnpack, NullDevPathReturnsNullPointer)
 
 TEST(SsuLinearSpaceAttachUnpack, ValidBufferUnpacksCorrectly)
 {
-    auto buf = BuildBuffer(256, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(256, [](PackCtx& ctx) {
         uint32_t count = 2;
         packValue(ctx, count);
         packString(ctx, "/dev/ns0", UBS_SSU_MAX_DEV_PATH_LENGTH - 1);
         packString(ctx, "/dev/ns1", UBS_SSU_MAX_DEV_PATH_LENGTH - 1);
         packString(ctx, "/dev/mapper/agg0", UBS_SSU_MAX_DEV_PATH_LENGTH - 1);
     });
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     EXPECT_EQ(ubs_ssu_linear_space_attach_unpack(buf, &paths, &cnt, devPath), UBS_SUCCESS);
@@ -916,13 +916,13 @@ TEST(SsuLinearSpaceAttachUnpack, ValidBufferUnpacksCorrectly)
 
 TEST(SsuStripedSpaceAttachUnpack, SameFormatAsLinear)
 {
-    auto buf = BuildBuffer(256, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(256, [](PackCtx& ctx) {
         uint32_t count = 1;
         packValue(ctx, count);
         packString(ctx, "/dev/ns0", UBS_SSU_MAX_DEV_PATH_LENGTH - 1);
         packString(ctx, "/dev/mapper/striped0", UBS_SSU_MAX_DEV_PATH_LENGTH - 1);
     });
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     EXPECT_EQ(ubs_ssu_striped_space_attach_unpack(buf, &paths, &cnt, devPath), UBS_SUCCESS);
@@ -943,7 +943,7 @@ TEST(SsuFeDeviceAllocUnpack, NullBufferReturnsNullPointer)
 
 TEST(SsuFeDeviceAllocUnpack, NullGuidReturnsNullPointer)
 {
-    auto buf = BuildBuffer(UBS_SSU_GUID_LENGTH, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(UBS_SSU_GUID_LENGTH, [](PackCtx& ctx) {
         uint8_t guid[UBS_SSU_GUID_LENGTH] = {0};
         guid[0] = 0xDD;
         packArray(ctx, guid, UBS_SSU_GUID_LENGTH);
@@ -956,7 +956,7 @@ TEST(SsuFeDeviceAllocUnpack, BufferTooSmallReturnsError)
 {
     ubse_api_buffer_t buf{};
     buf.length = 2;
-    buf.buffer = static_cast<uint8_t *>(malloc(buf.length));
+    buf.buffer = static_cast<uint8_t*>(malloc(buf.length));
     uint8_t guid[UBS_SSU_GUID_LENGTH] = {};
     EXPECT_NE(ubs_ssu_fe_device_alloc_unpack(buf, guid), UBS_SUCCESS);
     ubse_api_buffer_free(&buf);
@@ -964,7 +964,7 @@ TEST(SsuFeDeviceAllocUnpack, BufferTooSmallReturnsError)
 
 TEST(SsuFeDeviceAllocUnpack, ValidBufferUnpacksCorrectly)
 {
-    auto buf = BuildBuffer(UBS_SSU_GUID_LENGTH + 8, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(UBS_SSU_GUID_LENGTH + 8, [](PackCtx& ctx) {
         uint8_t guid[UBS_SSU_GUID_LENGTH] = {0};
         guid[0] = 0xDD;
         guid[31] = 0xEE;
@@ -984,11 +984,11 @@ TEST(SsuFeDeviceAllocUnpack, ValidBufferUnpacksCorrectly)
 TEST(SsuAllocInfoListUnpack, MaliciousListCountReturnsOutOfRange)
 {
     // 构造恶意回包: listSize 超过上限
-    auto buf = BuildBuffer(16, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(16, [](PackCtx& ctx) {
         uint32_t listSize = 200000; // 超过 UBS_SSU_MAX_LIST_COUNT
         packValue(ctx, listSize);
     });
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_alloc_info_list_unpack(buf, &results, &cnt), UBS_ERR_OUT_OF_RANGE);
     ubse_api_buffer_free(&buf);
@@ -996,11 +996,11 @@ TEST(SsuAllocInfoListUnpack, MaliciousListCountReturnsOutOfRange)
 
 TEST(SsuNsStatsGetUnpack, MaliciousListCountReturnsOutOfRange)
 {
-    auto buf = BuildBuffer(16, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(16, [](PackCtx& ctx) {
         uint32_t listSize = 200000;
         packValue(ctx, listSize);
     });
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_ns_stats_get_unpack(buf, &stats, &cnt), UBS_ERR_OUT_OF_RANGE);
     ubse_api_buffer_free(&buf);
@@ -1008,11 +1008,11 @@ TEST(SsuNsStatsGetUnpack, MaliciousListCountReturnsOutOfRange)
 
 TEST(SsuFeDeviceListUnpack, MaliciousListCountReturnsOutOfRange)
 {
-    auto buf = BuildBuffer(16, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(16, [](PackCtx& ctx) {
         uint32_t listSize = 200000;
         packValue(ctx, listSize);
     });
-    ubs_ub_fe_t *feList = nullptr;
+    ubs_ub_fe_t* feList = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_fe_device_list_unpack(buf, &feList, &cnt), UBS_ERR_OUT_OF_RANGE);
     ubse_api_buffer_free(&buf);
@@ -1020,11 +1020,11 @@ TEST(SsuFeDeviceListUnpack, MaliciousListCountReturnsOutOfRange)
 
 TEST(SsuSpaceAttachUnpack, MaliciousListCountReturnsOutOfRange)
 {
-    auto buf = BuildBuffer(16, [](PackCtx &ctx) {
+    auto buf = BuildBuffer(16, [](PackCtx& ctx) {
         uint32_t count = 200000;
         packValue(ctx, count);
     });
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_space_attach_unpack(buf, &paths, &cnt), UBS_ERR_OUT_OF_RANGE);
     ubse_api_buffer_free(&buf);

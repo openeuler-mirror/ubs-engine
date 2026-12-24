@@ -39,10 +39,10 @@ uint32_t ComputeGroup(uint32_t nodeIdNum, uint32_t capacity)
     return (nodeIdNum - 1) >> shift;
 }
 
-std::string UbseRouteTable::Lookup(const std::string &dstNodeId) const
+std::string UbseRouteTable::Lookup(const std::string& dstNodeId) const
 {
     ubse::utils::ReadLocker<ubse::utils::ReadWriteLock> locker(&lock_);
-    for (const auto &entry : entries_) {
+    for (const auto& entry : entries_) {
         if (entry.capacity == 0) {
             // 精确匹配路由项，直接返回nextHopNodeId
             if (entry.dstNodeId == dstNodeId) {
@@ -76,7 +76,7 @@ std::string UbseRouteTable::Lookup(const std::string &dstNodeId) const
     return "";
 }
 
-UbseResult UbseRouteTable::AddRoute(const RouteEntry &entry)
+UbseResult UbseRouteTable::AddRoute(const RouteEntry& entry)
 {
     // 对外接口：priority必须>=1（0预留给直连链路）
     if (entry.priority == 0) {
@@ -95,7 +95,7 @@ UbseResult UbseRouteTable::AddRoute(const RouteEntry &entry)
         return UBSE_COM_ERROR_ROUTE_INVAL;
     }
     ubse::utils::WriteLocker<ubse::utils::ReadWriteLock> locker(&lock_);
-    for (const auto &existing : entries_) {
+    for (const auto& existing : entries_) {
         if (existing.dstNodeId == entry.dstNodeId && existing.priority == entry.priority) {
             if (existing.nextHopNodeId == entry.nextHopNodeId && existing.capacity == entry.capacity) {
                 return UBSE_OK;
@@ -111,17 +111,17 @@ UbseResult UbseRouteTable::AddRoute(const RouteEntry &entry)
                   << ", capacity=" << entry.capacity;
     entries_.push_back(entry);
     std::sort(entries_.begin(), entries_.end(),
-              [](const RouteEntry &a, const RouteEntry &b) { return a.priority < b.priority; });
+              [](const RouteEntry& a, const RouteEntry& b) { return a.priority < b.priority; });
 
     return UBSE_OK;
 }
 
-void UbseRouteTable::DelRoute(const std::string &nodeId)
+void UbseRouteTable::DelRoute(const std::string& nodeId)
 {
     ubse::utils::WriteLocker<ubse::utils::ReadWriteLock> locker(&lock_);
     UBSE_LOG_INFO << "Delete route entry, dstNodeId=" << nodeId;
     entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
-                                  [&nodeId](const RouteEntry &entry) {
+                                  [&nodeId](const RouteEntry& entry) {
                                       if (entry.priority == 0) {
                                           return false;
                                       }
@@ -130,11 +130,11 @@ void UbseRouteTable::DelRoute(const std::string &nodeId)
                    entries_.end());
 }
 
-void UbseRouteTable::AddDirectRoute(const std::string &nodeId)
+void UbseRouteTable::AddDirectRoute(const std::string& nodeId)
 {
     ubse::utils::WriteLocker<ubse::utils::ReadWriteLock> locker(&lock_);
     UBSE_LOG_INFO << "Add direct route entry, dstNodeId=" << nodeId;
-    for (const auto &entry : entries_) {
+    for (const auto& entry : entries_) {
         if (entry.priority == 0 && entry.dstNodeId == nodeId) {
             return;
         }
@@ -147,16 +147,16 @@ void UbseRouteTable::AddDirectRoute(const std::string &nodeId)
     entry.nextHopNodeId = nodeId;
     entries_.push_back(entry);
     std::sort(entries_.begin(), entries_.end(),
-              [](const RouteEntry &a, const RouteEntry &b) { return a.priority < b.priority; });
+              [](const RouteEntry& a, const RouteEntry& b) { return a.priority < b.priority; });
 }
 
-void UbseRouteTable::DelDirectRoute(const std::string &nodeId)
+void UbseRouteTable::DelDirectRoute(const std::string& nodeId)
 {
     ubse::utils::WriteLocker<ubse::utils::ReadWriteLock> locker(&lock_);
     UBSE_LOG_INFO << "Delete direct route entry, dstNodeId=" << nodeId;
     entries_.erase(
         std::remove_if(entries_.begin(), entries_.end(),
-                       [&nodeId](const RouteEntry &entry) { return entry.priority == 0 && entry.dstNodeId == nodeId; }),
+                       [&nodeId](const RouteEntry& entry) { return entry.priority == 0 && entry.dstNodeId == nodeId; }),
         entries_.end());
 }
 

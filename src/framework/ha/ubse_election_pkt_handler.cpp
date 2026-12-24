@@ -80,7 +80,7 @@ UbseResult UbseElectionPktHandler::Handle(const UbseBaseMessagePtr& req, const U
 
 UbseResult UbseElectionGroupInfoHandler::RegElectionGroupInfoHandler()
 {
-    UbseContext &ubseContext = UbseContext::GetInstance();
+    UbseContext& ubseContext = UbseContext::GetInstance();
     auto ubseComModule = ubseContext.GetModule<UbseComModule>();
     if (ubseComModule == nullptr) {
         UBSE_LOG_ERROR << "[ELECTION] get ubseComModule failed";
@@ -92,8 +92,8 @@ UbseResult UbseElectionGroupInfoHandler::RegElectionGroupInfoHandler()
         return UBSE_ERROR;
     }
     // 注册
-    UbseResult ret =
-        ubseComModule->RegRpcService<UbseElectionGroupInfoSimpo, UbseElectionGroupInfoSimpo>(ubseElectionGroupInfoHandler);
+    UbseResult ret = ubseComModule->RegRpcService<UbseElectionGroupInfoSimpo, UbseElectionGroupInfoSimpo>(
+        ubseElectionGroupInfoHandler);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "[ELECTION] ubseElectionGroupInfoHandler RegRpc failed";
         return UBSE_ERROR;
@@ -101,8 +101,8 @@ UbseResult UbseElectionGroupInfoHandler::RegElectionGroupInfoHandler()
     return UBSE_OK;
 }
 
-UbseResult UbseElectionGroupInfoHandler::Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
-                                          UbseComBaseMessageHandlerCtxPtr ctx)
+UbseResult UbseElectionGroupInfoHandler::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
+                                                UbseComBaseMessageHandlerCtxPtr ctx)
 {
     UbseElectionGroupInfoSimpoPtr request = UbseBaseMessage::DeConvert<UbseElectionGroupInfoSimpo>(req);
     if (request == nullptr) {

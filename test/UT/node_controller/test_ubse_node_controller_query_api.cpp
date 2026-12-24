@@ -16,9 +16,9 @@
 
 #include "ubse_context.h"
 #include "ubse_election_module.h"
+#include "ubse_node_controller.h"
 #include "src/controllers/mem/mem_controller/ubse_mem_service_impl.h"
 #include "src/sdk/c/include/ubs_engine_topo.h"
-#include "ubse_node_controller.h"
 #include "ubse_node_controller_query_api.cpp"
 
 namespace ubse::node_controller::ut {
@@ -178,9 +178,10 @@ TEST_F(TestUbseNodeControllerQueryApi, UbseNodeGetByNodeId)
     ASSERT_EQ(node.hostName, "computer");
 }
 
-uint32_t MockUbseAllNumaInfo(service::mem::UbseMemService *, std::vector<service::mem::UbseNumaNodeInfo> &numaNodeInfoList)
+uint32_t MockUbseAllNumaInfo(service::mem::UbseMemService*,
+                             std::vector<service::mem::UbseNumaNodeInfo>& numaNodeInfoList)
 {
-    numaNodeInfoList.push_back(service::mem::UbseNumaNodeInfo{nodeId : "1", mMemTotal : 1024, mMemFree : 512});
+    numaNodeInfoList.push_back(service::mem::UbseNumaNodeInfo{nodeId: "1", mMemTotal: 1024, mMemFree: 512});
     return 0;
 }
 

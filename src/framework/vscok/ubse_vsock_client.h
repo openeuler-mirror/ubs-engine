@@ -18,8 +18,8 @@
 #include <cstdint>
 #include <string>
 
-#include "src/include/cert/ubse_cert_def.h"
 #include "ubse_secure_buffer.h"
+#include "src/include/cert/ubse_cert_def.h"
 
 namespace ubse::vsock {
 constexpr uint32_t DEFAULT_VERSION = 0xffff0400;

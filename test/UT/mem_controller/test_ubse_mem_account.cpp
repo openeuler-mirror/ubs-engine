@@ -193,8 +193,7 @@ TEST_F(TestUbseMemAccount, ReturnsAccountMapCorrectlyWhenNodeIdEmptyWithoutAccou
 {
     std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> emptyNodeInfo{};
     MOCKER(&ubse::nodeController::UbseNodeController::GetAllNodes).stubs().will(returnValue(emptyNodeInfo));
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemDebtInfoReturnEmpty));
     MOCKER_CPP(&ubse::config::UbseGetUInt).stubs().will(invoke(MockUbseGetUInt));
     const std::string nodeId;
@@ -205,8 +204,7 @@ TEST_F(TestUbseMemAccount, ReturnsAccountMapCorrectlyWhenNodeIdEmptyWithoutAccou
 
 TEST_F(TestUbseMemAccount, ReturnsAccountMapCorrectlyWhenNodeIdEmptyAndWithAccount)
 {
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemDebtInfo));
     const std::string nodeId;
     UbseBorrowAccountMap accountMap;
@@ -251,8 +249,7 @@ TEST_F(TestUbseMemAccount, ReturnsAccountMapCorrectlyWhenNodeIdNotEmptyWithEmpty
 {
     std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> emptyNodeInfo{};
     MOCKER(&ubse::nodeController::UbseNodeController::GetAllNodes).stubs().will(returnValue(emptyNodeInfo));
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemDebtInfoReturnEmpty));
     MOCKER_CPP(&ubse::config::UbseGetUInt).stubs().will(invoke(MockUbseGetUInt));
     const std::string nodeId = "Node0";
@@ -263,8 +260,7 @@ TEST_F(TestUbseMemAccount, ReturnsAccountMapCorrectlyWhenNodeIdNotEmptyWithEmpty
 
 TEST_F(TestUbseMemAccount, ReturnsAccountMapCorrectlyWhenNodeIdNotEmptyAndWithAccount)
 {
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemDebtInfo));
     const std::string nodeId = "Node0";
     MOCKER_CPP(&ubse::nodeController::UbseNodeController::GetAllNodes).stubs().will(invoke(MockGetAllNodes));
@@ -301,8 +297,7 @@ TEST_F(TestUbseMemAccount, ReturnsBorrowedLentInfoListCorrectlyWhenNodeIdEmptyWi
 {
     std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> emptyNodeInfo{};
     MOCKER(&ubse::nodeController::UbseNodeController::GetAllNodes).stubs().will(returnValue(emptyNodeInfo));
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemDebtInfoReturnEmpty));
     MOCKER_CPP(&ubse::config::UbseGetUInt).stubs().will(invoke(MockUbseGetUInt));
     const std::string nodeId;
@@ -313,8 +308,7 @@ TEST_F(TestUbseMemAccount, ReturnsBorrowedLentInfoListCorrectlyWhenNodeIdEmptyWi
 
 TEST_F(TestUbseMemAccount, ReturnsBorrowedLentInfoListCorrectlyWhenNodeIdEmptyWithAccount)
 {
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemDebtInfo));
     const std::string nodeId;
     UbseBorrowAccountMap accountMap;
@@ -358,8 +352,7 @@ TEST_F(TestUbseMemAccount, ReturnsBorrowedLentInfoListCorrectlyWhenNodeIdNotEmpt
 {
     std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> emptyNodeInfo{};
     MOCKER(&ubse::nodeController::UbseNodeController::GetAllNodes).stubs().will(returnValue(emptyNodeInfo));
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemDebtInfoReturnEmpty));
     MOCKER_CPP(&ubse::config::UbseGetUInt).stubs().will(invoke(MockUbseGetUInt));
     const std::string nodeId = "Node0";
@@ -370,8 +363,7 @@ TEST_F(TestUbseMemAccount, ReturnsBorrowedLentInfoListCorrectlyWhenNodeIdNotEmpt
 
 TEST_F(TestUbseMemAccount, ReturnsBorrowedLentInfoListCorrectlyWhenNodeIdNotEmptyWithAccount)
 {
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemDebtInfo));
     const std::string nodeId = "Node0";
     UbseBorrowAccountMap accountMap;
@@ -407,8 +399,7 @@ TEST_F(TestUbseMemAccount, ReturnsBorrowedLentInfoListCorrectlyWhenNodeIdNotEmpt
  */
 TEST_F(TestUbseMemAccount, UbseAllNumaInfoFullProcedure)
 {
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemDebtInfo));
     const std::string nodeId = "Node0";
     UbseBorrowAccountMap accountMap;
@@ -434,8 +425,7 @@ TEST_F(TestUbseMemAccount, UbseAllNumaInfoFullProcedureWithEmptyNumaInfo)
 {
     std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> emptyNodeInfo{};
     MOCKER(&ubse::nodeController::UbseNodeController::GetAllNodes).stubs().will(returnValue(emptyNodeInfo));
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemDebtInfoReturnEmpty));
     MOCKER_CPP(&ubse::config::UbseGetUInt).stubs().will(invoke(MockUbseGetUInt));
     std::vector<UbseNumaNodeInfo> numaNodeInfoVec{};
@@ -476,8 +466,7 @@ uint32_t MockUbseGetMemShareDebtInfo([[maybe_unused]] const std::string& nodeId,
  */
 TEST_F(TestUbseMemAccount, UbseAllShmAccountInfo)
 {
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemShareDebtInfo));
     const std::string nodeId;
     UbseBorrowAccountMap accountMap;
@@ -508,8 +497,7 @@ TEST_F(TestUbseMemAccount, UbseAllShmAccountInfoWithEmptyShmInfo)
 {
     std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> emptyNodeInfo{};
     MOCKER(&ubse::nodeController::UbseNodeController::GetAllNodes).stubs().will(returnValue(emptyNodeInfo));
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemDebtInfoReturnEmpty));
     MOCKER_CPP(&ubse::config::UbseGetUInt).stubs().will(invoke(MockUbseGetUInt));
     UbseShmAccountMap outMap{};
@@ -544,8 +532,7 @@ uint32_t MockUbseGetMemSingleDebtInfo([[maybe_unused]] const std::string& nodeId
 
 TEST_F(TestUbseMemAccount, SingleLedgerRefill)
 {
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemSingleDebtInfo));
     const std::string nodeId;
     MOCKER_CPP(&ubse::nodeController::UbseNodeController::GetAllNodes).stubs().will(invoke(MockGetAllNodes));
@@ -593,8 +580,7 @@ uint32_t MockUbseGetMemShareDebtInfoForSameNumaBorrows([[maybe_unused]] const st
 
 TEST_F(TestUbseMemAccount, UbseAllNumaInfoForShareSameNumaBorrows)
 {
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemShareDebtInfoForSameNumaBorrows));
     const std::string nodeId;
     UbseBorrowAccountMap accountMap;
@@ -645,8 +631,7 @@ uint32_t MockUbseGetMemNumaDebtInfoForSameNumaBorrows([[maybe_unused]] const std
 
 TEST_F(TestUbseMemAccount, UbseAllNumaInfoForNumaSameNumaBorrows)
 {
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemNumaDebtInfoForSameNumaBorrows));
     const std::string nodeId;
     UbseBorrowAccountMap accountMap;
@@ -676,8 +661,7 @@ TEST_F(TestUbseMemAccount, UbseAllNumaInfoForNumaSameNumaBorrows)
  */
 TEST_F(TestUbseMemAccount, UbseAllBorrowAccountInfoLentSizeCorrect)
 {
-    uint32_t (*func)(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap) =
-        &UbseGetMemDebtInfoFromMaster;
+    uint32_t (*func)(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap) = &UbseGetMemDebtInfoFromMaster;
     MOCKER_CPP(func).stubs().will(invoke(MockUbseGetMemNumaDebtInfoForSameNumaBorrows));
     const std::string nodeId;
     MOCKER_CPP(&ubse::nodeController::UbseNodeController::GetAllNodes).stubs().will(invoke(MockGetAllNodes));

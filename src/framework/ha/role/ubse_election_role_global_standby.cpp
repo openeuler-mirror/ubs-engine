@@ -26,7 +26,7 @@ using namespace ubse::timer;
 using namespace ubse::context;
 using namespace ubse::com;
 
-GlobalStandby::GlobalStandby(RoleContext &ctx) : globalTurnId_(0), lastHeartTime_()
+GlobalStandby::GlobalStandby(RoleContext& ctx) : globalTurnId_(0), lastHeartTime_()
 {
     Node myself;
     if (UBSE_ERROR == UbseElectionNodeMgr::GetInstance().GetMyselfNode(myself)) {
@@ -70,40 +70,58 @@ void GlobalStandby::RegisterTimers()
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_STANDBY_PROCTIMER,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             RoleMgr::GetInstance().GlobalProcTimer();
             return UBSE_OK;
-        }, UBSE_GLOBAL_PROC_INTERVAL);
+        },
+        UBSE_GLOBAL_PROC_INTERVAL);
     UbseTimerHandlerRegister(
         UBSE_ELECTION_STANDBY_DISCOVERY_TIMER,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             auto globalRole = RoleMgr::GetInstance().GetGlobalRole();
-            if (globalRole != nullptr) { RoleMgr::GetInstance().ConnectInterManagingGroup(); }
+            if (globalRole != nullptr) {
+                RoleMgr::GetInstance().ConnectInterManagingGroup();
+            }
             return UBSE_OK;
-        }, UBSE_GLOBAL_QUERY_COM_INTERVAL);
+        },
+        UBSE_GLOBAL_QUERY_COM_INTERVAL);
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_STANDBY_COM,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             UBSE_ID_TYPE groupId;
             auto ret = UbseElectionNodeMgr::GetInstance().GetGroupId(groupId);
-            if (ret != UBSE_OK) { return UBSE_ERROR; }
+            if (ret != UBSE_OK) {
+                return UBSE_ERROR;
+            }
             auto globalRole = RoleMgr::GetInstance().GetGlobalRole();
             if (globalRole != nullptr && globalRole->GetGlobalRoleType() != GlobalRoleType::GLOBAL_AGENT &&
                 RoleMgr::GetInstance().IsManagingGroup(groupId)) {
                 ConnectManagingMasters();
             }
             return UBSE_OK;
-        }, UBSE_GLOBAL_COM_INTERVAL);
+        },
+        UBSE_GLOBAL_COM_INTERVAL);
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_STANDBY_QUERY_LOCAL_MASTER,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             auto globalRole = RoleMgr::GetInstance().GetGlobalRole();
-            if (globalRole != nullptr) { RoleMgr::GetInstance().QueryManagingMaster(); }
+            if (globalRole != nullptr) {
+                RoleMgr::GetInstance().QueryManagingMaster();
+            }
             return UBSE_OK;
-        }, UBSE_GLOBAL_QUERY_LOCAL_MASTER_INTERVAL);
+        },
+        UBSE_GLOBAL_QUERY_LOCAL_MASTER_INTERVAL);
 }
 
 void GlobalStandby::ProcTimer()
@@ -134,19 +152,17 @@ void GlobalStandby::DetectCascadeGroupTimeout()
     }
     uint32_t timeoutThreshold = UBSE_GLOBAL_QUERY_LOCAL_MASTER_INTERVAL * NO_10 * NO_1000; // 10s
     if (bootTime - lastCascadeReportTime_ > timeoutThreshold) {
-        UBSE_LOG_INFO << "[ELECTION] Cascade group report timeout, masterId="
-                       << cascadeGroupReport_.groupMasterId;
+        UBSE_LOG_INFO << "[ELECTION] Cascade group report timeout, masterId=" << cascadeGroupReport_.groupMasterId;
         if (!g_globalStop.load()) {
-            RoleMgr::GetInstance().RoleChangeNotifyAsync(
-                UbseElectionEventType::GLOBAL_CASCADE_NODE_DOWN, cascadeGroupReport_.groupMasterId);
+            RoleMgr::GetInstance().RoleChangeNotifyAsync(UbseElectionEventType::GLOBAL_CASCADE_NODE_DOWN,
+                                                         cascadeGroupReport_.groupMasterId);
         }
         DeleteDownstreamGroupRoute();
         cascadeGroupReport_ = {};
     }
 }
 
-
-uint32_t GlobalStandby::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply)
+uint32_t GlobalStandby::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply)
 {
     if (rcvPkt.type == ELECTION_PKT_TYPE_GLOBAL_SELECT) {
         // 备节点拒绝所有选主报文，不管主如何，备优先会成为主
@@ -159,7 +175,7 @@ uint32_t GlobalStandby::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, El
     return 0;
 }
 
-void GlobalStandby::RecvPktForHeart(const ElectionPkt &rcvPkt, ElectionReplyPkt &reply)
+void GlobalStandby::RecvPktForHeart(const ElectionPkt& rcvPkt, ElectionReplyPkt& reply)
 {
     if (rcvPkt.masterId == globalMasterId_) {
         if (rcvPkt.standbyId == globalStandbyId_) {
@@ -186,7 +202,7 @@ void GlobalStandby::RecvPktForHeart(const ElectionPkt &rcvPkt, ElectionReplyPkt 
                 if (reply.masterId != INVALID_NODE_ID) {
                     reply.managingGroupNodeIds.push_back(reply.masterId);
                 }
-                for (auto &node : agentNodes) {
+                for (auto& node : agentNodes) {
                     if (node != reply.masterId && node != reply.standbyId) {
                         reply.managingGroupNodeIds.push_back(node);
                     }
@@ -269,7 +285,7 @@ bool GlobalStandby::IsStandbyHeartBeatTimeout(uint32_t heartbeatMultiplier) cons
     return timeSinceLastHeartbeat > maxAllowedHeartbeatInterval;
 }
 
-void GlobalStandby::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo)
+void GlobalStandby::RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo)
 {
     if (rcvInfo.type == ELECTION_GROUP_INFO_TYPE_GLOBAL_CASCADE_REPORT) {
         GetBootTime(lastCascadeReportTime_);
@@ -280,11 +296,10 @@ void GlobalStandby::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroup
         if (previousCascadeMasterId != currentCascadeMasterId) {
             if (!previousCascadeMasterId.empty()) {
                 UBSE_LOG_INFO << "[ELECTION] Cascade group master offline: previousCascadeMasterId="
-                              << previousCascadeMasterId
-                              << ", currentCascadeMasterId=" << currentCascadeMasterId;
+                              << previousCascadeMasterId << ", currentCascadeMasterId=" << currentCascadeMasterId;
                 if (!g_globalStop.load()) {
-                    RoleMgr::GetInstance().RoleChangeNotifyAsync(
-                        UbseElectionEventType::GLOBAL_CASCADE_NODE_DOWN, previousCascadeMasterId);
+                    RoleMgr::GetInstance().RoleChangeNotifyAsync(UbseElectionEventType::GLOBAL_CASCADE_NODE_DOWN,
+                                                                 previousCascadeMasterId);
                 }
             }
             DeleteDownstreamGroupRoute();
@@ -306,14 +321,12 @@ void GlobalStandby::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroup
             if (replyInfo.groupStandbyId != INVALID_NODE_ID) {
                 replyInfo.groupNodeIds.push_back(replyInfo.groupStandbyId);
             }
-            for (auto &node : agentNodes) {
+            for (auto& node : agentNodes) {
                 if (node != replyInfo.groupMasterId && node != replyInfo.groupStandbyId) {
                     replyInfo.groupNodeIds.push_back(node);
                 }
             }
         }
-
-
     }
 }
 
@@ -322,7 +335,7 @@ InterGroupInfo GlobalStandby::GetCascadeGroupReport()
     return cascadeGroupReport_;
 }
 
-void GlobalStandby::AddDownstreamGroupRoute(const InterGroupInfo &cascadeInfo)
+void GlobalStandby::AddDownstreamGroupRoute(const InterGroupInfo& cascadeInfo)
 {
     if (cascadeInfo.nodeId.empty() || cascadeInfo.nodeId != cascadeInfo.groupMasterId) {
         return;
@@ -341,8 +354,7 @@ void GlobalStandby::AddDownstreamGroupRoute(const InterGroupInfo &cascadeInfo)
     if (comModule->AddRoute(entry) == UBSE_OK) {
         downstreamRouteEntry_ = entry;
         UBSE_LOG_INFO << "[ELECTION] AddDownstreamGroupRoute: dstNodeId=" << entry.dstNodeId
-                      << ", capacity=" << entry.capacity
-                      << ", nextHopNodeId=" << entry.nextHopNodeId;
+                      << ", capacity=" << entry.capacity << ", nextHopNodeId=" << entry.nextHopNodeId;
     } else {
         UBSE_LOG_WARN << "[ELECTION] AddDownstreamGroupRoute: AddRoute fail.";
     }

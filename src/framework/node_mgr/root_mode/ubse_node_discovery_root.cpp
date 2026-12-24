@@ -12,17 +12,17 @@
 
 #include "ubse_node_discovery_root.h"
 
-#include "message/ubse_node_discovery_list_serial.h"
-#include "message/ubse_node_discovery_serial.h"
 #include "ubse_com_module.h"
 #include "ubse_context.h"
 #include "ubse_event_module.h"
 #include "ubse_logger_module.h"
+#include "ubse_node_discovery_common.h"
+#include "ubse_node_mgr.h"
+#include "ubse_node_mgr_root_mode_utils.h"
 #include "ubse_node_static_info_mgr.h"
 #include "ubse_timer.h"
-#include "ubse_node_discovery_common.h"
-#include "ubse_node_mgr_root_mode_utils.h"
-#include "ubse_node_mgr.h"
+#include "message/ubse_node_discovery_list_serial.h"
+#include "message/ubse_node_discovery_serial.h"
 
 UBSE_DEFINE_THIS_MODULE("ubse");
 namespace ubse::nodeMgr {
@@ -33,13 +33,13 @@ using namespace ubse::event;
 
 constexpr uint32_t BROADCAST_DURATION = 1;
 
-UbseNodeDiscoveryRoot *UbseNodeDiscoveryRoot::instance_ = nullptr;
+UbseNodeDiscoveryRoot* UbseNodeDiscoveryRoot::instance_ = nullptr;
 std::mutex UbseNodeDiscoveryRoot::instanceMutex_{};
 
 UbseResult UbseNodeDiscoveryRoot::Init()
 {
     auto rootIps = UbseNodeStaticInfoMgr::GetInstance().GetRootIpList();
-    const auto &currentAddr = UbseNodeStaticInfoMgr::GetInstance().GetCurrentNode().addr;
+    const auto& currentAddr = UbseNodeStaticInfoMgr::GetInstance().GetCurrentNode().addr;
     if (std::find(rootIps.begin(), rootIps.end(), currentAddr) == rootIps.end()) {
         return UBSE_OK;
     }
@@ -54,8 +54,8 @@ UbseResult UbseNodeDiscoveryRoot::Init()
         UBSE_LOG_ERROR << "get node discovery report handler failed";
         return UBSE_ERROR_NULLPTR;
     }
-    auto ret = comModule->RegRpcService<UbseNodeDiscoverySerial,
-        UbseNodeDiscoveryListSerial>(nodeDiscoveryReportHandler);
+    auto ret =
+        comModule->RegRpcService<UbseNodeDiscoverySerial, UbseNodeDiscoveryListSerial>(nodeDiscoveryReportHandler);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "register report handler failed, " << FormatRetCode(ret);
         return ret;
@@ -72,7 +72,7 @@ UbseResult UbseNodeDiscoveryRoot::Init()
         return ret;
     }
 
-    for (const auto &rootIp : rootIps) {
+    for (const auto& rootIp : rootIps) {
         if (rootIp == currentAddr) {
             continue;
         }
@@ -92,7 +92,7 @@ void UbseNodeDiscoveryRoot::UnInit()
         retryTasks.assign(retryBroadcastTasks_.begin(), retryBroadcastTasks_.end());
         retryBroadcastTasks_.clear();
     }
-    for (const auto &taskName : retryTasks) {
+    for (const auto& taskName : retryTasks) {
         UbseTimerHandlerUnregister(taskName);
     }
 }
@@ -104,18 +104,18 @@ void UbseNodeDiscoveryRoot::BroadcastClusterNodeInfo()
         std::lock_guard lock(connectedNodesMutex_);
         nodes = connectedNodes_;
     }
-    for (const auto &remoteId : nodes) {
+    for (const auto& remoteId : nodes) {
         ExecBroadcastToConnectedNode(remoteId);
     }
 }
 
-void UbseNodeDiscoveryRoot::AddConnectedNode(const std::string &nodeId)
+void UbseNodeDiscoveryRoot::AddConnectedNode(const std::string& nodeId)
 {
     std::lock_guard lock(connectedNodesMutex_);
     connectedNodes_.emplace(nodeId);
 }
 
-void UbseNodeDiscoveryRoot::RemoveConnectedNode(const std::string &nodeId)
+void UbseNodeDiscoveryRoot::RemoveConnectedNode(const std::string& nodeId)
 {
     std::lock_guard lock(connectedNodesMutex_);
     connectedNodes_.erase(nodeId);
@@ -131,7 +131,7 @@ UbseResult UbseNodeDiscoveryRoot::SubscribeNodeStateEvent()
 
     auto ret = eventModule->UbseSubEvent(
         UBSE_EVENT_NODE_STATE,
-        [this](std::string &eventId, std::string &eventMessage) -> uint32_t {
+        [this](std::string& eventId, std::string& eventMessage) -> uint32_t {
             return HandleNodeStateEvent(eventId, eventMessage);
         },
         MEDIUM);
@@ -142,7 +142,7 @@ UbseResult UbseNodeDiscoveryRoot::SubscribeNodeStateEvent()
     return UBSE_OK;
 }
 
-UbseResult UbseNodeDiscoveryRoot::HandleNodeStateEvent(const std::string &eventId, const std::string &eventMessage)
+UbseResult UbseNodeDiscoveryRoot::HandleNodeStateEvent(const std::string& eventId, const std::string& eventMessage)
 {
     auto linkList = utils::UbseNodeMgrRootModeUtils::ParseNodeStateEventMessage(eventMessage);
     if (linkList.empty()) {
@@ -150,7 +150,7 @@ UbseResult UbseNodeDiscoveryRoot::HandleNodeStateEvent(const std::string &eventI
         return UBSE_ERROR_INVAL;
     }
     uint32_t linkStateDown = 1;
-    for (const auto &linkInfo : linkList) {
+    for (const auto& linkInfo : linkList) {
         if (linkInfo.ubseLinkState != linkStateDown || linkInfo.channelType != "Normal") {
             continue;
         }
@@ -170,14 +170,14 @@ UbseResult UbseNodeDiscoveryRoot::HandleNodeStateEvent(const std::string &eventI
     return UBSE_OK;
 }
 
-void UbseNodeDiscoveryRoot::CleanupRetryTask(const std::string &taskName)
+void UbseNodeDiscoveryRoot::CleanupRetryTask(const std::string& taskName)
 {
     UbseTimerHandlerUnregister(taskName);
     std::lock_guard lock(retryMutex_);
     retryBroadcastTasks_.erase(taskName);
 }
 
-void UbseNodeDiscoveryRoot::ScheduleRetry(const std::string &taskName, std::function<UbseResult()> retryFunc)
+void UbseNodeDiscoveryRoot::ScheduleRetry(const std::string& taskName, std::function<UbseResult()> retryFunc)
 {
     if (g_globalStop.load()) {
         return;
@@ -187,7 +187,7 @@ void UbseNodeDiscoveryRoot::ScheduleRetry(const std::string &taskName, std::func
     retryBroadcastTasks_.emplace(taskName);
 }
 
-void UbseNodeDiscoveryRoot::ExecBroadcastToRoot(const std::string &rootIp)
+void UbseNodeDiscoveryRoot::ExecBroadcastToRoot(const std::string& rootIp)
 {
     const auto taskName = "UbseBroadcastToRoot-" + rootIp;
     if (g_globalStop.load() || taskExecutor_ == nullptr) {
@@ -203,11 +203,14 @@ void UbseNodeDiscoveryRoot::ExecBroadcastToRoot(const std::string &rootIp)
             return;
         }
         UBSE_LOG_ERROR << "broadcast to root=" << rootIp << " failed, " << FormatRetCode(ret);
-        ScheduleRetry(taskName, [this, rootIp]() -> UbseResult { ExecBroadcastToRoot(rootIp); return UBSE_OK; });
+        ScheduleRetry(taskName, [this, rootIp]() -> UbseResult {
+            ExecBroadcastToRoot(rootIp);
+            return UBSE_OK;
+        });
     });
 }
 
-UbseResult UbseNodeDiscoveryRoot::ConnectAndBroadcastToRoot(const std::string &rootIp)
+UbseResult UbseNodeDiscoveryRoot::ConnectAndBroadcastToRoot(const std::string& rootIp)
 {
     auto ret = UbseNodeDiscoveryCommon::GetInstance().ConnectRootNode(rootIp);
     if (ret != UBSE_OK) {
@@ -229,7 +232,7 @@ UbseResult UbseNodeDiscoveryRoot::ConnectAndBroadcastToRoot(const std::string &r
     return UBSE_OK;
 }
 
-void UbseNodeDiscoveryRoot::ExecBroadcastToConnectedNode(const std::string &remoteId)
+void UbseNodeDiscoveryRoot::ExecBroadcastToConnectedNode(const std::string& remoteId)
 {
     const auto taskName = "UbseBroadcastToConnectedNode-" + remoteId;
     if (g_globalStop.load() || taskExecutor_ == nullptr) {
@@ -245,12 +248,14 @@ void UbseNodeDiscoveryRoot::ExecBroadcastToConnectedNode(const std::string &remo
             return;
         }
         UBSE_LOG_ERROR << "broadcast to node=" << remoteId << " failed, " << FormatRetCode(ret);
-        ScheduleRetry(taskName,
-            [this, remoteId]() -> UbseResult { ExecBroadcastToConnectedNode(remoteId); return UBSE_OK; });
+        ScheduleRetry(taskName, [this, remoteId]() -> UbseResult {
+            ExecBroadcastToConnectedNode(remoteId);
+            return UBSE_OK;
+        });
     });
 }
 
-UbseResult UbseNodeDiscoveryRoot::BroadcastToNode(const std::string &remoteId)
+UbseResult UbseNodeDiscoveryRoot::BroadcastToNode(const std::string& remoteId)
 {
     auto comModule = UbseContext::GetInstance().GetModule<UbseComModule>();
     if (comModule == nullptr) {
@@ -258,8 +263,7 @@ UbseResult UbseNodeDiscoveryRoot::BroadcastToNode(const std::string &remoteId)
         return UBSE_ERROR_MODULE_LOAD_FAILED;
     }
     SendParam sendParam(remoteId, static_cast<uint16_t>(UbseModuleCode::NODE_MGR),
-                        static_cast<uint16_t>(UbseNodeMgrOpCode::NODE_INFO_BROADCAST),
-                        UbseChannelType::NORMAL);
+                        static_cast<uint16_t>(UbseNodeMgrOpCode::NODE_INFO_BROADCAST), UbseChannelType::NORMAL);
     std::vector<UbseNodeStaticInfo> nodes = GetAllNodes();
     UbseBaseMessagePtr ubseBaseMessagePtr = new (std::nothrow) UbseNodeDiscoveryListSerial(nodes);
     if (ubseBaseMessagePtr == nullptr) {
@@ -274,7 +278,7 @@ UbseResult UbseNodeDiscoveryRoot::BroadcastToNode(const std::string &remoteId)
     return comModule->RpcSend(sendParam, ubseBaseMessagePtr, ubseBaseMessageReplyPtr);
 }
 
-UbseResult UbseNodeDiscoveryReportHandler::Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+UbseResult UbseNodeDiscoveryReportHandler::Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                                                   UbseComBaseMessageHandlerCtxPtr ctx)
 {
     auto request = UbseBaseMessage::DeConvert<UbseNodeDiscoverySerial>(req);

@@ -11,15 +11,15 @@
  */
 
 #include "ubse_election_node_mgr.h"
-#include "adapter_plugins/mti/ubse_mti_interface.h"
-#include "adapter_plugins/mti/ubse_smbios.h"
-#include "role/ubse_election_role.h"
 #include "ubse_common_def.h"
 #include "ubse_conf.h"
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
 #include "ubse_node_controller.h"
 #include "ubse_node_mgr.h"
+#include "adapter_plugins/mti/ubse_mti_interface.h"
+#include "adapter_plugins/mti/ubse_smbios.h"
+#include "role/ubse_election_role.h"
 
 namespace ubse::election {
 using namespace ubse::log;
@@ -127,14 +127,16 @@ void UbseElectionNodeMgr::ParseAllNodesVector()
         UBSE_LOG_ERROR << "[ELECTION] LoadConfig get allNodes failed.";
         return;
     }
-    if (GetAllNodesStoredByGroup().size() != NO_1) { isHierarchicalElection_ = true; }
+    if (GetAllNodesStoredByGroup().size() != NO_1) {
+        isHierarchicalElection_ = true;
+    }
     std::unique_lock<std::shared_mutex> lock(mtx_);
     currentAllNodes_.clear();
     nodeIpMap_.clear();
     if (rootEnable_) {
         // 指定根节点选主(单层选主tcp)，所有节点信息需要通过注册节点发现的事件来更新
         std::vector<std::string> ipList{};
-        for (const auto &nodeInfo : ubseNodeInfos) {
+        for (const auto& nodeInfo : ubseNodeInfos) {
             Node tempNode;
             tempNode.id = nodeInfo.nodeId;
             tempNode.ip = nodeInfo.addr;
@@ -148,7 +150,7 @@ void UbseElectionNodeMgr::ParseAllNodesVector()
         if (IsUrma()) {
             // todo 需要适配，单层urma
             auto topoLinkedNodes = GetTopoLinkedNodes();
-            for (const auto &node : ubseNodeInfos) {
+            for (const auto& node : ubseNodeInfos) {
                 Node tempNode;
                 tempNode.id = node.nodeId;
                 tempNode.ip = node.bonding0Eid;
@@ -161,7 +163,7 @@ void UbseElectionNodeMgr::ParseAllNodesVector()
         } else if (!IsUrma() && currentAllNodes_.empty()) {
             // 单层tcp
             std::vector<std::string> ipList{};
-            for (const auto &nodeInfo : ubseNodeInfos) {
+            for (const auto& nodeInfo : ubseNodeInfos) {
                 Node tempNode;
                 tempNode.ip = nodeInfo.addr;
                 tempNode.port = TCP_LISTEN_PORT;
@@ -177,8 +179,8 @@ void UbseElectionNodeMgr::ParseAllNodesVector()
         // 双层urma或者tcp
         if (!rootEnable_) {
             GetGroupNodes(currentAllNodes_);
-            for (const auto &nodeInfo : ubseNodeInfos) {
-                std::string ip = IsUrma()? nodeInfo.bonding0Eid : nodeInfo.addr;
+            for (const auto& nodeInfo : ubseNodeInfos) {
+                std::string ip = IsUrma() ? nodeInfo.bonding0Eid : nodeInfo.addr;
                 UBSE_LOG_INFO << "[ELECTION] node id is " << nodeInfo.nodeId << ", ip is " << ip;
                 nodeIpMap_.emplace(ip, nodeInfo.nodeId);
             }
@@ -197,7 +199,7 @@ UbseResult UbseElectionNodeMgr::LoadConfig()
 
     currentNode_.id = nodeStaticInfo.nodeId;
     currentNode_.port = TCP_LISTEN_PORT;
-    currentNode_.ip = IsUrma()? nodeStaticInfo.bonding0Eid : nodeStaticInfo.addr;
+    currentNode_.ip = IsUrma() ? nodeStaticInfo.bonding0Eid : nodeStaticInfo.addr;
 
     ParseAllNodesVector();
 
@@ -205,8 +207,8 @@ UbseResult UbseElectionNodeMgr::LoadConfig()
         UBSE_LOG_WARN << "[ELECTION] LoadConfig: invalid local config, please check.";
         return UBSE_ERROR;
     }
-    UBSE_LOG_INFO << "[ELECTION] LoadConfig success: nodeId=" << currentNode_.id
-                  << ", ip=" << currentNode_.ip << ", port=" << currentNode_.port;
+    UBSE_LOG_INFO << "[ELECTION] LoadConfig success: nodeId=" << currentNode_.id << ", ip=" << currentNode_.ip
+                  << ", port=" << currentNode_.port;
     return UBSE_OK;
 }
 
@@ -371,45 +373,46 @@ UbseNodeLocalState UbseElectionNodeMgr::GetLocalNodeState()
     return ubseNodeInfo.localState;
 }
 
-UbseResult UbseElectionNodeMgr::GetGroupNodes(std::vector<Node> &groupNodes)
+UbseResult UbseElectionNodeMgr::GetGroupNodes(std::vector<Node>& groupNodes)
 {
     UbseNodeStaticInfo nodeInfo = GetCurrentNode();
     std::vector<UbseNodeStaticInfo> nodeStaticInfos = GetNodesByGroupId(nodeInfo.groupId);
     groupNodes.clear();
-    for (const auto &nodeStaticInfo : nodeStaticInfos) {
+    for (const auto& nodeStaticInfo : nodeStaticInfos) {
         Node node;
         node.id = nodeStaticInfo.nodeId;
-        node.ip = IsUrma()? nodeStaticInfo.bonding0Eid : nodeStaticInfo.addr;
+        node.ip = IsUrma() ? nodeStaticInfo.bonding0Eid : nodeStaticInfo.addr;
         node.port = TCP_LISTEN_PORT;
-        UBSE_LOG_INFO << "[ELECTION] group node id is " << node.id << ", ip is " << node.ip << ", port is " << node.port;
+        UBSE_LOG_INFO << "[ELECTION] group node id is " << node.id << ", ip is " << node.ip << ", port is "
+                      << node.port;
         groupNodes.push_back(node);
     }
     return UBSE_OK;
 }
 
-UbseResult UbseElectionNodeMgr::GetGroupId(std::string &groupId)
+UbseResult UbseElectionNodeMgr::GetGroupId(std::string& groupId)
 {
     UbseNodeStaticInfo nodeInfo = GetCurrentNode();
     groupId = std::to_string(nodeInfo.groupId);
     return UBSE_OK;
 }
 
-UbseResult UbseElectionNodeMgr::GetGroupIdByNodeId(const std::string &nodeId, std::string &groupId)
+UbseResult UbseElectionNodeMgr::GetGroupIdByNodeId(const std::string& nodeId, std::string& groupId)
 {
     UbseNodeStaticInfo nodeInfo = GetUbseNodeById(nodeId);
-    UBSE_LOG_INFO <<"[ELECTION] node id is "<< nodeId <<", group id is " << nodeInfo.groupId;
+    UBSE_LOG_INFO << "[ELECTION] node id is " << nodeId << ", group id is " << nodeInfo.groupId;
     groupId = std::to_string(nodeInfo.groupId);
     return UBSE_OK;
 }
 
 bool UbseElectionNodeMgr::IsHierarchicalElection() const
 {
-        return isHierarchicalElection_;
+    return isHierarchicalElection_;
 }
 
 bool UbseElectionNodeMgr::IsRootEnable() const
 {
-        return rootEnable_;
+    return rootEnable_;
 }
 
 uint32_t UbseElectionNodeMgr::GetCapability()
@@ -428,14 +431,14 @@ uint32_t UbseElectionNodeMgr::GetCapability()
     uint32_t podCapability = 0;
     auto ret = confModule->GetConf<uint32_t>("ubse.rpc", "cluster.pod.capability", podCapability);
     if (ret != UBSE_OK || podCapability < MIN_POD_CAPABILITY || podCapability > MAX_CLUSTER_SIZE) {
-        UBSE_LOG_WARN << "pod capability=" << podCapability << " invalid, will use default pod capability="
-            << DEFAULT_POD_CAPABILITY;
+        UBSE_LOG_WARN << "pod capability=" << podCapability
+                      << " invalid, will use default pod capability=" << DEFAULT_POD_CAPABILITY;
         return DEFAULT_POD_CAPABILITY;
     }
     return podCapability;
 }
 
-UbseResult UbseElectionNodeMgr::HandleNodeDiscoveryEvent(const std::string &eventId, const std::string &eventMessage)
+UbseResult UbseElectionNodeMgr::HandleNodeDiscoveryEvent(const std::string& eventId, const std::string& eventMessage)
 {
     std::unique_lock<std::shared_mutex> lock(mtx_);
     currentAllNodes_.clear();
@@ -445,7 +448,7 @@ UbseResult UbseElectionNodeMgr::HandleNodeDiscoveryEvent(const std::string &even
         UBSE_LOG_ERROR << "[ELECTION] HandleNodeDiscoveryEvent get allNodes failed.";
         return UBSE_ERROR;
     }
-    for (const auto &nodeInfo : ubseNodeInfos) {
+    for (const auto& nodeInfo : ubseNodeInfos) {
         Node tempNode;
         tempNode.id = nodeInfo.nodeId;
         tempNode.ip = nodeInfo.addr;
@@ -465,7 +468,7 @@ UbseResult UbseElectionNodeMgr::ElectionSubNodeDiscoveryEvent()
     }
     auto ret = eventModule->UbseSubEvent(
         UBSE_EVENT_NODE_DISCOVERY,
-        [this](std::string &eventId, std::string &eventMessage) -> u_int32_t {
+        [this](std::string& eventId, std::string& eventMessage) -> u_int32_t {
             return HandleNodeDiscoveryEvent(eventId, eventMessage);
         },
         HIGH);

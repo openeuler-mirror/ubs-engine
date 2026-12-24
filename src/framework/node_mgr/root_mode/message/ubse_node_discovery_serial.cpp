@@ -15,20 +15,20 @@
 #include "ubse_error.h"
 
 namespace ubse::nodeMgr {
-void UbseNodeDiscoverySerial::SerializeUbseNode(UbseSerialization &out, UbseNodeStaticInfo &node)
+void UbseNodeDiscoverySerial::SerializeUbseNode(UbseSerialization& out, UbseNodeStaticInfo& node)
 {
     out << node.groupId << node.superPodId << node.nodeId << node.addr << node.bonding0Eid;
     out << array_len_insert(node.feEidList.size());
-    for (const auto &fe : node.feEidList) {
+    for (const auto& fe : node.feEidList) {
         out << fe.first << fe.second.entityId << fe.second.primaryEid;
         out << array_len_insert(fe.second.portEids.size());
-        for (const auto &eid : fe.second.portEids) {
+        for (const auto& eid : fe.second.portEids) {
             out << eid.first << eid.second;
         }
     }
 }
 
-UbseResult UbseNodeDiscoverySerial::DeSerializeUbseNode(UbseDeSerialization &in, UbseNodeStaticInfo &node)
+UbseResult UbseNodeDiscoverySerial::DeSerializeUbseNode(UbseDeSerialization& in, UbseNodeStaticInfo& node)
 {
     in >> node.groupId >> node.superPodId >> node.nodeId >> node.addr >> node.bonding0Eid;
     uint32_t feEidListSize = 0;
@@ -89,8 +89,8 @@ UbseResult UbseNodeDiscoverySerial::Deserialize()
 
 std::string UbseNodeDiscoverySerial::ToString() const
 {
-    std::string ret = "{SuperPodId=" + std::to_string(node_.superPodId) + ", groupId=" +
-        std::to_string(node_.groupId) + ", nodeId=" + node_.nodeId + ", ip=" + node_.addr + "}";
+    std::string ret = "{SuperPodId=" + std::to_string(node_.superPodId) + ", groupId=" + std::to_string(node_.groupId) +
+                      ", nodeId=" + node_.nodeId + ", ip=" + node_.addr + "}";
     return ret;
 }
 } // namespace ubse::nodeMgr

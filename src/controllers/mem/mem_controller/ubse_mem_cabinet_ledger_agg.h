@@ -19,7 +19,7 @@
 namespace ubse::mem::controller {
 using ubse::common::def::UbseResult;
 
- /**
+/**
  * @brief B 侧柜级聚合账本查询应答（0x001A，柜主 -> 柜主）
  *        柜内串行采集、三态打标、按请求柜过滤、单飞保护；详见设计文档 §5.2
  * @param req [in] UbseCabinetLedgerQueryReq 序列化报文

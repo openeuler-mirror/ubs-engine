@@ -30,7 +30,10 @@ inline void SetVmModeEnv(bool enabled)
 }
 
 // 清除 UBSE_SSU_VM_MODE 环境变量:与 SetVmModeEnv 配对使用,恢复"未设置 → 读配置文件"的默认判定路径。
-inline void UnsetVmModeEnv() { ::unsetenv(ubse::cli::reg::UBSE_SSU_VM_MODE_ENV); }
+inline void UnsetVmModeEnv()
+{
+    ::unsetenv(ubse::cli::reg::UBSE_SSU_VM_MODE_ENV);
+}
 
 // SSU 命令注册用例夹具：SetUp 清空 mock 捕获，TearDown 复位 ubse_invoke_call 桩并校验 mock 期望。
 // 用例通过静态处理函数（UbseCliDisplaySsuFunc/UbseCliCreateSsuFunc）直接驱动，绕过框架命令解析。

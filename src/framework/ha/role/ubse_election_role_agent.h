@@ -23,7 +23,7 @@ public:
 
     uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply) override;
 
-    void RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo) override;
+    void RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo) override;
 
     UBSE_ID_TYPE GetMasterNode() override;
 
@@ -54,11 +54,11 @@ public:
     }
 
 private:
-    void AddDefaultRouteToCom(const UBSE_ID_TYPE &nextHopNodeId);
+    void AddDefaultRouteToCom(const UBSE_ID_TYPE& nextHopNodeId);
     void DeleteDefaultRouteToCom();
-    void HandleMasterChange(const ElectionPkt &rcvPkt, ElectionReplyPkt &reply);
-    void RecvPktForSelect(ElectionReplyPkt &reply) const;
-    void RecvPktForHeart(const ElectionPkt &rcvPkt, ElectionReplyPkt &reply);
+    void HandleMasterChange(const ElectionPkt& rcvPkt, ElectionReplyPkt& reply);
+    void RecvPktForSelect(ElectionReplyPkt& reply) const;
+    void RecvPktForHeart(const ElectionPkt& rcvPkt, ElectionReplyPkt& reply);
     bool IsAgentHeartBeatTimeout(uint32_t heartbeatMultiplier) const;
     void DisconnectAgents(const ElectionPkt& rcvPkt);
 

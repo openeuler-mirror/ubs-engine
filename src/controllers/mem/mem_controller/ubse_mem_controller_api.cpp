@@ -37,12 +37,11 @@
 #include "ubse_node_controller_module.h"
 #include "ubse_obmm_utils.h"
 #include "ubse_request_id_util.h"
+#include "ubse_smbios.h"
 #include "ubse_str_util.h"
 #include "ubse_thread_pool_module.h"
 #include "ubse_timer.h"
 #include "ubse_topo_util.h"
-#include "ubse_smbios.h"
-#include "ubse_mem_util.h"
 #include "api/ubse_mem_controller_api_common.h"
 #include "message/node_mem_debtInfo_query_req_simpo.h"
 #include "message/node_mem_debt_info_simpo.h"
@@ -73,7 +72,7 @@ using namespace ubse::adapter_plugins::smbios;
 const uint32_t UBSE_MEM_SHM_CLEAN_INTERVAL = 300; // 中心侧共享内存零引用清零周期；单位秒
 const std::string UBSE_MEM_SHM_CLEAN_TIMER = "UbseMemShmClean";
 
-uint32_t CheckGlobalLedgerSummaryReported(const ubse::nodeController::UbseNodeInfo &node)
+uint32_t CheckGlobalLedgerSummaryReported(const ubse::nodeController::UbseNodeInfo& node)
 {
     if (node.nodeId.empty()) {
         UBSE_LOG_ERROR << "node id is empty when checking global ledger summary";
@@ -339,9 +338,9 @@ static PortCnaResult SelectPortCna(const std::string& exportNodeId, const std::s
     return result;
 }
 
-static bool FindCpuInfoBySocketId(const ubse::nodeController::UbseNodeInfo &node, int socketId, UbseCpuInfo &cpuInfo)
+static bool FindCpuInfoBySocketId(const ubse::nodeController::UbseNodeInfo& node, int socketId, UbseCpuInfo& cpuInfo)
 {
-    for (const auto &[_, info] : node.cpuInfos) {
+    for (const auto& [_, info] : node.cpuInfos) {
         if (info.socketId == static_cast<uint32_t>(socketId)) {
             cpuInfo = info;
             return true;
@@ -350,11 +349,11 @@ static bool FindCpuInfoBySocketId(const ubse::nodeController::UbseNodeInfo &node
     return false;
 }
 
-static bool FindCommonMinUpPort(const UbseCpuInfo &importCpuInfo, const UbseCpuInfo &exportCpuInfo,
-                                uint32_t &minPortId, uint32_t &exportCna)
+static bool FindCommonMinUpPort(const UbseCpuInfo& importCpuInfo, const UbseCpuInfo& exportCpuInfo, uint32_t& minPortId,
+                                uint32_t& exportCna)
 {
     minPortId = UINT32_MAX;
-    for (const auto &[portId, importPort] : importCpuInfo.portInfos) {
+    for (const auto& [portId, importPort] : importCpuInfo.portInfos) {
         if (importPort.portStatus != PortStatus::UP) {
             continue;
         }
@@ -377,8 +376,8 @@ static bool FindCommonMinUpPort(const UbseCpuInfo &importCpuInfo, const UbseCpuI
 
 // 指定端口口径：两侧同号端口均为UP才生效，返回导出侧portCna
 // （导入侧scna与未指定端口路径口径一致，统一取busNodeCna，不随端口变化）
-static bool FindSpecifiedUpPortBothSides(const UbseCpuInfo &importCpuInfo, const UbseCpuInfo &exportCpuInfo,
-                                         uint32_t specifiedPortId, uint32_t &exportCna)
+static bool FindSpecifiedUpPortBothSides(const UbseCpuInfo& importCpuInfo, const UbseCpuInfo& exportCpuInfo,
+                                         uint32_t specifiedPortId, uint32_t& exportCna)
 {
     const std::string portIdStr = std::to_string(specifiedPortId);
     auto exportIt = exportCpuInfo.portInfos.find(portIdStr);
@@ -398,8 +397,8 @@ static bool FindClosCommonPort(const std::string& exportNodeId, const std::strin
 {
     auto exportNode = UbseNodeController::GetInstance().GetNodeById(exportNodeId);
     auto importNode = UbseNodeController::GetInstance().GetNodeById(importNodeId);
-    UbseCpuInfo importCpuInfo {};
-    UbseCpuInfo exportCpuInfo {};
+    UbseCpuInfo importCpuInfo{};
+    UbseCpuInfo exportCpuInfo{};
     if (!FindCpuInfoBySocketId(importNode, socketId, importCpuInfo) ||
         !FindCpuInfoBySocketId(exportNode, socketId, exportCpuInfo)) {
         UBSE_LOG_WARN << "Find cpuInfo by socketId failed, exportNodeId=" << exportNodeId
@@ -563,18 +562,16 @@ uint32_t GetCnaInfoWhenImport(const std::string& exportNodeId, const std::string
     return UBSE_OK;
 }
 
-uint32_t FillExportObmmDescs(const std::string &borrowNodeId, uint32_t srcSocketId,
-                                    uint32_t minPortId, uint32_t importCna, uint32_t exportCna,
-                                    std::vector<UbseMemObmmInfo> &exportObmmInfo)
+uint32_t FillExportObmmDescs(const std::string& borrowNodeId, uint32_t srcSocketId, uint32_t minPortId,
+                             uint32_t importCna, uint32_t exportCna, std::vector<UbseMemObmmInfo>& exportObmmInfo)
 {
-    for (auto &obmmInfo : exportObmmInfo) {
+    for (auto& obmmInfo : exportObmmInfo) {
         // mar_id为port_id除4。port 0-3对应mar_id 0，port 4-7对应mar_id 1, port 8对应mar_id 2
         obmmInfo.desc.marId = static_cast<uint16_t>(minPortId / 4);
         obmmInfo.desc.scna = importCna;
         obmmInfo.desc.dcna = exportCna;
         auto ret = UbseNodeController::GetInstance().GetEid(borrowNodeId, srcSocketId, obmmInfo.desc.seid);
-        if ((obmmInfo.desc.scna == INVALID_VALUE16) || (obmmInfo.desc.dcna == INVALID_VALUE16) ||
-            ret != UBSE_OK) {
+        if ((obmmInfo.desc.scna == INVALID_VALUE16) || (obmmInfo.desc.dcna == INVALID_VALUE16) || ret != UBSE_OK) {
             UBSE_LOG_ERROR << "failed to get cna or mar id or eid, scna=" << obmmInfo.desc.scna
                            << ", marId=" << obmmInfo.desc.marId << ", dcna=" << obmmInfo.desc.dcna
                            << ", seid=" << obmmInfo.desc.seid;
@@ -584,8 +581,8 @@ uint32_t FillExportObmmDescs(const std::string &borrowNodeId, uint32_t srcSocket
     return UBSE_OK;
 }
 
-uint32_t GetCnaInfoWhenImportClos(const std::string &exportNodeId, const std::string &importNodeId,
-                              UbseMemBorrowImportBaseObj &importObj, uint32_t specifiedPortId)
+uint32_t GetCnaInfoWhenImportClos(const std::string& exportNodeId, const std::string& importNodeId,
+                                  UbseMemBorrowImportBaseObj& importObj, uint32_t specifiedPortId)
 {
     if (importObj.algoResult.exportNumaInfos.empty()) {
         UBSE_LOG_ERROR << "exportNumaInfos is empty";
@@ -630,14 +627,15 @@ uint32_t GetCnaInfoWhenImportClos(const std::string &exportNodeId, const std::st
         return UBSE_ERROR;
     }
 
-    UBSE_LOG_INFO << "exportSocketId=" << cnaInput.exportSocketId << ", importCna=" << importCna << ", exportCna=" << exportCna;
+    UBSE_LOG_INFO << "exportSocketId=" << cnaInput.exportSocketId << ", importCna=" << importCna
+                  << ", exportCna=" << exportCna;
     if (ConvertStrToUint32(cnaInput.exportSocketId, importObj.algoResult.attachSocketId) != UBSE_OK) {
         UBSE_LOG_ERROR << "Invalid exportSocketId=" << cnaInput.exportSocketId;
         return UBSE_ERROR;
     }
     uint32_t srcSocketId = importObj.algoResult.attachSocketId;
     return FillExportObmmDescs(cnaInput.borrowNodeId, srcSocketId, minPortId, importCna, exportCna,
-                            importObj.exportObmmInfo);
+                               importObj.exportObmmInfo);
 }
 
 template <typename T>

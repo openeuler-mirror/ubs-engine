@@ -11,16 +11,16 @@
  */
 
 #include "ubse_mem_controller.h"
-#include "plugin_services/mem/ubse_mem_service.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_service_registry.h"
+#include "plugin_services/mem/ubse_mem_service.h"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::service;
 using namespace ubse::service::mem;
-uint32_t UbseQueryResult(const std::string &name, UbseMemResult &result, UbseMemBorrowType borrowType)
+uint32_t UbseQueryResult(const std::string& name, UbseMemResult& result, UbseMemBorrowType borrowType)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {
@@ -30,7 +30,7 @@ uint32_t UbseQueryResult(const std::string &name, UbseMemResult &result, UbseMem
     return memService->UbseQueryResult(name, result, borrowType);
 }
 
-UbseResult UbseGetNumaMemDebtInfoWithNode(const std::string &nodeId, std::vector<UbseNumaMemoryDebtInfo> &debtInfos)
+UbseResult UbseGetNumaMemDebtInfoWithNode(const std::string& nodeId, std::vector<UbseNumaMemoryDebtInfo>& debtInfos)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {
@@ -40,7 +40,7 @@ UbseResult UbseGetNumaMemDebtInfoWithNode(const std::string &nodeId, std::vector
     return memService->UbseGetNumaMemDebtInfoWithNode(nodeId, debtInfos);
 }
 
-UbseResult UbseGetNumaMemDebtInfo(std::vector<UbseNumaMemoryDebtInfo> &debtInfos)
+UbseResult UbseGetNumaMemDebtInfo(std::vector<UbseNumaMemoryDebtInfo>& debtInfos)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {
@@ -50,7 +50,7 @@ UbseResult UbseGetNumaMemDebtInfo(std::vector<UbseNumaMemoryDebtInfo> &debtInfos
     return memService->UbseGetNumaMemDebtInfo(debtInfos);
 }
 
-UbseResult UbseGetNumaMemImportDebtInfoWithLocalNode(std::vector<UbseNumaMemoryImportDebtInfo> &debtInfos)
+UbseResult UbseGetNumaMemImportDebtInfoWithLocalNode(std::vector<UbseNumaMemoryImportDebtInfo>& debtInfos)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {
@@ -60,9 +60,9 @@ UbseResult UbseGetNumaMemImportDebtInfoWithLocalNode(std::vector<UbseNumaMemoryI
     return memService->UbseGetNumaMemImportDebtInfoWithLocalNode(debtInfos);
 }
 
-UbseResult UbseMemNumaCreateWithLender(const std::string &name, const UbseMemBorrower &borrower,
-                                       const std::vector<UbseMemNumaLender> &lenders,
-                                       uint8_t usrInfo[UBSE_MAX_USR_INFO_LEN], UbseMemNumaDesc &desc)
+UbseResult UbseMemNumaCreateWithLender(const std::string& name, const UbseMemBorrower& borrower,
+                                       const std::vector<UbseMemNumaLender>& lenders,
+                                       uint8_t usrInfo[UBSE_MAX_USR_INFO_LEN], UbseMemNumaDesc& desc)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {
@@ -72,8 +72,8 @@ UbseResult UbseMemNumaCreateWithLender(const std::string &name, const UbseMemBor
     return memService->UbseMemNumaCreateWithLender(name, borrower, lenders, usrInfo, desc);
 }
 
-UbseResult UbseMemNumaCreate(const std::string &name, const UbseMemBorrower &borrower, const UbseMemNumaCreateOpt &opt,
-                             UbseMemNumaDesc &desc)
+UbseResult UbseMemNumaCreate(const std::string& name, const UbseMemBorrower& borrower, const UbseMemNumaCreateOpt& opt,
+                             UbseMemNumaDesc& desc)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {
@@ -83,8 +83,8 @@ UbseResult UbseMemNumaCreate(const std::string &name, const UbseMemBorrower &bor
     return memService->UbseMemNumaCreate(name, borrower, opt, desc);
 }
 
-UbseResult UbseMemNumaCreateWithCandidate(const std::string &name, const UbseMemBorrower &borrower,
-                                          const UbseMemNumaCandidateOpt &opt, UbseMemNumaDesc &desc)
+UbseResult UbseMemNumaCreateWithCandidate(const std::string& name, const UbseMemBorrower& borrower,
+                                          const UbseMemNumaCandidateOpt& opt, UbseMemNumaDesc& desc)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {
@@ -94,7 +94,7 @@ UbseResult UbseMemNumaCreateWithCandidate(const std::string &name, const UbseMem
     return memService->UbseMemNumaCreateWithCandidate(name, borrower, opt, desc);
 }
 
-UbseResult UbseMemNumaDelete(const std::string &name, const UbseMemBorrower &borrower)
+UbseResult UbseMemNumaDelete(const std::string& name, const UbseMemBorrower& borrower)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {
@@ -104,9 +104,9 @@ UbseResult UbseMemNumaDelete(const std::string &name, const UbseMemBorrower &bor
     return memService->UbseMemNumaDelete(name, borrower);
 }
 
-UbseResult UbseMemAddrCreate(const std::string &name, const UbseMemBorrower &borrower,
-                             const UbseMemProcessLender &lender, uint32_t flag, uint8_t exportAccessMode,
-                             UbseMemAddrDesc &desc)
+UbseResult UbseMemAddrCreate(const std::string& name, const UbseMemBorrower& borrower,
+                             const UbseMemProcessLender& lender, uint32_t flag, uint8_t exportAccessMode,
+                             UbseMemAddrDesc& desc)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {
@@ -115,15 +115,11 @@ UbseResult UbseMemAddrCreate(const std::string &name, const UbseMemBorrower &bor
     }
     // 将参数封装到 UbseMemAddrCreateOpt 中
     service::mem::UbseMemAddrCreateOpt opt{
-        .borrower = borrower,
-        .lender = lender,
-        .flag = flag,
-        .exportAccessMode = exportAccessMode
-    };
+        .borrower = borrower, .lender = lender, .flag = flag, .exportAccessMode = exportAccessMode};
     return memService->UbseMemAddrCreate(name, opt, desc);
 }
 
-UbseResult UbseMemAddrDelete(const std::string &name, const UbseMemBorrower &borrower)
+UbseResult UbseMemAddrDelete(const std::string& name, const UbseMemBorrower& borrower)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {
@@ -133,7 +129,7 @@ UbseResult UbseMemAddrDelete(const std::string &name, const UbseMemBorrower &bor
     return memService->UbseMemAddrDelete(name, borrower);
 }
 
-UbseResult UbseGetAllNodeNumaInfo(std::vector<UbseNodeNumaInfo> &numaNodeInfoList)
+UbseResult UbseGetAllNodeNumaInfo(std::vector<UbseNodeNumaInfo>& numaNodeInfoList)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {
@@ -143,7 +139,7 @@ UbseResult UbseGetAllNodeNumaInfo(std::vector<UbseNodeNumaInfo> &numaNodeInfoLis
     return memService->UbseGetAllNodeNumaInfo(numaNodeInfoList);
 }
 
-UbseResult UbseGetNodeNumaInfoByNodeId(const std::string &nodeId, std::vector<UbseNodeNumaInfo> &numaNodeInfoList)
+UbseResult UbseGetNodeNumaInfoByNodeId(const std::string& nodeId, std::vector<UbseNodeNumaInfo>& numaNodeInfoList)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {
@@ -153,7 +149,7 @@ UbseResult UbseGetNodeNumaInfoByNodeId(const std::string &nodeId, std::vector<Ub
     return memService->UbseGetNodeNumaInfoByNodeId(nodeId, numaNodeInfoList);
 }
 
-UbseResult UbseMemDebtCircleCheck(const std::string &srcNodeId, const std::string &dstNodeId, bool &isCircle)
+UbseResult UbseMemDebtCircleCheck(const std::string& srcNodeId, const std::string& dstNodeId, bool& isCircle)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {
@@ -163,7 +159,7 @@ UbseResult UbseMemDebtCircleCheck(const std::string &srcNodeId, const std::strin
     return memService->UbseMemDebtCircleCheck(srcNodeId, dstNodeId, isCircle);
 }
 
-UbseResult UbseGetAddrMemDebtInfoWithNode(const std::string &nodeId, std::vector<UbseMemAddrDesc> &debtInfos)
+UbseResult UbseGetAddrMemDebtInfoWithNode(const std::string& nodeId, std::vector<UbseMemAddrDesc>& debtInfos)
 {
     auto memService = GetMemService();
     if (memService == nullptr) {

@@ -30,9 +30,9 @@ UbseHttpServer::Config MakeConfig()
 }
 
 // 构造一个标记handler，命中时设置响应体为marker，状态200
-UbseHttpHandlerFunc MakeMarkerHandler(const std::string &marker)
+UbseHttpHandlerFunc MakeMarkerHandler(const std::string& marker)
 {
-    return [marker](const UbseHttpRequest & /*req*/, UbseHttpResponse &resp) -> uint32_t {
+    return [marker](const UbseHttpRequest& /*req*/, UbseHttpResponse& resp) -> uint32_t {
         resp.status = 200;
         resp.body = marker;
         return UBSE_OK;
@@ -40,7 +40,7 @@ UbseHttpHandlerFunc MakeMarkerHandler(const std::string &marker)
 }
 
 // 构造httplib请求
-Request MakeRequest(const std::string &method, const std::string &path, const std::string &body = "")
+Request MakeRequest(const std::string& method, const std::string& path, const std::string& body = "")
 {
     Request req;
     req.method = method;

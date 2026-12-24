@@ -23,15 +23,15 @@
 #include <string>
 #include <vector>
 
-#include "plugin_services/ssu/ubse_ssu_service.h"
 #include "ubse_ssu_adapter_interface.h"
+#include "plugin_services/ssu/ubse_ssu_service.h"
 
 namespace ubse::ssu::virt::it {
 
+using ubse::adapter_plugins::ssu::def::UbseSsuDevNameSpace;
 using ubse::plugin::service::ssu::UbseSsuAllocResult;
 using ubse::plugin::service::ssu::UbseSsuConnectInfo;
 using ubse::plugin::service::ssu::UbseSsuNameSpaceInfo;
-using ubse::adapter_plugins::ssu::def::UbseSsuDevNameSpace;
 
 // attach/detach 调用计数(验证 VM 模式 attach/detach 链路真实触达适配器)
 extern std::atomic<int> g_itAttachCallCount;
@@ -52,12 +52,12 @@ void ReleaseItAdapterDlHandle();
 // 构造一条"适配器可见"的 namespace 并注册进 g_itAcquireNsList,
 // 返回可直接写入推送消息的 UbseSsuNameSpaceInfo(nsUuid/eid 与适配器侧对齐,
 // 使 FindNsInDevice 按 (eid, nsUuid) 命中,identity 校验走本地适配器 customData)
-UbseSsuNameSpaceInfo RegisterAdapterNs(const std::string &eid, const std::string &subNqn, uint32_t nsId,
-                                       const std::string &uuidByte, uid_t uid = 2000,
-                                       const std::string &userName = "it_user");
+UbseSsuNameSpaceInfo RegisterAdapterNs(const std::string& eid, const std::string& subNqn, uint32_t nsId,
+                                       const std::string& uuidByte, uid_t uid = 2000,
+                                       const std::string& userName = "it_user");
 
 // 工厂:构造一条 UbseSsuConnectInfo
-UbseSsuConnectInfo MakeItConnectInfo(const std::string &name, const std::string &tgtEid);
+UbseSsuConnectInfo MakeItConnectInfo(const std::string& name, const std::string& tgtEid);
 
 } // namespace ubse::ssu::virt::it
 

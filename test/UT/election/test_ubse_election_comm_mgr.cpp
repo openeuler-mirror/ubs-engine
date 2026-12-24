@@ -12,12 +12,12 @@
 
 #include "test_ubse_election_comm_mgr.h"
 #include <unordered_map>
-#include "src/framework/node_mgr/ubse_node_static_info_mgr.h"
 #include "ubse_conf_module.h"
 #include "ubse_election_comm_mgr.h"
 #include "ubse_election_node_mgr.h"
 #include "ubse_election_utils.h"
 #include "ubse_error.h"
+#include "src/framework/node_mgr/ubse_node_static_info_mgr.h"
 #include "ubse_election_comm_mgr.cpp"
 
 namespace ubse::ut::election {
@@ -30,7 +30,7 @@ std::string name = "UbseElection";
 UbseElectionCommMgr commMgr(nodeId, name);
 
 namespace ubse::nodeMgr {
-bool operator==(const UbseNodeStaticInfo &lhs, const UbseNodeStaticInfo &rhs)
+bool operator==(const UbseNodeStaticInfo& lhs, const UbseNodeStaticInfo& rhs)
 {
     return lhs.nodeId == rhs.nodeId;
 }
@@ -38,11 +38,9 @@ bool operator==(const UbseNodeStaticInfo &lhs, const UbseNodeStaticInfo &rhs)
 
 std::vector<UbseNodeStaticInfo> MockGetAllNodes()
 {
-    std::vector<UbseNodeStaticInfo> allNodes = {
-        UbseNodeStaticInfo{0, 0, "Node1", "192.168.0.1", "", {}},
-        UbseNodeStaticInfo{0, 0, "Node2", "192.168.0.2", "", {}},
-        UbseNodeStaticInfo{0, 0, "Node3", "192.168.0.3", "", {}}
-    };
+    std::vector<UbseNodeStaticInfo> allNodes = {UbseNodeStaticInfo{0, 0, "Node1", "192.168.0.1", "", {}},
+                                                UbseNodeStaticInfo{0, 0, "Node2", "192.168.0.2", "", {}},
+                                                UbseNodeStaticInfo{0, 0, "Node3", "192.168.0.3", "", {}}};
     return allNodes;
 }
 
@@ -87,7 +85,7 @@ void TestUbseElectionCommMgr::MockUbseComModuleWithStartService(UbseResult start
     MOCKER(&UbseComModule::StartComService).stubs().will(returnValue(startResult));
 }
 
-void TestUbseElectionCommMgr::MockLocalMasterNode(const Node &masterNode, UbseResult result)
+void TestUbseElectionCommMgr::MockLocalMasterNode(const Node& masterNode, UbseResult result)
 {
     auto electionModule = std::make_shared<UbseElectionModule>();
     MOCKER(&UbseContext::GetModule<UbseElectionModule>).stubs().will(returnValue(electionModule));
@@ -292,10 +290,7 @@ TEST_F(TestUbseElectionCommMgr, HaVerifyMsgCb_ShouldReturnTrue_WhenRoleIsNotAgen
 {
     UbseComMessageCtx msgCtx;
     UbseRoleInfo currentNode{"Node1", "master"};
-    MOCKER_CPP(UbseGetCurrentNodeInfo)
-        .stubs()
-        .with(mockcpp::outBound(currentNode))
-        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(UbseGetCurrentNodeInfo).stubs().with(mockcpp::outBound(currentNode)).will(returnValue(UBSE_OK));
     EXPECT_EQ(true, HaVerifyMsgCb(msgCtx));
 }
 
@@ -303,10 +298,7 @@ TEST_F(TestUbseElectionCommMgr, HaVerifyMsgCb_ShouldReturnTrue_WhenElectionModul
 {
     UbseComMessageCtx msgCtx;
     UbseRoleInfo currentNode{"Node1", "agent"};
-    MOCKER_CPP(UbseGetCurrentNodeInfo)
-        .stubs()
-        .with(mockcpp::outBound(currentNode))
-        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(UbseGetCurrentNodeInfo).stubs().with(mockcpp::outBound(currentNode)).will(returnValue(UBSE_OK));
     std::shared_ptr<UbseElectionModule> nullModule = nullptr;
     MOCKER(&UbseContext::GetModule<UbseElectionModule>).stubs().will(returnValue(nullModule));
     EXPECT_EQ(true, HaVerifyMsgCb(msgCtx));
@@ -316,10 +308,7 @@ TEST_F(TestUbseElectionCommMgr, HaVerifyMsgCb_ShouldReturnTrue_WhenGetLocalMaste
 {
     UbseComMessageCtx msgCtx;
     UbseRoleInfo currentNode{"Node1", "agent"};
-    MOCKER_CPP(UbseGetCurrentNodeInfo)
-        .stubs()
-        .with(mockcpp::outBound(currentNode))
-        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(UbseGetCurrentNodeInfo).stubs().with(mockcpp::outBound(currentNode)).will(returnValue(UBSE_OK));
     Node masterNode{"MasterNode", "192.168.0.1", 10004};
     MockLocalMasterNode(masterNode, UBSE_ERROR);
     EXPECT_EQ(true, HaVerifyMsgCb(msgCtx));
@@ -331,10 +320,7 @@ TEST_F(TestUbseElectionCommMgr, HaVerifyMsgCb_ShouldReturnFalse_WhenEngineNotFou
     msgCtx.SetEngineName("NotExistEngine");
     msgCtx.SetChannelId(1);
     UbseRoleInfo currentNode{"Node1", "agent"};
-    MOCKER_CPP(UbseGetCurrentNodeInfo)
-        .stubs()
-        .with(mockcpp::outBound(currentNode))
-        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(UbseGetCurrentNodeInfo).stubs().with(mockcpp::outBound(currentNode)).will(returnValue(UBSE_OK));
     Node masterNode{"MasterNode", "192.168.0.1", 10004};
     MockLocalMasterNode(masterNode, UBSE_OK);
     EXPECT_EQ(false, HaVerifyMsgCb(msgCtx));
@@ -350,10 +336,7 @@ TEST_F(TestUbseElectionCommMgr, HaVerifyMsgCb_ShouldReturnFalse_WhenGetChannelFa
     msgCtx.SetEngineName("UbseMasterRpcServer");
     msgCtx.SetChannelId(1);
     UbseRoleInfo currentNode{"Node1", "agent"};
-    MOCKER_CPP(UbseGetCurrentNodeInfo)
-        .stubs()
-        .with(mockcpp::outBound(currentNode))
-        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(UbseGetCurrentNodeInfo).stubs().with(mockcpp::outBound(currentNode)).will(returnValue(UBSE_OK));
     Node masterNode{"MasterNode", "192.168.0.1", 10004};
     MockLocalMasterNode(masterNode, UBSE_OK);
     MOCKER(&UbseComEngineManager::GetEngine).stubs().will(returnValue(&engine));
@@ -371,10 +354,7 @@ TEST_F(TestUbseElectionCommMgr, HaVerifyMsgCb_ShouldReturnFalse_WhenRemoteNodeIs
     msgCtx.SetEngineName("UbseMasterRpcServer");
     msgCtx.SetChannelId(1);
     UbseRoleInfo currentNode{"Node1", "agent"};
-    MOCKER_CPP(UbseGetCurrentNodeInfo)
-        .stubs()
-        .with(mockcpp::outBound(currentNode))
-        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(UbseGetCurrentNodeInfo).stubs().with(mockcpp::outBound(currentNode)).will(returnValue(UBSE_OK));
     Node masterNode{"MasterNode", "192.168.0.1", 10004};
     MockLocalMasterNode(masterNode, UBSE_OK);
     UbseComChannelConnectInfo connectInfo(false, "127.0.0.1", 0, "OtherNode", "MockNode");
@@ -397,10 +377,7 @@ TEST_F(TestUbseElectionCommMgr, HaVerifyMsgCb_ShouldReturnTrue_WhenRemoteNodeIsM
     msgCtx.SetEngineName("UbseMasterRpcServer");
     msgCtx.SetChannelId(1);
     UbseRoleInfo currentNode{"Node1", "standby"};
-    MOCKER_CPP(UbseGetCurrentNodeInfo)
-        .stubs()
-        .with(mockcpp::outBound(currentNode))
-        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(UbseGetCurrentNodeInfo).stubs().with(mockcpp::outBound(currentNode)).will(returnValue(UBSE_OK));
     Node masterNode{"MasterNode", "192.168.0.1", 10004};
     MockLocalMasterNode(masterNode, UBSE_OK);
     UbseComChannelConnectInfo connectInfo(false, "127.0.0.1", 0, "MasterNode", "MockNode");
@@ -617,9 +594,9 @@ TEST_F(TestUbseElectionCommMgr, ConnectForGroupMaster_ShouldReturnOk_WhenAlready
 {
     commMgr.interMgmtGrpLinkMap_["group1"] = "2";
     MOCKER(&UbseElectionNodeMgr::GetGroupIdByNodeId)
-      .stubs()
-      .with(any(), outBound(std::string("group1")))
-      .will(returnValue(UBSE_OK));
+        .stubs()
+        .with(any(), outBound(std::string("group1")))
+        .will(returnValue(UBSE_OK));
     uint32_t result = commMgr.ConnectForGroupMaster("2", "192.168.0.2");
     EXPECT_EQ(result, UBSE_OK);
 }

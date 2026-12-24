@@ -380,7 +380,7 @@ public:
         return traceId_;
     }
 
-    inline void SetFinalDstNodeId(const std::string &id)
+    inline void SetFinalDstNodeId(const std::string& id)
     {
         size_t copyLen = std::min(id.size(), FINAL_DST_ID_SIZE - 1);
         auto ret = memcpy_s(finalDstNodeId_, FINAL_DST_ID_SIZE, id.c_str(), copyLen);
@@ -422,7 +422,7 @@ public:
 
     uint32_t GetMessageBodyLen();
 
-    inline void SetFinalDstNodeId(const std::string &id)
+    inline void SetFinalDstNodeId(const std::string& id)
     {
         head_.SetFinalDstNodeId(id);
     }
@@ -532,7 +532,7 @@ private:
     bool isRemoteCall_ = false;
 };
 // VerifyMsg 验证回调函数，用于检查消息是否已获得授权，由 HA 或节点发现模块注册，以将 COM 引擎与选举逻辑解耦
-using VerifyMsgCb = std::function<bool(UbseComMessageCtx &msgCtx)>;
+using VerifyMsgCb = std::function<bool(UbseComMessageCtx& msgCtx)>;
 
 struct UbseComDataDesc {
     uint8_t* data = nullptr; // 消息指针
@@ -575,12 +575,12 @@ struct UbseComTcpStr {
     std::string comIp;  // 操作码
 };
 
-UbseComMessagePtr TransRequestMsg(const UbseBaseMessagePtr &requestMsg, const uint16_t &opCode,
-                                  const uint16_t moduleCode, const std::string &finalDstNodeId);
+UbseComMessagePtr TransRequestMsg(const UbseBaseMessagePtr& requestMsg, const uint16_t& opCode,
+                                  const uint16_t moduleCode, const std::string& finalDstNodeId);
 
-std::shared_ptr<std::vector<uint8_t>> EncodeRequestMsg(const uint16_t &opCode, const uint16_t &moduleCode,
-                                                       const std::string &finalDstNodeId,
-                                                       std::unique_ptr<uint8_t[]> &reqData, uint32_t reqDataSize);
+std::shared_ptr<std::vector<uint8_t>> EncodeRequestMsg(const uint16_t& opCode, const uint16_t& moduleCode,
+                                                       const std::string& finalDstNodeId,
+                                                       std::unique_ptr<uint8_t[]>& reqData, uint32_t reqDataSize);
 
 UbseResult TransResponse(const UbseBaseMessagePtr& respMsg, UbseComDataDesc& retData, bool withCopy = false);
 

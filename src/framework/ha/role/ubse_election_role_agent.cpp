@@ -43,12 +43,12 @@ void Agent::ProcTimer()
     // 从节点丢失主的心跳次数阈值，约定从节点丢失心跳次数阈值比备节点的多2次。
     uint32_t agentLostHbSwitchThreshold = (ElectionRole::GetHbLostTimes() + NO_2);
     if (!IsAgentHeartBeatTimeout(agentLostHbSwitchThreshold)) {
-        return;   // 心跳未超时，直接返回
+        return; // 心跳未超时，直接返回
     }
 
     // 判断是否有资格发起选举
     bool canElect = GetElectionCandidate() && (ForceElection(myselfID_, myselfIp_) == ELECTION_PKT_RESULT_ACCEPT);
-    RoleType targetRole = RoleType::INITIALIZER;   // 默认角色
+    RoleType targetRole = RoleType::INITIALIZER; // 默认角色
 
     if (canElect) {
         if (!UbseElectionNodeMgr::GetInstance().IsRootEnable()) {
@@ -117,7 +117,7 @@ uint32_t Agent::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionRe
     return 0;
 }
 
-void Agent::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo)
+void Agent::RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo)
 {
     if (rcvInfo.type == ELECTION_GROUP_INFO_TYPE_QUERY_LOCAL_MASTER) {
         replyInfo.groupId = groupId_;
@@ -129,7 +129,7 @@ void Agent::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &re
     }
 }
 
-void Agent::RecvPktForHeart(const ElectionPkt &rcvPkt, ElectionReplyPkt &reply)
+void Agent::RecvPktForHeart(const ElectionPkt& rcvPkt, ElectionReplyPkt& reply)
 {
     masterStatus_ = rcvPkt.masterStatus;
     standbyStatus_ = rcvPkt.standbyStatus;
@@ -258,7 +258,7 @@ bool Agent::IsAgentHeartBeatTimeout(uint32_t heartbeatMultiplier) const
     return timeSinceLastHeartbeat > maxAllowedHeartbeatInterval;
 }
 
-void Agent::AddDefaultRouteToCom(const UBSE_ID_TYPE &nextHopNodeId)
+void Agent::AddDefaultRouteToCom(const UBSE_ID_TYPE& nextHopNodeId)
 {
     auto comModule = ubse::context::UbseContext::GetInstance().GetModule<UbseComModule>();
     if (comModule == nullptr) {

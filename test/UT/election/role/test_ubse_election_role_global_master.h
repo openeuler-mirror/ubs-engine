@@ -13,12 +13,12 @@
 #ifndef UBSE_MANAGER_TEST_UBSE_ELECTION_ROLE_GLOBAL_MASTER_H
 #define UBSE_MANAGER_TEST_UBSE_ELECTION_ROLE_GLOBAL_MASTER_H
 
+#include "ubse_context.h"
+#include "ubse_election_def.h"
 #include "gtest/gtest.h"
 #include "mockcpp/mockcpp.hpp"
 #include "role/ubse_election_role_global_master.h"
 #include "role/ubse_election_role_mgr.h"
-#include "ubse_election_def.h"
-#include "ubse_context.h"
 
 namespace ubse::event::election {
 using namespace ubse::election;

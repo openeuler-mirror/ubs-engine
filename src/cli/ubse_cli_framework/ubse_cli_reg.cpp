@@ -23,16 +23,15 @@ namespace {
 const std::string SHORT_HELP_ARG = "-h";
 const std::string LONG_HELP_ARG = "--help";
 
-bool IsHelpArg(const std::string &arg)
+bool IsHelpArg(const std::string& arg)
 {
     return arg == SHORT_HELP_ARG || arg == LONG_HELP_ARG;
 }
 
-void DisplayHelpArgsUsageError(const std::string &programName)
+void DisplayHelpArgsUsageError(const std::string& programName)
 {
-    UbseCliDisplayOnScreen::UbseCliDisplayWordsWithoutSeparation("ERROR: Please enter " + programName + " " +
-                                                                 SHORT_HELP_ARG + " or " + LONG_HELP_ARG +
-                                                                 " for more info.");
+    UbseCliDisplayOnScreen::UbseCliDisplayWordsWithoutSeparation(
+        "ERROR: Please enter " + programName + " " + SHORT_HELP_ARG + " or " + LONG_HELP_ARG + " for more info.");
 }
 } // namespace
 
@@ -234,7 +233,7 @@ void UbseCliModuleRegistry::UbseCliRegister(std::vector<UbseCliCommandInfo>& com
     }
 }
 
-void UbseCliModuleRegistry::UbseCliSetProgramContext(const std::string &program_name, bool show_type_in_usage)
+void UbseCliModuleRegistry::UbseCliSetProgramContext(const std::string& program_name, bool show_type_in_usage)
 {
     if (!program_name.empty()) {
         programName_ = program_name;
@@ -291,7 +290,7 @@ bool UbseCliModuleRegistry::UbseCliHelpInfoParse(const std::vector<std::string>&
         UbseCliModuleRegistry::GetInstance().UbseCliDisplayHelpInfo();
         return true;
     }
-    const std::string &last_arg = args.back();
+    const std::string& last_arg = args.back();
     if (!IsHelpArg(last_arg)) {
         return false;
     }
@@ -324,7 +323,7 @@ void UbseCliModuleRegistry::UbseCliDisplayHelpInfo()
         UbseCliDisplayOnScreen::UbseCliDisplayWordsWithoutSeparation("INFO: No commands have been registered yet.\n");
         return;
     }
-    for (const auto &key_command_info : this->fullCommandInfo_) {
+    for (const auto& key_command_info : this->fullCommandInfo_) {
         std::string usage = "  Usage: " + programName_ + " " + key_command_info.second.command;
         if (showTypeInUsage_) {
             usage += " " + key_command_info.second.type;

@@ -65,7 +65,8 @@ std::string SafeStrError(int errnum)
 
 bool AddEpollEvent(int epollFd, int fd, uint32_t events)
 {
-    struct epoll_event ev {};
+    struct epoll_event ev {
+    };
     ev.events = events;
     ev.data.fd = fd;
     if (epoll_ctl(epollFd, EPOLL_CTL_ADD, fd, &ev) == -1) {
@@ -77,7 +78,8 @@ bool AddEpollEvent(int epollFd, int fd, uint32_t events)
 
 bool ModifyEpollEvent(int epollFd, int fd, uint32_t events)
 {
-    struct epoll_event ev {};
+    struct epoll_event ev {
+    };
     ev.events = events;
     ev.data.fd = fd;
     if (epoll_ctl(epollFd, EPOLL_CTL_MOD, fd, &ev) == -1) {
@@ -358,7 +360,8 @@ bool UbseVsockTransport::DoTlsAccept(Session* session)
 {
     // 握手阶段设置收发超时,防止恶意连接长时间占用握手线程;
     // 设置失败则 2s 保护失效,拒绝该连接(不能静默放行慢速握手)
-    struct timeval timeout {};
+    struct timeval timeout {
+    };
     timeout.tv_sec = TLS_HANDSHAKE_TIMEOUT_SEC;
     if (setsockopt(session->fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
         setsockopt(session->fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0) {
@@ -385,7 +388,8 @@ bool UbseVsockTransport::DoTlsAccept(Session* session)
     }
     session->ssl = ssl;
     // 握手完成后清除超时,交由 epoll 非阻塞驱动(O_NONBLOCK 下 SO_RCVTIMEO 不生效,失败仅记录日志)
-    struct timeval zeroTimeout {};
+    struct timeval zeroTimeout {
+    };
     if (setsockopt(session->fd, SOL_SOCKET, SO_RCVTIMEO, &zeroTimeout, sizeof(zeroTimeout)) != 0 ||
         setsockopt(session->fd, SOL_SOCKET, SO_SNDTIMEO, &zeroTimeout, sizeof(zeroTimeout)) != 0) {
         UBSE_LOG_ERROR << "Clear handshake timeout failed, fd=" << session->fd << ", error=" << SafeStrError(errno);
@@ -801,7 +805,7 @@ uint32_t UbseVsockTransport::SendResponse(uint64_t requestId, const UbseResponse
     UbseResponseHeader header = {};
     header.statusCode = response.header.statusCode;
     header.bodyLen = response.header.bodyLen;
-    header.clientRequestId = requestIt->second.clientRequestId; // 回填请求方的 clientRequestId
+    header.clientRequestId = requestIt->second.clientRequestId;          // 回填请求方的 clientRequestId
     const auto* headerBytes = reinterpret_cast<const uint8_t*>(&header); // NOLINT
     session->writeBuffer.insert(session->writeBuffer.end(), headerBytes, headerBytes + sizeof(header));
     if (response.header.bodyLen > 0 && response.body != nullptr) {

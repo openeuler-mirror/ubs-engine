@@ -27,8 +27,8 @@
 
 #include "ubse_common_def.h"
 #include "ubse_election.h"
-#include "adapter_plugins/urma/ubse_urma_uvs_def.h"
 #include "ubse_thread_pool.h"
+#include "adapter_plugins/urma/ubse_urma_uvs_def.h"
 
 // 前向声明（完整定义在 ubse_serial_util.h，仅实现文件包含，避免头文件强依赖 serde include path）
 namespace ubse::serial {
@@ -39,7 +39,8 @@ class UbseDeSerialization;
 namespace ubse::nodeController {
 using UbseResult = ubse::common::def::UbseResult;
 
-enum class PortStatus {
+enum class PortStatus
+{
     UP = 0,
     DOWN = 1
 };
@@ -81,7 +82,8 @@ struct UbseIpV6Addr {
     uint8_t addr[16]; // 16个字符存储ipv6地址
 };
 
-enum class UbseIpType {
+enum class UbseIpType
+{
     UBSE_IP_V4 = 0,
     UBSE_IP_V6
 };
@@ -150,7 +152,8 @@ struct UbseNumaInfo {
     uint64_t timestamp;                   // 采集时间戳
 };
 
-enum class UbseNodeClusterState {
+enum class UbseNodeClusterState
+{
     UBSE_NODE_INIT,      // 初始化
     UBSE_NODE_SMOOTHING, // 对账中
     UBSE_NODE_WORKING,   // 节点正常
@@ -159,29 +162,34 @@ enum class UbseNodeClusterState {
     UBSE_NODE_PRE_BMC    // BMC 预下电状态，若下电成功进入fault状态，下电失败进入平滑状态
 };
 
-enum class UbseNodeLocalState {
+enum class UbseNodeLocalState
+{
     UBSE_NODE_RESTORE, // 对账中
     UBSE_NODE_READY,   // 节点正常
 };
 
-enum class UbseNodeGlobalState {
+enum class UbseNodeGlobalState
+{
     UBSE_NODE_GLOBAL_INIT, // 全局主侧未完成数据恢复
     UBSE_NODE_GLOBAL_READY // 全局主侧已完成数据恢复
 };
 
-enum class UbseAllocator {
+enum class UbseAllocator
+{
     HUGETLB_PMD,  // 使用2M大页决策借出节点
     HUGETLB_PUD,  // 使用1G大页决策借出节点
     BUDDY_HIGHMEM // 使用内存总量决策借出节点
 };
 
-enum class UbseNodeSysSentryState {
+enum class UbseNodeSysSentryState
+{
     UBSE_NODE_SYSSENTRY_OK,  // sysSentry服务正常
     UBSE_NODE_SYSSENTRY_NOK, // 服务异常
     UBSE_NODE_SYSSENTRY_UNKNOWN
 };
 
-enum class UbseNodeObmmState {
+enum class UbseNodeObmmState
+{
     UBSE_NODE_OBMM_INSERTED,     // 内核已插入
     UBSE_NODE_OBMM_NOT_INSERTED, // 内核未插入
     UBSE_NODE_OBMM_UNKNOWN       // 状态未知
@@ -202,8 +210,8 @@ struct UbseNodeInfo {
     UbseNodeLocalState localState;                                               // 当前节点状态
     UbseNodeClusterState clusterState;                                           // 中心侧节点状态
     UbseNodeGlobalState globalState{UbseNodeGlobalState::UBSE_NODE_GLOBAL_INIT}; // 全局主侧数据恢复状态
-    bool isLender = true;                                                        // 当前节点是否可以进行内存借用
-    bool operator==(const UbseNodeInfo &other) const
+    bool isLender = true; // 当前节点是否可以进行内存借用
+    bool operator==(const UbseNodeInfo& other) const
     {
         return this->nodeId == other.nodeId;
     }
@@ -211,14 +219,15 @@ struct UbseNodeInfo {
     UbseAllocator allocator{UbseAllocator::BUDDY_HIGHMEM}; // 使用不同的内存类型余量借用决策
     uint32_t pmdMapping{100};                              // 控制每个numa上能导出的内存总量，单位%
     uint32_t blockSize{128};                               // 芯片表项内存拆分粒度大小，单位M
-    uint32_t groupId{0};                                     // 所在机柜号
-    uint32_t exportTotalTimes{1024};                       // 单个socket的总导出次数，一个节点上的两个socket配置相同
+    uint32_t groupId{0};                                   // 所在机柜号
+    uint32_t exportTotalTimes{1024}; // 单个socket的总导出次数，一个节点上的两个socket配置相同
     UbseNodeSysSentryState sysSentryState{
         UbseNodeSysSentryState::UBSE_NODE_SYSSENTRY_UNKNOWN};               // 本节点sysSentry服务状态
     UbseNodeObmmState obmmState{UbseNodeObmmState::UBSE_NODE_OBMM_UNKNOWN}; // 本节点obmm内核插入状态
 };
 
-enum class LinkStatus {
+enum class LinkStatus
+{
     init,
     available, // 可用
     conflict, // 冲突,即两节点上报信息不一样，一节点上报有链路，一节点上报没有，或一节点暂未上报信息
@@ -238,18 +247,13 @@ struct PhysicalLink {
 
     bool operator==(const PhysicalLink& other) const
     {
-        return slotId == other.slotId &&
-               chipId == other.chipId &&
-               portId == other.portId &&
-               interfaceName == other.interfaceName &&
-               peerSlotId == other.peerSlotId &&
-               peerChipId == other.peerChipId &&
-               peerPortId == other.peerPortId &&
-               peerInterfaceName == other.peerInterfaceName &&
-               linkStatus == other.linkStatus;
+        return slotId == other.slotId && chipId == other.chipId && portId == other.portId &&
+               interfaceName == other.interfaceName && peerSlotId == other.peerSlotId &&
+               peerChipId == other.peerChipId && peerPortId == other.peerPortId &&
+               peerInterfaceName == other.peerInterfaceName && linkStatus == other.linkStatus;
     }
 
-    bool operator!=(const PhysicalLink &other) const
+    bool operator!=(const PhysicalLink& other) const
     {
         return !(*this == other);
     }
@@ -313,9 +317,9 @@ uint32_t ParseNodeInfo(UbseNodeInfo& info, ubse::serial::UbseDeSerialization& in
 uint32_t DeSerializeDevDirConnectInfo(std::map<std::string, PhysicalLink>& devDirConnectInfo, uint8_t* buffer,
                                       size_t size);
 
-using UbseLocalStateNotifyHandler = std::function<uint32_t(const UbseNodeInfo &node)>;
-using UbseClusterStateNotifyHandler = std::function<uint32_t(const UbseNodeInfo &node)>;
-using UbseGlobalStateNotifyHandler = std::function<uint32_t(const UbseNodeInfo &node)>;
+using UbseLocalStateNotifyHandler = std::function<uint32_t(const UbseNodeInfo& node)>;
+using UbseClusterStateNotifyHandler = std::function<uint32_t(const UbseNodeInfo& node)>;
+using UbseGlobalStateNotifyHandler = std::function<uint32_t(const UbseNodeInfo& node)>;
 using UbseMemGroupNodeList = std::vector<std::vector<UbseNodeInfo>>;
 using UbseMemProviderNodeList = std::vector<UbseNodeInfo>;
 
@@ -357,25 +361,25 @@ public:
     uint32_t GetMemProviderNodeList(UbseMemProviderNodeList& providerList);
 
     // 注册本节点状态变更回调
-    uint32_t RegLocalStateNotifyHandler(const UbseLocalStateNotifyHandler &handler);
+    uint32_t RegLocalStateNotifyHandler(const UbseLocalStateNotifyHandler& handler);
 
     // 注册中心侧节点状态变更回调
     uint32_t RegClusterStateNotifyHandler(const UbseClusterStateNotifyHandler& handler);
 
     // 注册全局主侧数据恢复状态变更回调
-    uint32_t RegGlobalStateNotifyHandler(const UbseGlobalStateNotifyHandler &handler);
+    uint32_t RegGlobalStateNotifyHandler(const UbseGlobalStateNotifyHandler& handler);
 
     // 执行全局主侧数据恢复状态变更回调
-    uint32_t ExecGlobalStateNotifyHandler(const UbseNodeInfo &node);
+    uint32_t ExecGlobalStateNotifyHandler(const UbseNodeInfo& node);
 
     // 更新全局主侧数据恢复状态
-    uint32_t UpdateNodeInfoGlobalState(const std::string &nodeId, UbseNodeGlobalState state);
+    uint32_t UpdateNodeInfoGlobalState(const std::string& nodeId, UbseNodeGlobalState state);
 
     // 重置所有节点 globalState → GLOBAL_INIT（全局主切换/脑裂合并时使用）
     void ResetAllGlobalStates();
 
     // 若节点信息不存在，添加元素；若节点信息已存在，刷新 numa, cpu, ipList等拓扑字段
-    uint32_t UpdateNodeInfo(const std::string &nodeId, UbseNodeInfo &info);
+    uint32_t UpdateNodeInfo(const std::string& nodeId, UbseNodeInfo& info);
 
     bool IsHierarchical() const;
 

@@ -41,9 +41,7 @@ TEST_F(TestUbseNodeControllerModule, Start)
     MOCKER_CPP(&UbseNodeControllerAgent::Start).stubs().will(returnValue(UBSE_OK));
     MOCKER_CPP(&UbseNodeControllerMaster::Start).stubs().will(returnValue(UBSE_OK));
     // 模拟全局函数 UbseRegRpcService
-    MOCKER(UbseRegRpcService)
-        .stubs()
-        .will(returnValue(UBSE_OK));
+    MOCKER(UbseRegRpcService).stubs().will(returnValue(UBSE_OK));
     UbseNodeControllerModule module{};
     EXPECT_EQ(module.Start(), UBSE_OK);
 }
@@ -145,9 +143,7 @@ TEST_F(TestUbseNodeControllerModule, Start_Fail_AgentMsgHandler)
 TEST_F(TestUbseNodeControllerModule, RegMasterMsgHandler_Fail)
 {
     // 让第一次UbseRegRpcService调用就失败
-    MOCKER(UbseRegRpcService)
-        .expects(atLeast(1))
-        .will(returnValue(UBSE_ERROR));
+    MOCKER(UbseRegRpcService).expects(atLeast(1)).will(returnValue(UBSE_ERROR));
 
     // 直接调用RegMasterMsgHandler函数
     auto ret = ubse::nodeController::RegMasterMsgHandler();

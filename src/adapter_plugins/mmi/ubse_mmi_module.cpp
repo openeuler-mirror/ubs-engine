@@ -12,17 +12,16 @@
 
 #include "ubse_mmi_module.h"
 #include "ubse_common_def.h"
-#include "ubse_module.h"
 #include "ubse_context.h"
+#include "ubse_election_module.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_mem_common_utils.h"
 #include "ubse_mem_def.h"
 #include "ubse_mem_instance_inner.h"
 #include "ubse_mem_types.h"
-#include "ubse_election_module.h"
+#include "ubse_module.h"
 #include "ubse_obmm_executor.h"
-#include "ubse_context.h"
 
 namespace ubse::mmi {
 UBSE_DEFINE_THIS_MODULE("ubse");

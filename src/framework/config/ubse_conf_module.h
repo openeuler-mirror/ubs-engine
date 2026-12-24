@@ -53,7 +53,10 @@ public:
 class UbseConfModule : public UbseModule {
 public:
     static constexpr const char* kModuleName = "UbseConfModule";
-    std::string Name() const override { return kModuleName; }
+    std::string Name() const override
+    {
+        return kModuleName;
+    }
     UbseResult Initialize() override;
 
     void UnInitialize() override;

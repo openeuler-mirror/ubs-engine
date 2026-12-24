@@ -38,7 +38,7 @@ UbseSslValidator::UbseSslValidator(UbseCertPaths paths) : paths_(std::move(paths
 
 SecureBuffer UbseSslValidator::LoadPassword()
 {
-    const char *path = paths_.passwordFile.c_str();
+    const char* path = paths_.passwordFile.c_str();
     if (!UbseFileUtil::CheckFileExists(path)) {
         UBSE_LOG_ERROR << "[CERT] Password file not found at path=" << path;
         return {};
@@ -210,7 +210,7 @@ bool UbseSslValidator::ValidateCRLIfExists()
     }
 
     // 尝试加载 CRL
-    FILE *fp = fopen(paths_.crlFile.c_str(), "r");
+    FILE* fp = fopen(paths_.crlFile.c_str(), "r");
     if (!fp) {
         UBSE_LOG_ERROR << "[CERT] Failed to open CRL file.";
         return false;
@@ -300,7 +300,7 @@ bool UbseSslValidator::ConfigureCrlValidation(SSL_CTX* ctx)
         UBSE_LOG_ERROR << "Failed to get certificate store from SSL context.";
         return false;
     }
-    FILE *fp = fopen(paths_.crlFile.c_str(), "r");
+    FILE* fp = fopen(paths_.crlFile.c_str(), "r");
     if (!fp) {
         UBSE_LOG_ERROR << "Failed to open CRL file.";
         return false;

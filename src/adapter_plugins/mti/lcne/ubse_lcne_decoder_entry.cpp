@@ -18,10 +18,9 @@
 #include "ubse_error.h"
 #include "ubse_http_module.h"
 #include "ubse_json_util.h"
+#include "ubse_lcne_module.h"
 #include "ubse_logger.h"
 #include "ubse_str_util.h"
-#include "ubse_lcne_module.h"
-#include "ubse_context.h"
 
 namespace ubse::lcne {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -63,8 +62,8 @@ UbseResult BuildAddReqStr(const UbseMamiMemImportInfo& importInfo,
 {
     auto module = UbseContext::GetInstance().GetModule<UbseLcneModule>();
     if (module == nullptr) {
- 	    return UBSE_ERROR_MODULE_LOAD_FAILED;
- 	}
+        return UBSE_ERROR_MODULE_LOAD_FAILED;
+    }
     std::string slotId = module->GetCurSlotId();
     Document doc;
     doc.SetObject();
@@ -111,8 +110,8 @@ UbseResult BuildBaseReqStr(const UbseMamiMemWithdraw& drawInfo, const std::strin
 {
     auto module = UbseContext::GetInstance().GetModule<UbseLcneModule>();
     if (module == nullptr) {
- 	    return UBSE_ERROR_MODULE_LOAD_FAILED;
- 	}
+        return UBSE_ERROR_MODULE_LOAD_FAILED;
+    }
     std::string slotId = module->GetCurSlotId();
 
     Document doc;

@@ -103,10 +103,7 @@ TEST_F(TestSchedulerSubHealthScore, MixedHealthyAndSubHealthy)
 
     std::vector<NodeInfo> nodes{MakeNode("2", 36), MakeNode("3", 36)};
 
-    MOCKER(&SchedulerNodeManager::IsSocketPairSubHealthy)
-        .stubs()
-        .will(returnValue(true))
-        .then(returnValue(false));
+    MOCKER(&SchedulerNodeManager::IsSocketPairSubHealthy).stubs().will(returnValue(true)).then(returnValue(false));
 
     std::vector<double> scores(nodes.size(), 0.0);
     EXPECT_EQ(UBSE_OK, scorer.ScoreNodes(nodes, nodeMgr, account, req, scores));

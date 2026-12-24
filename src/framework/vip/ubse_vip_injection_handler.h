@@ -21,10 +21,10 @@ namespace ubse::vip {
 // 23 字节定长注入 payload,与 Go 侧 inject 包逐字节对齐(LittleEndian)
 #pragma pack(push, 1)
 struct UbseVipCfgPushPayload {
-    uint32_t addr;      // IPv4,网络序值按 LittleEndian 序列化
-    uint16_t port;      // [1024, 65535]
-    uint8_t  prefix;    // 1~32
-    char     iface[16]; // '\0' 结尾,最多 15 有效字符
+    uint32_t addr;  // IPv4,网络序值按 LittleEndian 序列化
+    uint16_t port;  // [1024, 65535]
+    uint8_t prefix; // 1~32
+    char iface[16]; // '\0' 结尾,最多 15 有效字符
 };
 #pragma pack(pop)
 static_assert(sizeof(UbseVipCfgPushPayload) == 23, "payload 必须为 23 字节");

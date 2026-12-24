@@ -32,7 +32,7 @@ public:
 
     uint8_t GetStandbyStatus() override;
 
-    void SetNodeDownStatus(UBSE_ID_TYPE nodeId) override {};
+    void SetNodeDownStatus(UBSE_ID_TYPE nodeId) override{};
 
     RoleType GetRoleType() override
     {
@@ -45,8 +45,9 @@ public:
     }
 
 private:
-    void ProcRoleSwitch(const std::vector<Node> &allNodes);
-    void CheckAndSwitchMaster(const Node &myself, const std::vector<Node> &allNodes, RoleContext ctx);
+    void ProcRoleSwitch(const std::vector<Node>& allNodes);
+    void CheckAndSwitchMaster(const Node& myself, const std::vector<Node>& allNodes, RoleContext ctx);
+
 private:
     uint64_t startTimeMs_;
     uint64_t lastTimeMs_;

@@ -14,14 +14,14 @@
 
 #include <mutex>
 
-#include "adapter_plugins/mti/ubse_smbios.h"
-#include "adapter_plugins/mti/ubse_mti_interface.h"
 #include "ubse_com_module.h"
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
 #include "ubse_logger.h"
-#include "ubse_str_util.h"
 #include "ubse_net_util.h"
+#include "ubse_str_util.h"
+#include "adapter_plugins/mti/ubse_mti_interface.h"
+#include "adapter_plugins/mti/ubse_smbios.h"
 
 namespace ubse::nodeMgr {
 using namespace ubse::com;
@@ -70,11 +70,11 @@ std::unordered_map<std::string, UbseNodeStaticInfo> UbseNodeStaticInfoMgr::GetNo
     return {};
 }
 
-UbseNodeStaticInfo UbseNodeStaticInfoMgr::GetUbseNodeByAddr(const std::string &ip)
+UbseNodeStaticInfo UbseNodeStaticInfoMgr::GetUbseNodeByAddr(const std::string& ip)
 {
     std::shared_lock lock(nodeMutex_);
-    for (const auto &pod : nodes_) {
-        for (const auto &superNode : pod.second) {
+    for (const auto& pod : nodes_) {
+        for (const auto& superNode : pod.second) {
             if (superNode.second.addr == ip) {
                 return superNode.second;
             }
@@ -83,10 +83,10 @@ UbseNodeStaticInfo UbseNodeStaticInfoMgr::GetUbseNodeByAddr(const std::string &i
     return {};
 }
 
-UbseNodeStaticInfo UbseNodeStaticInfoMgr::GetUbseNodeById(const std::string &id)
+UbseNodeStaticInfo UbseNodeStaticInfoMgr::GetUbseNodeById(const std::string& id)
 {
     std::shared_lock lock(nodeMutex_);
-    for (const auto &pod : nodes_) {
+    for (const auto& pod : nodes_) {
         auto it = pod.second.find(id);
         if (it != pod.second.end()) {
             return it->second; // 找到了直接返回对应的 value
@@ -101,10 +101,10 @@ UbseNodeStaticInfo UbseNodeStaticInfoMgr::GetCurrentNode()
     return currentNode_;
 }
 
-void UbseNodeStaticInfoMgr::SetNodes(const std::vector<UbseNodeStaticInfo> &nodes)
+void UbseNodeStaticInfoMgr::SetNodes(const std::vector<UbseNodeStaticInfo>& nodes)
 {
     std::unique_lock lock(nodeMutex_);
-    for (const auto &node : nodes) {
+    for (const auto& node : nodes) {
         nodes_[node.groupId][node.nodeId] = node;
     }
 }
@@ -175,8 +175,8 @@ UbseResult UbseNodeStaticInfoMgr::InitClusterMode()
 
     if (!isClos_) {
         rootIps_ = {};
-        mode_ =
-            clusterIps_.empty() ? NodeDiscoveryMode::URMA_FULL_MESH_MODE : NodeDiscoveryMode::TCP_CONFIG_FULL_MESH_MODE;
+        mode_ = clusterIps_.empty() ? NodeDiscoveryMode::URMA_FULL_MESH_MODE :
+                                      NodeDiscoveryMode::TCP_CONFIG_FULL_MESH_MODE;
         return UBSE_OK;
     }
 
@@ -211,7 +211,7 @@ uint32_t UbseNodeStaticInfoMgr::GetPodCapability()
     return podCapability;
 }
 
-UbseResult UbseNodeStaticInfoMgr::InitCurNodeInfo(UbseNodeStaticInfo &node)
+UbseResult UbseNodeStaticInfoMgr::InitCurNodeInfo(UbseNodeStaticInfo& node)
 {
     bool isClos = UbseSmbios::GetInstance().IsClosType();
     adapter_plugins::mti::UbseMtiNodeInfo ubseNodeInfo{};

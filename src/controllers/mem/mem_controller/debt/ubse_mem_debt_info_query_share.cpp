@@ -18,15 +18,15 @@
 #include "ubse_logger.h"
 #include "ubse_mem_agent_task_manager.h"
 #include "ubse_mem_constants.h"
+#include "ubse_mem_controller_helper.h"
+#include "ubse_mem_controller_msg.h"
 #include "ubse_mem_controller_query_api.h"
 #include "ubse_mem_debt_info.h"
 #include "ubse_mem_debt_info_query.h"
+#include "ubse_mem_share_store.h"
+#include "ubse_smbios.h"
 #include "ubse_str_util.h"
 #include "ubs_engine_topo.h"
-#include "ubse_smbios.h"
-#include "ubse_mem_controller_msg.h"
-#include "ubse_mem_controller_helper.h"
-#include "ubse_mem_share_store.h"
 
 namespace ubse::mem::controller::debt {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -58,7 +58,7 @@ std::vector<uint32_t> ConvertNodelistToRegion(const std::vector<UbseNodeInfo>& n
 }
 
 template <typename T>
-UbseMemResult GetShmStageByObj(const T &obj)
+UbseMemResult GetShmStageByObj(const T& obj)
 {
     UbseMemResult result{};
     result.name = obj.req.name;
@@ -138,9 +138,9 @@ bool IsUsrInfoEmpty(const uint8_t (&usrInfo)[UBSE_MAX_USR_INFO_LEN])
 }
 } // namespace
 
-uint32_t AssignImportInfo(const UbseMemDebtQueryRequest &request,
-                          std::vector<std::shared_ptr<const UbseMemShareBorrowImportObj>> &importObjPtrs,
-                          UbseMemShmDesc &shmDesc)
+uint32_t AssignImportInfo(const UbseMemDebtQueryRequest& request,
+                          std::vector<std::shared_ptr<const UbseMemShareBorrowImportObj>>& importObjPtrs,
+                          UbseMemShmDesc& shmDesc)
 {
     const std::string name = request.name;
     // 填充导入相关数据
@@ -150,7 +150,7 @@ uint32_t AssignImportInfo(const UbseMemDebtQueryRequest &request,
         UBSE_LOG_WARN << "userInfo create from importObj failed, name=" << name;
     }
     shmDesc.importDesc.clear();
-    for (const auto &importObjPtr : importObjPtrs) {
+    for (const auto& importObjPtr : importObjPtrs) {
         if (!request.importNodeId.empty() && importObjPtr->importNodeId != request.importNodeId) {
             continue;
         }
@@ -189,7 +189,7 @@ uint32_t UbseMemShmGet(const UbseMemDebtQueryRequest& request, UbseMemShmDesc& s
         return UBSE_ERR_INTERNAL;
     }
 
-    auto doQuery = [&](IShareStore &store) -> uint32_t {
+    auto doQuery = [&](IShareStore& store) -> uint32_t {
         bool found = false;
         UbseMemShareBorrowExportObj exportObj;
         if (store.LoadExport(request.name, exportObj) == UBSE_OK) {
@@ -205,7 +205,7 @@ uint32_t UbseMemShmGet(const UbseMemDebtQueryRequest& request, UbseMemShmDesc& s
         std::vector<UbseMemShareBorrowImportObj> importObjs;
         store.LoadAllImports(request.name, importObjs);
         std::vector<std::shared_ptr<const UbseMemShareBorrowImportObj>> allImportObjs;
-        for (auto &obj : importObjs) {
+        for (auto& obj : importObjs) {
             if (!request.importNodeId.empty() && obj.importNodeId != request.importNodeId) {
                 continue;
             }
@@ -235,65 +235,63 @@ uint32_t UbseMemShmGet(const UbseMemDebtQueryRequest& request, UbseMemShmDesc& s
     }
 }
 
-static void ProcessExportObjects(const def::UbseMemDebtQueryRequest &request,
-                                 std::unordered_map<std::string, def::UbseMemShmDesc> &descMap,
-                                 IShareStore &store)
+static void ProcessExportObjects(const def::UbseMemDebtQueryRequest& request,
+                                 std::unordered_map<std::string, def::UbseMemShmDesc>& descMap, IShareStore& store)
 {
-    store.ForEachExport([&](const std::string &nodeId, const std::string &name,
-                             const UbseMemShareBorrowExportObj &exportObj) {
-        if (!request.name.empty() && name.rfind(request.name, 0) != 0) {
-            return;
-        }
-        if (descMap.find(name) != descMap.end()) {
-            return;
-        }
-        if (exportObj.algoResult.exportNumaInfos.empty()) {
-            UBSE_LOG_WARN << "ExportObj with empty export numa infos, name=" << name;
-            return;
-        }
-        if (!exportObj.req.udsInfo.CheckPermission(request.udsInfo)) {
-            return;
-        }
-        auto exportObjPtr = std::make_shared<const UbseMemShareBorrowExportObj>(exportObj);
-        def::UbseMemShmDesc shmDesc{};
-        ShmDecExportAssignment(name, shmDesc, exportObjPtr);
-        descMap[name] = std::move(shmDesc);
-    });
+    store.ForEachExport(
+        [&](const std::string& nodeId, const std::string& name, const UbseMemShareBorrowExportObj& exportObj) {
+            if (!request.name.empty() && name.rfind(request.name, 0) != 0) {
+                return;
+            }
+            if (descMap.find(name) != descMap.end()) {
+                return;
+            }
+            if (exportObj.algoResult.exportNumaInfos.empty()) {
+                UBSE_LOG_WARN << "ExportObj with empty export numa infos, name=" << name;
+                return;
+            }
+            if (!exportObj.req.udsInfo.CheckPermission(request.udsInfo)) {
+                return;
+            }
+            auto exportObjPtr = std::make_shared<const UbseMemShareBorrowExportObj>(exportObj);
+            def::UbseMemShmDesc shmDesc{};
+            ShmDecExportAssignment(name, shmDesc, exportObjPtr);
+            descMap[name] = std::move(shmDesc);
+        });
 }
 
-static void ProcessImportObjects(const def::UbseMemDebtQueryRequest &request,
-                                  std::unordered_map<std::string, def::UbseMemShmDesc> &descMap,
-                                  IShareStore &store)
+static void ProcessImportObjects(const def::UbseMemDebtQueryRequest& request,
+                                 std::unordered_map<std::string, def::UbseMemShmDesc>& descMap, IShareStore& store)
 {
-    store.ForEachImport([&](const std::string &nodeId, const std::string &name,
-                             const UbseMemShareBorrowImportObj &importObj) {
-        if (!request.name.empty() && name.rfind(request.name, 0) != 0) {
-            return;
-        }
-        if (!request.importNodeId.empty() && nodeId != request.importNodeId) {
-            return;
-        }
-        if (!importObj.req.udsInfo.CheckPermission(request.udsInfo)) {
-            return;
-        }
-        auto [it, inserted] = descMap.try_emplace(name);
-        auto &shmDesc = it->second;
-        if (inserted) {
-            shmDesc.name = name;
-            if (memcpy_s(shmDesc.userInfo, UBSE_MAX_USR_INFO_LEN, importObj.req.usrInfo, UBSE_MAX_USR_INFO_LEN) !=
-                UBSE_OK) {
-                UBSE_LOG_WARN << "userInfo create from importObj failed, name=" << name;
+    store.ForEachImport(
+        [&](const std::string& nodeId, const std::string& name, const UbseMemShareBorrowImportObj& importObj) {
+            if (!request.name.empty() && name.rfind(request.name, 0) != 0) {
+                return;
             }
-        }
-        def::UbseMemShmImportDesc importDesc;
-        for (const auto &result : importObj.status.importResults) {
-            importDesc.memIds.push_back(result.memId);
-        }
-        nodeController::UbseNodeGetByNodeIdInMaster(nodeId, importDesc.importNode);
-        UbseMemResult memResult = GetShmStageByObj(importObj);
-        importDesc.state = memResult.stage;
-        shmDesc.importDesc.push_back(std::move(importDesc));
-    });
+            if (!request.importNodeId.empty() && nodeId != request.importNodeId) {
+                return;
+            }
+            if (!importObj.req.udsInfo.CheckPermission(request.udsInfo)) {
+                return;
+            }
+            auto [it, inserted] = descMap.try_emplace(name);
+            auto& shmDesc = it->second;
+            if (inserted) {
+                shmDesc.name = name;
+                if (memcpy_s(shmDesc.userInfo, UBSE_MAX_USR_INFO_LEN, importObj.req.usrInfo, UBSE_MAX_USR_INFO_LEN) !=
+                    UBSE_OK) {
+                    UBSE_LOG_WARN << "userInfo create from importObj failed, name=" << name;
+                }
+            }
+            def::UbseMemShmImportDesc importDesc;
+            for (const auto& result : importObj.status.importResults) {
+                importDesc.memIds.push_back(result.memId);
+            }
+            nodeController::UbseNodeGetByNodeIdInMaster(nodeId, importDesc.importNode);
+            UbseMemResult memResult = GetShmStageByObj(importObj);
+            importDesc.state = memResult.stage;
+            shmDesc.importDesc.push_back(std::move(importDesc));
+        });
 }
 
 void FillResultWithLimit(std::unordered_map<std::string, def::UbseMemShmDesc>& descMap,
@@ -326,7 +324,7 @@ uint32_t UbseMemShmList(const UbseMemDebtQueryRequest& request, std::vector<Ubse
     std::unordered_map<std::string, def::UbseMemShmDesc> descMap{};
     shmDescs.clear();
 
-    auto doList = [&](IShareStore &store) {
+    auto doList = [&](IShareStore& store) {
         ProcessExportObjects(request, descMap, store);
         ProcessImportObjects(request, descMap, store);
         FillResultWithLimit(descMap, shmDescs);
@@ -343,10 +341,9 @@ uint32_t UbseMemShmList(const UbseMemDebtQueryRequest& request, std::vector<Ubse
     return UBSE_OK;
 }
 
-static void FillShmFaultInfo(const UbseMemShareBorrowExportObj &exportObj,
-                              UbseMemShmMemStatusDesc &shmStatusDesc)
+static void FillShmFaultInfo(const UbseMemShareBorrowExportObj& exportObj, UbseMemShmMemStatusDesc& shmStatusDesc)
 {
-    for (const auto &obmmInfo : exportObj.status.exportObmmInfo) {
+    for (const auto& obmmInfo : exportObj.status.exportObmmInfo) {
         if (obmmInfo.memIdStatus == UB_MEM_HEALTHY) {
             continue;
         }
@@ -355,7 +352,7 @@ static void FillShmFaultInfo(const UbseMemShareBorrowExportObj &exportObj,
     }
 }
 
-uint32_t UbseMemShmStatusGet(const UbseMemDebtQueryRequest &request, def::UbseMemShmMemStatusDesc &shmStatusDesc)
+uint32_t UbseMemShmStatusGet(const UbseMemDebtQueryRequest& request, def::UbseMemShmMemStatusDesc& shmStatusDesc)
 {
     UbseRoleInfo currentRoleInfo{};
     if (auto ret = UbseGetCurrentNodeInfo(currentRoleInfo); ret != UBSE_OK) {
@@ -389,7 +386,7 @@ uint32_t UbseMemShmStatusGet(const UbseMemDebtQueryRequest &request, def::UbseMe
 
 UbseMemResult GetShmExportStageByObj(const std::string& name)
 {
-    auto doQuery = [&](IShareStore &store) -> UbseMemResult {
+    auto doQuery = [&](IShareStore& store) -> UbseMemResult {
         UbseMemShareBorrowExportObj exportObj;
         if (store.LoadExport(name, exportObj) != UBSE_OK) {
             UbseMemResult result{};
@@ -410,7 +407,7 @@ UbseMemResult GetShmExportStageByObj(const std::string& name)
 
 UbseMemResult GetShmImportStageByObj(const std::string& name, const std::string& importNodeId)
 {
-    auto doQuery = [&](IShareStore &store) -> UbseMemResult {
+    auto doQuery = [&](IShareStore& store) -> UbseMemResult {
         UbseMemShareBorrowImportObj importObj;
         if (store.LoadImport(importNodeId, name, importObj) != UBSE_OK) {
             UbseMemResult result{};

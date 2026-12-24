@@ -31,14 +31,14 @@ typedef struct {
     uint32_t len;
 } VirtAgentByteBuffer;
 
-typedef void (*VirtAgentCallbackFunc)(void *ctx, void *recv, uint32_t len, int32_t result);
+typedef void (*VirtAgentCallbackFunc)(void* ctx, void* recv, uint32_t len, int32_t result);
 
 /*
  * @brief Definition of the asynchronous send callback structure
  */
 typedef struct {
-    VirtAgentCallbackFunc cb;  // Callback function pointer
-    void *cbCtx;            // Pointer to the callback context
+    VirtAgentCallbackFunc cb; // Callback function pointer
+    void* cbCtx;              // Pointer to the callback context
 } VirtAgentCallbackDef;
 
 /**
@@ -67,7 +67,7 @@ virt_agent_ret_t ubs_virt_agent_set_timeout(uint16_t timeout, uint16_t scene);
  * @param scene [IN] Describe the functional scenario
  * @return 0 for success, non-zero for error
  */
-int ubs_sync_send_msg(VirtAgentByteBuffer *request, VirtAgentByteBuffer *response, uint16_t scene);
+int ubs_sync_send_msg(VirtAgentByteBuffer* request, VirtAgentByteBuffer* response, uint16_t scene);
 
 /**
  * @brief  asynchronously send a request to HAM using a background thread
@@ -76,7 +76,7 @@ int ubs_sync_send_msg(VirtAgentByteBuffer *request, VirtAgentByteBuffer *respons
  * @param scene [IN] Describe the functional scenario
  * @return 0 for success, non-zero for error
  */
-int ubs_async_send_msg(VirtAgentByteBuffer *request, VirtAgentCallbackDef *callback, uint16_t scene);
+int ubs_async_send_msg(VirtAgentByteBuffer* request, VirtAgentCallbackDef* callback, uint16_t scene);
 
 #ifdef __cplusplus
 }

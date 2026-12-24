@@ -50,7 +50,7 @@ int64_t RemainingRoundMs(std::chrono::steady_clock::time_point deadline)
     return left > 0 ? left : 0;
 }
 
- /**
+/**
  * @brief 提取本 T 的外柜对端集合：master 账本与实际上报账本两份归并去重，按所属柜分组
  *        T 两份账本均空（冷启动）时返回空，不产生任何跨柜查询（设计文档 §5.1/§7.1.4）
  */
@@ -78,7 +78,7 @@ std::map<uint32_t, std::set<std::string>> ExtractCrossCabinetPeerGroups(const No
     return groups;
 }
 
- /**
+/**
  * @brief 定位外柜柜主：以该柜任一对端为锚点走级联柜主定位（设计文档 §1.3）
  */
 bool LocateCabinetMaster(const std::set<std::string>& peers, std::string& cabinetMasterNodeId)
@@ -93,7 +93,7 @@ bool LocateCabinetMaster(const std::set<std::string>& peers, std::string& cabine
     return false;
 }
 
- /**
+/**
  * @brief 发起 0x001A 柜级聚合查询（同步 RPC，超时沿用 com 层默认，设计文档 §4.1.1）
  */
 bool QueryCabinetLedger(const std::string& cabinetMasterNodeId, uint32_t selfGroupId, const std::string& selfNodeId,
@@ -141,7 +141,7 @@ bool QueryCabinetLedger(const std::string& cabinetMasterNodeId, uint32_t selfGro
     return true;
 }
 
- /**
+/**
  * @brief 逐条目三态分类：仅 SUCCESS 写入 allDebtInfoMap（设计文档 §8.2 跳过≠空账本）
  */
 struct CabinetItemStats {
@@ -174,7 +174,7 @@ CabinetItemStats ClassifyCabinetItems(UbseCabinetLedgerQueryResp& resp,
     return stats;
 }
 
- /**
+/**
  * @brief 响应覆盖度校验：用 A 本地全网成员视图对比 items 清单，缺失节点按 SKIPPED 遮蔽
  *        防御 B 柜主刚倒换、镜像未消费完时不认识某节点导致该节点从 items 整体缺失（设计文档 §5.1）
  */
@@ -198,7 +198,7 @@ uint32_t VerifyItemsCoverage(uint32_t groupId, const std::set<std::string>& retu
     return missing;
 }
 
- /**
+/**
  * @brief 将 SUCCESS 条目写入 allDebtInfoMap，下游三个 BorrowLedger 无感知复用（设计文档 §5.1）
  */
 bool AssembleAllDebtInfoMap(std::unordered_map<std::string, NodeMemDebtInfo>& allDebtInfoMap,
@@ -329,11 +329,10 @@ void CollectCrossCabinetLedgers(std::unordered_map<std::string, NodeMemDebtInfo>
             ++deferredCabinet;
         }
     }
-    const auto costMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - roundStart);
+    const auto costMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - roundStart);
     UBSE_LOG_INFO << "[CLOS_CAB] action=collect_round requester=" << selfNodeId << " cabinets=" << groups.size()
-                  << " success=" << successCabinet << " deferred=" << deferredCabinet
-                  << " costMs=" << costMs.count();
+                  << " success=" << successCabinet << " deferred=" << deferredCabinet << " costMs=" << costMs.count();
 }
 
 void ShadowFilterDeferredRelations(NodeMemDebtInfo& masterDebtInfo, NodeMemDebtInfo& agentDebtInfo,

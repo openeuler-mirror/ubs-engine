@@ -99,7 +99,7 @@ virt_agent_ret_t ubs_virt_agent_set_timeout(uint16_t timeout, const uint16_t sce
     return VA_SUCCESS;
 }
 
-static int GetTimeout(const uint16_t scene, uint16_t &timeout)
+static int GetTimeout(const uint16_t scene, uint16_t& timeout)
 {
     pthread_mutex_lock(&g_ipctimeout_mutex);
     switch (scene) {
@@ -117,7 +117,7 @@ static int GetTimeout(const uint16_t scene, uint16_t &timeout)
     return VA_SUCCESS;
 }
 
-int AllocateRequestBuffer(ubse_api_buffer_t *request_buffer, VirtAgentByteBuffer *request)
+int AllocateRequestBuffer(ubse_api_buffer_t* request_buffer, VirtAgentByteBuffer* request)
 {
     request_buffer->length = static_cast<uint32_t>(request->len);
     request_buffer->buffer = new (std::nothrow) uint8_t[request_buffer->length];
@@ -135,8 +135,8 @@ int AllocateRequestBuffer(ubse_api_buffer_t *request_buffer, VirtAgentByteBuffer
     return VA_SUCCESS;
 }
 
-int CallExternalApiWithTimeout(ubse_api_buffer_t *request_buffer,
-    ubse_api_buffer_t *response_buffer, const uint16_t timeout_time)
+int CallExternalApiWithTimeout(ubse_api_buffer_t* request_buffer, ubse_api_buffer_t* response_buffer,
+                               const uint16_t timeout_time)
 {
     std::mutex mtx;
     std::condition_variable cv;
@@ -182,7 +182,7 @@ int CallExternalApiWithTimeout(ubse_api_buffer_t *request_buffer,
     return VA_SUCCESS;
 }
 
-int ProcessResponse(VirtAgentByteBuffer *response, ubse_api_buffer_t *response_buffer)
+int ProcessResponse(VirtAgentByteBuffer* response, ubse_api_buffer_t* response_buffer)
 {
     if (response_buffer == nullptr) {
         return VA_ERROR_BASE;
@@ -203,7 +203,7 @@ int ProcessResponse(VirtAgentByteBuffer *response, ubse_api_buffer_t *response_b
     return VA_SUCCESS;
 }
 
-int ubs_sync_send_msg(VirtAgentByteBuffer *request, VirtAgentByteBuffer *response, const uint16_t scene)
+int ubs_sync_send_msg(VirtAgentByteBuffer* request, VirtAgentByteBuffer* response, const uint16_t scene)
 {
     if (request == nullptr || request->data == nullptr || request->len > HAM_MAX_INPUT_LENGTH || request->len == 0 ||
         request->data + request->len < request->data) {
@@ -244,7 +244,7 @@ void backgroundTask(std::shared_ptr<ubse_api_buffer_t> req_buf)
     ubse_api_buffer_free(&response_buffer);
 }
 
-int ubs_async_send_msg(VirtAgentByteBuffer *request, VirtAgentCallbackDef *callback, uint16_t scene)
+int ubs_async_send_msg(VirtAgentByteBuffer* request, VirtAgentCallbackDef* callback, uint16_t scene)
 {
     if (request == nullptr || request->data == nullptr || request->len > HAM_MAX_INPUT_LENGTH || request->len == 0 ||
         request->data + request->len < request->data) {

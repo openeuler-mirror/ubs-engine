@@ -14,8 +14,8 @@
 #include "ubse_context.h"
 #include "ubse_error.h"
 #include "ubse_mmi_interface.h"
-#include "message/ubse_mem_operation_resp_simpo.h"
 #include "framework/misc/ubse_future_mgr.h"
+#include "message/ubse_mem_operation_resp_simpo.h"
 #include "request_id.h"
 
 namespace ubse::mem::controller::agent {

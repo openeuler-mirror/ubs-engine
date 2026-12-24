@@ -47,10 +47,10 @@ UbseResult UbseNodeDiscoveryConfigMode::Init()
     return UBSE_OK;
 }
 
-void UbseNodeDiscoveryConfigMode::GenerateClusterTopo(const std::vector<std::string> &clusterIpList)
+void UbseNodeDiscoveryConfigMode::GenerateClusterTopo(const std::vector<std::string>& clusterIpList)
 {
-    auto &nodeStaticInfoMgr = UbseNodeStaticInfoMgr::GetInstance();
-    const auto &currentNode = nodeStaticInfoMgr.GetCurrentNode();
+    auto& nodeStaticInfoMgr = UbseNodeStaticInfoMgr::GetInstance();
+    const auto& currentNode = nodeStaticInfoMgr.GetCurrentNode();
     std::vector<UbseNodeStaticInfo> clusterTopoList{};
     clusterTopoList.reserve(clusterIpList.size() - 1);
     for (size_t i = 0; i < clusterIpList.size(); ++i) {

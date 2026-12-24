@@ -11,19 +11,12 @@
  */
 #include "ubse_mem_service_impl.h"
 
-#include <cstddef>
 #include <securec.h>
+#include <cstddef>
 #include <map>
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include "api/ubse_mem_controller_helper.h"
-#include "message/ubse_mem_opt_req_simpo.h"
-#include "message/ubse_mem_opt_result_simpo.h"
-#include "src/controllers/mem/mem_controller/debt/ubse_mem_debt_info.h"
-#include "src/controllers/mem/mem_controller/ubse_mem_advice.h"
-#include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
-#include "src/controllers/mem/mem_decoder_utils/ubse_mem_prehandle_manager.h"
 #include "ubse_com_module.h"
 #include "ubse_context.h"
 #include "ubse_election.h"
@@ -37,6 +30,13 @@
 #include "ubse_mem_controller_query_api.h"
 #include "ubse_mmi_interface.h"
 #include "ubse_node_controller.h"
+#include "api/ubse_mem_controller_helper.h"
+#include "message/ubse_mem_opt_req_simpo.h"
+#include "message/ubse_mem_opt_result_simpo.h"
+#include "src/controllers/mem/mem_controller/debt/ubse_mem_debt_info.h"
+#include "src/controllers/mem/mem_controller/ubse_mem_advice.h"
+#include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
+#include "src/controllers/mem/mem_decoder_utils/ubse_mem_prehandle_manager.h"
 namespace ubse::service::mem {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::log;
@@ -52,7 +52,7 @@ using namespace ubse::mem::controller::agent;
 using namespace ubse::adapter_plugins::mmi;
 using namespace ubse::utils;
 // 辅助函数：检查节点是否在静态列表中
-bool IsNodeInStaticList(const std::string &nodeId, const std::set<uint32_t> &staticNodeInfoList)
+bool IsNodeInStaticList(const std::string& nodeId, const std::set<uint32_t>& staticNodeInfoList)
 {
     try {
         auto id = std::stoull(nodeId);
@@ -60,19 +60,19 @@ bool IsNodeInStaticList(const std::string &nodeId, const std::set<uint32_t> &sta
             return false;
         }
         return staticNodeInfoList.find(static_cast<uint32_t>(id)) != staticNodeInfoList.end();
-    } catch (const std::exception &) {
+    } catch (const std::exception&) {
         return false;
     }
 }
 // 辅助函数：检查节点是否工作状态
-bool IsNodeWorking(const std::string &nodeId,
-                   const std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> &nodeMap)
+bool IsNodeWorking(const std::string& nodeId,
+                   const std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo>& nodeMap)
 {
     auto it = nodeMap.find(nodeId);
     return it != nodeMap.end() && it->second.clusterState == UbseNodeClusterState::UBSE_NODE_WORKING;
 }
 // 辅助函数：获取借出节点ID
-std::string GetLentNodeId(const UbseMemAlgoResult &algoResult)
+std::string GetLentNodeId(const UbseMemAlgoResult& algoResult)
 {
     if (!algoResult.exportNumaInfos.empty()) {
         return algoResult.exportNumaInfos.front().nodeId;
@@ -80,7 +80,7 @@ std::string GetLentNodeId(const UbseMemAlgoResult &algoResult)
     return "";
 }
 // 辅助函数：获取借入节点ID
-std::string GetBorrowNodeId(const UbseMemAlgoResult &algoResult)
+std::string GetBorrowNodeId(const UbseMemAlgoResult& algoResult)
 {
     if (!algoResult.importNumaInfos.empty()) {
         return algoResult.importNumaInfos.front().nodeId;
@@ -88,9 +88,9 @@ std::string GetBorrowNodeId(const UbseMemAlgoResult &algoResult)
     return "";
 }
 // 辅助函数：处理NUMA导入对象
-void ProcessNumaImportObj(const std::string &resourceId, const UbseMemNumaBorrowImportObj &numaImportObj,
-                          const std::string &nodeId,
-                          std::unordered_map<std::string, UbseNumaMemoryDebtInfo> &numaMemoryDebtInfoMap)
+void ProcessNumaImportObj(const std::string& resourceId, const UbseMemNumaBorrowImportObj& numaImportObj,
+                          const std::string& nodeId,
+                          std::unordered_map<std::string, UbseNumaMemoryDebtInfo>& numaMemoryDebtInfoMap)
 {
     if (numaImportObj.status.state != UBSE_MEM_IMPORT_SUCCESS) {
         return;
@@ -106,12 +106,12 @@ void ProcessNumaImportObj(const std::string &resourceId, const UbseMemNumaBorrow
     if (inserted) {
         it->second.name = resourceId;
     }
-    UbseNumaMemoryDebtInfo &debtInfo = it->second;
+    UbseNumaMemoryDebtInfo& debtInfo = it->second;
     debtInfo.borrowNodeId = borrowNodeId;
     debtInfo.lentNodeId = lentNodeId;
     // 处理借入信息
     debtInfo.borrowSocketIdList.clear();
-    for (const auto &importNumaInfo : numaImportObj.algoResult.importNumaInfos) {
+    for (const auto& importNumaInfo : numaImportObj.algoResult.importNumaInfos) {
         debtInfo.borrowSocketIdList.emplace_back(importNumaInfo.socketId);
     }
     // 设置remoteNumaId
@@ -120,7 +120,7 @@ void ProcessNumaImportObj(const std::string &resourceId, const UbseMemNumaBorrow
     }
     // 处理借入内存ID
     debtInfo.borrowMemId.clear();
-    for (const auto &obmmInfo : numaImportObj.status.importResults) {
+    for (const auto& obmmInfo : numaImportObj.status.importResults) {
         debtInfo.borrowMemId.emplace_back(obmmInfo.memId);
     }
     // 处理借出信息
@@ -128,7 +128,7 @@ void ProcessNumaImportObj(const std::string &resourceId, const UbseMemNumaBorrow
     debtInfo.lentNumaIdList.clear();
     debtInfo.lentNumaSizeList.clear();
     debtInfo.size = 0;
-    for (const auto &exportNumaInfo : numaImportObj.algoResult.exportNumaInfos) {
+    for (const auto& exportNumaInfo : numaImportObj.algoResult.exportNumaInfos) {
         debtInfo.lentSocketIdList.emplace_back(exportNumaInfo.socketId);
         debtInfo.lentNumaIdList.emplace_back(exportNumaInfo.numaId);
         debtInfo.lentNumaSizeList.emplace_back(exportNumaInfo.size);
@@ -136,7 +136,7 @@ void ProcessNumaImportObj(const std::string &resourceId, const UbseMemNumaBorrow
     }
     // 处理借出内存ID
     debtInfo.lentMemId.clear();
-    for (const auto &obmmInfo : numaImportObj.exportObmmInfo) {
+    for (const auto& obmmInfo : numaImportObj.exportObmmInfo) {
         debtInfo.lentMemId.emplace_back(obmmInfo.memId);
     }
     // 处理用户私有数据
@@ -148,9 +148,9 @@ void ProcessNumaImportObj(const std::string &resourceId, const UbseMemNumaBorrow
     debtInfo.username = numaImportObj.req.udsInfo.username;
 }
 // 辅助函数：处理NUMA导出对象
-void ProcessNumaExportObj(const std::string &resourceIdImportNodeId, const UbseMemNumaBorrowExportObj &numaExportObj,
-                          const std::string &nodeId,
-                          std::unordered_map<std::string, UbseNumaMemoryDebtInfo> &numaMemoryDebtInfoMap)
+void ProcessNumaExportObj(const std::string& resourceIdImportNodeId, const UbseMemNumaBorrowExportObj& numaExportObj,
+                          const std::string& nodeId,
+                          std::unordered_map<std::string, UbseNumaMemoryDebtInfo>& numaMemoryDebtInfoMap)
 {
     if (numaExportObj.status.state != ubse::adapter_plugins::mmi::UbseMemState::UBSE_MEM_EXPORT_SUCCESS) {
         return;
@@ -164,13 +164,13 @@ void ProcessNumaExportObj(const std::string &resourceIdImportNodeId, const UbseM
     if (inserted) {
         it->second.name = numaExportObj.req.name;
     }
-    UbseNumaMemoryDebtInfo &debtInfo = it->second;
+    UbseNumaMemoryDebtInfo& debtInfo = it->second;
     debtInfo.borrowNodeId = borrowNodeId;
     debtInfo.lentNodeId = lentNodeId;
     // 处理借入信息
     debtInfo.borrowSocketIdList.clear();
 
-    for (const auto &importNumaInfo : numaExportObj.algoResult.importNumaInfos) {
+    for (const auto& importNumaInfo : numaExportObj.algoResult.importNumaInfos) {
         debtInfo.borrowSocketIdList.emplace_back(importNumaInfo.socketId);
     }
     // 处理借出信息
@@ -178,7 +178,7 @@ void ProcessNumaExportObj(const std::string &resourceIdImportNodeId, const UbseM
     debtInfo.lentNumaIdList.clear();
     debtInfo.lentNumaSizeList.clear();
     debtInfo.size = 0;
-    for (const auto &exportNumaInfo : numaExportObj.algoResult.exportNumaInfos) {
+    for (const auto& exportNumaInfo : numaExportObj.algoResult.exportNumaInfos) {
         debtInfo.lentSocketIdList.emplace_back(exportNumaInfo.socketId);
         debtInfo.lentNumaIdList.emplace_back(exportNumaInfo.numaId);
         debtInfo.lentNumaSizeList.emplace_back(exportNumaInfo.size);
@@ -186,7 +186,7 @@ void ProcessNumaExportObj(const std::string &resourceIdImportNodeId, const UbseM
     }
     // 处理借出内存ID
     debtInfo.lentMemId.clear();
-    for (const auto &obmmInfo : numaExportObj.status.exportObmmInfo) {
+    for (const auto& obmmInfo : numaExportObj.status.exportObmmInfo) {
         debtInfo.lentMemId.emplace_back(obmmInfo.memId);
     }
     // 处理用户私有数据
@@ -198,49 +198,49 @@ void ProcessNumaExportObj(const std::string &resourceIdImportNodeId, const UbseM
     debtInfo.username = numaExportObj.req.udsInfo.username;
 }
 // 辅助函数：处理所有账本信息
-void ProcessDebtInfo(const NodeMemDebtInfoMap &memDebtInfoMap, const std::string &nodeId,
-                     const std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> &nodeMap,
-                     std::vector<UbseNumaMemoryDebtInfo> &debtInfos)
+void ProcessDebtInfo(const NodeMemDebtInfoMap& memDebtInfoMap, const std::string& nodeId,
+                     const std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo>& nodeMap,
+                     std::vector<UbseNumaMemoryDebtInfo>& debtInfos)
 {
     std::unordered_map<std::string, UbseNumaMemoryDebtInfo> numaMemoryDebtInfoMap; // key:resourceId_borrowNodeId
 
     // 遍历所有节点账本信息
-    for (const auto &nodeDebtInfoPair : memDebtInfoMap) {
-        const std::string &tmpNodeId = nodeDebtInfoPair.first;
-        const auto &nodeDebtInfo = nodeDebtInfoPair.second;
+    for (const auto& nodeDebtInfoPair : memDebtInfoMap) {
+        const std::string& tmpNodeId = nodeDebtInfoPair.first;
+        const auto& nodeDebtInfo = nodeDebtInfoPair.second;
         // 跳过非工作状态的节点
         if (!IsNodeWorking(tmpNodeId, nodeMap)) {
             continue;
         }
         // 处理导入对象
-        for (const auto &numaImportObjPair : nodeDebtInfo.numaImportObjMap) {
-            const std::string &resourceId = numaImportObjPair.first;
-            const auto &numaImportObj = numaImportObjPair.second;
+        for (const auto& numaImportObjPair : nodeDebtInfo.numaImportObjMap) {
+            const std::string& resourceId = numaImportObjPair.first;
+            const auto& numaImportObj = numaImportObjPair.second;
             ProcessNumaImportObj(resourceId, numaImportObj, nodeId, numaMemoryDebtInfoMap);
         }
         // 处理导出对象
-        for (const auto &numaExportObjPair : nodeDebtInfo.numaExportObjMap) {
-            const std::string &resourceIdImportNodeId = numaExportObjPair.first;
-            const auto &numaExportObj = numaExportObjPair.second;
+        for (const auto& numaExportObjPair : nodeDebtInfo.numaExportObjMap) {
+            const std::string& resourceIdImportNodeId = numaExportObjPair.first;
+            const auto& numaExportObj = numaExportObjPair.second;
             ProcessNumaExportObj(resourceIdImportNodeId, numaExportObj, nodeId, numaMemoryDebtInfoMap);
         }
     }
 
     // 将结果转移到输出向量
     debtInfos.reserve(numaMemoryDebtInfoMap.size());
-    for (const auto &debtInfoPair : numaMemoryDebtInfoMap) {
+    for (const auto& debtInfoPair : numaMemoryDebtInfoMap) {
         debtInfos.emplace_back(debtInfoPair.second);
     }
 }
 // 辅助函数：检查对账状态
-UbseResult CheckReconciliationStatus(const std::set<uint32_t> &staticNodeInfoList,
-                                     const std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> &nodeMap,
-                                     const std::string &targetNodeId)
+UbseResult CheckReconciliationStatus(const std::set<uint32_t>& staticNodeInfoList,
+                                     const std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo>& nodeMap,
+                                     const std::string& targetNodeId)
 {
     if (!targetNodeId.empty() && IsNodeWorking(targetNodeId, nodeMap)) {
         return UBSE_OK;
     }
-    for (const auto &nodeId : staticNodeInfoList) {
+    for (const auto& nodeId : staticNodeInfoList) {
         std::string tmpNodeId = std::to_string(nodeId);
         if (tmpNodeId == targetNodeId) {
             continue;
@@ -262,13 +262,13 @@ UbseResult CheckReconciliationStatus(const std::set<uint32_t> &staticNodeInfoLis
 }
 // 辅助函数：检查对账状态,过滤
 UbseResult CheckReconciliationStatusWithFault(
-    const std::set<uint32_t> &staticNodeInfoList,
-    const std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> &nodeMap, const std::string &targetNodeId)
+    const std::set<uint32_t>& staticNodeInfoList,
+    const std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo>& nodeMap, const std::string& targetNodeId)
 {
     if (!targetNodeId.empty() && IsNodeWorking(targetNodeId, nodeMap)) {
         return UBSE_OK;
     }
-    for (const auto &nodeId : staticNodeInfoList) {
+    for (const auto& nodeId : staticNodeInfoList) {
         std::string tmpNodeId = std::to_string(nodeId);
         if (tmpNodeId == targetNodeId) {
             continue;
@@ -289,11 +289,11 @@ UbseResult CheckReconciliationStatusWithFault(
     }
     return UBSE_OK;
 }
-UbseResult ConvertImportDebtInfo(const std::pair<const std::string, UbseMemNumaBorrowImportObj> &numaImportObjPair,
-                                 UbseNumaMemoryImportDebtInfo &debtInfo)
+UbseResult ConvertImportDebtInfo(const std::pair<const std::string, UbseMemNumaBorrowImportObj>& numaImportObjPair,
+                                 UbseNumaMemoryImportDebtInfo& debtInfo)
 {
     // 处理导入对象
-    const auto &numaImportObj = numaImportObjPair.second;
+    const auto& numaImportObj = numaImportObjPair.second;
     if (numaImportObj.status.state != ubse::adapter_plugins::mmi::UbseMemState::UBSE_MEM_IMPORT_SUCCESS) {
         return UBSE_ERROR;
     }
@@ -302,12 +302,12 @@ UbseResult ConvertImportDebtInfo(const std::pair<const std::string, UbseMemNumaB
     debtInfo.borrowNodeId = borrowNodeId;
     // 处理借入信息
     debtInfo.borrowSocketIdList.clear();
-    for (const auto &importNumaInfo : numaImportObj.algoResult.importNumaInfos) {
+    for (const auto& importNumaInfo : numaImportObj.algoResult.importNumaInfos) {
         debtInfo.borrowSocketIdList.emplace_back(importNumaInfo.socketId);
     }
     // 处理借用内存大小
     debtInfo.size = 0;
-    for (const auto &exportNumaInfo : numaImportObj.algoResult.exportNumaInfos) {
+    for (const auto& exportNumaInfo : numaImportObj.algoResult.exportNumaInfos) {
         debtInfo.size += exportNumaInfo.size;
     }
     // 处理用户私有数据
@@ -322,9 +322,9 @@ UbseResult ConvertImportDebtInfo(const std::pair<const std::string, UbseMemNumaB
     return UBSE_OK;
 }
 // 辅助函数：处理addr导入对象
-void ProcessAddrImportObj(const std::string &resourceId, const UbseMemAddrBorrowImportObj &addrBorrowImportObj,
-                          const std::string &nodeId,
-                          std::unordered_map<std::string, UbseMemAddrDesc> &addrMemoryDebtInfoMap)
+void ProcessAddrImportObj(const std::string& resourceId, const UbseMemAddrBorrowImportObj& addrBorrowImportObj,
+                          const std::string& nodeId,
+                          std::unordered_map<std::string, UbseMemAddrDesc>& addrMemoryDebtInfoMap)
 {
     if (addrBorrowImportObj.status.state != ubse::adapter_plugins::mmi::UbseMemState::UBSE_MEM_IMPORT_SUCCESS) {
         return;
@@ -340,14 +340,14 @@ void ProcessAddrImportObj(const std::string &resourceId, const UbseMemAddrBorrow
     if (inserted) {
         it->second.name = resourceId;
     }
-    UbseMemAddrDesc &debtInfo = it->second;
+    UbseMemAddrDesc& debtInfo = it->second;
     if (!addrBorrowImportObj.status.importResults.empty()) {
         debtInfo.numaId = addrBorrowImportObj.status.importResults[0].numaId;
     }
     // 处理借入信息
     debtInfo.importNode.slotId = static_cast<uint32_t>(std::stoul(borrowNodeId));
     debtInfo.importNode.socketIdList.clear();
-    for (const auto &importNumaInfo : addrBorrowImportObj.algoResult.importNumaInfos) {
+    for (const auto& importNumaInfo : addrBorrowImportObj.algoResult.importNumaInfos) {
         debtInfo.importNode.socketIdList.emplace_back(static_cast<int16_t>(importNumaInfo.socketId));
     }
     // 处理借出信息
@@ -358,14 +358,14 @@ void ProcessAddrImportObj(const std::string &resourceId, const UbseMemAddrBorrow
         debtInfo.lender.vaLists.push_back({val.addr, val.size});
     }
     debtInfo.size = 0;
-    for (const auto &exportNumaInfo : addrBorrowImportObj.algoResult.exportNumaInfos) {
+    for (const auto& exportNumaInfo : addrBorrowImportObj.algoResult.exportNumaInfos) {
         debtInfo.size += exportNumaInfo.size;
     }
 }
 // 辅助函数：处理addr导出对象
-void ProcessAddrExportObj(const std::string &resourceIdImportNodeId,
-                          const UbseMemAddrBorrowExportObj &addrBorrowExportObj, const std::string &nodeId,
-                          std::unordered_map<std::string, UbseMemAddrDesc> &addrMemoryDebtInfoMap)
+void ProcessAddrExportObj(const std::string& resourceIdImportNodeId,
+                          const UbseMemAddrBorrowExportObj& addrBorrowExportObj, const std::string& nodeId,
+                          std::unordered_map<std::string, UbseMemAddrDesc>& addrMemoryDebtInfoMap)
 {
     if (addrBorrowExportObj.status.state != ubse::adapter_plugins::mmi::UbseMemState::UBSE_MEM_EXPORT_SUCCESS) {
         return;
@@ -379,11 +379,11 @@ void ProcessAddrExportObj(const std::string &resourceIdImportNodeId,
     if (inserted) {
         it->second.name = addrBorrowExportObj.req.name;
     }
-    UbseMemAddrDesc &debtInfo = it->second;
+    UbseMemAddrDesc& debtInfo = it->second;
     // 处理借入信息
     debtInfo.importNode.slotId = static_cast<uint32_t>(std::stoul(borrowNodeId));
     debtInfo.importNode.socketIdList.clear();
-    for (const auto &importNumaInfo : addrBorrowExportObj.algoResult.importNumaInfos) {
+    for (const auto& importNumaInfo : addrBorrowExportObj.algoResult.importNumaInfos) {
         debtInfo.importNode.socketIdList.emplace_back(static_cast<int16_t>(importNumaInfo.socketId));
     }
     // 处理借出信息
@@ -394,54 +394,54 @@ void ProcessAddrExportObj(const std::string &resourceIdImportNodeId,
         debtInfo.lender.vaLists.push_back({val.addr, val.size});
     }
     debtInfo.size = 0;
-    for (const auto &exportNumaInfo : addrBorrowExportObj.algoResult.exportNumaInfos) {
+    for (const auto& exportNumaInfo : addrBorrowExportObj.algoResult.exportNumaInfos) {
         debtInfo.size += exportNumaInfo.size;
     }
 }
 // 辅助函数：处理所有账本信息
-void ProcessDebtInfoForAddr(const NodeMemDebtInfoMap &memDebtInfoMap, const std::string &nodeId,
-                            const std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> &nodeMap,
-                            std::vector<UbseMemAddrDesc> &debtInfos)
+void ProcessDebtInfoForAddr(const NodeMemDebtInfoMap& memDebtInfoMap, const std::string& nodeId,
+                            const std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo>& nodeMap,
+                            std::vector<UbseMemAddrDesc>& debtInfos)
 {
     std::unordered_map<std::string, UbseMemAddrDesc> addrMemoryDebtInfoMap; // key:resourceId_borrowNodeId
 
     // 遍历所有节点账本信息
-    for (const auto &nodeDebtInfoPair : memDebtInfoMap) {
-        const std::string &tmpNodeId = nodeDebtInfoPair.first;
-        const auto &nodeDebtInfo = nodeDebtInfoPair.second;
+    for (const auto& nodeDebtInfoPair : memDebtInfoMap) {
+        const std::string& tmpNodeId = nodeDebtInfoPair.first;
+        const auto& nodeDebtInfo = nodeDebtInfoPair.second;
 
         // 跳过非工作状态的节点
         if (!IsNodeWorking(tmpNodeId, nodeMap)) {
             continue;
         }
         // 处理导入对象
-        for (const auto &addrImportObjMap : nodeDebtInfo.addrImportObjMap) {
-            const std::string &resourceId = addrImportObjMap.first;
-            const auto &addrBorrowImportObj = addrImportObjMap.second;
+        for (const auto& addrImportObjMap : nodeDebtInfo.addrImportObjMap) {
+            const std::string& resourceId = addrImportObjMap.first;
+            const auto& addrBorrowImportObj = addrImportObjMap.second;
             ProcessAddrImportObj(resourceId, addrBorrowImportObj, nodeId, addrMemoryDebtInfoMap);
         }
         // 处理导出对象
-        for (const auto &addrExportObjMap : nodeDebtInfo.addrExportObjMap) {
-            const std::string &resourceIdImportNodeId = addrExportObjMap.first;
-            const auto &addrBorrowExportObj = addrExportObjMap.second;
+        for (const auto& addrExportObjMap : nodeDebtInfo.addrExportObjMap) {
+            const std::string& resourceIdImportNodeId = addrExportObjMap.first;
+            const auto& addrBorrowExportObj = addrExportObjMap.second;
             ProcessAddrExportObj(resourceIdImportNodeId, addrBorrowExportObj, nodeId, addrMemoryDebtInfoMap);
         }
     }
     // 将结果转移到输出向量
     debtInfos.reserve(addrMemoryDebtInfoMap.size());
-    for (const auto &debtInfoPair : addrMemoryDebtInfoMap) {
+    for (const auto& debtInfoPair : addrMemoryDebtInfoMap) {
         debtInfos.emplace_back(debtInfoPair.second);
     }
 }
-UbseResult GetNodeNumaInfoFromAccountAndSort(std::vector<ubse::mem::account::UbseNumaNodeInfo> &numaNodeInfos)
+UbseResult GetNodeNumaInfoFromAccountAndSort(std::vector<ubse::mem::account::UbseNumaNodeInfo>& numaNodeInfos)
 {
     auto ret = ubse::mem::account::UbseAllNumaInfo(numaNodeInfos);
     if (ret != 0) {
         UBSE_LOG_ERROR << "get numa node info failed, code=" << std::to_string(ret);
         return UBSE_ERR_INTERNAL;
     }
-    auto sortFunction = [](const ubse::mem::account::UbseNumaNodeInfo &numa1,
-                           const ubse::mem::account::UbseNumaNodeInfo &numa2) {
+    auto sortFunction = [](const ubse::mem::account::UbseNumaNodeInfo& numa1,
+                           const ubse::mem::account::UbseNumaNodeInfo& numa2) {
         if (numa1.nodeId == numa2.nodeId) {
             return numa1.numaId < numa2.numaId;
         }
@@ -450,11 +450,11 @@ UbseResult GetNodeNumaInfoFromAccountAndSort(std::vector<ubse::mem::account::Ubs
     std::sort(numaNodeInfos.begin(), numaNodeInfos.end(), sortFunction);
     return UBSE_OK;
 }
-void ConvertNumaNodeInfo(std::vector<UbseNodeNumaInfo> &numaNodeInfoList,
-                         const std::vector<ubse::mem::account::UbseNumaNodeInfo> &numaNodeInfos,
-                         const std::string &nodeId)
+void ConvertNumaNodeInfo(std::vector<UbseNodeNumaInfo>& numaNodeInfoList,
+                         const std::vector<ubse::mem::account::UbseNumaNodeInfo>& numaNodeInfos,
+                         const std::string& nodeId)
 {
-    for (auto &numaInfo : numaNodeInfos) {
+    for (auto& numaInfo : numaNodeInfos) {
         if (nodeId != numaInfo.nodeId && !nodeId.empty()) {
             continue;
         }
@@ -475,7 +475,7 @@ void ConvertNumaNodeInfo(std::vector<UbseNodeNumaInfo> &numaNodeInfoList,
         numaNodeInfoList.push_back(std::move(tmpNodeNumaInfo));
     }
 }
-uint32_t UbseMemServiceImpl::UbseQueryResult(const std::string &name, UbseMemResult &result,
+uint32_t UbseMemServiceImpl::UbseQueryResult(const std::string& name, UbseMemResult& result,
                                              UbseMemBorrowType borrowType)
 {
     UbseRoleInfo currentInfo{};
@@ -505,7 +505,7 @@ uint32_t UbseMemServiceImpl::UbseQueryResult(const std::string &name, UbseMemRes
         return UBSE_ERROR_NULLPTR;
     }
 
-    UbseContext &ubseContext = UbseContext::GetInstance();
+    UbseContext& ubseContext = UbseContext::GetInstance();
     auto ubseComModule = ubseContext.GetModule<UbseComModule>();
     if (ubseComModule == nullptr) {
         UBSE_LOG_ERROR << "Communication module not init, " << FormatRetCode(UBSE_ERROR_MODULE_LOAD_FAILED);
@@ -521,8 +521,8 @@ uint32_t UbseMemServiceImpl::UbseQueryResult(const std::string &name, UbseMemRes
     result = ubseMemOptResultSimpoPtr->GetResp();
     return UBSE_OK;
 }
-UbseResult UbseMemServiceImpl::UbseGetNumaMemDebtInfoWithNode(const std::string &nodeId,
-                                                              std::vector<UbseNumaMemoryDebtInfo> &debtInfos)
+UbseResult UbseMemServiceImpl::UbseGetNumaMemDebtInfoWithNode(const std::string& nodeId,
+                                                              std::vector<UbseNumaMemoryDebtInfo>& debtInfos)
 {
     UBSE_LOG_INFO << "The UbseGetNumaMemDebtInfoWithNode method begins execution, nodeId" << nodeId;
     // 参数校验
@@ -558,7 +558,7 @@ UbseResult UbseMemServiceImpl::UbseGetNumaMemDebtInfoWithNode(const std::string 
     UBSE_LOG_INFO << "The UbseGetNumaMemDebtInfoWithNode method has been executed end, return code=" << retCode;
     return retCode;
 }
-UbseResult UbseMemServiceImpl::UbseGetNumaMemDebtInfo(std::vector<UbseNumaMemoryDebtInfo> &debtInfos)
+UbseResult UbseMemServiceImpl::UbseGetNumaMemDebtInfo(std::vector<UbseNumaMemoryDebtInfo>& debtInfos)
 {
     // 获取节点信息
     std::set<uint32_t> staticNodeInfoList = UbseNodeController::GetInstance().UbseGetAllDeployedNode();
@@ -583,7 +583,7 @@ UbseResult UbseMemServiceImpl::UbseGetNumaMemDebtInfo(std::vector<UbseNumaMemory
     return retCode;
 }
 UbseResult UbseMemServiceImpl::UbseGetNumaMemImportDebtInfoWithLocalNode(
-    std::vector<UbseNumaMemoryImportDebtInfo> &debtInfos)
+    std::vector<UbseNumaMemoryImportDebtInfo>& debtInfos)
 {
     UBSE_LOG_INFO << "The UbseGetNumaMemDebtInfoWithLocalNodeImport method begins execution";
     ubse::nodeController::UbseNodeInfo curNode = UbseNodeController::GetInstance().GetCurNode();
@@ -592,7 +592,7 @@ UbseResult UbseMemServiceImpl::UbseGetNumaMemImportDebtInfoWithLocalNode(
         return UBSE_MEMCONTROLLER_ERROR_PAR_SUCCESS;
     }
     NodeMemDebtInfo nodeDebtInfo = GetNodeMemDebtInfoById(curNode.nodeId);
-    for (const auto &numaImportObjPair : nodeDebtInfo.numaImportObjMap) {
+    for (const auto& numaImportObjPair : nodeDebtInfo.numaImportObjMap) {
         UbseNumaMemoryImportDebtInfo debtInfo;
         if (ConvertImportDebtInfo(numaImportObjPair, debtInfo) != UBSE_OK) {
             continue;
@@ -602,7 +602,7 @@ UbseResult UbseMemServiceImpl::UbseGetNumaMemImportDebtInfoWithLocalNode(
     UBSE_LOG_INFO << "The UbseGetNumaMemDebtInfoWithLocalNodeImport method has been executed end.";
     return UBSE_OK;
 }
-UbseResult UbseMemServiceImpl::UbseGetAllNodeNumaInfo(std::vector<UbseNodeNumaInfo> &numaNodeInfoList)
+UbseResult UbseMemServiceImpl::UbseGetAllNodeNumaInfo(std::vector<UbseNodeNumaInfo>& numaNodeInfoList)
 {
     if (!numaNodeInfoList.empty()) {
         UBSE_LOG_ERROR << "Get numaNodeInfoList size=" << numaNodeInfoList.size();
@@ -613,8 +613,8 @@ UbseResult UbseMemServiceImpl::UbseGetAllNodeNumaInfo(std::vector<UbseNodeNumaIn
     ConvertNumaNodeInfo(numaNodeInfoList, numaNodeInfos, "");
     return ret;
 }
-UbseResult UbseMemServiceImpl::UbseGetNodeNumaInfoByNodeId(const std::string &nodeId,
-                                                           std::vector<UbseNodeNumaInfo> &numaNodeInfoList)
+UbseResult UbseMemServiceImpl::UbseGetNodeNumaInfoByNodeId(const std::string& nodeId,
+                                                           std::vector<UbseNodeNumaInfo>& numaNodeInfoList)
 {
     if (nodeId.empty() || !numaNodeInfoList.empty()) {
         UBSE_LOG_ERROR << "Get nodeId=" << nodeId << ", numaNodeInfoList size=" << numaNodeInfoList.size();
@@ -648,10 +648,10 @@ size_t GetTotalSize(const std::vector<UbseMemNumaLender>& lenders)
     }
     return totalSize;
 }
-UbseResult UbseMemServiceImpl::UbseMemNumaCreateWithLender(const std::string &name, const UbseMemBorrower &borrower,
-                                                           const std::vector<UbseMemNumaLender> &lenders,
+UbseResult UbseMemServiceImpl::UbseMemNumaCreateWithLender(const std::string& name, const UbseMemBorrower& borrower,
+                                                           const std::vector<UbseMemNumaLender>& lenders,
                                                            uint8_t usrInfo[controller::UBSE_MAX_USR_INFO_LEN],
-                                                           UbseMemNumaDesc &desc)
+                                                           UbseMemNumaDesc& desc)
 {
     // 参数校验
     auto ret = UbseMemCreateWithLenderReqIsValid(name, borrower, lenders);
@@ -682,8 +682,8 @@ UbseResult UbseMemServiceImpl::UbseMemNumaCreateWithLender(const std::string &na
     }
     return resp.errorCode;
 }
-UbseResult UbseMemServiceImpl::UbseMemNumaCreate(const std::string &name, const UbseMemBorrower &borrower,
-                                                 const UbseMemNumaCreateOpt &opt, UbseMemNumaDesc &desc)
+UbseResult UbseMemServiceImpl::UbseMemNumaCreate(const std::string& name, const UbseMemBorrower& borrower,
+                                                 const UbseMemNumaCreateOpt& opt, UbseMemNumaDesc& desc)
 {
     // 参数校验
     auto ret = UbseMemCreateReqIsValid(name, borrower, opt);
@@ -715,8 +715,8 @@ UbseResult UbseMemServiceImpl::UbseMemNumaCreate(const std::string &name, const 
     return resp.errorCode;
 }
 
-UbseResult UbseMemServiceImpl::UbseMemNumaCreateWithCandidate(const std::string &name, const UbseMemBorrower &borrower,
-                                                              const UbseMemNumaCandidateOpt &opt, UbseMemNumaDesc &desc)
+UbseResult UbseMemServiceImpl::UbseMemNumaCreateWithCandidate(const std::string& name, const UbseMemBorrower& borrower,
+                                                              const UbseMemNumaCandidateOpt& opt, UbseMemNumaDesc& desc)
 {
     // 参数校验
     auto ret = UbseMemCreateWithCandidateReqIsValid(name, borrower, opt);
@@ -748,7 +748,7 @@ UbseResult UbseMemServiceImpl::UbseMemNumaCreateWithCandidate(const std::string 
     return resp.errorCode;
 }
 
-UbseResult UbseMemServiceImpl::UbseMemNumaDelete(const std::string &name, const UbseMemBorrower &borrower)
+UbseResult UbseMemServiceImpl::UbseMemNumaDelete(const std::string& name, const UbseMemBorrower& borrower)
 {
     // 参数校验
     auto ret = UbseMemDeleteReqIsValid(name, borrower);
@@ -779,8 +779,8 @@ size_t GetTotalSize(const UbseMemProcessLender& lender)
     return totalSize;
 }
 
-UbseResult UbseMemServiceImpl::UbseMemAddrCreate(const std::string &name, const UbseMemAddrCreateOpt &opt,
-                                                 UbseMemAddrDesc &desc)
+UbseResult UbseMemServiceImpl::UbseMemAddrCreate(const std::string& name, const UbseMemAddrCreateOpt& opt,
+                                                 UbseMemAddrDesc& desc)
 {
     // 参数校验
     auto ret = UbseMemAddrCreateReqIsValid(name, opt.borrower, opt.lender);
@@ -796,7 +796,8 @@ UbseResult UbseMemServiceImpl::UbseMemAddrCreate(const std::string &name, const 
     if (ret != UBSE_OK) {
         auto fault = ret == UBSE_ERR_NOT_SUPPORTED ? MemFault::BORROW_CHIP_NOT_SUPPORTED :
                                                      MemFault::BORROW_FAULT_INTERNAL;
-        BorrowFailedAdvice({fault, name, MemType::ADDR, GetTotalSize(opt.lender), "", opt.borrower.nodeId, GetReqNodeId()});
+        BorrowFailedAdvice(
+            {fault, name, MemType::ADDR, GetTotalSize(opt.lender), "", opt.borrower.nodeId, GetReqNodeId()});
         return ret;
     }
     // 调用内部ubse_mem_controller_api_agent.h接口
@@ -812,7 +813,7 @@ UbseResult UbseMemServiceImpl::UbseMemAddrCreate(const std::string &name, const 
     return resp.errorCode;
 }
 
-UbseResult UbseMemServiceImpl::UbseMemAddrDelete(const std::string &name, const UbseMemBorrower &borrower)
+UbseResult UbseMemServiceImpl::UbseMemAddrDelete(const std::string& name, const UbseMemBorrower& borrower)
 {
     // 参数校验
     auto ret = UbseMemDeleteReqIsValid(name, borrower);
@@ -834,8 +835,8 @@ UbseResult UbseMemServiceImpl::UbseMemAddrDelete(const std::string &name, const 
     return UBSE_OK;
 }
 
-UbseResult UbseMemServiceImpl::UbseMemDebtCircleCheck(const std::string &srcNodeId, const std::string &dstNodeId,
-                                                      bool &isCircle)
+UbseResult UbseMemServiceImpl::UbseMemDebtCircleCheck(const std::string& srcNodeId, const std::string& dstNodeId,
+                                                      bool& isCircle)
 {
     if (srcNodeId == dstNodeId) {
         UBSE_LOG_WARN << "The source Node ID is same with destination node ID, ID=" << srcNodeId;
@@ -850,7 +851,7 @@ UbseResult UbseMemServiceImpl::UbseMemDebtCircleCheck(const std::string &srcNode
         return UBSE_MEMCONTROLLER_ERROR_GET_INFO_FAIL;
     }
     isCircle = false;
-    for (const auto &singleLedgerInfo : ledgerInfo) {
+    for (const auto& singleLedgerInfo : ledgerInfo) {
         if (singleLedgerInfo.type == LedgerType::SHARE) {
             continue;
         }
@@ -863,8 +864,8 @@ UbseResult UbseMemServiceImpl::UbseMemDebtCircleCheck(const std::string &srcNode
     return UBSE_OK;
 }
 
-UbseResult UbseMemServiceImpl::UbseGetAddrMemDebtInfoWithNode(const std::string &nodeId,
-                                                              std::vector<UbseMemAddrDesc> &debtInfos)
+UbseResult UbseMemServiceImpl::UbseGetAddrMemDebtInfoWithNode(const std::string& nodeId,
+                                                              std::vector<UbseMemAddrDesc>& debtInfos)
 {
     UBSE_LOG_INFO << "The UbseGetAddrMemDebtInfoWithNode method begins execution, nodeId" << nodeId;
     // 参数校验
@@ -897,7 +898,7 @@ UbseResult UbseMemServiceImpl::UbseGetAddrMemDebtInfoWithNode(const std::string 
     return retCode;
 }
 
-uint32_t UbseMemServiceImpl::UbseGetMemDebtInfoFromMaster(const std::string &nodeId, NodeMemDebtInfoMap &memDebtInfoMap)
+uint32_t UbseMemServiceImpl::UbseGetMemDebtInfoFromMaster(const std::string& nodeId, NodeMemDebtInfoMap& memDebtInfoMap)
 {
     return controller::UbseGetMemDebtInfoFromMaster(nodeId, memDebtInfoMap);
 }
@@ -906,30 +907,30 @@ NodeMemDebtInfoMap UbseMemServiceImpl::UbseGetLocalMemDebtInfo()
     return GetNodeMemDebtInfoMap();
 }
 
-uint32_t UbseMemServiceImpl::UbseAllNumaInfo(std::vector<UbseNumaNodeInfo> &numaNodeInfoList)
+uint32_t UbseMemServiceImpl::UbseAllNumaInfo(std::vector<UbseNumaNodeInfo>& numaNodeInfoList)
 {
     return ubse::mem::account::UbseAllNumaInfo(numaNodeInfoList);
 }
 
-UbseResult UbseMemServiceImpl::GetChipAndDieId(uint32_t socketId, std::pair<uint32_t, uint32_t> &chipDiePair)
+UbseResult UbseMemServiceImpl::GetChipAndDieId(uint32_t socketId, std::pair<uint32_t, uint32_t>& chipDiePair)
 {
     return mem::decoder::utils::MemDecoderUtils::GetChipAndDieId(socketId, chipDiePair);
 }
-uint32_t UbseMemServiceImpl::PreImportDecoderEntry(const PreImportDecoderParam &importDecoderParam,
-                                                   ubse::adapter_plugins::mti::mami::UbseMamiMemImportResult &outValue)
+uint32_t UbseMemServiceImpl::PreImportDecoderEntry(const PreImportDecoderParam& importDecoderParam,
+                                                   ubse::adapter_plugins::mti::mami::UbseMamiMemImportResult& outValue)
 {
     return mem::decoder::utils::MemDecoderUtils::PreImportDecoderEntry(importDecoderParam, outValue);
 }
-bool UbseMemServiceImpl::IsNeedPreOnline(const DecoderEntryLoc &loc, uint32_t dcna,
-                                         ubse::adapter_plugins::mti::mami::UbseMamiMemImportResult &outValue)
+bool UbseMemServiceImpl::IsNeedPreOnline(const DecoderEntryLoc& loc, uint32_t dcna,
+                                         ubse::adapter_plugins::mti::mami::UbseMamiMemImportResult& outValue)
 {
     return mem::decoder::utils::UbseMemPrehandleManager::GetInstance().IsNeedPreOnline(loc, dcna, outValue);
 }
-void UbseMemServiceImpl::RollbackPreImportHandle(const DecoderEntryLoc &loc)
+void UbseMemServiceImpl::RollbackPreImportHandle(const DecoderEntryLoc& loc)
 {
     mem::decoder::utils::UbseMemPrehandleManager::GetInstance().RollbackPreImportHandle(loc);
 }
-UbseResult UbseMemServiceImpl::InitPreHandle(const std::vector<decoder::utils::BasicPreImportInfo> &preImportInfos)
+UbseResult UbseMemServiceImpl::InitPreHandle(const std::vector<decoder::utils::BasicPreImportInfo>& preImportInfos)
 {
     return mem::decoder::utils::UbseMemPrehandleManager::GetInstance().InitPreHandle(preImportInfos);
 }

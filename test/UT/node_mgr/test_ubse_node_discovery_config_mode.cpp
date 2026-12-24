@@ -12,10 +12,10 @@
 
 #include "test_ubse_node_discovery_config_mode.h"
 
-#include "conf_mode/ubse_node_discovery_config_mode.h"
-#include "ubse_net_util.h"
 #include "ubse_error.h"
+#include "ubse_net_util.h"
 #include "ubse_node_static_info_mgr.h"
+#include "conf_mode/ubse_node_discovery_config_mode.h"
 
 namespace ubse::nodeMgr {
 using namespace ubse::utils;
@@ -41,10 +41,7 @@ TEST_F(TestUbseNodeDiscoveryConfigMode, TestInit)
     MOCKER(&UbseNodeStaticInfoMgr::GetPodCapability).stubs().will(returnValue(DEFAULT_POD_CAPABILITY));
     MOCKER(&UbseNodeStaticInfoMgr::GetClusterIpList).stubs().will(returnValue(ipList));
 
-    MOCKER(UbseNetUtil::FindLocalIpInIpList)
-        .stubs()
-        .will(returnValue(UBSE_ERROR_EMPTY))
-        .then(returnValue(UBSE_OK));
+    MOCKER(UbseNetUtil::FindLocalIpInIpList).stubs().will(returnValue(UBSE_ERROR_EMPTY)).then(returnValue(UBSE_OK));
     EXPECT_EQ(UBSE_ERROR_EMPTY, UbseNodeDiscoveryConfigMode::GetInstance().Init());
 
     MOCKER(&UbseNodeDiscoveryConfigMode::GenerateClusterTopo).stubs().will(ignoreReturnValue());
@@ -68,8 +65,8 @@ TEST_F(TestUbseNodeDiscoveryConfigMode, TestParseIpList)
     EXPECT_EQ(emptyList.size(), 0);
 
     std::vector<std::string> nodeList{};
-    UbseNetUtil::ParseIpList(
-        "192.168.100.100-192.168.100.104,192.168.100.106,192.168.100.108-192.168.100.110", nodeList);
+    UbseNetUtil::ParseIpList("192.168.100.100-192.168.100.104,192.168.100.106,192.168.100.108-192.168.100.110",
+                             nodeList);
     EXPECT_EQ(nodeList.size(), 9);
     EXPECT_EQ(nodeList[0], "192.168.100.100");
     EXPECT_EQ(nodeList[1], "192.168.100.101");
@@ -85,8 +82,8 @@ TEST_F(TestUbseNodeDiscoveryConfigMode, TestParseIpList)
 TEST_F(TestUbseNodeDiscoveryConfigMode, GenerateClusterTopo)
 {
     std::vector<std::string> nodeList{};
-    UbseNetUtil::ParseIpList(
-        "192.168.100.100-192.168.100.104,192.168.100.106,192.168.100.108-192.168.100.110", nodeList);
+    UbseNetUtil::ParseIpList("192.168.100.100-192.168.100.104,192.168.100.106,192.168.100.108-192.168.100.110",
+                             nodeList);
     UbseNodeStaticInfo info{};
     info.groupId = 1;
     info.addr = "192.168.100.101";

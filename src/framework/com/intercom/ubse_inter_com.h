@@ -14,11 +14,11 @@
 #define UBSE_INTER_COM_H
 #include <atomic>
 #include <condition_variable>
-#include "trace_context.h"
 #include "ubse_base_message.h"
 #include "ubse_com_base.h"
 #include "ubse_map_util.h"
 #include "ubse_thread_pool_module.h"
+#include "trace_context.h"
 
 using ubse::message::UbseBaseMessage;
 
@@ -83,7 +83,7 @@ public:
         UbseMqHandler hdl{};
         hdl.opCode = opCode;
         hdl.moduleCode = moduleCode;
-        hdl.handler = [](HandlerInput &input) {
+        hdl.handler = [](HandlerInput& input) {
             MqHandleEndpointRequest(input);
         };
         WriteLocker<ReadWriteLock> lock(&rwLock_);
@@ -124,8 +124,8 @@ public:
         return ret;
     }
 
-    UbseResult Send(const std::string &targetNodeId, uint16_t moduleCode, uint16_t opCode,
-                    const UbseRpcMessage &request, UbseRpcMessage &response)
+    UbseResult Send(const std::string& targetNodeId, uint16_t moduleCode, uint16_t opCode,
+                    const UbseRpcMessage& request, UbseRpcMessage& response)
     {
         std::unique_ptr<uint8_t[]> buffer;
         uint32_t reqSize = 0;
@@ -193,8 +193,8 @@ public:
         return UBSE_OK;
     }
 
-    UbseResult AsynSend(const std::string &targetNodeId, uint16_t moduleCode, uint16_t opCode,
-                        const UbseRpcMessage &request, const UbseComCallback &usrCb)
+    UbseResult AsynSend(const std::string& targetNodeId, uint16_t moduleCode, uint16_t opCode,
+                        const UbseRpcMessage& request, const UbseComCallback& usrCb)
     {
         std::unique_ptr<uint8_t[]> buffer;
         uint32_t reqSize = 0;
@@ -286,9 +286,9 @@ public:
         MqReply(input, response);
     }
 
-    static void MqHandleEndpointRequest(HandlerInput &input)
+    static void MqHandleEndpointRequest(HandlerInput& input)
     {
-        auto ucMsg = static_cast<UbseComMessage *>(static_cast<void *>(input.messageCtx.GetMessage()));
+        auto ucMsg = static_cast<UbseComMessage*>(static_cast<void*>(input.messageCtx.GetMessage()));
         if (ucMsg == nullptr) {
             UBSE_LOG_ERROR << "Convert ubse com message ptr failed. ";
             return;
@@ -354,7 +354,7 @@ public:
         }
     }
 
-    static void MqEndpointReply(HandlerInput &input, std::unique_ptr<uint8_t[]> &buffer, uint32_t &bufferSize)
+    static void MqEndpointReply(HandlerInput& input, std::unique_ptr<uint8_t[]>& buffer, uint32_t& bufferSize)
     {
         if (buffer == nullptr) {
             UBSE_LOG_ERROR << "Response buffer is nullptr. ";

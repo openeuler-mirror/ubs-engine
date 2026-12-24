@@ -30,7 +30,7 @@ using namespace ubse::common::def;
 using namespace ubse::log;
 using namespace ubse::module;
 CORE_MODULE_IMPL(UbseLoggerModule, ubse::config::UbseConfModule);
-UbseLoggerWriter *g_writer = nullptr;
+UbseLoggerWriter* g_writer = nullptr;
 
 UbseResult UbseLoggerModule::Initialize()
 {

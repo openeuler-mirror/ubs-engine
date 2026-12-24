@@ -21,8 +21,8 @@
 #include <csignal>
 
 #include <atomic>
-#include <chrono>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <future>
 #include <mutex>
@@ -829,14 +829,14 @@ TEST_F(TestUbseVsockTransport, EventLoop_FatalError_SelfStopsAndStopCleansUp)
     while (transport.running_.load() && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    ASSERT_FALSE(transport.running_.load());                                          // 事件循环已自行停止
-    EXPECT_EQ(UbseVsockConnState::DISCONNECTED, transport.GetConnectionStatus());    // 状态可见异常
+    ASSERT_FALSE(transport.running_.load());                                      // 事件循环已自行停止
+    EXPECT_EQ(UbseVsockConnState::DISCONNECTED, transport.GetConnectionStatus()); // 状态可见异常
 
     transport.Stop(); // 不被跳过:事件循环线程 joinable 识别自退出场景
-    EXPECT_FALSE(transport.eventLoopThread_.joinable());                              // 线程已被 join 清理
-    EXPECT_TRUE(transport.sessions_.empty());                                         // 会话已被清理
+    EXPECT_FALSE(transport.eventLoopThread_.joinable());                             // 线程已被 join 清理
+    EXPECT_TRUE(transport.sessions_.empty());                                        // 会话已被清理
     EXPECT_EQ(UbseVsockConnState::WAITING_CONNECT, transport.GetConnectionStatus()); // Stop 复位状态
-    close(fds[1]); // fds[0] 已由 Stop 关闭
+    close(fds[1]);                                                                   // fds[0] 已由 Stop 关闭
 }
 /*
  * 用例描述:
@@ -927,8 +927,7 @@ TEST_F(TestUbseVsockTransport, HandleRead_PeerCloseAfterFullMessage_MessageSubmi
 
     std::mutex captureMutex;
     std::vector<CapturedRequest> captured;
-    transport.requestHandler_ = [&captured, &captureMutex](const UbseRequestMessage& req,
-                                                           const UbseRequestContext&) {
+    transport.requestHandler_ = [&captured, &captureMutex](const UbseRequestMessage& req, const UbseRequestContext&) {
         std::lock_guard<std::mutex> lock(captureMutex);
         CapturedRequest item;
         item.moduleCode = req.header.moduleCode;

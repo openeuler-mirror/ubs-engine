@@ -22,23 +22,23 @@ namespace {
 using ubse::utils::UbsePackUtil;
 using ubse::utils::UbseUnpackUtil;
 
-uint32_t StringSize(const std::string &value)
+uint32_t StringSize(const std::string& value)
 {
     return static_cast<uint32_t>(sizeof(uint32_t) + value.size());
 }
 
-bool StringFits(const std::string &value, uint32_t maxLength)
+bool StringFits(const std::string& value, uint32_t maxLength)
 {
     return value.size() <= maxLength;
 }
 
-bool PackString(UbsePackUtil &pack, const std::string &value, uint32_t maxLength)
+bool PackString(UbsePackUtil& pack, const std::string& value, uint32_t maxLength)
 {
     return StringFits(value, maxLength) && pack.UbsePackString(value, maxLength);
 }
 
 template <typename PackFields>
-bool BuildPayload(uint32_t size, std::vector<uint8_t> &payload, PackFields packFields)
+bool BuildPayload(uint32_t size, std::vector<uint8_t>& payload, PackFields packFields)
 {
     std::vector<uint8_t> encoded(size);
     UbsePackUtil pack(encoded.data(), encoded.size());
@@ -79,30 +79,29 @@ bool IsValidChunkSize(uint32_t raw)
            raw == static_cast<uint32_t>(UbseSsuChunkSize::CHUNK_SIZE_512K);
 }
 
-bool PackSpaceFields(UbsePackUtil &pack, const std::string &name, const std::string &hostNqn, const std::string &srcEid)
+bool PackSpaceFields(UbsePackUtil& pack, const std::string& name, const std::string& hostNqn, const std::string& srcEid)
 {
-    return PackString(pack, name, SSU_CLI_MAX_NAME_LENGTH) &&
-           PackString(pack, hostNqn, SSU_CLI_MAX_HOST_NQN_LENGTH) &&
+    return PackString(pack, name, SSU_CLI_MAX_NAME_LENGTH) && PackString(pack, hostNqn, SSU_CLI_MAX_HOST_NQN_LENGTH) &&
            PackString(pack, srcEid, SSU_CLI_MAX_SRC_EID_LENGTH);
 }
 
-bool SpaceFieldsFit(const std::string &name, const std::string &hostNqn, const std::string &srcEid)
+bool SpaceFieldsFit(const std::string& name, const std::string& hostNqn, const std::string& srcEid)
 {
     return StringFits(name, SSU_CLI_MAX_NAME_LENGTH) && StringFits(hostNqn, SSU_CLI_MAX_HOST_NQN_LENGTH) &&
            StringFits(srcEid, SSU_CLI_MAX_SRC_EID_LENGTH);
 }
 
-uint32_t SpaceFieldsSize(const std::string &name, const std::string &hostNqn, const std::string &srcEid)
+uint32_t SpaceFieldsSize(const std::string& name, const std::string& hostNqn, const std::string& srcEid)
 {
     return StringSize(name) + StringSize(hostNqn) + StringSize(srcEid);
 }
 
-bool UnpackString(UbseUnpackUtil &unpack, std::string &value, uint32_t maxLength)
+bool UnpackString(UbseUnpackUtil& unpack, std::string& value, uint32_t maxLength)
 {
     return unpack.UnpackString(value, maxLength);
 }
 
-bool UnpackNsDevPaths(UbseUnpackUtil &unpack, std::vector<std::string> &value)
+bool UnpackNsDevPaths(UbseUnpackUtil& unpack, std::vector<std::string>& value)
 {
     uint32_t count = 0;
     if (!unpack.UnpackUint32(count) || count > SSU_CLI_MAX_NS_NUM) {
@@ -122,18 +121,17 @@ bool UnpackNsDevPaths(UbseUnpackUtil &unpack, std::vector<std::string> &value)
     return true;
 }
 
-bool UnpackNameSpace(UbseUnpackUtil &unpack, UbseCliSsuNameSpaceInfo &value)
+bool UnpackNameSpace(UbseUnpackUtil& unpack, UbseCliSsuNameSpaceInfo& value)
 {
     UbseCliSsuNameSpaceInfo decoded;
     uint32_t lbaFormat = 0;
     uint32_t hostNqnCount = 0;
     if (!UnpackString(unpack, decoded.tgtEid, SSU_CLI_MAX_SRC_EID_LENGTH) ||
         !UnpackString(unpack, decoded.tgtNqn, SSU_CLI_MAX_HOST_NQN_LENGTH) ||
-        !UnpackString(unpack, decoded.nsUuid, SSU_CLI_MAX_UUID_LENGTH) ||
-        !unpack.UnpackUint32(decoded.namespaceId) ||
-        !UnpackString(unpack, decoded.nsDevPath, SSU_CLI_MAX_DEV_PATH_LENGTH) ||
-        !unpack.UnpackUint64(decoded.nsSize) || !unpack.UnpackUint32(lbaFormat) || !IsValidLbaFormat(lbaFormat) ||
-        !unpack.UnpackUint32(hostNqnCount) || hostNqnCount > SSU_CLI_MAX_DESERIALIZED_HOST_NQNS) {
+        !UnpackString(unpack, decoded.nsUuid, SSU_CLI_MAX_UUID_LENGTH) || !unpack.UnpackUint32(decoded.namespaceId) ||
+        !UnpackString(unpack, decoded.nsDevPath, SSU_CLI_MAX_DEV_PATH_LENGTH) || !unpack.UnpackUint64(decoded.nsSize) ||
+        !unpack.UnpackUint32(lbaFormat) || !IsValidLbaFormat(lbaFormat) || !unpack.UnpackUint32(hostNqnCount) ||
+        hostNqnCount > SSU_CLI_MAX_DESERIALIZED_HOST_NQNS) {
         return false;
     }
     decoded.lbaFormat = static_cast<UbseSsuLBAFormat>(lbaFormat);
@@ -149,7 +147,7 @@ bool UnpackNameSpace(UbseUnpackUtil &unpack, UbseCliSsuNameSpaceInfo &value)
     return true;
 }
 
-bool UnpackAllocResult(UbseUnpackUtil &unpack, UbseCliSsuAllocResult &value)
+bool UnpackAllocResult(UbseUnpackUtil& unpack, UbseCliSsuAllocResult& value)
 {
     UbseCliSsuAllocResult decoded;
     uint8_t strategy = 0;
@@ -176,7 +174,7 @@ bool UnpackAllocResult(UbseUnpackUtil &unpack, UbseCliSsuAllocResult &value)
 }
 
 template <typename Decode>
-bool DecodePayload(const uint8_t *buffer, uint32_t length, Decode decode)
+bool DecodePayload(const uint8_t* buffer, uint32_t length, Decode decode)
 {
     if (buffer == nullptr || length == 0) {
         return false;
@@ -186,16 +184,16 @@ bool DecodePayload(const uint8_t *buffer, uint32_t length, Decode decode)
 }
 } // namespace
 
-bool UbseCliSsuAllocDetailReq::Serialize(std::vector<uint8_t> &payload) const
+bool UbseCliSsuAllocDetailReq::Serialize(std::vector<uint8_t>& payload) const
 {
     if (!StringFits(name, SSU_CLI_MAX_NAME_LENGTH)) {
         return false;
     }
     return BuildPayload(StringSize(name), payload,
-                        [this](UbsePackUtil &pack) { return PackString(pack, name, SSU_CLI_MAX_NAME_LENGTH); });
+                        [this](UbsePackUtil& pack) { return PackString(pack, name, SSU_CLI_MAX_NAME_LENGTH); });
 }
 
-bool UbseCliSsuFreeSpaceReq::Serialize(std::vector<uint8_t> &payload) const
+bool UbseCliSsuFreeSpaceReq::Serialize(std::vector<uint8_t>& payload) const
 {
     if (!StringFits(name, SSU_CLI_MAX_NAME_LENGTH) || !StringFits(resourceUuid, SSU_CLI_MAX_UUID_LENGTH)) {
         return false;
@@ -203,15 +201,16 @@ bool UbseCliSsuFreeSpaceReq::Serialize(std::vector<uint8_t> &payload) const
     if (resourceUuid.empty()) {
         // 未指定 resourceUuid 时保持旧线报文格式（仅 name），服务端按删除 name 下全部空间处理。
         return BuildPayload(StringSize(name), payload,
-                            [this](UbsePackUtil &pack) { return PackString(pack, name, SSU_CLI_MAX_NAME_LENGTH); });
+                            [this](UbsePackUtil& pack) { return PackString(pack, name, SSU_CLI_MAX_NAME_LENGTH); });
     }
     const uint32_t size = StringSize(name) + StringSize(resourceUuid);
-    return BuildPayload(size, payload, [this](UbsePackUtil &pack) {
-        return PackString(pack, name, SSU_CLI_MAX_NAME_LENGTH) && PackString(pack, resourceUuid, SSU_CLI_MAX_UUID_LENGTH);
+    return BuildPayload(size, payload, [this](UbsePackUtil& pack) {
+        return PackString(pack, name, SSU_CLI_MAX_NAME_LENGTH) &&
+               PackString(pack, resourceUuid, SSU_CLI_MAX_UUID_LENGTH);
     });
 }
 
-bool UbseCliSsuAllocCreateReq::Serialize(std::vector<uint8_t> &payload) const
+bool UbseCliSsuAllocCreateReq::Serialize(std::vector<uint8_t>& payload) const
 {
     const auto rawLbaFormat = static_cast<uint32_t>(lbaFormat);
     const auto rawStrategy = static_cast<uint8_t>(strategy);
@@ -223,35 +222,35 @@ bool UbseCliSsuAllocCreateReq::Serialize(std::vector<uint8_t> &payload) const
         StringSize(name) +
         static_cast<uint32_t>(sizeof(nsSize) + sizeof(nsNum) + sizeof(rawLbaFormat) + sizeof(rawStrategy)) +
         StringSize(tenant);
-    return BuildPayload(size, payload, [this, rawLbaFormat, rawStrategy](UbsePackUtil &pack) {
+    return BuildPayload(size, payload, [this, rawLbaFormat, rawStrategy](UbsePackUtil& pack) {
         return PackString(pack, name, SSU_CLI_MAX_NAME_LENGTH) && pack.UbsePackUint64(nsSize) &&
                pack.UbsePackUint32(nsNum) && pack.UbsePackUint32(rawLbaFormat) && pack.UbsePackUint8(rawStrategy) &&
                PackString(pack, tenant, SSU_CLI_MAX_TENANT_LENGTH);
     });
 }
 
-bool UbseCliSsuAttachSpaceReq::Serialize(std::vector<uint8_t> &payload) const
+bool UbseCliSsuAttachSpaceReq::Serialize(std::vector<uint8_t>& payload) const
 {
     if (!SpaceFieldsFit(name, hostNqn, srcEid)) {
         return false;
     }
     return BuildPayload(SpaceFieldsSize(name, hostNqn, srcEid), payload,
-                        [this](UbsePackUtil &pack) { return PackSpaceFields(pack, name, hostNqn, srcEid); });
+                        [this](UbsePackUtil& pack) { return PackSpaceFields(pack, name, hostNqn, srcEid); });
 }
 
-bool UbseCliSsuAttachLinearReq::Serialize(std::vector<uint8_t> &payload) const
+bool UbseCliSsuAttachLinearReq::Serialize(std::vector<uint8_t>& payload) const
 {
     if (!SpaceFieldsFit(name, hostNqn, srcEid) || !StringFits(devName, SSU_CLI_MAX_DEV_NAME_LENGTH)) {
         return false;
     }
     return BuildPayload(SpaceFieldsSize(name, hostNqn, srcEid) + StringSize(devName), payload,
-                        [this](UbsePackUtil &pack) {
+                        [this](UbsePackUtil& pack) {
                             return PackSpaceFields(pack, name, hostNqn, srcEid) &&
                                    PackString(pack, devName, SSU_CLI_MAX_DEV_NAME_LENGTH);
                         });
 }
 
-bool UbseCliSsuAttachStripedReq::Serialize(std::vector<uint8_t> &payload) const
+bool UbseCliSsuAttachStripedReq::Serialize(std::vector<uint8_t>& payload) const
 {
     const auto rawLevel = static_cast<uint8_t>(level);
     const auto rawChunkSize = static_cast<uint32_t>(chunkSize);
@@ -261,29 +260,28 @@ bool UbseCliSsuAttachStripedReq::Serialize(std::vector<uint8_t> &payload) const
     }
     const uint32_t size =
         SpaceFieldsSize(name, hostNqn, srcEid) + StringSize(devName) + sizeof(rawLevel) + sizeof(rawChunkSize);
-    return BuildPayload(size, payload, [this, rawLevel, rawChunkSize](UbsePackUtil &pack) {
-        return PackSpaceFields(pack, name, hostNqn, srcEid) &&
-               PackString(pack, devName, SSU_CLI_MAX_DEV_NAME_LENGTH) && pack.UbsePackUint8(rawLevel) &&
-               pack.UbsePackUint32(rawChunkSize);
+    return BuildPayload(size, payload, [this, rawLevel, rawChunkSize](UbsePackUtil& pack) {
+        return PackSpaceFields(pack, name, hostNqn, srcEid) && PackString(pack, devName, SSU_CLI_MAX_DEV_NAME_LENGTH) &&
+               pack.UbsePackUint8(rawLevel) && pack.UbsePackUint32(rawChunkSize);
     });
 }
 
-bool UbseCliSsuAttachSpaceRsp::Deserialize(const uint8_t *buffer, uint32_t length)
+bool UbseCliSsuAttachSpaceRsp::Deserialize(const uint8_t* buffer, uint32_t length)
 {
     std::vector<std::string> decoded;
     if (!DecodePayload(buffer, length,
-                       [&decoded](UbseUnpackUtil &unpack) { return UnpackNsDevPaths(unpack, decoded); })) {
+                       [&decoded](UbseUnpackUtil& unpack) { return UnpackNsDevPaths(unpack, decoded); })) {
         return false;
     }
     nsDevPaths = std::move(decoded);
     return true;
 }
 
-bool UbseCliSsuAttachAggregatedRsp::Deserialize(const uint8_t *buffer, uint32_t length)
+bool UbseCliSsuAttachAggregatedRsp::Deserialize(const uint8_t* buffer, uint32_t length)
 {
     std::vector<std::string> decodedNsDevPaths;
     std::string decodedDevPath;
-    if (!DecodePayload(buffer, length, [&decodedNsDevPaths, &decodedDevPath](UbseUnpackUtil &unpack) {
+    if (!DecodePayload(buffer, length, [&decodedNsDevPaths, &decodedDevPath](UbseUnpackUtil& unpack) {
             return UnpackNsDevPaths(unpack, decodedNsDevPaths) &&
                    UnpackString(unpack, decodedDevPath, SSU_CLI_MAX_DEV_PATH_LENGTH);
         })) {
@@ -294,7 +292,7 @@ bool UbseCliSsuAttachAggregatedRsp::Deserialize(const uint8_t *buffer, uint32_t 
     return true;
 }
 
-bool UbseCliSsuDetachSpaceReq::Serialize(std::vector<uint8_t> &payload) const
+bool UbseCliSsuDetachSpaceReq::Serialize(std::vector<uint8_t>& payload) const
 {
     if (!SpaceFieldsFit(name, hostNqn, srcEid) || !StringFits(resourceUuid, SSU_CLI_MAX_UUID_LENGTH)) {
         return false;
@@ -302,16 +300,16 @@ bool UbseCliSsuDetachSpaceReq::Serialize(std::vector<uint8_t> &payload) const
     if (resourceUuid.empty()) {
         // 未指定 resourceUuid 时保持旧线报文格式，服务端按name解析（同名多份时拒绝）。
         return BuildPayload(SpaceFieldsSize(name, hostNqn, srcEid), payload,
-                            [this](UbsePackUtil &pack) { return PackSpaceFields(pack, name, hostNqn, srcEid); });
+                            [this](UbsePackUtil& pack) { return PackSpaceFields(pack, name, hostNqn, srcEid); });
     }
     return BuildPayload(SpaceFieldsSize(name, hostNqn, srcEid) + StringSize(resourceUuid), payload,
-                        [this](UbsePackUtil &pack) {
+                        [this](UbsePackUtil& pack) {
                             return PackSpaceFields(pack, name, hostNqn, srcEid) &&
                                    PackString(pack, resourceUuid, SSU_CLI_MAX_UUID_LENGTH);
                         });
 }
 
-bool UbseCliSsuDetachLinearReq::Serialize(std::vector<uint8_t> &payload) const
+bool UbseCliSsuDetachLinearReq::Serialize(std::vector<uint8_t>& payload) const
 {
     if (!SpaceFieldsFit(name, hostNqn, srcEid) || !StringFits(devName, SSU_CLI_MAX_DEV_NAME_LENGTH) ||
         !StringFits(resourceUuid, SSU_CLI_MAX_UUID_LENGTH)) {
@@ -322,14 +320,14 @@ bool UbseCliSsuDetachLinearReq::Serialize(std::vector<uint8_t> &payload) const
         // resourceUuid为尾部追加字段：非空时追加（精确卸载），空串不追加（服务端兼容旧格式）
         size += StringSize(resourceUuid);
     }
-    return BuildPayload(size, payload, [this](UbsePackUtil &pack) {
+    return BuildPayload(size, payload, [this](UbsePackUtil& pack) {
         bool ret = PackSpaceFields(pack, name, hostNqn, srcEid) &&
                    PackString(pack, devName, SSU_CLI_MAX_DEV_NAME_LENGTH);
         return ret && (resourceUuid.empty() || PackString(pack, resourceUuid, SSU_CLI_MAX_UUID_LENGTH));
     });
 }
 
-bool UbseCliSsuDetachStripedReq::Serialize(std::vector<uint8_t> &payload) const
+bool UbseCliSsuDetachStripedReq::Serialize(std::vector<uint8_t>& payload) const
 {
     const auto rawLevel = static_cast<uint8_t>(level);
     const auto rawChunkSize = static_cast<uint32_t>(chunkSize);
@@ -344,7 +342,7 @@ bool UbseCliSsuDetachStripedReq::Serialize(std::vector<uint8_t> &payload) const
         // resourceUuid为尾部追加字段：非空时追加（精确卸载），空串不追加（服务端兼容旧格式）
         size += StringSize(resourceUuid);
     }
-    return BuildPayload(size, payload, [this, rawLevel, rawChunkSize](UbsePackUtil &pack) {
+    return BuildPayload(size, payload, [this, rawLevel, rawChunkSize](UbsePackUtil& pack) {
         bool ret = PackSpaceFields(pack, name, hostNqn, srcEid) &&
                    PackString(pack, devName, SSU_CLI_MAX_DEV_NAME_LENGTH) && pack.UbsePackUint8(rawLevel) &&
                    pack.UbsePackUint32(rawChunkSize);
@@ -352,21 +350,21 @@ bool UbseCliSsuDetachStripedReq::Serialize(std::vector<uint8_t> &payload) const
     });
 }
 
-bool UbseCliSsuAllocResult::Deserialize(const uint8_t *buffer, uint32_t length)
+bool UbseCliSsuAllocResult::Deserialize(const uint8_t* buffer, uint32_t length)
 {
     UbseCliSsuAllocResult decoded;
     if (!DecodePayload(buffer, length,
-                       [&decoded](UbseUnpackUtil &unpack) { return UnpackAllocResult(unpack, decoded); })) {
+                       [&decoded](UbseUnpackUtil& unpack) { return UnpackAllocResult(unpack, decoded); })) {
         return false;
     }
     *this = std::move(decoded);
     return true;
 }
 
-bool UbseCliSsuAllocListRsp::Deserialize(const uint8_t *buffer, uint32_t length)
+bool UbseCliSsuAllocListRsp::Deserialize(const uint8_t* buffer, uint32_t length)
 {
     std::vector<UbseCliSsuAllocResult> decoded;
-    const bool success = DecodePayload(buffer, length, [&decoded](UbseUnpackUtil &unpack) {
+    const bool success = DecodePayload(buffer, length, [&decoded](UbseUnpackUtil& unpack) {
         uint32_t allocationCount = 0;
         if (!unpack.UnpackUint32(allocationCount) || allocationCount > SSU_CLI_MAX_DESERIALIZED_ALLOCATIONS) {
             return false;
@@ -388,21 +386,21 @@ bool UbseCliSsuAllocListRsp::Deserialize(const uint8_t *buffer, uint32_t length)
     return true;
 }
 
-bool UbseCliSsuConnectInfoReq::Serialize(std::vector<uint8_t> &payload) const
+bool UbseCliSsuConnectInfoReq::Serialize(std::vector<uint8_t>& payload) const
 {
     if (!StringFits(name, SSU_CLI_MAX_NAME_LENGTH)) {
         return false;
     }
     // 线报文与服务端 SsuGetConnectInfoUnpack 对齐：name + hasVfe(uint8)，CLI 固定 0 表示无 VFE 过滤
-    return BuildPayload(StringSize(name) + sizeof(uint8_t), payload, [this](UbsePackUtil &pack) {
+    return BuildPayload(StringSize(name) + sizeof(uint8_t), payload, [this](UbsePackUtil& pack) {
         return PackString(pack, name, SSU_CLI_MAX_NAME_LENGTH) && pack.UbsePackUint8(0);
     });
 }
 
-bool UbseCliSsuConnectInfoRsp::Deserialize(const uint8_t *buffer, uint32_t length)
+bool UbseCliSsuConnectInfoRsp::Deserialize(const uint8_t* buffer, uint32_t length)
 {
     std::vector<UbseCliSsuConnectInfo> decoded;
-    const bool success = DecodePayload(buffer, length, [&decoded](UbseUnpackUtil &unpack) {
+    const bool success = DecodePayload(buffer, length, [&decoded](UbseUnpackUtil& unpack) {
         uint32_t infoCount = 0;
         if (!unpack.UnpackUint32(infoCount) || infoCount > SSU_CLI_MAX_DESERIALIZED_CONNECT_INFOS) {
             return false;

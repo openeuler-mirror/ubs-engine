@@ -107,15 +107,15 @@ typedef enum
     UBS_ENGINE_ERR_IMPORT_LEDGERING = 1041, // 导入节点对账中
 
     /* ====================== SSU Controller对外错误码 (1200-1299) ====================== */
-    UBS_ENGINE_ERR_SSU_SPACE_NOT_FOUND = 1200,            // 空间不存在
-    UBS_ENGINE_ERR_SSU_NEED_DETACH_BEFORE_FREE = 1201,    // 命名空间已挂载, 释放前需先卸载
-    UBS_ENGINE_ERR_SSU_STRATEGY_MISMATCH = 1202,          // 分配策略与挂载/卸载策略不匹配
-    UBS_ENGINE_ERR_SSU_ATTACHER_MISMATCH = 1203,          // 独占策略空间已被其他节点挂载, 当前节点无权操作
-    UBS_ENGINE_ERR_SSU_SPACE_FAULTED = 1204,              // 空间所在设备故障(FAULTED), attach/detach被拦截, 可free止损
-    UBS_ENGINE_ERR_SSU_MASTER_NOT_READY = 1205,          // master账本未就绪(首次采集/重建未完成), 纯重试语义
-    UBS_ENGINE_ERR_SSU_MOUNT_SUSPECTED = 1206,            // 疑似本地残留挂载, 需人工核对(free或清理本地设备后自动解除)
-    UBS_ENGINE_ERR_SSU_INSUFFICIENT_SPACE = 1207,       // 设备可用空间不足(含租户配额用尽)
-    UBS_ENGINE_ERR_SSU_NAME_DUPLICATED = 1208,          // 同名多个resourceUuid(疑似脑裂残留), 操作被拒绝
+    UBS_ENGINE_ERR_SSU_SPACE_NOT_FOUND = 1200,         // 空间不存在
+    UBS_ENGINE_ERR_SSU_NEED_DETACH_BEFORE_FREE = 1201, // 命名空间已挂载, 释放前需先卸载
+    UBS_ENGINE_ERR_SSU_STRATEGY_MISMATCH = 1202,       // 分配策略与挂载/卸载策略不匹配
+    UBS_ENGINE_ERR_SSU_ATTACHER_MISMATCH = 1203, // 独占策略空间已被其他节点挂载, 当前节点无权操作
+    UBS_ENGINE_ERR_SSU_SPACE_FAULTED = 1204, // 空间所在设备故障(FAULTED), attach/detach被拦截, 可free止损
+    UBS_ENGINE_ERR_SSU_MASTER_NOT_READY = 1205, // master账本未就绪(首次采集/重建未完成), 纯重试语义
+    UBS_ENGINE_ERR_SSU_MOUNT_SUSPECTED = 1206, // 疑似本地残留挂载, 需人工核对(free或清理本地设备后自动解除)
+    UBS_ENGINE_ERR_SSU_INSUFFICIENT_SPACE = 1207, // 设备可用空间不足(含租户配额用尽)
+    UBS_ENGINE_ERR_SSU_NAME_DUPLICATED = 1208,    // 同名多个resourceUuid(疑似脑裂残留), 操作被拒绝
 
     /* ====================== 重复操作错误码 (2000-2099) ====================== */
     UBS_ENGINE_ERR_ALREADY_ALLOCATED = 2000, // 空间已分配, 重复分配报错

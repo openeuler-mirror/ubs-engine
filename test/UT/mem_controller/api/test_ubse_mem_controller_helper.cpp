@@ -12,12 +12,12 @@
 
 #include "test_ubse_mem_controller_helper.h"
 
-#include "ubse_mem_controller_helper.h"
-#include "ubse_election.h"
-#include "ubse_election_module.h"
-#include "ubse_election_def.h"
-#include "ubse_error.h"
 #include "ubse_context.h"
+#include "ubse_election.h"
+#include "ubse_election_def.h"
+#include "ubse_election_module.h"
+#include "ubse_error.h"
+#include "ubse_mem_controller_helper.h"
 #include "ubse_node_static_info_mgr.h"
 
 namespace ubse::mem::controller::ut {
@@ -93,10 +93,8 @@ static UbseResult MockTopoInfoWithAgentInOtherGroup(UbseElectionModule*, HaTopol
     topoInfo.currentGroup.groupMasterId = "master1";
     topoInfo.currentGroup.isManagingGroup = false;
     topoInfo.currentGroup.groupNodes = {};
-    topoInfo.groups.push_back({.groupId = "2",
-                               .isManagingGroup = false,
-                               .groupMasterId = "cm2",
-                               .groupNodes = {"agent3", "agent4"}});
+    topoInfo.groups.push_back(
+        {.groupId = "2", .isManagingGroup = false, .groupMasterId = "cm2", .groupNodes = {"agent3", "agent4"}});
     return UBSE_OK;
 }
 
@@ -129,10 +127,8 @@ static UbseResult MockTopoInfoManagingInOtherGroup(UbseElectionModule*, HaTopolo
     topoInfo.currentGroup.groupId = "group1";
     topoInfo.currentGroup.isManagingGroup = false;
     topoInfo.currentGroup.groupNodes = {"node1"};
-    topoInfo.groups.push_back({.groupId = "group2",
-                               .isManagingGroup = true,
-                               .groupMasterId = "manager2",
-                               .groupNodes = {"node2", "node3"}});
+    topoInfo.groups.push_back(
+        {.groupId = "group2", .isManagingGroup = true, .groupMasterId = "manager2", .groupNodes = {"node2", "node3"}});
     return UBSE_OK;
 }
 

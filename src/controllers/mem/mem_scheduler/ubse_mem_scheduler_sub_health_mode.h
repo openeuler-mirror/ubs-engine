@@ -19,7 +19,8 @@ namespace ubse::mem::scheduler {
 
 // 链路亚健康感知模式，由 ubse.conf 的 subHealthPenaltyEnabled + subHealth.strategy 在启动时派生。
 
-enum class SubHealthMode {
+enum class SubHealthMode
+{
     DISABLED,
     EXCLUDE,
     WEIGHT,

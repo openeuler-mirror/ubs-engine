@@ -96,7 +96,7 @@ uint32_t UbseNodeController::GetEid(const std::string& nodeId, const uint32_t& s
     return 0;
 }
 
-uint32_t UbseNodeController::UpdateNodeInfo(const std::string& nodeId, UbseNodeInfo &info)
+uint32_t UbseNodeController::UpdateNodeInfo(const std::string& nodeId, UbseNodeInfo& info)
 {
     return 0;
 }

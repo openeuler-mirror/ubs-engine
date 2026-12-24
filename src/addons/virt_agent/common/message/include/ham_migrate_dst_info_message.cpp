@@ -14,8 +14,8 @@
 #include "ham_migrate_dst_info_message.h"
 
 #include <ubse_logger.h>
-#include "vm_serial_util.h"
 #include "vm_http_util.h"
+#include "vm_serial_util.h"
 
 namespace vm {
 UBSE_DEFINE_THIS_MODULE("virt_agent_plugin");
@@ -37,12 +37,12 @@ VmResult HamMigrateDstInfoMessage::Serialize()
     out << hamMigrateDstInfo.exportAccessMode;
     if (!out.Check()) {
         UBSE_LOG_ERROR << "Serialize failed, hamMigrateDstInfo.dstPid=" << hamMigrateDstInfo.dstPid
-            << ", hamMigrateDstInfo.dstNodeId=" << hamMigrateDstInfo.dstNodeId
-            << ", hamMigrateDstInfo.srcNodeId=" << hamMigrateDstInfo.srcNodeId
-            << ", hamMigrateDstInfo.srcSocket=" << hamMigrateDstInfo.srcSocket
-            << ", hamMigrateDstInfo.vaListSize=" << hamMigrateDstInfo.vaListSize
-            << ", hamMigrateDstInfo.borrowName=" << hamMigrateDstInfo.borrowName
-            << ", hamMigrateDstInfo.exportAccessMode=" << hamMigrateDstInfo.exportAccessMode;
+                       << ", hamMigrateDstInfo.dstNodeId=" << hamMigrateDstInfo.dstNodeId
+                       << ", hamMigrateDstInfo.srcNodeId=" << hamMigrateDstInfo.srcNodeId
+                       << ", hamMigrateDstInfo.srcSocket=" << hamMigrateDstInfo.srcSocket
+                       << ", hamMigrateDstInfo.vaListSize=" << hamMigrateDstInfo.vaListSize
+                       << ", hamMigrateDstInfo.borrowName=" << hamMigrateDstInfo.borrowName
+                       << ", hamMigrateDstInfo.exportAccessMode=" << hamMigrateDstInfo.exportAccessMode;
         return VM_ERROR;
     };
     mOutputRawDataSize = out.GetLength();
@@ -54,7 +54,7 @@ VmResult HamMigrateDstInfoMessage::Serialize()
 VmResult HamMigrateDstInfoMessage::Deserialize()
 {
     if (mInputRawData == nullptr) {
-        UBSE_LOG_ERROR  << "Deserialize failed, mInputRawData is null.";
+        UBSE_LOG_ERROR << "Deserialize failed, mInputRawData is null.";
         return VM_ERROR;
     }
     hamMigrateDstInfo.vaLists.clear();
@@ -75,12 +75,13 @@ VmResult HamMigrateDstInfoMessage::Deserialize()
     in >> hamMigrateDstInfo.exportAccessMode;
     if (!in.Check()) {
         UBSE_LOG_ERROR << "Deserialize failed, mInputRawDataSize=" << mInputRawDataSize
-            << ", hamMigrateDstInfo.dstPid=" << hamMigrateDstInfo.dstPid << ", hamMigrateDstInfo.dstNodeId="
-            << hamMigrateDstInfo.dstNodeId << ", hamMigrateDstInfo.srcNodeId=" << hamMigrateDstInfo.srcNodeId
-            << ", hamMigrateDstInfo.srcSocket=" << hamMigrateDstInfo.srcSocket
-            << ", hamMigrateDstInfo.vaListSize=" << hamMigrateDstInfo.vaListSize
-            << ", hamMigrateDstInfo.borrowName=" << hamMigrateDstInfo.borrowName
-            << ", hamMigrateDstInfo.exportAccessMode=" << hamMigrateDstInfo.exportAccessMode;
+                       << ", hamMigrateDstInfo.dstPid=" << hamMigrateDstInfo.dstPid
+                       << ", hamMigrateDstInfo.dstNodeId=" << hamMigrateDstInfo.dstNodeId
+                       << ", hamMigrateDstInfo.srcNodeId=" << hamMigrateDstInfo.srcNodeId
+                       << ", hamMigrateDstInfo.srcSocket=" << hamMigrateDstInfo.srcSocket
+                       << ", hamMigrateDstInfo.vaListSize=" << hamMigrateDstInfo.vaListSize
+                       << ", hamMigrateDstInfo.borrowName=" << hamMigrateDstInfo.borrowName
+                       << ", hamMigrateDstInfo.exportAccessMode=" << hamMigrateDstInfo.exportAccessMode;
         return VM_ERROR;
     }
     return VM_OK;

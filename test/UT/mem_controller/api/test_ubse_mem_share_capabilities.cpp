@@ -27,30 +27,51 @@ using namespace ubse::adapter_plugins::mmi;
 
 class MockShareStore : public IShareStore {
 public:
-    bool ExistBorrow(const std::string &name) override { return existBorrowResult; }
-    bool ExistAttach(const std::string &importNodeId, const std::string &name) override { return existAttachResult; }
-    UbseResult LoadExport(const std::string &name, UbseMemShareBorrowExportObj &out) override { return UBSE_OK; }
-    UbseResult LoadImport(const std::string &importNodeId, const std::string &name,
-                          UbseMemShareBorrowImportObj &out) override { return UBSE_OK; }
-    UbseResult LoadAllExports(const std::string &name,
-                              std::vector<UbseMemShareBorrowExportObj> &out) override { out.clear(); return UBSE_OK; }
-    UbseResult LoadAllImports(const std::string &name,
-                              std::vector<UbseMemShareBorrowImportObj> &out) override { out.clear(); return UBSE_OK; }
+    bool ExistBorrow(const std::string& name) override
+    {
+        return existBorrowResult;
+    }
+    bool ExistAttach(const std::string& importNodeId, const std::string& name) override
+    {
+        return existAttachResult;
+    }
+    UbseResult LoadExport(const std::string& name, UbseMemShareBorrowExportObj& out) override
+    {
+        return UBSE_OK;
+    }
+    UbseResult LoadImport(const std::string& importNodeId, const std::string& name,
+                          UbseMemShareBorrowImportObj& out) override
+    {
+        return UBSE_OK;
+    }
+    UbseResult LoadAllExports(const std::string& name, std::vector<UbseMemShareBorrowExportObj>& out) override
+    {
+        out.clear();
+        return UBSE_OK;
+    }
+    UbseResult LoadAllImports(const std::string& name, std::vector<UbseMemShareBorrowImportObj>& out) override
+    {
+        out.clear();
+        return UBSE_OK;
+    }
 
     void ForEachExport(ExportVisitor visitor) override {}
     void ForEachImport(ImportVisitor visitor) override {}
 
-    void PutExport(const UbseMemShareBorrowExportObj &obj) override {}
-    void PutImport(const UbseMemShareBorrowImportObj &obj) override {}
-    void UpdateExportState(const UbseMemShareBorrowExportObj &obj, const UbseMemState &state) override {}
-    void UpdateImportState(const UbseMemShareBorrowImportObj &obj, const UbseMemState &state) override {}
-    void UpdateExportMemIds(const UbseMemShareBorrowExportObj &obj) override {}
-    void UpdateImportMemIds(const UbseMemShareBorrowImportObj &obj) override {}
-    void RemoveExport(const UbseMemShareBorrowExportObj &obj) override {}
-    void RemoveImport(const UbseMemShareBorrowImportObj &obj) override {}
+    void PutExport(const UbseMemShareBorrowExportObj& obj) override {}
+    void PutImport(const UbseMemShareBorrowImportObj& obj) override {}
+    void UpdateExportState(const UbseMemShareBorrowExportObj& obj, const UbseMemState& state) override {}
+    void UpdateImportState(const UbseMemShareBorrowImportObj& obj, const UbseMemState& state) override {}
+    void UpdateExportMemIds(const UbseMemShareBorrowExportObj& obj) override {}
+    void UpdateImportMemIds(const UbseMemShareBorrowImportObj& obj) override {}
+    void RemoveExport(const UbseMemShareBorrowExportObj& obj) override {}
+    void RemoveImport(const UbseMemShareBorrowImportObj& obj) override {}
 
-    uint32_t GetCnaTopo(const UbseMemShareAttachReq &req, const UbseMemShareBorrowExportObj &exportObj,
-                        UbseMemShareBorrowImportObj &importObj) override { return UBSE_OK; }
+    uint32_t GetCnaTopo(const UbseMemShareAttachReq& req, const UbseMemShareBorrowExportObj& exportObj,
+                        UbseMemShareBorrowImportObj& importObj) override
+    {
+        return UBSE_OK;
+    }
 
     bool existBorrowResult{false};
     bool existAttachResult{false};

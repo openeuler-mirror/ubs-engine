@@ -39,24 +39,24 @@
 #include <cstring>
 
 using SocketFn = int (*)(int, int, int);
-using BindFn = int (*)(int, const struct sockaddr *, socklen_t);
-using ConnectFn = int (*)(int, const struct sockaddr *, socklen_t);
+using BindFn = int (*)(int, const struct sockaddr*, socklen_t);
+using ConnectFn = int (*)(int, const struct sockaddr*, socklen_t);
 
 template <typename Fn>
-static Fn ResolveReal(const char *symbol)
+static Fn ResolveReal(const char* symbol)
 {
     // RTLD_NEXT:跳过本预加载库,定位 libc 中的真实实现
-    void *fn = dlsym(RTLD_NEXT, symbol);
+    void* fn = dlsym(RTLD_NEXT, symbol);
     return reinterpret_cast<Fn>(fn);
 }
 
 // sockaddr_vm → sockaddr_in 转换(vsock CID/端口语义到 TCP loopback 的映射)
-static bool ConvertVsockAddr(const struct sockaddr *addr, socklen_t len, struct sockaddr_in &in)
+static bool ConvertVsockAddr(const struct sockaddr* addr, socklen_t len, struct sockaddr_in& in)
 {
     if (addr == nullptr || addr->sa_family != AF_VSOCK || len < sizeof(struct sockaddr_vm)) {
         return false;
     }
-    const auto *vm = reinterpret_cast<const struct sockaddr_vm *>(addr); // NOLINT
+    const auto* vm = reinterpret_cast<const struct sockaddr_vm*>(addr); // NOLINT
     std::memset(&in, 0, sizeof(in));
     in.sin_family = AF_INET;
     in.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -82,22 +82,24 @@ int socket(int domain, int type, int protocol)
     return realSocket(domain, type, protocol);
 }
 
-int bind(int fd, const struct sockaddr *addr, socklen_t len)
+int bind(int fd, const struct sockaddr* addr, socklen_t len)
 {
     static BindFn realBind = ResolveReal<BindFn>("bind");
-    struct sockaddr_in in {};
+    struct sockaddr_in in {
+    };
     if (ConvertVsockAddr(addr, len, in)) {
-        return realBind(fd, reinterpret_cast<const struct sockaddr *>(&in), sizeof(in)); // NOLINT
+        return realBind(fd, reinterpret_cast<const struct sockaddr*>(&in), sizeof(in)); // NOLINT
     }
     return realBind(fd, addr, len);
 }
 
-int connect(int fd, const struct sockaddr *addr, socklen_t len)
+int connect(int fd, const struct sockaddr* addr, socklen_t len)
 {
     static ConnectFn realConnect = ResolveReal<ConnectFn>("connect");
-    struct sockaddr_in in {};
+    struct sockaddr_in in {
+    };
     if (ConvertVsockAddr(addr, len, in)) {
-        return realConnect(fd, reinterpret_cast<const struct sockaddr *>(&in), sizeof(in)); // NOLINT
+        return realConnect(fd, reinterpret_cast<const struct sockaddr*>(&in), sizeof(in)); // NOLINT
     }
     return realConnect(fd, addr, len);
 }

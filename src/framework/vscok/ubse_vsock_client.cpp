@@ -41,10 +41,10 @@ constexpr int RETRY_INTERVAL_MS = 100;
 constexpr int SSL_CERT_VERIFY_DEPTH = 3;
 
 // vsock 客户端使用的证书路径
-constexpr const char *SERVER_CERT_FILE = "/var/lib/ubse/lcne_cert/server.pem";
-constexpr const char *TRUST_CERT_FILE = "/var/lib/ubse/lcne_cert/trust.pem";
-constexpr const char *SERVER_KEY_FILE = "/var/lib/ubse/lcne_cert/server_key.pem";
-constexpr const char *PASSWORD_FILE = "/var/lib/ubse/lcne_cert/key_pwd.txt";
+constexpr const char* SERVER_CERT_FILE = "/var/lib/ubse/lcne_cert/server.pem";
+constexpr const char* TRUST_CERT_FILE = "/var/lib/ubse/lcne_cert/trust.pem";
+constexpr const char* SERVER_KEY_FILE = "/var/lib/ubse/lcne_cert/server_key.pem";
+constexpr const char* PASSWORD_FILE = "/var/lib/ubse/lcne_cert/key_pwd.txt";
 
 cert::UbseCertPaths UbseVsockClient::certPaths_{};
 

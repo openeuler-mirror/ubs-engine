@@ -16,8 +16,8 @@
 #include <cstdint>
 #include <string>
 
-#include "ubse_common_def.h"
 #include "ubse_def.h"
+#include "ubse_common_def.h"
 #include "ubse_error.h"
 #include "ubse_mem_global_ledger_summary.h"
 
@@ -32,9 +32,9 @@ struct UbseGlobalLedgerSummaryReportResp {
 
 UbseResult RegGlobalLedgerReportRpcHandlers();
 
-UbseResult ReportNodeLedgerSummary(const std::string &nodeId);
+UbseResult ReportNodeLedgerSummary(const std::string& nodeId);
 
-UbseResult ReportNodeLedgerSummary(const std::string &nodeId, const std::string &globalMasterNodeId);
+UbseResult ReportNodeLedgerSummary(const std::string& nodeId, const std::string& globalMasterNodeId);
 } // namespace ubse::mem::controller
 
 #endif // UBSE_MANAGER_UBSE_MEM_GLOBAL_LEDGER_REPORT_H

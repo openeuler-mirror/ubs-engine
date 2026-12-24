@@ -19,11 +19,11 @@ namespace ubse::cert {
  * 调用方初始化时填充各路径，路径格式如 "/var/lib/ubse/lcne_cert/server.pem"。
  */
 struct UbseCertPaths {
-    std::string serverCertFile;  // 服务端证书文件路径
-    std::string serverKeyFile;   // 服务端私钥文件路径
-    std::string trustCertFile;   // 信任CA证书文件路径
-    std::string crlFile;         // 证书吊销列表文件路径
-    std::string passwordFile;    // 私钥密码文件路径
+    std::string serverCertFile; // 服务端证书文件路径
+    std::string serverKeyFile;  // 服务端私钥文件路径
+    std::string trustCertFile;  // 信任CA证书文件路径
+    std::string crlFile;        // 证书吊销列表文件路径
+    std::string passwordFile;   // 私钥密码文件路径
 };
 } // namespace ubse::cert
 #endif

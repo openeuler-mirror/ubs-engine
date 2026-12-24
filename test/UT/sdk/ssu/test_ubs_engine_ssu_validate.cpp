@@ -10,9 +10,9 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <gtest/gtest.h>
 #include <cstring>
 #include <string>
-#include <gtest/gtest.h>
 
 #include "ssu/ubs_ssu_validate.h"
 #include "ubs_error.h"

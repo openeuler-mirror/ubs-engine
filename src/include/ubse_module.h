@@ -64,12 +64,14 @@
     }                                                                                             \
     }
 namespace ubse::module {
-enum class UbseModuleCategory {
+enum class UbseModuleCategory
+{
     CORE,
     OPTIONAL,
     PLUGIN
 };
-enum class UbseOptionModule {
+enum class UbseOptionModule
+{
     UbseMmiModule,
     UbseLcneModule,
     SysSentryModule,
@@ -133,7 +135,7 @@ public:
 
     virtual void Stop() = 0;
 
-    virtual void RegArgs() {};
+    virtual void RegArgs(){};
     virtual std::string Name() const = 0;
     template <typename T>
     static std::shared_ptr<UbseModule> CreateModule()
@@ -149,7 +151,7 @@ struct UbseModuleEntry {
 
 class UbseModuleRegistry {
 public:
-    static UbseModuleRegistry &GetInstance()
+    static UbseModuleRegistry& GetInstance()
     {
         static UbseModuleRegistry instance;
         return instance;
@@ -198,7 +200,7 @@ public:
         registry_[moduleName] = entry;
     }
     template <typename T, typename Container>
-    void RegisterPluginModule(const Container &deps)
+    void RegisterPluginModule(const Container& deps)
     {
         std::string moduleName = T::kModuleName;
         if (moduleName.empty()) {
@@ -215,7 +217,7 @@ public:
         entry.category = UbseModuleCategory::PLUGIN;
 
         // 这里的迭代器逻辑完全兼容 std::array 和 std::vector
-        for (const auto &dep : deps) {
+        for (const auto& dep : deps) {
             entry.dependencies.push_back(UbseModuleIdToString(dep));
         }
 
@@ -224,12 +226,12 @@ public:
     void UnregisterPluginModules()
     {
         std::vector<std::string> toRemove;
-        for (const auto &[name, entry] : registry_) {
+        for (const auto& [name, entry] : registry_) {
             if (entry.category == UbseModuleCategory::PLUGIN) {
                 toRemove.push_back(name);
             }
         }
-        for (const auto &name : toRemove) {
+        for (const auto& name : toRemove) {
             registry_.erase(name);
             std::cout << "[UbseModuleRegistry] Unregistered plugin: " << name << std::endl;
         }

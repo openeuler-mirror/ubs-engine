@@ -10,13 +10,13 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include "test_ubse_election_role_global_standby.h"
+#include "ubse_conf_module.h"
+#include "ubse_context.h"
+#include "ubse_timer.h"
 #include "gtest/gtest.h"
 #include "mockcpp/mockcpp.hpp"
-#include "test_ubse_election_role_global_standby.h"
 #include "role/ubse_election_role_global_standby.h"
-#include "ubse_conf_module.h"
-#include "ubse_timer.h"
-#include "ubse_context.h"
 
 namespace ubse::election {
 class ElectionRole;
@@ -27,7 +27,7 @@ using namespace ubse::config;
 using namespace ubse::context;
 using namespace ubse::timer;
 
-UbseResult FAKE_GlobalStandbyGetMyselfNode1(UbseElectionNodeMgr *pthis, Node &myself)
+UbseResult FAKE_GlobalStandbyGetMyselfNode1(UbseElectionNodeMgr* pthis, Node& myself)
 {
     myself.id = "2";
     myself.ip = "192.168.0.2";
@@ -35,7 +35,7 @@ UbseResult FAKE_GlobalStandbyGetMyselfNode1(UbseElectionNodeMgr *pthis, Node &my
     return UBSE_OK;
 }
 
-UbseResult FAKE_GlobalStandbyGetMyselfNodeFail(UbseElectionNodeMgr *pthis, Node &myself)
+UbseResult FAKE_GlobalStandbyGetMyselfNodeFail(UbseElectionNodeMgr* pthis, Node& myself)
 {
     return UBSE_ERROR;
 }
@@ -77,7 +77,9 @@ TEST_F(TestUbseElectionRoleGlobalStandby, Constructor_ShouldInitMembers_WhenSucc
 
 TEST_F(TestUbseElectionRoleGlobalStandby, Constructor_ShouldReturnEarly_WhenGetMyselfNodeFail)
 {
-    MOCKER(&ubse::election::UbseElectionNodeMgr::GetMyselfNode).stubs().will(invoke(FAKE_GlobalStandbyGetMyselfNodeFail));
+    MOCKER(&ubse::election::UbseElectionNodeMgr::GetMyselfNode)
+        .stubs()
+        .will(invoke(FAKE_GlobalStandbyGetMyselfNodeFail));
     MOCKER(&ubse::election::GetBootTime).stubs().with(outBound(g_bootTimeSmall)).will(returnValue(UBSE_OK));
     MOCKER(&ubse::timer::UbseTimerHandlerRegister).stubs().will(returnValue((uint32_t)UBSE_OK));
     MOCKER(&ubse::timer::UbseTimerHandlerUnregister).stubs();
@@ -402,7 +404,7 @@ TEST_F(TestUbseElectionRoleGlobalStandby, Destructor_ShouldUnregisterTimers)
     }
 }
 
-static uint32_t StubRegTimerAndRun(const std::string &name, std::function<uint32_t()> cb, uint32_t interval)
+static uint32_t StubRegTimerAndRun(const std::string& name, std::function<uint32_t()> cb, uint32_t interval)
 {
     (void)name;
     (void)interval;

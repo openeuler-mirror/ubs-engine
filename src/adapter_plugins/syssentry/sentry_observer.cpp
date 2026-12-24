@@ -1,9 +1,9 @@
 // Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
 #include "sentry_observer.h"
 #include <dlfcn.h>
+#include <sys/socket.h>
 #include <unistd.h>
 #include <cstdint>
-#include <sys/socket.h>
 #include "ubse_common_def.h"
 #include "ubse_context.h"
 #include "ubse_error.h"
@@ -242,7 +242,7 @@ void UbseRasObserver::SentryEventListen()
             if (disconnected) {
                 InvalidateSysSentryConfig();
             }
-            if (!stopThread) {   // 停止中不再重注册，避免与 Stop 竞争 registerInfo_
+            if (!stopThread) { // 停止中不再重注册，避免与 Stop 竞争 registerInfo_
                 std::lock_guard<std::mutex> lock(registerMtx_);
                 RegisterSentryEvent(&registerInfo_);
             }

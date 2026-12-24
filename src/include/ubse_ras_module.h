@@ -22,7 +22,10 @@ using ubse::module::UbseModule;
 class UbseRasModule : public UbseModule {
 public:
     static constexpr const char* kModuleName = "UbseRasModule";
-    std::string Name() const override { return kModuleName; }
+    std::string Name() const override
+    {
+        return kModuleName;
+    }
     UbseResult Initialize() override;
 
     void UnInitialize() override;

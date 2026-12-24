@@ -256,9 +256,9 @@ TEST_F(TestUbseHttpServerRateLimit, DefaultConfig_Values)
 TEST_F(TestUbseHttpServerRateLimit, MaxQueuedRequests_DefaultAndConfigured)
 {
     UbseHttpServer::Config config;
-    EXPECT_EQ(config.maxQueuedRequests, 0u);  // 默认不限制，行为与历史版本一致
+    EXPECT_EQ(config.maxQueuedRequests, 0u); // 默认不限制，行为与历史版本一致
 
-    config.maxQueuedRequests = 100000;  // 上边界
+    config.maxQueuedRequests = 100000; // 上边界
     EXPECT_EQ(config.maxQueuedRequests, 100000u);
 }
 

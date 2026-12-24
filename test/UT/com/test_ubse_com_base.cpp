@@ -12,8 +12,8 @@
 
 #include "test_ubse_com_base.h"
 #include "ubse_com_module.h"
-#include "test_ubse_com_mock.h"
 #include "test_ubse_com.h"
+#include "test_ubse_com_mock.h"
 #include "ubse_com_base.cpp"
 
 using namespace ubse::com;

@@ -50,7 +50,7 @@ constexpr uint32_t SLEEP_TIME = 100;
 constexpr mode_t FOLDER_PERMISSION = 0755;
 constexpr size_t HTTP_HEADER_SEPARATOR_SIZE = 4;
 
-bool SetSocketFilePermission(const std::string &udsAddress)
+bool SetSocketFilePermission(const std::string& udsAddress)
 {
     uint32_t retryTime = 0;
     while (access(udsAddress.c_str(), F_OK) == -1 && retryTime++ < START_TIMEOUT) {
@@ -82,10 +82,7 @@ bool SetSocketFilePermission(const std::string &udsAddress)
     return true;
 }
 
-UbseHttpServer::UbseHttpServer(const Config &config)
-    : config_(config), running_(false)
-{
-}
+UbseHttpServer::UbseHttpServer(const Config& config) : config_(config), running_(false) {}
 
 UbseHttpServer::~UbseHttpServer()
 {
@@ -148,19 +145,19 @@ static void ProcessRequestHeadersAndParams(const httplib::Request& req, UbseHttp
 
 // Extract peer certificate info from the mTLS handshake and fill request.peerCert.
 // present is set to true only when a client certificate was actually provided.
-static void FillPeerCertInfo(const httplib::Request &req, UbseHttpRequest &request)
+static void FillPeerCertInfo(const httplib::Request& req, UbseHttpRequest& request)
 {
 #ifdef CPPHTTPLIB_SSL_ENABLED
     if (req.ssl == nullptr) {
-        return;  // non-HTTPS request, leave peerCert default (present=false)
+        return; // non-HTTPS request, leave peerCert default (present=false)
     }
     // tls::const_session_t is `const void*` pointing to the OpenSSL SSL object
-    SSL *ssl = const_cast<SSL *>(static_cast<const SSL *>(req.ssl));
-    X509 *cert = SSL_get1_peer_certificate(ssl);
+    SSL* ssl = const_cast<SSL*>(static_cast<const SSL*>(req.ssl));
+    X509* cert = SSL_get1_peer_certificate(ssl);
     if (cert == nullptr) {
-        return;  // client did not present a certificate
+        return; // client did not present a certificate
     }
-    X509_NAME *name = X509_get_subject_name(cert);
+    X509_NAME* name = X509_get_subject_name(cert);
     char buf[256] = {0};
     if (X509_NAME_get_text_by_NID(name, NID_commonName, buf, sizeof(buf)) > 0) {
         request.peerCert.cn = buf;
@@ -177,7 +174,7 @@ static void FillPeerCertInfo(const httplib::Request &req, UbseHttpRequest &reque
 #endif
 }
 
-std::string UbseHttpServer::GenerateQueryString(const std::multimap<std::string, std::string> &queryParams)
+std::string UbseHttpServer::GenerateQueryString(const std::multimap<std::string, std::string>& queryParams)
 {
     std::string queryString;
     bool first = true;
@@ -232,7 +229,7 @@ void UbseHttpServer::HandleRequest(const httplib::Request& req, httplib::Respons
     // 注：判据取传输维度（!useUds）而非 useSsl，避免未来 TLS 与外部可见性解耦时语义漂移。
     if (!config_.useUds && IsRateLimited(req)) {
         res.status = httplib::TooManyRequests_429;
-        res.set_header("Retry-After", "1");  // RFC 6585 / 7231：429 应建议客户端重试间隔
+        res.set_header("Retry-After", "1"); // RFC 6585 / 7231：429 应建议客户端重试间隔
         res.set_content("Too Many Requests", "text/plain");
         return;
     }
@@ -259,8 +256,8 @@ void UbseHttpServer::HandleRequest(const httplib::Request& req, httplib::Respons
             // 前缀匹配兜底：处理动态路径参数路由（如 DELETE /ubse/v1/ssu/spaces/{name}）
             // 以'/'结尾的注册路由作为前缀路由，请求路径在前缀之后有附加内容时匹配命中
             std::string bestMatchKey;
-            for (const auto &route : routes_) {
-                const std::string &key = route.first;
+            for (const auto& route : routes_) {
+                const std::string& key = route.first;
                 if (key.empty() || key.back() != '/') {
                     continue;
                 }
@@ -318,10 +315,9 @@ std::unique_ptr<httplib::SSLServer> UbseHttpServer::CreateSslServer()
         UBSE_LOG_ERROR << "[" << config_.name << "] Private key password not found.";
         return nullptr;
     }
-    auto sslServer = std::make_unique<httplib::SSLServer>(config_.certPaths.serverCertFile.c_str(),
-                                                          config_.certPaths.serverKeyFile.c_str(),
-                                                          config_.certPaths.trustCertFile.c_str(), nullptr,
-                                                          password.c_str());
+    auto sslServer = std::make_unique<httplib::SSLServer>(
+        config_.certPaths.serverCertFile.c_str(), config_.certPaths.serverKeyFile.c_str(),
+        config_.certPaths.trustCertFile.c_str(), nullptr, password.c_str());
     if (!sslServer || !sslServer->is_valid()) {
         UBSE_LOG_ERROR << "[" << config_.name << "] Failed to initialize SSL server.";
         return nullptr;
@@ -359,19 +355,21 @@ void UbseHttpServer::TcpRun()
             throw std::runtime_error("Failed to create SSL server.");
         }
 
-        sslServer->Get("/.*", [this](const httplib::Request &req, httplib::Response &res) { HandleRequest(req, res); });
-        sslServer->Post("/.*", [this](const httplib::Request &req, httplib::Response &res) { HandleRequest(req, res); });
-        sslServer->Put("/.*", [this](const httplib::Request &req, httplib::Response &res) { HandleRequest(req, res); });
+        sslServer->Get("/.*", [this](const httplib::Request& req, httplib::Response& res) { HandleRequest(req, res); });
+        sslServer->Post("/.*",
+                        [this](const httplib::Request& req, httplib::Response& res) { HandleRequest(req, res); });
+        sslServer->Put("/.*", [this](const httplib::Request& req, httplib::Response& res) { HandleRequest(req, res); });
         sslServer->Delete("/.*",
-                          [this](const httplib::Request &req, httplib::Response &res) { HandleRequest(req, res); });
-        sslServer->Patch("/.*", [this](const httplib::Request &req, httplib::Response &res) { HandleRequest(req, res); });
+                          [this](const httplib::Request& req, httplib::Response& res) { HandleRequest(req, res); });
+        sslServer->Patch("/.*",
+                         [this](const httplib::Request& req, httplib::Response& res) { HandleRequest(req, res); });
 
         UBSE_LOG_INFO << "[" << config_.name << "] TCP server start listening on addr=" << config_.listenAddr
                       << ", port=" << config_.port;
 
         server_ = std::move(sslServer);
         server_->listen(config_.listenAddr, config_.port);
-    } catch (const std::exception &e) {
+    } catch (const std::exception& e) {
         UBSE_LOG_ERROR << "[" << config_.name << "] Error starting server=" << e.what();
     }
 }
@@ -418,7 +416,7 @@ void UbseHttpServer::UdsRun()
         }
         // listen接口为阻塞接口，当服务停止，将打印此日志
         UBSE_LOG_INFO << "[" << config_.name << "] uds server stopped";
-    } catch (const std::exception &e) {
+    } catch (const std::exception& e) {
         UBSE_LOG_ERROR << "[" << config_.name << "] ERROR starting server= " << e.what();
     }
 }

@@ -43,7 +43,8 @@ std::atomic<uint32_t> g_asyncHandlerCnt{0};
 std::set<std::string> g_RegTimerNames;
 std::mutex g_RegTimerNamesMtx;
 
-OPTIONAL_MODULE_IMPL(UbseUrmaControllerModule, ubse::nodeController::UbseNodeControllerModule, election::UbseElectionModule);
+OPTIONAL_MODULE_IMPL(UbseUrmaControllerModule, ubse::nodeController::UbseNodeControllerModule,
+                     election::UbseElectionModule);
 UBSE_DEFINE_THIS_MODULE("ubse");
 
 UbseResult RpcReg()

@@ -10,9 +10,9 @@
 #include "ubse_common_def.h"
 #include "ubse_mem_controller_api.h"
 #include "ubse_mem_debt_ledger.h"
+#include "ubse_mem_share_store.h"
 #include "ubse_mmi_interface.h"
 #include "ubse_node_controller.h"
-#include "ubse_mem_share_store.h"
 
 namespace ubse::mem::controller {
 using namespace ubse::common::def;
@@ -176,14 +176,14 @@ void ProcessCurrentCleanList(const NodeMemDebtInfoMap& debtMap, std::vector<Ubse
 
 bool CleanShmTimer(int sleep_seconds);
 
-NodeMemDebtInfoMap BuildShareNodeMemDebtInfoMap(IShareStore &store);
+NodeMemDebtInfoMap BuildShareNodeMemDebtInfoMap(IShareStore& store);
 
-void HandleClean(const std::vector<UbseMemShareBorrowExportObj> &originalToClean,
-                 IShareStore &store, bool isGlobalMaster);
+void HandleClean(const std::vector<UbseMemShareBorrowExportObj>& originalToClean, IShareStore& store,
+                 bool isGlobalMaster);
 
 void CleanShmZeroImportHandler();
 
-void ExecuteShareMemoryCleanClos(const std::vector<UbseMemShareBorrowExportObj> &toClean);
+void ExecuteShareMemoryCleanClos(const std::vector<UbseMemShareBorrowExportObj>& toClean);
 
 std::unordered_map<std::string, std::vector<UbseMemShareBorrowExportObj>> GetExportObjsByBaseNode(
     const NodeMemDebtInfoMap& debtMap, const std::string& name);
@@ -210,7 +210,7 @@ std::vector<UbseMemShareBorrowImportObj> GetAllImportObjsByName(IShareStore& sto
 
 // 收集指定 name 的导出对象，按 baseNodeId 分组
 std::unordered_map<std::string, UbseMemShareBorrowExportObj> CollectExportObjsByName(IShareStore& store,
-                                                                                      const std::string& name);
+                                                                                     const std::string& name);
 
 UbseResult AgentInvalidateImportDebt(const std::string& name, UbseMemBorrowType type);
 

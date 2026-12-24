@@ -14,8 +14,6 @@
 #include "ubse_module.h"
 
 #include <chrono>
-#include "config.h"
-#include "role/ubse_election_role_mgr.h"
 #include "ubse_common_def.h"
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
@@ -24,6 +22,8 @@
 #include "ubse_net_util.h"
 #include "ubse_node_mgr.h"
 #include "ubse_node_mgr_module.h"
+#include "config.h"
+#include "role/ubse_election_role_mgr.h"
 
 namespace ubse::election {
 using namespace ubse::context;
@@ -200,7 +200,7 @@ UbseResult UbseElectionModule::UbseGetMasterNode(Node& masterNode)
     return UBSE_OK;
 }
 
-UbseResult UbseElectionModule::UbseGetStandbyNode(Node &standbyNode)
+UbseResult UbseElectionModule::UbseGetStandbyNode(Node& standbyNode)
 {
     auto& roleMgr = RoleMgr::GetInstance();
     auto& electionNodeMgr = UbseElectionNodeMgr::GetInstance();
@@ -240,9 +240,9 @@ UbseResult UbseElectionModule::UbseGetStandbyNode(Node &standbyNode)
     return UBSE_OK;
 }
 
-UbseResult UbseElectionModule::GetLocalMasterNode(Node &localMasterNode)
+UbseResult UbseElectionModule::GetLocalMasterNode(Node& localMasterNode)
 {
-    UbseElectionNodeMgr &ubseElectionNodeMgr = UbseElectionNodeMgr::GetInstance();
+    UbseElectionNodeMgr& ubseElectionNodeMgr = UbseElectionNodeMgr::GetInstance();
     auto role = RoleMgr::GetInstance().GetRole();
     if (!role) {
         UBSE_LOG_ERROR << "[ELECTION] Failed to get RoleMgrInstance";
@@ -262,7 +262,7 @@ UbseResult UbseElectionModule::GetLocalMasterNode(Node &localMasterNode)
     return UBSE_OK;
 }
 
-UbseResult UbseElectionModule::GetLocalStandbyNode(Node &localStandbyNode)
+UbseResult UbseElectionModule::GetLocalStandbyNode(Node& localStandbyNode)
 {
     UbseElectionNodeMgr& ubseElectionNodeMgr = UbseElectionNodeMgr::GetInstance();
     auto role = RoleMgr::GetInstance().GetRole();
@@ -342,7 +342,7 @@ UbseResult UbseElectionModule::GetCurrentNode(Node& currentNode)
     return UBSE_OK;
 }
 
-UbseResult UbseElectionModule::GetMasterStatus(uint8_t &status)
+UbseResult UbseElectionModule::GetMasterStatus(uint8_t& status)
 {
     status = RoleMgr::GetInstance().GetRole()->GetMasterStatus();
     return UBSE_OK;
@@ -406,8 +406,8 @@ void UbseElectionModule::SwitchAgentFromMaster()
     RoleMgr::GetInstance().SwitchRole(RoleType::AGENT, ctx);
 }
 
-GroupTopology BuildGroupTopology(const GroupSummaryInfo &state, const std::vector<UBSE_ID_TYPE> &groupAgentIds,
-    bool isManagingGroup)
+GroupTopology BuildGroupTopology(const GroupSummaryInfo& state, const std::vector<UBSE_ID_TYPE>& groupAgentIds,
+                                 bool isManagingGroup)
 {
     GroupTopology topology;
     topology.groupId = state.groupId;
@@ -416,15 +416,15 @@ GroupTopology BuildGroupTopology(const GroupSummaryInfo &state, const std::vecto
     topology.groupStandbyId = state.groupStandbyId;
     topology.groupNodes.push_back(topology.groupMasterId);
     topology.groupNodes.push_back(topology.groupStandbyId);
-    for (const auto &nodeId : groupAgentIds) {
+    for (const auto& nodeId : groupAgentIds) {
         topology.groupNodes.push_back(nodeId);
     }
     return topology;
 }
 
-UbseResult BuildGlobalMasterRoleTopology(HaTopologyInfo &haTopology,
-    const std::shared_ptr<ElectionRole> &role, const std::shared_ptr<ElectionRole> &globalRole,
-    const UBSE_ID_TYPE &myGroupId, bool isManaging)
+UbseResult BuildGlobalMasterRoleTopology(HaTopologyInfo& haTopology, const std::shared_ptr<ElectionRole>& role,
+                                         const std::shared_ptr<ElectionRole>& globalRole, const UBSE_ID_TYPE& myGroupId,
+                                         bool isManaging)
 {
     GroupSummaryInfo state;
     state.groupId = myGroupId;
@@ -434,23 +434,23 @@ UbseResult BuildGlobalMasterRoleTopology(HaTopologyInfo &haTopology,
     haTopology.currentGroup = std::move(curTopo);
 
     auto cascadeInfo = globalRole->GetCascadeGroupReport();
-    haTopology.groups.push_back({cascadeInfo.groupId, false, cascadeInfo.groupMasterId,
-        cascadeInfo.groupStandbyId, cascadeInfo.groupNodeIds});
+    haTopology.groups.push_back(
+        {cascadeInfo.groupId, false, cascadeInfo.groupMasterId, cascadeInfo.groupStandbyId, cascadeInfo.groupNodeIds});
 
     auto globalAgentIds = globalRole->GetManagingGroupNodeIds();
-    for (const auto &globalAgentId : globalAgentIds) {
+    for (const auto& globalAgentId : globalAgentIds) {
         haTopology.groups.push_back(globalAgentId);
     }
-    auto cascadeTopo = globalRole -> GetCascadeGroupNodeIds();
-    for (const auto &cascade : cascadeTopo) {
+    auto cascadeTopo = globalRole->GetCascadeGroupNodeIds();
+    for (const auto& cascade : cascadeTopo) {
         haTopology.groups.push_back(cascade);
     }
     return UBSE_OK;
 }
 
-UbseResult BuildGlobalStandbyAgentRoleTopology(HaTopologyInfo &haTopology,
-    const std::shared_ptr<ElectionRole> &role, const std::shared_ptr<ElectionRole> &globalRole,
-    const UBSE_ID_TYPE &myGroupId, bool isManaging)
+UbseResult BuildGlobalStandbyAgentRoleTopology(HaTopologyInfo& haTopology, const std::shared_ptr<ElectionRole>& role,
+                                               const std::shared_ptr<ElectionRole>& globalRole,
+                                               const UBSE_ID_TYPE& myGroupId, bool isManaging)
 {
     GroupSummaryInfo state;
     state.groupId = myGroupId;
@@ -460,15 +460,15 @@ UbseResult BuildGlobalStandbyAgentRoleTopology(HaTopologyInfo &haTopology,
     haTopology.currentGroup = std::move(curTopo);
 
     auto cascadeInfo = globalRole->GetCascadeGroupReport();
-    haTopology.groups.push_back({cascadeInfo.groupId, false, cascadeInfo.groupMasterId,
-        cascadeInfo.groupStandbyId, cascadeInfo.groupNodeIds});
+    haTopology.groups.push_back(
+        {cascadeInfo.groupId, false, cascadeInfo.groupMasterId, cascadeInfo.groupStandbyId, cascadeInfo.groupNodeIds});
 
     return UBSE_OK;
 }
 
-UbseResult BuildGlobalCascadeRoleTopology(HaTopologyInfo &haTopology,
-    const std::shared_ptr<ElectionRole> &role, const std::shared_ptr<ElectionRole> &globalRole,
-    const UBSE_ID_TYPE &myGroupId, bool isManaging)
+UbseResult BuildGlobalCascadeRoleTopology(HaTopologyInfo& haTopology, const std::shared_ptr<ElectionRole>& role,
+                                          const std::shared_ptr<ElectionRole>& globalRole,
+                                          const UBSE_ID_TYPE& myGroupId, bool isManaging)
 {
     GroupSummaryInfo state;
     state.groupId = myGroupId;
@@ -478,15 +478,15 @@ UbseResult BuildGlobalCascadeRoleTopology(HaTopologyInfo &haTopology,
     haTopology.currentGroup = std::move(curTopo);
 
     auto managingGroupIds = globalRole->GetManagingGroupNodeIds();
-    for (const auto &managingGroupId : managingGroupIds) {
+    for (const auto& managingGroupId : managingGroupIds) {
         haTopology.groups.push_back(managingGroupId);
     }
 
     return UBSE_OK;
 }
 
-UbseResult BuildLocalGroupTopology(HaTopologyInfo &haTopology,
-    const std::shared_ptr<ElectionRole> &role, const UBSE_ID_TYPE &myGroupId, bool isManaging)
+UbseResult BuildLocalGroupTopology(HaTopologyInfo& haTopology, const std::shared_ptr<ElectionRole>& role,
+                                   const UBSE_ID_TYPE& myGroupId, bool isManaging)
 {
     GroupSummaryInfo state;
     state.groupId = myGroupId;
@@ -497,11 +497,11 @@ UbseResult BuildLocalGroupTopology(HaTopologyInfo &haTopology,
     return UBSE_OK;
 }
 
-UbseResult UbseElectionModule::GetCurNodeGlobalTopoInfo(HaTopologyInfo &haTopology)
+UbseResult UbseElectionModule::GetCurNodeGlobalTopoInfo(HaTopologyInfo& haTopology)
 {
     haTopology = {};
 
-    auto &roleMgr = RoleMgr::GetInstance();
+    auto& roleMgr = RoleMgr::GetInstance();
     auto role = roleMgr.GetRole();
     if (role == nullptr) {
         UBSE_LOG_ERROR << "[ELECTION] Failed to get RoleMgrInstance";
@@ -521,8 +521,8 @@ UbseResult UbseElectionModule::GetCurNodeGlobalTopoInfo(HaTopologyInfo &haTopolo
     }
 
     auto globalRolePtr = roleMgr.GetGlobalRole();
-    GlobalRoleType globalRole = (globalRolePtr != nullptr) ? globalRolePtr->GetGlobalRoleType()
-                                                           : GlobalRoleType::GLOBAL_NONE;
+    GlobalRoleType globalRole = (globalRolePtr != nullptr) ? globalRolePtr->GetGlobalRoleType() :
+                                                             GlobalRoleType::GLOBAL_NONE;
     haTopology.currentNode.nodeId = currentNode.id;
     haTopology.currentNode.groupRole = role->GetRoleType();
     haTopology.currentNode.globalRole = globalRole;
@@ -548,7 +548,7 @@ std::vector<UBSE_ID_TYPE> UbseElectionModule::GetStaticNodeIdsInManageAndCascade
         UBSE_LOG_WARN << "[ELECTION] GetStaticNodeIdsInManageAndCascadeGroup: node group ID is 0";
         return nodeIds;
     }
-    auto &roleMgr = RoleMgr::GetInstance();
+    auto& roleMgr = RoleMgr::GetInstance();
     uint16_t managingGroupCount = roleMgr.GetManagingGroupCount();
     if (managingGroupCount == 0) {
         UBSE_LOG_WARN << "[ELECTION] GetStaticNodeIdsInManageAndCascadeGroup: managingGroupCount is 0";
@@ -560,14 +560,14 @@ std::vector<UBSE_ID_TYPE> UbseElectionModule::GetStaticNodeIdsInManageAndCascade
         // 管理组节点 → 返回管理组 + 级联组
         auto managingIt = groupMap.find(nodeInfo.groupId);
         if (managingIt != groupMap.end()) {
-            for (const auto &node : managingIt->second) {
+            for (const auto& node : managingIt->second) {
                 nodeIds.push_back(node.nodeId);
             }
         }
         uint16_t cascadeGroupId = nodeInfo.groupId + managingGroupCount;
         auto cascadeIt = groupMap.find(cascadeGroupId);
         if (cascadeIt != groupMap.end()) {
-            for (const auto &node : cascadeIt->second) {
+            for (const auto& node : cascadeIt->second) {
                 nodeIds.push_back(node.nodeId);
             }
         }
@@ -575,14 +575,14 @@ std::vector<UBSE_ID_TYPE> UbseElectionModule::GetStaticNodeIdsInManageAndCascade
         // 级联组节点 → 返回级联组 + 管理组
         auto cascadeIt = groupMap.find(nodeInfo.groupId);
         if (cascadeIt != groupMap.end()) {
-            for (const auto &node : cascadeIt->second) {
+            for (const auto& node : cascadeIt->second) {
                 nodeIds.push_back(node.nodeId);
             }
         }
         uint16_t managingGroupId = nodeInfo.groupId - managingGroupCount;
         auto managingIt = groupMap.find(managingGroupId);
         if (managingIt != groupMap.end()) {
-            for (const auto &node : managingIt->second) {
+            for (const auto& node : managingIt->second) {
                 nodeIds.push_back(node.nodeId);
             }
         }

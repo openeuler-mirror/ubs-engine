@@ -142,7 +142,7 @@ private:
         std::vector<uint8_t> readBuffer;  // 读缓冲(处理粘包/半包)
         std::vector<uint8_t> writeBuffer; // 写缓冲(响应数据,未写出数据受 MAX_WRITE_BUFFER_SIZE 约束)
         size_t writeOffset{0};            // 已写偏移
-        bool sslReadWantsWrite{false};    // SSL_read 曾返回 WANT_WRITE(SSL 层有内部待写数据),待 EPOLLOUT 重试
+        bool sslReadWantsWrite{false}; // SSL_read 曾返回 WANT_WRITE(SSL 层有内部待写数据),待 EPOLLOUT 重试
 
         Session() = default;
         Session(const Session&) = delete; // 析构负责关闭 fd,禁止拷贝避免重复关闭

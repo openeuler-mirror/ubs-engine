@@ -13,9 +13,9 @@
 #ifndef UBSE_STORE_MODULE_H
 #define UBSE_STORE_MODULE_H
 #include <functional>
+#include "ubse_common_def.h"
 #include "ubse_module.h"
 #include "ubse_storage.h"
-#include "ubse_common_def.h"
 namespace ubse::storage {
 using std::uint32_t;
 using std::uint8_t;
@@ -38,7 +38,7 @@ using RemoteGetHandler = std::function<UbseResult(const std::vector<KV>& kvs)>;
 
 class UbseStorageModule : public UbseModule {
 public:
-    static constexpr const char *kModuleName = "UbseStorageModule";
+    static constexpr const char* kModuleName = "UbseStorageModule";
     std::string Name() const override
     {
         return kModuleName;

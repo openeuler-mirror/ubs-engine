@@ -50,8 +50,8 @@ public:
 
     static UbseResult RegElectionGroupInfoHandler();
 
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
-        UbseComBaseMessageHandlerCtxPtr ctx) override;
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
+                      UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     inline uint16_t GetOpCode() override
     {

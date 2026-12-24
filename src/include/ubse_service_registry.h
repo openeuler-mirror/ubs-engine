@@ -28,7 +28,7 @@ public:
 
 class UbseServiceRegistry {
 public:
-    static UbseServiceRegistry &GetInstance()
+    static UbseServiceRegistry& GetInstance()
     {
         static UbseServiceRegistry instance;
         return instance;
@@ -37,7 +37,8 @@ public:
     template <typename T>
     void RegisterService(std::shared_ptr<T> service)
     {
-        if (service == nullptr) return;
+        if (service == nullptr)
+            return;
         static_assert(std::is_base_of_v<UbseIService, T>, "T must derive from IService");
         std::unique_lock lock(mutex_);
         std::string name = service->GetServiceName();
@@ -47,7 +48,8 @@ public:
     template <typename T>
     void UnRegisterService(std::shared_ptr<T> service)
     {
-        if (service == nullptr) return;
+        if (service == nullptr)
+            return;
         static_assert(std::is_base_of_v<UbseIService, T>, "T must derive from IService");
         std::unique_lock lock(mutex_);
         if (auto it = services_.find(service->GetServiceName()); it != services_.end()) {
@@ -55,7 +57,7 @@ public:
         }
     }
     template <typename T>
-    std::weak_ptr<T> GetService(const std::string &name)
+    std::weak_ptr<T> GetService(const std::string& name)
     {
         static_assert(std::is_base_of_v<UbseIService, T>, "T must derive from IService");
         std::shared_lock lock(mutex_);
@@ -65,7 +67,7 @@ public:
         }
         return std::weak_ptr<T>();
     }
-    bool HasService(const std::string &name) const
+    bool HasService(const std::string& name) const
     {
         std::shared_lock lock(mutex_);
         return services_.find(name) != services_.end();

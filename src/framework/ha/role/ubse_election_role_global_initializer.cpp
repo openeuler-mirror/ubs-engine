@@ -50,48 +50,64 @@ void GlobalInitializer::RegisterTimers()
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_INIT_TIMER,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             RoleMgr::GetInstance().GlobalProcTimer();
             return UBSE_OK;
-        }, UBSE_GLOBAL_PROC_INTERVAL);
+        },
+        UBSE_GLOBAL_PROC_INTERVAL);
 
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_INIT_COM,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             UBSE_ID_TYPE groupId;
             auto ret = UbseElectionNodeMgr::GetInstance().GetGroupId(groupId);
-            if (ret != UBSE_OK) { return UBSE_ERROR; }
+            if (ret != UBSE_OK) {
+                return UBSE_ERROR;
+            }
             auto globalRole = RoleMgr::GetInstance().GetGlobalRole();
             if (globalRole != nullptr && globalRole->GetGlobalRoleType() != GlobalRoleType::GLOBAL_AGENT) {
                 ConnectManagingMasters();
             }
             return UBSE_OK;
-        }, UBSE_GLOBAL_COM_INTERVAL);
+        },
+        UBSE_GLOBAL_COM_INTERVAL);
 
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_INIT_QUERY_TIMER,
         [this]() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             auto globalRole = RoleMgr::GetInstance().GetGlobalRole();
             if (globalRole != nullptr) {
                 RoleMgr::GetInstance().QueryManagingMaster();
                 ReportCascadeGroupToManagingGroup();
             }
             return UBSE_OK;
-        }, UBSE_GLOBAL_QUERY_LOCAL_MASTER_INTERVAL);
+        },
+        UBSE_GLOBAL_QUERY_LOCAL_MASTER_INTERVAL);
 
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_INIT_QUERY_COM,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             auto globalRole = RoleMgr::GetInstance().GetGlobalRole();
-            if (globalRole != nullptr) { RoleMgr::GetInstance().ConnectInterManagingGroup(); }
+            if (globalRole != nullptr) {
+                RoleMgr::GetInstance().ConnectInterManagingGroup();
+            }
             return UBSE_OK;
-        }, UBSE_GLOBAL_QUERY_COM_INTERVAL);
+        },
+        UBSE_GLOBAL_QUERY_COM_INTERVAL);
 }
 
-void GlobalInitializer::CheckAndSwitchMaster(const Node &myself, const std::vector<Node> &masterIds, RoleContext ctx)
+void GlobalInitializer::CheckAndSwitchMaster(const Node& myself, const std::vector<Node>& masterIds, RoleContext ctx)
 {
     if ((lastTimeMs_ - startTimeMs_) <= GetHeartTimeInterval() * NO_2) {
         if (IsSmallestNode(myself, masterIds)) {
@@ -119,7 +135,7 @@ void GlobalInitializer::CheckAndSwitchMaster(const Node &myself, const std::vect
     }
 }
 
-void GlobalInitializer::ProcRoleSwitch(const std::vector<Node> &masterIds)
+void GlobalInitializer::ProcRoleSwitch(const std::vector<Node>& masterIds)
 {
     RoleContext ctx;
     ctx.masterId = myselfID_;
@@ -166,7 +182,7 @@ void GlobalInitializer::ProcTimer()
     }
 }
 
-uint32_t GlobalInitializer::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply)
+uint32_t GlobalInitializer::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply)
 {
     UbseNodeLocalState localState = UbseElectionNodeMgr::GetInstance().GetLocalNodeState();
     if (localState == UbseNodeLocalState::UBSE_NODE_RESTORE) {
@@ -224,7 +240,7 @@ uint8_t GlobalInitializer::GetStandbyStatus()
     return standbyStatus_;
 }
 
-void AddUpstreamRouteToCom(const UBSE_ID_TYPE &nextHopNodeId)
+void AddUpstreamRouteToCom(const UBSE_ID_TYPE& nextHopNodeId)
 {
     if (nextHopNodeId.empty()) {
         UBSE_LOG_WARN << "[ELECTION] AddUpstreamRouteToCom: nextHopNodeId is empty.";
@@ -287,14 +303,14 @@ void AsyncDealCascadeReply(void* ctx, void* recv, uint32_t len, int32_t result)
         UBSE_LOG_ERROR << "[ELECTION] Failed to deserialize response message." << FormatRetCode(ret);
         return;
     }
-    auto* replyMsg = dynamic_cast<message::UbseElectionGroupInfoSimpo *>(respMsg.Get());
+    auto* replyMsg = dynamic_cast<message::UbseElectionGroupInfoSimpo*>(respMsg.Get());
     if (!replyMsg) {
         UBSE_LOG_ERROR << "[ELECTION] cast to UbseElectionGroupInfoSimpo failed";
         return;
     }
     InterGroupInfo reply = replyMsg->GetInterGroupInfo();
     if (reply.type == ELECTION_PKT_REPLY_GLOBAL_STOP) {
-        UBSE_LOG_DEBUG << "[ELECTION] node = " << nodeId <<"stopped.";
+        UBSE_LOG_DEBUG << "[ELECTION] node = " << nodeId << "stopped.";
         return;
     }
     if (reply.nodeId.empty() || reply.groupMasterId.empty()) {
@@ -308,7 +324,8 @@ void AsyncDealCascadeReply(void* ctx, void* recv, uint32_t len, int32_t result)
         bool globalMasterChanged = (globalMasterId != reply.globalMasterId);
         globalMasterId = reply.globalMasterId;
         if (!globalMasterId.empty() && globalMasterChanged) {
-            RoleMgr::GetInstance().RoleChangeNotifyAsync(UbseElectionEventType::GLOBAL_MASTER_ONLINE_NOTIFICATION, reply.globalMasterId);
+            RoleMgr::GetInstance().RoleChangeNotifyAsync(UbseElectionEventType::GLOBAL_MASTER_ONLINE_NOTIFICATION,
+                                                         reply.globalMasterId);
             UBSE_LOG_INFO << "[ELECTION] The Global Master is online: " << reply.globalMasterId;
         }
         managingGroupInfo.groupId = reply.groupId;
@@ -333,15 +350,15 @@ void AsyncDealCascadeReply(void* ctx, void* recv, uint32_t len, int32_t result)
     SafeDelete(context);
 }
 
-UbseResult GlobalInitializer::SendCascadeInformation(UBSE_ID_TYPE destId, const InterGroupInfo &cascadeRepo)
+UbseResult GlobalInitializer::SendCascadeInformation(UBSE_ID_TYPE destId, const InterGroupInfo& cascadeRepo)
 {
-    UbseContext &ubseContext = UbseContext::GetInstance();
+    UbseContext& ubseContext = UbseContext::GetInstance();
     auto rackComModule = ubseContext.GetModule<UbseComModule>();
     if (rackComModule == nullptr) {
         UBSE_LOG_ERROR << "[ELECTION] get rackComModule failed";
         return UBSE_ERROR;
     }
-    InterGroupInfo electionCascade{ cascadeRepo };
+    InterGroupInfo electionCascade{cascadeRepo};
     UbseBaseMessagePtr electionSimpoPtr = new (std::nothrow) message::UbseElectionGroupInfoSimpo(electionCascade);
     if (electionSimpoPtr == nullptr) {
         UBSE_LOG_ERROR << "[ELECTION] Newing UbseElectionGroupInfoSimpo failed.";
@@ -365,7 +382,7 @@ UbseResult GlobalInitializer::SendCascadeInformation(UBSE_ID_TYPE destId, const 
     context->managingGroupInfo = &managingGroupInfo_;
     ubse::com::UbseComCallback callback;
     callback.cb = AsyncDealCascadeReply;
-    callback.cbCtx = reinterpret_cast<void *>(context);
+    callback.cbCtx = reinterpret_cast<void*>(context);
     lock.unlock();
     auto retCode = rackComModule->RpcAsyncSend(sendParam, electionSimpoPtr, callback);
     if (retCode != UBSE_OK) {
@@ -396,7 +413,7 @@ void GlobalInitializer::ReportCascadeGroupToManagingGroup()
     if (cascadeGroupReport.groupStandbyId != INVALID_NODE_ID) {
         cascadeGroupReport.groupNodeIds.push_back(cascadeGroupReport.groupStandbyId);
     }
-    for (const auto &agentNode : role->GetAgentNodes()) {
+    for (const auto& agentNode : role->GetAgentNodes()) {
         if (agentNode != cascadeGroupReport.groupMasterId && agentNode != cascadeGroupReport.groupStandbyId) {
             cascadeGroupReport.groupNodeIds.push_back(agentNode);
         }
@@ -404,7 +421,7 @@ void GlobalInitializer::ReportCascadeGroupToManagingGroup()
 
     std::unordered_map<std::string, UBSE_ID_TYPE> discoveryNodes =
         RoleMgr::GetInstance().GetCommMgr()->GetInterManagementGroupLinkMap();
-    for (const auto &item : discoveryNodes) {
+    for (const auto& item : discoveryNodes) {
         auto sendRet = SendCascadeInformation(item.second, cascadeGroupReport);
         if (sendRet != UBSE_OK) {
             UBSE_LOG_WARN << "[ELECTION] SendCascadeInformation failed." << item.second;
@@ -440,13 +457,8 @@ void GlobalInitializer::CleanupRoutes()
 std::vector<GroupTopology> GlobalInitializer::GetManagingGroupNodeIds()
 {
     std::lock_guard<std::mutex> lock(cascadeMtx_);
-    GroupTopology managingGroup{
-        managingGroupInfo_.groupId,
-        true,
-        managingGroupInfo_.groupMasterId,
-        managingGroupInfo_.groupStandbyId,
-        managingGroupInfo_.groupNodeIds
-    };
-    return { managingGroup };
+    GroupTopology managingGroup{managingGroupInfo_.groupId, true, managingGroupInfo_.groupMasterId,
+                                managingGroupInfo_.groupStandbyId, managingGroupInfo_.groupNodeIds};
+    return {managingGroup};
 }
-}
+} // namespace ubse::election

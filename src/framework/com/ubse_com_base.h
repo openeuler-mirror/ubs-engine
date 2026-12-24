@@ -194,9 +194,9 @@ void ReplyCallback(void* ctx, void* recv, uint32_t len, int32_t result);
  * @param msg 线缆消息指针
  * @param finalDst 最终目的节点ID
  */
-inline void SetFinalDstOnMessage(UbseComMessagePtr msg, const std::string &finalDst)
+inline void SetFinalDstOnMessage(UbseComMessagePtr msg, const std::string& finalDst)
 {
-    auto *ucMsg = static_cast<UbseComMessage *>(static_cast<void *>(msg));
+    auto* ucMsg = static_cast<UbseComMessage*>(static_cast<void*>(msg));
     ucMsg->SetFinalDstNodeId(finalDst);
 }
 
@@ -291,7 +291,7 @@ public:
 
     virtual UbseResult RegBrokenChannelCb(UbseComCallBackForHA func) = 0;
 
-    const std::string &GetName() const
+    const std::string& GetName() const
     {
         return name_;
     }
@@ -315,11 +315,11 @@ public:
 
     static void SetHandlerExecutor(const HandlerExecutor& handlerExecutor);
 
-    static const HandlerExecutor &GetHandlerExecutor();
+    static const HandlerExecutor& GetHandlerExecutor();
 
-    static const HandlerExecutor &GetIpcHandlerExecutor();
+    static const HandlerExecutor& GetIpcHandlerExecutor();
 
-    static void SetLinkEventHandler(const LinkEventHandler &handler);
+    static void SetLinkEventHandler(const LinkEventHandler& handler);
 
     static int16_t GetTimeOut();
 
@@ -342,7 +342,7 @@ public:
         UbseComMsgHandler hdl{};
         hdl.opCode = handlerPtr->GetOpCode();
         hdl.moduleCode = handlerPtr->GetModuleCode();
-        hdl.handler = [](UbseComMessageCtx &message) {
+        hdl.handler = [](UbseComMessageCtx& message) {
             HandleRequest<TReq, TRsp>(message);
         };
         return UbseCommunication::RegUbseComMsgHandler(name_, hdl);
@@ -353,7 +353,7 @@ public:
         UbseComMsgHandler hdl{};
         hdl.opCode = opCode;
         hdl.moduleCode = moduleCode;
-        hdl.handler = [](UbseComMessageCtx &message) {
+        hdl.handler = [](UbseComMessageCtx& message) {
             HandleEndpointRequest(message);
         };
         return UbseCommunication::RegUbseComMsgHandler(name_, hdl);
@@ -376,7 +376,7 @@ public:
             return UBSE_ERROR;
         }
         std::string nextHop;
-        auto *engine = UbseComEngineManager::GetEngine(name_);
+        auto* engine = UbseComEngineManager::GetEngine(name_);
         if (engine != nullptr) {
             nextHop = engine->GetRouteTable().Lookup(param.GetRemoteId());
             if (nextHop == engine->GetEngineInfo().GetNodeId()) {
@@ -404,8 +404,8 @@ public:
         return ret;
     }
 
-    UbseResult Send(const std::string &targetNodeId, uint16_t moduleCode, uint16_t opCode,
-                    const UbseRpcMessage &request, UbseRpcMessage &response)
+    UbseResult Send(const std::string& targetNodeId, uint16_t moduleCode, uint16_t opCode,
+                    const UbseRpcMessage& request, UbseRpcMessage& response)
     {
         std::unique_ptr<uint8_t[]> buffer;
         uint32_t reqSize = 0;
@@ -423,7 +423,7 @@ public:
         }
         UbseChannelType type = UbseChannelType::NORMAL;
         std::string nextHop;
-        auto *engine = UbseComEngineManager::GetEngine(name_);
+        auto* engine = UbseComEngineManager::GetEngine(name_);
         if (engine != nullptr) {
             nextHop = engine->GetRouteTable().Lookup(targetNodeId);
             if (nextHop == engine->GetEngineInfo().GetNodeId()) {
@@ -467,7 +467,7 @@ public:
         }
         UbseChannelType type = param.GetChannelType();
         std::string nextHop;
-        auto *engine = UbseComEngineManager::GetEngine(name_);
+        auto* engine = UbseComEngineManager::GetEngine(name_);
         if (engine != nullptr) {
             nextHop = engine->GetRouteTable().Lookup(param.GetRemoteId());
             if (nextHop == engine->GetEngineInfo().GetNodeId()) {
@@ -482,8 +482,8 @@ public:
         return ret;
     }
 
-    UbseResult AsyncSend(const std::string &targetNodeId, uint16_t moduleCode, uint16_t opCode,
-                         const UbseRpcMessage &request, const UbseComCallback &usrCb)
+    UbseResult AsyncSend(const std::string& targetNodeId, uint16_t moduleCode, uint16_t opCode,
+                         const UbseRpcMessage& request, const UbseComCallback& usrCb)
     {
         std::unique_ptr<uint8_t[]> buffer;
         uint32_t reqSize = 0;
@@ -502,7 +502,7 @@ public:
         UbseChannelType type = UbseChannelType::NORMAL;
         auto remoteId = targetNodeId;
         std::string nextHop;
-        auto *engine = UbseComEngineManager::GetEngine(name_);
+        auto* engine = UbseComEngineManager::GetEngine(name_);
         if (engine != nullptr) {
             nextHop = engine->GetRouteTable().Lookup(remoteId);
             if (nextHop == engine->GetEngineInfo().GetNodeId()) {
@@ -539,9 +539,9 @@ public:
 
     std::string GetNodeIdByIp(const std::string& ip);
 
-    UbseResult AddRoute(const RouteEntry &entry)
+    UbseResult AddRoute(const RouteEntry& entry)
     {
-        auto *engine = UbseComEngineManager::GetEngine(name_);
+        auto* engine = UbseComEngineManager::GetEngine(name_);
         if (engine == nullptr) {
             UBSE_LOG_ERROR << "node " << nodeId_ << " engine not found for AddRoute";
             return UBSE_COM_ERROR_GET_ENGINE_FAIL;
@@ -549,9 +549,9 @@ public:
         return engine->GetRouteTable().AddRoute(entry);
     }
 
-    void DelRoute(const std::string &nodeId)
+    void DelRoute(const std::string& nodeId)
     {
-        auto *engine = UbseComEngineManager::GetEngine(name_);
+        auto* engine = UbseComEngineManager::GetEngine(name_);
         if (engine == nullptr) {
             UBSE_LOG_ERROR << "node " << nodeId_ << " engine not found for DelRoute";
             return;
@@ -624,9 +624,9 @@ private:
         TraceContext::Clear();
     }
 
-    static void HandleEndpointRequest(UbseComMessageCtx &message)
+    static void HandleEndpointRequest(UbseComMessageCtx& message)
     {
-        auto ucMsg = static_cast<UbseComMessage *>(static_cast<void *>(message.GetMessage()));
+        auto ucMsg = static_cast<UbseComMessage*>(static_cast<void*>(message.GetMessage()));
         if (ucMsg == nullptr) {
             UBSE_LOG_ERROR << "Convert ubse com message ptr failed. ";
             return;
@@ -656,7 +656,7 @@ private:
         TraceContext::Clear();
     }
 
-    static void SubmitReceiverTask(uint32_t crc, const UbseRpcEndpoint &endpoint, UbseComMessageCtx &message,
+    static void SubmitReceiverTask(uint32_t crc, const UbseRpcEndpoint& endpoint, UbseComMessageCtx& message,
                                    std::shared_ptr<std::vector<uint8_t>> reqData, uint32_t reqSize)
     {
         auto moduleCode = endpoint.GetModuleCode();
@@ -713,8 +713,8 @@ private:
             type);
     }
 
-    static void SubmitHandlerTask(uint32_t crc, UbseComBaseMessageHandlerPtr &handler, UbseComMessageCtx &message,
-                                  UbseBaseMessagePtr &reqPtr, UbseBaseMessagePtr &respPtr)
+    static void SubmitHandlerTask(uint32_t crc, UbseComBaseMessageHandlerPtr& handler, UbseComMessageCtx& message,
+                                  UbseBaseMessagePtr& reqPtr, UbseBaseMessagePtr& respPtr)
     {
         auto moduleCode = handler->GetModuleCode();
         auto opCode = handler->GetOpCode();

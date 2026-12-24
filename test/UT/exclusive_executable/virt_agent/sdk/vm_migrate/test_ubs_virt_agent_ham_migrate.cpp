@@ -90,8 +90,8 @@ TEST_F(TestUbsVirtAgentHamMigrate, TestNullRequest)
 {
     VirtAgentByteBuffer request = {nullptr, 0};
     VirtAgentCallbackDef callback = {nullptr, nullptr};
-    char *data = "request";
-    request.data = reinterpret_cast<uint8_t *>(data);
+    char* data = "request";
+    request.data = reinterpret_cast<uint8_t*>(data);
     request.len = strlen(data);
     int ret = ubs_async_send_msg(&request, &callback, 1);
     EXPECT_EQ(ret, 0);

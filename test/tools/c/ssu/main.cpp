@@ -21,11 +21,11 @@
 // 编译示例 (见 build.sh):
 //   bash build.sh          # 运行时 dlopen 真实 libubse-ssu-client.so
 
-#include <algorithm>
-#include <cstdlib>
-#include <cstdint>
-#include <cstring>
 #include <dlfcn.h>
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <map>
 #include <sstream>
@@ -56,7 +56,7 @@ inline void* ClientLibraryHandle()
     return handle;
 }
 
-template<typename T>
+template <typename T>
 T LoadSymbol(const char* name)
 {
     // 新版将 SSU API 拆到 libubse-ssu-client.so，通用初始化和错误码 API
@@ -78,10 +78,11 @@ T LoadSymbol(const char* name)
 
 } // namespace ubse_dynamic
 
-#define UBSE_DYNAMIC_CALL(function) (*[] { \
-    static auto symbol = ubse_dynamic::LoadSymbol<decltype(&function)>(#function); \
-    return symbol; \
-}())
+#define UBSE_DYNAMIC_CALL(function)                                                    \
+    (*[] {                                                                             \
+        static auto symbol = ubse_dynamic::LoadSymbol<decltype(&function)>(#function); \
+        return symbol;                                                                 \
+    }())
 #define ubs_engine_client_initialize UBSE_DYNAMIC_CALL(ubs_engine_client_initialize)
 #define ubs_engine_client_finalize UBSE_DYNAMIC_CALL(ubs_engine_client_finalize)
 #define ubs_error_name UBSE_DYNAMIC_CALL(ubs_error_name)
@@ -167,9 +168,8 @@ bool IsValidResourceUuid(const std::string& uuid)
     if (uuid.empty() || uuid.size() > 36) {
         return false;
     }
-    return std::all_of(uuid.begin(), uuid.end(), [](char c) {
-        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == '-';
-    });
+    return std::all_of(uuid.begin(), uuid.end(),
+                       [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == '-'; });
 }
 
 /** 安全拷贝定长字符数组, 保证末尾 '\0' */
@@ -359,7 +359,10 @@ public:
     }
 
     /** 数值参数转换是否发生过失败 */
-    bool HasParseError() const { return parseError_; }
+    bool HasParseError() const
+    {
+        return parseError_;
+    }
 
 private:
     std::string cmd_;
@@ -711,8 +714,7 @@ private:
         static const std::map<std::string, std::string> table = {
             {"ssu_alloc_space", "ssu_alloc_space <name> <ns_size> <ns_num> <lba_format> <strategy> <tenant>"},
             {"ssu_free_space", "ssu_free_space <name>"},
-            {"ssu_free_space_by_resource_uuid",
-             "ssu_free_space_by_resource_uuid <name> <resource_uuid>"},
+            {"ssu_free_space_by_resource_uuid", "ssu_free_space_by_resource_uuid <name> <resource_uuid>"},
             {"ssu_list_alloc_info", "ssu_list_alloc_info"},
             {"ssu_get_ns_stats", "ssu_get_ns_stats <name>"},
             {"ssu_get_connect_info", "ssu_get_connect_info <name> <vfe_present> <slot_id> <chip_id> <die_id> <pfe_id> "
@@ -722,8 +724,7 @@ private:
             {"ssu_attach_space", "ssu_attach_space <name> <nqn> <src_eid>"},
             {"ssu_detach_space", "ssu_detach_space <name> <nqn> <src_eid> [resource_uuid]"},
             {"ssu_attach_linear_space", "ssu_attach_linear_space <name> <nqn> <src_eid> <dev_name>"},
-            {"ssu_detach_linear_space",
-             "ssu_detach_linear_space <name> <nqn> <src_eid> <dev_name> [resource_uuid]"},
+            {"ssu_detach_linear_space", "ssu_detach_linear_space <name> <nqn> <src_eid> <dev_name> [resource_uuid]"},
             {"ssu_attach_striped_space",
              "ssu_attach_striped_space <name> <nqn> <src_eid> <dev_name> <level> <chunk_size>"},
             {"ssu_detach_striped_space",
@@ -825,8 +826,8 @@ private:
         if (!ParseArgsOrReport(parser, args, errMsg)) {
             return;
         }
-        int32_t ret = ubs_ssu_space_free_by_resource_uuid(parser.Get("name").c_str(),
-                                                          parser.Get("resource_uuid").c_str());
+        int32_t ret =
+            ubs_ssu_space_free_by_resource_uuid(parser.Get("name").c_str(), parser.Get("resource_uuid").c_str());
         EmitSimpleResult(ret);
     }
 
@@ -998,8 +999,8 @@ private:
         ubs_ssu_space_req_t req;
         FillSpaceReq(req, parser);
 
-        int32_t ret = resourceUuid.empty() ? ubs_ssu_space_detach(&req)
-                                           : ubs_ssu_space_detach_by_resource_uuid(&req, resourceUuid.c_str());
+        int32_t ret = resourceUuid.empty() ? ubs_ssu_space_detach(&req) :
+                                             ubs_ssu_space_detach_by_resource_uuid(&req, resourceUuid.c_str());
         EmitSimpleResult(ret);
     }
 
@@ -1054,8 +1055,8 @@ private:
         ubs_ssu_linear_space_req_t req;
         FillLinearSpaceReq(req, parser);
 
-        int32_t ret = resourceUuid.empty() ? ubs_ssu_linear_space_detach(&req)
-                                           : ubs_ssu_linear_space_detach_by_resource_uuid(&req, resourceUuid.c_str());
+        int32_t ret = resourceUuid.empty() ? ubs_ssu_linear_space_detach(&req) :
+                                             ubs_ssu_linear_space_detach_by_resource_uuid(&req, resourceUuid.c_str());
         EmitSimpleResult(ret);
     }
 
@@ -1127,8 +1128,8 @@ private:
             return;
         }
 
-        int32_t ret = resourceUuid.empty() ? ubs_ssu_striped_space_detach(&req)
-                                           : ubs_ssu_striped_space_detach_by_resource_uuid(&req, resourceUuid.c_str());
+        int32_t ret = resourceUuid.empty() ? ubs_ssu_striped_space_detach(&req) :
+                                             ubs_ssu_striped_space_detach_by_resource_uuid(&req, resourceUuid.c_str());
         EmitSimpleResult(ret);
     }
 

@@ -33,7 +33,7 @@ using namespace ubse::com;
 void GlobalMaster::InitNodesStatus()
 {
     std::vector<UBSE_ID_TYPE> allNeighbourNodes = RoleMgr::GetInstance().GetManagingGroupMasterIds();
-    for (const auto &nodeId : allNeighbourNodes) {
+    for (const auto& nodeId : allNeighbourNodes) {
         globalStandbyAgentBroadcast_[nodeId] = BroadcastStatus::Default();
     }
 }
@@ -53,7 +53,7 @@ void GlobalMaster::SyncBroadcastMap()
             ++it;
         }
     }
-    for (const auto &nodeId : latestMasterIds) {
+    for (const auto& nodeId : latestMasterIds) {
         if (globalStandbyAgentBroadcast_.find(nodeId) == globalStandbyAgentBroadcast_.end()) {
             globalStandbyAgentBroadcast_[nodeId] = BroadcastStatus::Default();
             UBSE_LOG_INFO << "[ELECTION] SyncBroadcastMap add new master: " << nodeId;
@@ -61,49 +61,63 @@ void GlobalMaster::SyncBroadcastMap()
     }
 }
 
-GlobalMaster::GlobalMaster(RoleContext &ctx) : globalTurnId_(0)
+GlobalMaster::GlobalMaster(RoleContext& ctx) : globalTurnId_(0)
 {
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_MASTER_TIMER,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             RoleMgr::GetInstance().GlobalProcTimer();
             return UBSE_OK;
-        }, UBSE_GLOBAL_PROC_INTERVAL);
+        },
+        UBSE_GLOBAL_PROC_INTERVAL);
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_MASTER_QUERY_TIMER,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             auto globalRole = RoleMgr::GetInstance().GetGlobalRole();
             if (globalRole != nullptr) {
                 RoleMgr::GetInstance().ConnectInterManagingGroup();
             }
             return UBSE_OK;
-        }, UBSE_GLOBAL_QUERY_COM_INTERVAL);
+        },
+        UBSE_GLOBAL_QUERY_COM_INTERVAL);
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_MASTER_COM,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             UBSE_ID_TYPE groupId;
             auto ret = UbseElectionNodeMgr::GetInstance().GetGroupId(groupId);
-            if (ret != UBSE_OK) {return UBSE_ERROR;}
+            if (ret != UBSE_OK) {
+                return UBSE_ERROR;
+            }
             auto globalRole = RoleMgr::GetInstance().GetGlobalRole();
-            if (globalRole != nullptr && globalRole->GetGlobalRoleType() != GlobalRoleType::GLOBAL_AGENT
-                && RoleMgr::GetInstance().IsManagingGroup(groupId)) {
+            if (globalRole != nullptr && globalRole->GetGlobalRoleType() != GlobalRoleType::GLOBAL_AGENT &&
+                RoleMgr::GetInstance().IsManagingGroup(groupId)) {
                 ConnectManagingMasters();
             }
             return UBSE_OK;
-        }, UBSE_GLOBAL_COM_INTERVAL);
+        },
+        UBSE_GLOBAL_COM_INTERVAL);
     UbseTimerHandlerRegister(
         UBSE_ELECTION_GLOBAL_MASTER_QUERY_COM,
         []() -> UbseResult {
-            if (g_globalStop.load()) { return UBSE_OK; }
+            if (g_globalStop.load()) {
+                return UBSE_OK;
+            }
             auto globalRole = RoleMgr::GetInstance().GetGlobalRole();
             if (globalRole != nullptr) {
                 RoleMgr::GetInstance().QueryManagingMaster();
             }
             return UBSE_OK;
-        }, UBSE_GLOBAL_QUERY_LOCAL_MASTER_INTERVAL);
+        },
+        UBSE_GLOBAL_QUERY_LOCAL_MASTER_INTERVAL);
     nodeId_ = ctx.masterId;
     auto ret = UbseElectionNodeMgr::GetInstance().GetGroupId(groupId_);
     if (ret != UBSE_OK || groupId_.empty()) {
@@ -129,39 +143,40 @@ GlobalMaster::~GlobalMaster()
     while (activeCount_.load() > 0) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    UBSE_LOG_INFO <<"[ELECTION] Global Master destruction completed";
+    UBSE_LOG_INFO << "[ELECTION] Global Master destruction completed";
 }
 
 std::vector<UBSE_ID_TYPE> GlobalMaster::GetAllGlobalAgentIds() const
 {
     std::vector<UBSE_ID_TYPE> result;
 
-    for (const auto &node : globalStandbyAgentBroadcast_) {
-        if (node.second.activeStatus == HeartBeatState::ACTIVE
-            && node.first != nodeId_ && node.first != globalStandbyId_) {
+    for (const auto& node : globalStandbyAgentBroadcast_) {
+        if (node.second.activeStatus == HeartBeatState::ACTIVE && node.first != nodeId_ &&
+            node.first != globalStandbyId_) {
             result.push_back(node.first);
-            }
+        }
     }
 
     return result;
 }
 
-void GlobalMaster::DealHbCnt(const UBSE_ID_TYPE &id)
+void GlobalMaster::DealHbCnt(const UBSE_ID_TYPE& id)
 {
     globalStandbyAgentBroadcast_[id].heartBeatLossCnt++;
     if (globalStandbyAgentBroadcast_[id].heartBeatLossCnt > GetHbLostTimes()) {
         globalStandbyAgentBroadcast_[id].activeStatus = HeartBeatState::LOST;
         globalStandbyAgentBroadcast_[id].masterOnlineBcStatus = NotifyStatus::NOT_BROADCAST;
         globalStandbyAgentBroadcast_[id].masterOnlineBcTimes = 0;
-        if (globalStandbyAgentBroadcast_[id].heartBeatLossCnt <= GetHbLostTimes()*NO_10
-            || globalStandbyAgentBroadcast_[id].heartBeatLossCnt % NO_15 ==0) {
-            UBSE_LOG_WARN << "[ELECTION] nodeId=" << id << ", nodeStatus=" << int(globalStandbyAgentBroadcast_[id].activeStatus)
+        if (globalStandbyAgentBroadcast_[id].heartBeatLossCnt <= GetHbLostTimes() * NO_10 ||
+            globalStandbyAgentBroadcast_[id].heartBeatLossCnt % NO_15 == 0) {
+            UBSE_LOG_WARN << "[ELECTION] nodeId=" << id
+                          << ", nodeStatus=" << int(globalStandbyAgentBroadcast_[id].activeStatus)
                           << ", heartBeatLossCnt=" << globalStandbyAgentBroadcast_[id].heartBeatLossCnt;
-            }
+        }
     }
 }
 
-void GlobalMaster::PrepareHeartBeatPkt(ElectionPkt &pkt)
+void GlobalMaster::PrepareHeartBeatPkt(ElectionPkt& pkt)
 {
     pkt.type = ELECTION_PKT_TYPE_GLOBAL_HEART;
     pkt.masterId = nodeId_;
@@ -174,14 +189,14 @@ void GlobalMaster::PrepareHeartBeatPkt(ElectionPkt &pkt)
     pkt.standbyStatus = globalStandbyStatus_;
 }
 
-void GlobalMaster::ReplaceStandbyNode(ElectionPkt &pkt)
+void GlobalMaster::ReplaceStandbyNode(ElectionPkt& pkt)
 {
     if (globalStandbyId_ != INVALID_NODE_ID) {
         auto it = globalStandbyAgentBroadcast_.find(globalStandbyId_);
         if (it != globalStandbyAgentBroadcast_.end() && it->second.heartBeatLossCnt >= GetHbLostTimes()) {
             // 更换备节点
-            UBSE_ID_TYPE smallestId = FindSmallestIdExcludingMasterAndAgent(GetActiveNodes(),
-                nodeId_, globalStandbyId_);
+            UBSE_ID_TYPE smallestId =
+                FindSmallestIdExcludingMasterAndAgent(GetActiveNodes(), nodeId_, globalStandbyId_);
             if (smallestId != INVALID_NODE_ID) {
                 globalStandbyId_ = smallestId;
                 pkt.standbyId = globalStandbyId_;
@@ -212,13 +227,13 @@ void GlobalMaster::ProcTimer()
         PrepareHeartBeatPkt(pkt);
         ReplaceStandbyNode(pkt);
         std::vector<UBSE_ID_TYPE> allNodes = RoleMgr::GetInstance().GetCommMgr()->GetConnectedMasterNodes();
-        for (const auto &id : allNodes) {
+        for (const auto& id : allNodes) {
             UBSE_LOG_DEBUG << "[ELECTION] ProcTimer MASTER send pkt id is: " << id;
             pkt.broadcast = static_cast<uint8_t>(globalStandbyAgentBroadcast_[id].masterOnlineBcStatus);
             lock.unlock();
             auto ret = SendGlobalHeartBeat(id, pkt);
-            if (ret !=UBSE_OK) {
-                UBSE_LOG_ERROR << "[ELECTION] send heart to nodeId= "<< id << " failed";
+            if (ret != UBSE_OK) {
+                UBSE_LOG_ERROR << "[ELECTION] send heart to nodeId= " << id << " failed";
             }
             lock.lock();
             DealHbCnt(id);
@@ -245,44 +260,47 @@ void GlobalMaster::DealNodeUpdate()
     }
 
     // 找到增加的元素
-    for (const auto &nodeId : currentNodes) {
-        if (std::find(globalStandbyAgentNodes_.begin(), globalStandbyAgentNodes_.end(), nodeId) == globalStandbyAgentNodes_.end()) {
+    for (const auto& nodeId : currentNodes) {
+        if (std::find(globalStandbyAgentNodes_.begin(), globalStandbyAgentNodes_.end(), nodeId) ==
+            globalStandbyAgentNodes_.end()) {
             addNodes.push_back(nodeId);
         }
     }
 
     // 找到删除的元素
-    for (const auto &nodeId : globalStandbyAgentNodes_) {
+    for (const auto& nodeId : globalStandbyAgentNodes_) {
         if (std::find(currentNodes.begin(), currentNodes.end(), nodeId) == currentNodes.end()) {
             removeNodes.push_back(nodeId);
         }
     }
 
-    for (const auto &nodeId : addNodes) {
+    for (const auto& nodeId : addNodes) {
         UBSE_LOG_INFO << "[ELECTION] Global Master NodeAdded: " << nodeId;
         RoleMgr::GetInstance().RoleChangeNotifyAsync(UbseElectionEventType::GLOBAL_NODE_UP, nodeId);
         auto nodeInfo = nodeMgr::GetUbseNodeById(nodeId);
         auto it = managingToCascadeNodeId_.find(std::to_string(nodeInfo.groupId));
-        if (it == managingToCascadeNodeId_.end()) { continue; }
+        if (it == managingToCascadeNodeId_.end()) {
+            continue;
+        }
         AddDownstreamGroupRoute(std::to_string(nodeInfo.groupId), nodeId, nodeId); // 管理组分组路由
         uint16_t managingGroupCount = RoleMgr::GetInstance().GetManagingGroupCount();
         uint16_t cascadeGroupId = nodeInfo.groupId + managingGroupCount;
         AddDownstreamGroupRoute(std::to_string(cascadeGroupId), it->second, nodeId); // 级联组分组路由
     }
 
-    for (const auto &nodeId : removeNodes) {
+    for (const auto& nodeId : removeNodes) {
         UBSE_LOG_INFO << "[ELECTION] Global Master NodeRemoved: " << nodeId;
         RoleMgr::GetInstance().RoleChangeNotifyAsync(UbseElectionEventType::GLOBAL_NODE_DOWN, nodeId);
         if (nodeId == globalStandbyId_) {
             globalStandbyId_ = INVALID_NODE_ID;
         }
-        std::vector<std::pair<UBSE_ID_TYPE, UBSE_ID_TYPE>> routesToDelete;                    // ← 先收集
-        for (const auto &entry : downstreamRouteEntries_) {                                   // ← 直接遍历路由表
+        std::vector<std::pair<UBSE_ID_TYPE, UBSE_ID_TYPE>> routesToDelete; // ← 先收集
+        for (const auto& entry : downstreamRouteEntries_) {                // ← 直接遍历路由表
             if (entry.second.nextHopNodeId == nodeId) {
                 routesToDelete.emplace_back(entry.first, entry.second.dstNodeId);
             }
         }
-        for (const auto &r : routesToDelete) {                                                // ← 后删除
+        for (const auto& r : routesToDelete) { // ← 后删除
             UBSE_LOG_INFO << "[ELECTION] DealNodeUpdate delete downstream route, groupId=" << r.first
                           << ", nextHopNodeId=" << nodeId << ", dstNodeId=" << r.second;
             downstreamRouteEntries_.erase(r.first);
@@ -294,8 +312,8 @@ void GlobalMaster::DealNodeUpdate()
     }
 }
 
-void UpdateGlobalBroadcastStatus(const std::string &nodeId, const ElectionReplyPkt &reply,
-    std::map<UBSE_ID_TYPE, BroadcastStatus> &broad, uint8_t &status, std::mutex &mtx)
+void UpdateGlobalBroadcastStatus(const std::string& nodeId, const ElectionReplyPkt& reply,
+                                 std::map<UBSE_ID_TYPE, BroadcastStatus>& broad, uint8_t& status, std::mutex& mtx)
 {
     std::lock_guard<std::mutex> lock(mtx);
     if (reply.replyResult == ELECTION_PKT_RESULT_ACCEPT) {
@@ -307,10 +325,8 @@ void UpdateGlobalBroadcastStatus(const std::string &nodeId, const ElectionReplyP
             broad[nodeId].masterOnlineBcTimes += 1;
         }
     }
-    UBSE_LOG_DEBUG << "[ELECTION] nodeId=" << nodeId
-                   << ", nodeStatus="<< int(broad[nodeId].activeStatus)
-                   << ", heartBeatLossCnt=" << broad[nodeId].heartBeatLossCnt
-                   << ", reply=" << reply.replyResult;
+    UBSE_LOG_DEBUG << "[ELECTION] nodeId=" << nodeId << ", nodeStatus=" << int(broad[nodeId].activeStatus)
+                   << ", heartBeatLossCnt=" << broad[nodeId].heartBeatLossCnt << ", reply=" << reply.replyResult;
     status = reply.standbyStatus;
 }
 
@@ -324,8 +340,7 @@ void ProcessGlobalReply(GlobalCallbackCtx* context, int32_t result, void* recv, 
     auto& globalCascadeGroupTopologies = *context->globalCascadeGroupTopologies;
     auto& status = *context->standbyStatus;
     if (result != 0) {
-        UBSE_LOG_ERROR << "[ELECTION] RpcSend dispatch failed : " << nodeId
-                       << ", ErrorCode=" << result;
+        UBSE_LOG_ERROR << "[ELECTION] RpcSend dispatch failed : " << nodeId << ", ErrorCode=" << result;
         return;
     }
     UbseBaseMessagePtr respMsg = new (std::nothrow) UbseElectionReplyPktSimpo();
@@ -356,20 +371,12 @@ void ProcessGlobalReply(GlobalCallbackCtx* context, int32_t result, void* recv, 
     UpdateGlobalBroadcastStatus(nodeId, reply, broad, status, mtx);
     std::lock_guard<std::mutex> lock(mtx);
     if (!reply.groupId.empty() && !reply.managingGroupNodeIds.empty()) {
-        globalStandbyAgentGroupTopologies[reply.groupId] = GroupTopology{
-            reply.groupId,
-            true,
-            reply.masterId,
-            reply.standbyId,
-            reply.managingGroupNodeIds};
+        globalStandbyAgentGroupTopologies[reply.groupId] =
+            GroupTopology{reply.groupId, true, reply.masterId, reply.standbyId, reply.managingGroupNodeIds};
     }
     if (!reply.cascadeGroupId.empty() && !reply.cascadeGroupNodeIds.empty()) {
         globalCascadeGroupTopologies[reply.cascadeGroupId] = GroupTopology{
-            reply.cascadeGroupId,
-            false,
-            reply.cascadeMasterId,
-            reply.cascadeStandbyId,
-            reply.cascadeGroupNodeIds};
+            reply.cascadeGroupId, false, reply.cascadeMasterId, reply.cascadeStandbyId, reply.cascadeGroupNodeIds};
     } else if (!reply.groupId.empty()) {
         uint16_t managingGroupCount = RoleMgr::GetInstance().GetManagingGroupCount();
         if (managingGroupCount > 0) {
@@ -412,15 +419,15 @@ void AsyncDealGlobalReply(void* ctx, void* recv, uint32_t len, int32_t result)
     SafeDelete(context);
 }
 
-uint32_t GlobalMaster::SendGlobalHeartBeat(UBSE_ID_TYPE destID, const ElectionPkt &pkt)
+uint32_t GlobalMaster::SendGlobalHeartBeat(UBSE_ID_TYPE destID, const ElectionPkt& pkt)
 {
-    UbseContext &ubseContext = UbseContext::GetInstance();
+    UbseContext& ubseContext = UbseContext::GetInstance();
     auto rackComModule = ubseContext.GetModule<UbseComModule>();
     if (rackComModule == nullptr) {
         UBSE_LOG_ERROR << "[ELECTION] get rackComModule failed";
         return UBSE_ERROR;
     }
-    ElectionPkt electionPkt{ pkt };
+    ElectionPkt electionPkt{pkt};
     UbseBaseMessagePtr electionSimpoPtr = new (std::nothrow) UbseElectionPktSimpo(electionPkt);
     if (electionSimpoPtr == nullptr) {
         UBSE_LOG_ERROR << "[ELECTION] Newing RackElectionPktSimpo failed.";
@@ -444,7 +451,7 @@ uint32_t GlobalMaster::SendGlobalHeartBeat(UBSE_ID_TYPE destID, const ElectionPk
     context->activeCount = &activeCount_;
     ubse::com::UbseComCallback callback;
     callback.cb = AsyncDealGlobalReply;
-    callback.cbCtx = reinterpret_cast<void *>(context);
+    callback.cbCtx = reinterpret_cast<void*>(context);
     lock.unlock();
     auto retCode = rackComModule->RpcAsyncSend(sendParam, electionSimpoPtr, callback);
     if (retCode != UBSE_OK) {
@@ -455,7 +462,7 @@ uint32_t GlobalMaster::SendGlobalHeartBeat(UBSE_ID_TYPE destID, const ElectionPk
     return UBSE_OK;
 }
 
-void GlobalMaster::HandleSplitBrainMerge(const ElectionPkt rcvPkt, ElectionReplyPkt &reply)
+void GlobalMaster::HandleSplitBrainMerge(const ElectionPkt rcvPkt, ElectionReplyPkt& reply)
 {
     // turnId相同，比较masterId大小
     UBSE_ID_TYPE newMasterId = nodeId_ < rcvPkt.masterId ? nodeId_ : rcvPkt.masterId;
@@ -474,7 +481,7 @@ void GlobalMaster::HandleSplitBrainMerge(const ElectionPkt rcvPkt, ElectionReply
     }
 }
 
-void AcceptNewGlobalMaster(const ElectionPkt rcvPkt, ElectionReplyPkt &reply, const UBSE_ID_TYPE masterId)
+void AcceptNewGlobalMaster(const ElectionPkt rcvPkt, ElectionReplyPkt& reply, const UBSE_ID_TYPE masterId)
 {
     if (rcvPkt.standbyId == masterId) {
         RoleContext ctx;
@@ -491,7 +498,7 @@ void AcceptNewGlobalMaster(const ElectionPkt rcvPkt, ElectionReplyPkt &reply, co
     reply.replyResult = ELECTION_PKT_RESULT_ACCEPT;
 }
 
-uint32_t GlobalMaster::RecvPktHeart(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply)
+uint32_t GlobalMaster::RecvPktHeart(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply)
 {
     std::vector<UBSE_ID_TYPE> agentIds = GetAllGlobalAgentIds();
     if (globalStandbyId_ != INVALID_NODE_ID) {
@@ -526,7 +533,7 @@ uint32_t GlobalMaster::RecvPktHeart(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt
     return 0;
 }
 
-uint32_t GlobalMaster::RecvPktElection(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply)
+uint32_t GlobalMaster::RecvPktElection(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply)
 {
     reply.replyResult = ELECTION_PKT_TYPE_REJECT_HAS_MASTER;
     reply.replyId = nodeId_;
@@ -535,7 +542,7 @@ uint32_t GlobalMaster::RecvPktElection(UBSE_ID_TYPE srcID, const ElectionPkt rcv
     return UBSE_OK;
 }
 
-uint32_t GlobalMaster::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply)
+uint32_t GlobalMaster::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply)
 {
     if (g_globalStop.load()) {
         UBSE_LOG_DEBUG << "[ELECTION] master node is stopping when recv pkt from nodeId =" << srcID;
@@ -579,7 +586,7 @@ uint8_t GlobalMaster::GetStandbyStatus()
 std::vector<UBSE_ID_TYPE> GlobalMaster::GetActiveNodes()
 {
     std::vector<UBSE_ID_TYPE> activeNodes{};
-    for (const auto &node : globalStandbyAgentBroadcast_) {
+    for (const auto& node : globalStandbyAgentBroadcast_) {
         if (node.second.activeStatus == HeartBeatState::ACTIVE) {
             activeNodes.push_back(node.first);
         }
@@ -591,10 +598,9 @@ void GlobalMaster::SetNodeDownStatus(UBSE_ID_TYPE nodeId)
 {
     std::vector<UBSE_ID_TYPE> routesToDelete;
     {
-        std::lock_guard<std::mutex> lock(mtx_);  // 加锁
+        std::lock_guard<std::mutex> lock(mtx_); // 加锁
         auto bcIt = globalStandbyAgentBroadcast_.find(nodeId);
-        if (bcIt != globalStandbyAgentBroadcast_.end() &&
-            bcIt->second.activeStatus == HeartBeatState::ACTIVE) {
+        if (bcIt != globalStandbyAgentBroadcast_.end() && bcIt->second.activeStatus == HeartBeatState::ACTIVE) {
             UBSE_LOG_INFO << "[ELECTION] Global Master NodeRemoved: " << nodeId;
             RoleMgr::GetInstance().RoleChangeNotifyAsync(UbseElectionEventType::GLOBAL_NODE_DOWN, nodeId);
             bcIt->second.activeStatus = HeartBeatState::LOST;
@@ -621,9 +627,9 @@ void GlobalMaster::SetNodeDownStatus(UBSE_ID_TYPE nodeId)
     }
     auto comModule = ubse::context::UbseContext::GetInstance().GetModule<UbseComModule>();
     if (comModule != nullptr) {
-        for (const auto &dstNodeId : routesToDelete) {
-            UBSE_LOG_INFO << "[ELECTION] SetNodeDownStatus delete downstream route, nextHopNodeId="
-                          << nodeId << ", dstNodeId=" << dstNodeId;
+        for (const auto& dstNodeId : routesToDelete) {
+            UBSE_LOG_INFO << "[ELECTION] SetNodeDownStatus delete downstream route, nextHopNodeId=" << nodeId
+                          << ", dstNodeId=" << dstNodeId;
             comModule->DelRoute(dstNodeId);
         }
     }
@@ -644,7 +650,7 @@ GlobalRoleType GlobalMaster::GetGlobalRoleType()
     return GlobalRoleType::GLOBAL_MASTER;
 }
 
-void GlobalMaster::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo)
+void GlobalMaster::RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo)
 {
     if (rcvInfo.type == ELECTION_GROUP_INFO_TYPE_GLOBAL_CASCADE_REPORT) {
         GetBootTime(lastCascadeReportTime_);
@@ -655,11 +661,10 @@ void GlobalMaster::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupI
         if (previousCascadeMasterId != currentCascadeMasterId) {
             if (!previousCascadeMasterId.empty()) {
                 UBSE_LOG_INFO << "[ELECTION] Cascade group master offline: previousCascadeMasterId="
-                              << previousCascadeMasterId
-                              << ", currentCascadeMasterId=" << currentCascadeMasterId;
+                              << previousCascadeMasterId << ", currentCascadeMasterId=" << currentCascadeMasterId;
                 if (!g_globalStop.load()) {
-                    RoleMgr::GetInstance().RoleChangeNotifyAsync(
-                        UbseElectionEventType::GLOBAL_CASCADE_NODE_DOWN, previousCascadeMasterId);
+                    RoleMgr::GetInstance().RoleChangeNotifyAsync(UbseElectionEventType::GLOBAL_CASCADE_NODE_DOWN,
+                                                                 previousCascadeMasterId);
                 }
             }
             std::unique_lock<std::mutex> lock(mtx_);
@@ -683,7 +688,7 @@ void GlobalMaster::RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupI
             if (replyInfo.groupStandbyId != INVALID_NODE_ID) {
                 replyInfo.groupNodeIds.push_back(replyInfo.groupStandbyId);
             }
-            for (auto &node : agentNodes) {
+            for (auto& node : agentNodes) {
                 if (node != replyInfo.groupMasterId && node != replyInfo.groupStandbyId) {
                     replyInfo.groupNodeIds.push_back(node);
                 }
@@ -705,9 +710,13 @@ void GlobalMaster::CleanupRoutes()
 void GlobalMaster::InitManagingToCascadeNodeIds()
 {
     auto groupMap = nodeMgr::GetAllNodesStoredByGroup();
-    if (groupMap.empty()) { return; }
+    if (groupMap.empty()) {
+        return;
+    }
     std::vector<uint16_t> sortedGroupIds;
-    for (const auto &kv : groupMap) { sortedGroupIds.push_back(kv.first); }
+    for (const auto& kv : groupMap) {
+        sortedGroupIds.push_back(kv.first);
+    }
     std::sort(sortedGroupIds.begin(), sortedGroupIds.end());
     uint16_t totalGroupCount = static_cast<uint16_t>(sortedGroupIds.size());
     uint16_t managingGroupCount = totalGroupCount / 2;
@@ -722,16 +731,20 @@ void GlobalMaster::InitManagingToCascadeNodeIds()
             continue;
         }
         uint16_t cascadeGroupId = sortedGroupIds[i + managingGroupCount];
-        const auto &cascadeNodes = groupMap[cascadeGroupId];
-        if (cascadeNodes.empty()) { continue; }
+        const auto& cascadeNodes = groupMap[cascadeGroupId];
+        if (cascadeNodes.empty()) {
+            continue;
+        }
         managingToCascadeNodeId_[std::to_string(managingGroupId)] = cascadeNodes[NO_0].nodeId;
     }
 }
 
-void GlobalMaster::AddDownstreamGroupRoute(const UBSE_ID_TYPE &groupId, const UBSE_ID_TYPE &dstNodeId,
-    const UBSE_ID_TYPE &nextHopNodeId)
+void GlobalMaster::AddDownstreamGroupRoute(const UBSE_ID_TYPE& groupId, const UBSE_ID_TYPE& dstNodeId,
+                                           const UBSE_ID_TYPE& nextHopNodeId)
 {
-    if (dstNodeId.empty() || nextHopNodeId.empty()) { return; }
+    if (dstNodeId.empty() || nextHopNodeId.empty()) {
+        return;
+    }
     uint32_t capability = UbseElectionNodeMgr::GetInstance().GetCapability();
     RouteEntry entry;
     entry.dstNodeId = dstNodeId;
@@ -745,21 +758,23 @@ void GlobalMaster::AddDownstreamGroupRoute(const UBSE_ID_TYPE &groupId, const UB
     }
     if (comModule->AddRoute(entry) == UBSE_OK) {
         downstreamRouteEntries_[groupId] = entry;
-        UBSE_LOG_INFO << "[ELECTION] AddDownstreamGroupRoute: groupId=" << groupId
-                      << ", dstNodeId=" << entry.dstNodeId
-                      << ", capacity=" << entry.capacity
-                      << ", nextHopNodeId=" << entry.nextHopNodeId;
+        UBSE_LOG_INFO << "[ELECTION] AddDownstreamGroupRoute: groupId=" << groupId << ", dstNodeId=" << entry.dstNodeId
+                      << ", capacity=" << entry.capacity << ", nextHopNodeId=" << entry.nextHopNodeId;
     } else {
         UBSE_LOG_WARN << "[ELECTION] AddDownstreamGroupRoute: AddRoute fail, groupId=" << groupId;
     }
 }
 
-void GlobalMaster::DeleteDownstreamGroupRoute(const UBSE_ID_TYPE &groupId)
+void GlobalMaster::DeleteDownstreamGroupRoute(const UBSE_ID_TYPE& groupId)
 {
     auto it = downstreamRouteEntries_.find(groupId);
-    if (it == downstreamRouteEntries_.end()) { return; }
+    if (it == downstreamRouteEntries_.end()) {
+        return;
+    }
     auto comModule = ubse::context::UbseContext::GetInstance().GetModule<UbseComModule>();
-    if (comModule == nullptr) { return; }
+    if (comModule == nullptr) {
+        return;
+    }
     UBSE_LOG_INFO << "[ELECTION] DeleteDownstreamGroupRoute: groupId=" << groupId
                   << ", dstNodeId=" << it->second.dstNodeId;
     comModule->DelRoute(it->second.dstNodeId);
@@ -769,16 +784,18 @@ void GlobalMaster::DeleteDownstreamGroupRoute(const UBSE_ID_TYPE &groupId)
 void GlobalMaster::DeleteAllDownstreamGroupRoutes()
 {
     auto comModule = ubse::context::UbseContext::GetInstance().GetModule<UbseComModule>();
-    if (comModule == nullptr) { return; }
+    if (comModule == nullptr) {
+        return;
+    }
     std::vector<UBSE_ID_TYPE> dstNodeIds;
     {
         std::lock_guard<std::mutex> lock(mtx_);
-        for (const auto &pair : downstreamRouteEntries_) {
+        for (const auto& pair : downstreamRouteEntries_) {
             dstNodeIds.push_back(pair.second.dstNodeId);
         }
         downstreamRouteEntries_.clear();
     }
-    for (const auto &dstNodeId : dstNodeIds) {
+    for (const auto& dstNodeId : dstNodeIds) {
         comModule->DelRoute(dstNodeId);
     }
 }
@@ -790,7 +807,7 @@ std::vector<GroupTopology> GlobalMaster::GetManagingGroupNodeIds()
     std::unordered_set<UBSE_ID_TYPE> activeSet(activeNodes.begin(), activeNodes.end());
     std::vector<GroupTopology> managingGroupTopologies{};
     for (auto it = globalStandbyAgentGroupTopologies_.begin(); it != globalStandbyAgentGroupTopologies_.end();) {
-        const auto &groupMasterId = it->second.groupMasterId;
+        const auto& groupMasterId = it->second.groupMasterId;
         if (activeSet.find(groupMasterId) == activeSet.end()) {
             UBSE_LOG_INFO << "[ELECTION] skip non-active managing group, groupId=" << it->first
                           << ", groupMasterId=" << groupMasterId;
@@ -810,7 +827,7 @@ std::vector<GroupTopology> GlobalMaster::GetCascadeGroupNodeIds()
 {
     std::lock_guard<std::mutex> lock(mtx_);
     std::vector<GroupTopology> cascadeGroupTopologies{};
-    for (const auto &node : globalCascadeGroupTopologies_) {
+    for (const auto& node : globalCascadeGroupTopologies_) {
         cascadeGroupTopologies.push_back(node.second);
     }
     return cascadeGroupTopologies;
@@ -827,11 +844,10 @@ void GlobalMaster::DetectCascadeGroupTimeout()
     }
     uint32_t timeoutThreshold = UBSE_GLOBAL_QUERY_LOCAL_MASTER_INTERVAL * NO_10 * NO_1000; // 10s
     if (bootTime - lastCascadeReportTime_ > timeoutThreshold) {
-        UBSE_LOG_INFO << "[ELECTION] Cascade group report timeout, masterId="
-                       << cascadeGroupReport_.groupMasterId;
+        UBSE_LOG_INFO << "[ELECTION] Cascade group report timeout, masterId=" << cascadeGroupReport_.groupMasterId;
         if (!g_globalStop.load()) {
-            RoleMgr::GetInstance().RoleChangeNotifyAsync(
-                UbseElectionEventType::GLOBAL_CASCADE_NODE_DOWN, cascadeGroupReport_.groupMasterId);
+            RoleMgr::GetInstance().RoleChangeNotifyAsync(UbseElectionEventType::GLOBAL_CASCADE_NODE_DOWN,
+                                                         cascadeGroupReport_.groupMasterId);
         }
         std::unique_lock<std::mutex> lock(mtx_);
         DeleteDownstreamGroupRoute(cascadeGroupReport_.groupId);
@@ -840,4 +856,4 @@ void GlobalMaster::DetectCascadeGroupTimeout()
     }
 }
 
-}
+} // namespace ubse::election

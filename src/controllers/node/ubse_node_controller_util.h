@@ -29,7 +29,8 @@
 namespace ubse::nodeController {
 #define MODULE_LOG_NAME "ubse"
 
-enum class UbseClosNodeRole {
+enum class UbseClosNodeRole
+{
     UNKNOWN,
     CABINET_AGENT,
     CABINET_MASTER,
@@ -59,15 +60,15 @@ private:
     static std::unordered_map<std::string, std::shared_ptr<std::shared_mutex>> nodeControllerLocks_;
 };
 
-void GetCurNodeInfo(UbseNodeInfo &info);
+void GetCurNodeInfo(UbseNodeInfo& info);
 
 UbseAllocator GetAllocator();
 
 uint32_t GetGroupId();
 
-ubse::common::def::UbseResult GetClosHaTopology(ubse::election::HaTopologyInfo &topology);
+ubse::common::def::UbseResult GetClosHaTopology(ubse::election::HaTopologyInfo& topology);
 
-ubse::common::def::UbseResult GetPrevReportNodeId(std::string &prevNodeId);
+ubse::common::def::UbseResult GetPrevReportNodeId(std::string& prevNodeId);
 
 UbseClosNodeRole DetectClosRole();
 
@@ -79,13 +80,13 @@ bool IsPdMaster();
 
 bool IsGlobalMaster();
 
-uint32_t IpToUint32(const std::string &ipStr, uint32_t &ip);
+uint32_t IpToUint32(const std::string& ipStr, uint32_t& ip);
 
 std::string Uint32ToIp(uint32_t ip);
 
-std::vector<std::string> ParseIpList(const std::string &ipList);
+std::vector<std::string> ParseIpList(const std::string& ipList);
 
-uint32_t FindSameNetMask(std::string ipStr, std::string &localIp);
+uint32_t FindSameNetMask(std::string ipStr, std::string& localIp);
 
 bool IsHierarchicalElection();
 #undef MODULE_LOG_NAME

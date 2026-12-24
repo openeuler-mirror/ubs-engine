@@ -12,10 +12,10 @@
 
 #include "test_ubse_mem_share_boundary.h"
 
+#include "ubse_error.h"
+#include "ubse_mem_global_ledger_summary_store.h"
 #include "ubse_mem_share_store.h"
 #include "debt/ubse_mem_debt_ledger.h"
-#include "ubse_mem_global_ledger_summary_store.h"
-#include "ubse_error.h"
 
 namespace ubse::mem::controller::ut {
 using namespace ubse::mem::controller;

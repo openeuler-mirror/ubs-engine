@@ -55,16 +55,16 @@ public:
     }
 
     // 删除拷贝构造函数和赋值运算符
-    RoleMgr(const RoleMgr &) = delete;
-    RoleMgr &operator=(const RoleMgr &) = delete;
+    RoleMgr(const RoleMgr&) = delete;
+    RoleMgr& operator=(const RoleMgr&) = delete;
 
     std::shared_ptr<ElectionRole> GetRole();
 
     std::shared_ptr<ElectionRole> GetGlobalRole();
 
-    void SwitchRole(RoleType roleType, RoleContext &ctx);
+    void SwitchRole(RoleType roleType, RoleContext& ctx);
 
-    void SwitchGlobalRole(GlobalRoleType globalRoleType, RoleContext &ctx);
+    void SwitchGlobalRole(GlobalRoleType globalRoleType, RoleContext& ctx);
 
     std::shared_ptr<UbseElectionCommMgr> GetCommMgr()
     {
@@ -78,10 +78,10 @@ public:
     uint32_t RoleChangeNotify(UbseElectionEventType type, UBSE_ID_TYPE newId);
 
     void RoleChangeNotifyAsync(UbseElectionEventType type, UBSE_ID_TYPE newId);
-    std::string GetIpById(const UBSE_ID_TYPE &id);
+    std::string GetIpById(const UBSE_ID_TYPE& id);
 
-    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt &rcvPkt, ElectionReplyPkt &reply);
-    void RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo);
+    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt& rcvPkt, ElectionReplyPkt& reply);
+    void RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo);
     void ProcTimer();
     void GlobalProcTimer();
     void ConnectInterManagingGroup(); // 不同管理组之间建立的连接
@@ -94,7 +94,7 @@ public:
      * @param state 输出参数，返回组信息
      * @return UBSE_OK 成功，UBSE_ERROR 失败
      */
-    UbseResult GetGroupState(const UBSE_ID_TYPE &groupId, GroupSummaryInfo &state);
+    UbseResult GetGroupState(const UBSE_ID_TYPE& groupId, GroupSummaryInfo& state);
 
     /* *
      * 获取所有组信息
@@ -107,31 +107,33 @@ public:
      * @param groupId 组ID
      * @param targetNodeId 新的目标节点ID（真正的管理组Master）
      */
-    void UpdateDiscoveryTarget(const UBSE_ID_TYPE &groupId, const UBSE_ID_TYPE &targetNodeId);
+    void UpdateDiscoveryTarget(const UBSE_ID_TYPE& groupId, const UBSE_ID_TYPE& targetNodeId);
 
     /* *
      * 判断指定组是否为管理组
      * @param groupId 组ID
      * @return true 表示该组为管理组，false 表示该组为挂载组或输入无效
      */
-    bool IsManagingGroup(const UBSE_ID_TYPE &groupId);
+    bool IsManagingGroup(const UBSE_ID_TYPE& groupId);
 
     uint16_t GetManagingGroupCount() const;
 
 private:
     void InitManagingGroupCount();
 
-    std::unordered_map<std::string, std::string> ComputeDiscoveryTargets(const std::string &myNodeId,
-        const std::unordered_map<uint16_t, std::vector<nodeMgr::UbseNodeStaticInfo>> &nodeMap);
+    std::unordered_map<std::string, std::string> ComputeDiscoveryTargets(
+        const std::string& myNodeId,
+        const std::unordered_map<uint16_t, std::vector<nodeMgr::UbseNodeStaticInfo>>& nodeMap);
 
-    UbseResult SendQueryInformation(UBSE_ID_TYPE destId, const InterGroupInfo &pkt);
+    UbseResult SendQueryInformation(UBSE_ID_TYPE destId, const InterGroupInfo& pkt);
     std::mutex queryMutex_{};
     std::mutex discoveryMtx_{};
     std::shared_mutex topologyMtx_{};
     std::unordered_map<std::string, UBSE_ID_TYPE> discoveryTargetByGroup{}; // groupId:长连节点
-    std::unordered_map<std::string, uint32_t> connFailedCntByGroup{}; // groupId:丢失次数
-    std::unordered_map<std::string, GroupSummaryInfo> groupStates{}; // 查询的得到的其他组的主备信息; k:v -> groupId:主备信息(管理组)
-    uint16_t managingGroupCount_ = 0; // 管理组数量缓存
+    std::unordered_map<std::string, uint32_t> connFailedCntByGroup{};       // groupId:丢失次数
+    std::unordered_map<std::string, GroupSummaryInfo>
+        groupStates{}; // 查询的得到的其他组的主备信息; k:v -> groupId:主备信息(管理组)
+    uint16_t managingGroupCount_ = 0;       // 管理组数量缓存
     bool managingGroupCountInited_ = false; // 管理组数量是否已初始化
     static std::shared_ptr<RoleMgr> instance_;
     std::shared_ptr<ElectionRole> currentRole_;

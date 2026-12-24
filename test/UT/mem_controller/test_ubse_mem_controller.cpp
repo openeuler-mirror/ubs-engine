@@ -11,20 +11,20 @@
  */
 #include "test_ubse_mem_controller.h"
 
-#include "plugin_services/mem/ubse_mem_service.h"
 #include "ubse_mem_service_impl.h"
+#include "plugin_services/mem/ubse_mem_service.h"
 
-#include "message/ubse_mem_opt_req_simpo.h"
 #include "ubse_com_module.h"
 #include "ubse_election.h"
 #include "ubse_error.h"
 #include "ubse_mem_controller.h"
 #include "ubse_mem_controller_module.h"
 #include "ubse_mem_controller_query_api.h"
-#include "ubse_mem_service_impl.cpp"
 #include "ubse_mmi_interface.h"
 #include "ubse_node_controller.h"
+#include "message/ubse_mem_opt_req_simpo.h"
 #include "ubse_mem_controller.cpp"
+#include "ubse_mem_service_impl.cpp"
 
 namespace ubse::mem_controller::ut {
 using namespace ubse::service::mem;
@@ -53,10 +53,10 @@ void TestUbseMemController::TearDown()
     Test::TearDown();
     GlobalMockObject::verify();
 }
-void SetTestObjects(UbseMemFdBorrowReq &fdBorrowReq, UbseMemNumaBorrowReq &numaBorrowReq,
-                    UbseMemFdBorrowImportObj &fdImportObj, UbseMemFdBorrowExportObj &fdExportObj,
-                    UbseMemNumaBorrowImportObj &numaImportObj, UbseMemNumaBorrowExportObj &numaExportObj,
-                    NodeMemDebtInfoMap &nodeDebtInfoMap)
+void SetTestObjects(UbseMemFdBorrowReq& fdBorrowReq, UbseMemNumaBorrowReq& numaBorrowReq,
+                    UbseMemFdBorrowImportObj& fdImportObj, UbseMemFdBorrowExportObj& fdExportObj,
+                    UbseMemNumaBorrowImportObj& numaImportObj, UbseMemNumaBorrowExportObj& numaExportObj,
+                    NodeMemDebtInfoMap& nodeDebtInfoMap)
 {
     UbseUdsInfo udsInfo{.uid = 0, .gid = 0, .pid = 0};
 
@@ -138,7 +138,7 @@ TEST_F(TestUbseMemController, UbseGetNumaMemDebtInfoWithNode)
     NodeMemDebtInfoMap ubse_node_mem_debt_info;
     SetTestObjects(fdBorrowReq, numaBorrowReq, fdImportObj, fdExportObj, numaImportObj, numaExportObj,
                    ubse_node_mem_debt_info);
-    MOCKER_CPP(&UbseGetMemDebtInfoFromMaster, uint32_t(const std::string &, NodeMemDebtInfoMap &))
+    MOCKER_CPP(&UbseGetMemDebtInfoFromMaster, uint32_t(const std::string&, NodeMemDebtInfoMap&))
         .stubs()
         .with(any(), outBound(ubse_node_mem_debt_info))
         .will(returnValue(UBSE_OK));

@@ -78,7 +78,7 @@ UbseResult WriteReqMsg(CtrlQReqMessage& msg, const std::vector<UbseMtiIdevVfeDav
             return UBSE_ERROR;
         }
         writeHelper.Write<uint8_t>(static_cast<uint8_t>(vfeDavidList.size()));
-        for (const auto &vfeDavid : vfeDavidList) {
+        for (const auto& vfeDavid : vfeDavidList) {
             writeHelper.Write<BindInfo>(VfeDavidPairToBindInfo(vfeDavid));
         }
     } catch (const std::exception& e) {

@@ -33,7 +33,7 @@ using ubse::module::UbseModule;
 
 class UbseMmiModule : public UbseModule {
 public:
-    static constexpr const char *kModuleName = "UbseMmiModule";
+    static constexpr const char* kModuleName = "UbseMmiModule";
 
     std::string Name() const override
     {

@@ -28,23 +28,23 @@ struct NodeState {
 
 class UbseNodeMgrRootModeUtils {
 public:
-    static std::vector<NodeState> ParseNodeStateEventMessage(const std::string &eventMessage);
+    static std::vector<NodeState> ParseNodeStateEventMessage(const std::string& eventMessage);
 };
 
 class NodeDiscoveryLockGuard {
 public:
-    explicit NodeDiscoveryLockGuard(const std::string &key);
+    explicit NodeDiscoveryLockGuard(const std::string& key);
     ~NodeDiscoveryLockGuard();
-    NodeDiscoveryLockGuard(const NodeDiscoveryLockGuard &) = delete;
-    NodeDiscoveryLockGuard &operator=(const NodeDiscoveryLockGuard &) = delete;
-    NodeDiscoveryLockGuard(NodeDiscoveryLockGuard &&) = delete;
-    NodeDiscoveryLockGuard &operator=(NodeDiscoveryLockGuard &&) = delete;
+    NodeDiscoveryLockGuard(const NodeDiscoveryLockGuard&) = delete;
+    NodeDiscoveryLockGuard& operator=(const NodeDiscoveryLockGuard&) = delete;
+    NodeDiscoveryLockGuard(NodeDiscoveryLockGuard&&) = delete;
+    NodeDiscoveryLockGuard& operator=(NodeDiscoveryLockGuard&&) = delete;
 
 private:
-    static std::shared_ptr<std::shared_mutex> GetLock(const std::string &key);
+    static std::shared_ptr<std::shared_mutex> GetLock(const std::string& key);
     static std::mutex mutex_;
     static std::unordered_map<std::string, std::shared_ptr<std::shared_mutex>> locks_;
     std::shared_ptr<std::shared_mutex> lock_;
 };
-}
+} // namespace ubse::nodeMgr::utils
 #endif //UBS_ENGINE_UBSE_NODE_MGR_ROOT_MODE_UTILS_H

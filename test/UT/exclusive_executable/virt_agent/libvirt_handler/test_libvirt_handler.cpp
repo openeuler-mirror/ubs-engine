@@ -16,11 +16,11 @@
 #include <ubse_api_server.h>
 #include <ubse_com.h>
 #include <ubse_ras.h>
-#include "vm_configuration.h"
 #include "fast_recovery.h"
-#include "libvirt_handler.h"
 #include "ham_migrate.h"
+#include "libvirt_handler.h"
 #include "migrate_strategy.h"
+#include "vm_configuration.h"
 
 using namespace vm;
 using namespace ubse::ras;
@@ -29,22 +29,25 @@ namespace ubse::vm::ut {
 
 TestLibvirtHandler::TestLibvirtHandler() = default;
 
-void TestLibvirtHandler::SetUp() {
+void TestLibvirtHandler::SetUp()
+{
     Test::SetUp();
     VmConfiguration::GetInstance().LoadConfig();
-    using FuncType = unsigned int(*)(int, std::string,
-                                      std::function<unsigned int(int, std::string)>, ubse::ras::AlarmHandlerPriority);
+    using FuncType = unsigned int (*)(int, std::string, std::function<unsigned int(int, std::string)>,
+                                      ubse::ras::AlarmHandlerPriority);
     MOCKER((FuncType)RegisterAlarmFaultHandler).stubs().will(returnValue(VM_OK));
     MOCKER(com::UbseRegRpcService).stubs().will(returnValue(VM_OK));
     MOCKER(VirtMigrateStrategy::Register).stubs().will(returnValue(VM_OK));
 }
 
-void TestLibvirtHandler::TearDown() {
+void TestLibvirtHandler::TearDown()
+{
     Test::TearDown();
     GlobalMockObject::verify();
 }
 
-TEST_F(TestLibvirtHandler, HamMigrateNorth_InvalidJson) {
+TEST_F(TestLibvirtHandler, HamMigrateNorth_InvalidJson)
+{
     UbseIpcMessage req{};
     std::string body = "hello world";
     req.buffer = reinterpret_cast<uint8_t*>(const_cast<char*>(body.data()));
@@ -55,7 +58,8 @@ TEST_F(TestLibvirtHandler, HamMigrateNorth_InvalidJson) {
     EXPECT_EQ(ret, VM_ERROR);
 }
 
-TEST_F(TestLibvirtHandler, HamMigrateNorth_MissingAction) {
+TEST_F(TestLibvirtHandler, HamMigrateNorth_MissingAction)
+{
     UbseIpcMessage req{};
     std::string body = R"({"scene":"ham_migrate"})";
     req.buffer = reinterpret_cast<uint8_t*>(const_cast<char*>(body.data()));
@@ -66,7 +70,8 @@ TEST_F(TestLibvirtHandler, HamMigrateNorth_MissingAction) {
     EXPECT_EQ(ret, VM_ERROR);
 }
 
-TEST_F(TestLibvirtHandler, HamMigrateNorth_DispatchHamBorrow) {
+TEST_F(TestLibvirtHandler, HamMigrateNorth_DispatchHamBorrow)
+{
     UbseIpcMessage req{};
     std::string body = R"({"action":"borrow","srcHostname":"Node0","srcPid":123})";
     req.buffer = reinterpret_cast<uint8_t*>(const_cast<char*>(body.data()));
@@ -79,7 +84,8 @@ TEST_F(TestLibvirtHandler, HamMigrateNorth_DispatchHamBorrow) {
     EXPECT_EQ(ret, VM_OK);
 }
 
-TEST_F(TestLibvirtHandler, HamMigrateNorth_DispatchHamClear) {
+TEST_F(TestLibvirtHandler, HamMigrateNorth_DispatchHamClear)
+{
     UbseIpcMessage req{};
     std::string body = R"({"action":"clear","type":1,"srcHostname":"Node0"})";
     req.buffer = reinterpret_cast<uint8_t*>(const_cast<char*>(body.data()));
@@ -92,7 +98,8 @@ TEST_F(TestLibvirtHandler, HamMigrateNorth_DispatchHamClear) {
     EXPECT_EQ(ret, VM_OK);
 }
 
-TEST_F(TestLibvirtHandler, HamMigrateNorth_DispatchFastRecoveryBorrow) {
+TEST_F(TestLibvirtHandler, HamMigrateNorth_DispatchFastRecoveryBorrow)
+{
     UbseIpcMessage req{};
     std::string body = R"({"action":"borrow","scene":"fastRecovery","uuid":"123"})";
     req.buffer = reinterpret_cast<uint8_t*>(const_cast<char*>(body.data()));
@@ -105,7 +112,8 @@ TEST_F(TestLibvirtHandler, HamMigrateNorth_DispatchFastRecoveryBorrow) {
     EXPECT_EQ(ret, VM_OK);
 }
 
-TEST_F(TestLibvirtHandler, HamMigrateNorth_DispatchFastRecoveryClear) {
+TEST_F(TestLibvirtHandler, HamMigrateNorth_DispatchFastRecoveryClear)
+{
     UbseIpcMessage req{};
     std::string body = R"({"action":"clear","scene":"fastRecovery","uuid":"123"})";
     req.buffer = reinterpret_cast<uint8_t*>(const_cast<char*>(body.data()));
@@ -118,7 +126,8 @@ TEST_F(TestLibvirtHandler, HamMigrateNorth_DispatchFastRecoveryClear) {
     EXPECT_EQ(ret, VM_OK);
 }
 
-TEST_F(TestLibvirtHandler, HamMigrateNorth_UnknownAction) {
+TEST_F(TestLibvirtHandler, HamMigrateNorth_UnknownAction)
+{
     UbseIpcMessage req{};
     std::string body = R"({"action":"jump","scene":"mars"})";
     req.buffer = reinterpret_cast<uint8_t*>(const_cast<char*>(body.data()));
@@ -129,7 +138,8 @@ TEST_F(TestLibvirtHandler, HamMigrateNorth_UnknownAction) {
     EXPECT_EQ(ret, VM_ERROR);
 }
 
-TEST_F(TestLibvirtHandler, ConvertToVaList_Success) {
+TEST_F(TestLibvirtHandler, ConvertToVaList_Success)
+{
     rapidjson::Document doc;
     doc.Parse(R"([{"start":4096,"length":4096},{"start":8192,"length":2048}])");
 
@@ -142,7 +152,8 @@ TEST_F(TestLibvirtHandler, ConvertToVaList_Success) {
     EXPECT_EQ(valist[1].length, 2048);
 }
 
-TEST_F(TestLibvirtHandler, ConvertToVaList_NotArray) {
+TEST_F(TestLibvirtHandler, ConvertToVaList_NotArray)
+{
     rapidjson::Document doc;
     doc.Parse(R"({"start":4096})");
 
@@ -151,7 +162,8 @@ TEST_F(TestLibvirtHandler, ConvertToVaList_NotArray) {
     EXPECT_EQ(ret, VM_ERROR);
 }
 
-TEST_F(TestLibvirtHandler, ProcessResponse_Success) {
+TEST_F(TestLibvirtHandler, ProcessResponse_Success)
+{
     RespInfo respInfo;
     respInfo.code = 200;
     respInfo.message = R"({"status":"ok"})";
@@ -166,12 +178,12 @@ TEST_F(TestLibvirtHandler, ProcessResponse_Success) {
     ASSERT_EQ(resp.buffer, nullptr);
 }
 
-TEST_F(TestLibvirtHandler, Start_RegisterIpcFailed) {
+TEST_F(TestLibvirtHandler, Start_RegisterIpcFailed)
+{
     MOCKER(RegisterIpcHandler).stubs().will(returnValue(VM_ERROR));
 
     VmResult ret = LibvirtHandler::Start();
     EXPECT_EQ(ret, VM_ERROR);
 }
-
 
 } // namespace ubse::vm::ut

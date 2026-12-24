@@ -13,17 +13,17 @@
 #include "ubse_mem_debt_info_query_handler.h"
 #include "ubse_com_module.h"
 #include "ubse_context.h"
-#include "ubse_mem_controller_helper.h"
 #include "ubse_mem_controller_def.h"
+#include "ubse_mem_controller_helper.h"
 #include "ubse_mem_debt_info.h"
 #include "ubse_mem_debt_info_partial_fetch.h"
 #include "ubse_mem_util.h"
 #include "ubse_mmi_interface.h"
+#include "adapter_plugins/mti/ubse_smbios.h"
 #include "debt/ubse_mem_debt_info_query.h"
 #include "message/node_mem_debt_info_simpo.h"
 #include "message/ubse_mem_controller_def_simpo.h"
 #include "message/ubse_mem_debt_info_query_req_simpo.h"
-#include "adapter_plugins/mti/ubse_smbios.h"
 
 namespace ubse::mem::controller::rpc {
 UBSE_DEFINE_THIS_MODULE("ubse");

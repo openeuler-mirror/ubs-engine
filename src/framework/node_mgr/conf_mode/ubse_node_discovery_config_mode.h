@@ -21,7 +21,7 @@ namespace ubse::nodeMgr {
 
 class UbseNodeDiscoveryConfigMode {
 public:
-    static UbseNodeDiscoveryConfigMode &GetInstance()
+    static UbseNodeDiscoveryConfigMode& GetInstance()
     {
         static UbseNodeDiscoveryConfigMode instance;
         return instance;
@@ -29,15 +29,15 @@ public:
 
     UbseNodeDiscoveryConfigMode() = default;
     ~UbseNodeDiscoveryConfigMode() = default;
-    UbseNodeDiscoveryConfigMode(const UbseNodeDiscoveryConfigMode &) = delete;
-    UbseNodeDiscoveryConfigMode &operator=(const UbseNodeDiscoveryConfigMode &) = delete;
+    UbseNodeDiscoveryConfigMode(const UbseNodeDiscoveryConfigMode&) = delete;
+    UbseNodeDiscoveryConfigMode& operator=(const UbseNodeDiscoveryConfigMode&) = delete;
 
     uint32_t Init();
 
     void UnInit();
 
 private:
-    void GenerateClusterTopo(const std::vector<std::string> &clusterIpList);
+    void GenerateClusterTopo(const std::vector<std::string>& clusterIpList);
 
     uint32_t podCapability_ = DEFAULT_POD_CAPABILITY;
 

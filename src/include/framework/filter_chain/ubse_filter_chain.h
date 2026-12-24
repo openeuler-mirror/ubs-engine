@@ -12,10 +12,10 @@
 #ifndef UBSE_FILTER_CHAIN_H
 #define UBSE_FILTER_CHAIN_H
 
+#include <map>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
-#include <map>
 #include <vector>
 
 namespace ubse::filter_chain {
@@ -26,7 +26,7 @@ class UbseFilter {
 public:
     virtual ~UbseFilter() = default;
     // 返回 true 继续链，返回 false 终止链
-    virtual bool Handle(Ctx &context) = 0;
+    virtual bool Handle(Ctx& context) = 0;
 };
 
 template <typename Ctx>
@@ -35,8 +35,8 @@ public:
     UbseFilterChain() = default;
     ~UbseFilterChain() = default;
 
-    UbseFilterChain(const UbseFilterChain &) = delete;
-    UbseFilterChain &operator=(const UbseFilterChain &) = delete;
+    UbseFilterChain(const UbseFilterChain&) = delete;
+    UbseFilterChain& operator=(const UbseFilterChain&) = delete;
 
     void AddFilter(uint32_t groupId, std::shared_ptr<UbseFilter<Ctx>> filter)
     {
@@ -48,13 +48,13 @@ public:
     }
 
     // 返回 true 表示所有 Filter 均返回 true（链完整执行），false 表示被某个 Filter 短路
-    bool Execute(Ctx &context)
+    bool Execute(Ctx& context)
     {
         std::shared_lock<std::shared_mutex> lock(rwLock_);
         // 按照groupId升序执行
-        for (const auto &group : filterMap_) {
+        for (const auto& group : filterMap_) {
             // 组内按照vector添加顺序执行
-            for (const auto &filter : group.second) {
+            for (const auto& filter : group.second) {
                 if (!filter->Handle(context)) {
                     return false;
                 }

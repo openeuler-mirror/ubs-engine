@@ -234,7 +234,7 @@ TEST_F(TestUbseCliReg, HelpInfoParsePrintsProgramNameForInvalidHelpShape)
     UbseCliModuleRegistry::GetInstance().UbseCliSetProgramContext("ubsectl-test", true);
 
     testing::internal::CaptureStdout();
-    EXPECT_TRUE(UbseCliModuleRegistry::GetInstance().UbseCliHelpInfoParse({ "display", "--help" }));
+    EXPECT_TRUE(UbseCliModuleRegistry::GetInstance().UbseCliHelpInfoParse({"display", "--help"}));
     auto output = testing::internal::GetCapturedStdout();
 
     EXPECT_NE(output.find("ERROR: Please enter ubsectl-test -h or --help for more info."), std::string::npos);
@@ -245,7 +245,7 @@ TEST_F(TestUbseCliReg, HelpInfoParsePrintsProgramNameForInvalidHelpShape)
 
 TEST_F(TestUbseCliReg, HelpInfoParseIgnoresUnsupportedHelpLikeArgument)
 {
-    EXPECT_FALSE(UbseCliModuleRegistry::GetInstance().UbseCliHelpInfoParse({ "-help" }));
+    EXPECT_FALSE(UbseCliModuleRegistry::GetInstance().UbseCliHelpInfoParse({"-help"}));
 
     UbseCliModuleRegistry::GetInstance().UbseCliReset();
     UbseCliModuleRegistry::GetInstance().UbseCliGetParseTool().UbseCliReset();
@@ -258,9 +258,9 @@ TEST_F(TestUbseCliReg, DefaultProgramHelpShowsCommandType)
 {
     // 构造带一个选项(-n/--name)的 "create ssu" 命令并注册到全局 registry。
     std::vector<UbseCliOptionsInfo> params_infos;
-    params_infos.push_back({ "n", "name", "this is option name" });
+    params_infos.push_back({"n", "name", "this is option name"});
     std::vector<UbseCliCommandInfo> cmd_reg_info;
-    cmd_reg_info.push_back({ "create", "ssu", params_infos, UbseCliTestFun });
+    cmd_reg_info.push_back({"create", "ssu", params_infos, UbseCliTestFun});
     UbseCliModuleRegistry::GetInstance().UbseCliRegister(cmd_reg_info);
 
     // 默认上下文,usage 应包含 command 与 type,故期望匹配到带 "ssu" 的 usage 行。
@@ -278,9 +278,9 @@ TEST_F(TestUbseCliReg, DedicatedProgramHelpOmitsInjectedType)
 {
     // 同样注册 "create ssu" 命令,程序名与 type 显示策略由后续 SetProgramContext 决定。
     std::vector<UbseCliOptionsInfo> params_infos;
-    params_infos.push_back({ "n", "name", "this is option name" });
+    params_infos.push_back({"n", "name", "this is option name"});
     std::vector<UbseCliCommandInfo> cmd_reg_info;
-    cmd_reg_info.push_back({ "create", "ssu", params_infos, UbseCliTestFun });
+    cmd_reg_info.push_back({"create", "ssu", params_infos, UbseCliTestFun});
     UbseCliModuleRegistry::GetInstance().UbseCliRegister(cmd_reg_info);
     // 切换为专用程序上下文:程序名改为 "ubsectl-ssu",且不在 usage 中显示 type。
     UbseCliModuleRegistry::GetInstance().UbseCliSetProgramContext("ubsectl-ssu", false);

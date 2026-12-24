@@ -480,7 +480,7 @@ obmm_preimport_info* ConstructPreImportInfo(const BasicPreImportInfo& basicPreIm
     return preImportInfoPtr;
 }
 
-UbseResult RmObmmUtils::GetPreOnlineInfo(std::vector<service::mem::BasicPreImportInfo> &basicPreImportInfos)
+UbseResult RmObmmUtils::GetPreOnlineInfo(std::vector<service::mem::BasicPreImportInfo>& basicPreImportInfos)
 {
     std::ifstream file("/proc/obmm/preimport_info");
     if (!file.is_open()) {
@@ -515,8 +515,8 @@ UbseResult RmObmmUtils::GetPreOnlineInfo(std::vector<service::mem::BasicPreImpor
     return UBSE_OK;
 }
 
-UbseResult RmObmmUtils::GetBasicPreImportInfos(std::vector<service::mem::BasicPreImportInfo> &basicPreImportInfos,
-                                               std::ifstream &file, const std::vector<std::string> &tokens)
+UbseResult RmObmmUtils::GetBasicPreImportInfos(std::vector<service::mem::BasicPreImportInfo>& basicPreImportInfos,
+                                               std::ifstream& file, const std::vector<std::string>& tokens)
 {
     UBSE_LOG_INFO << MMI_LOG_INFO << "startAddr=" << tokens[START_ADDR_INDEX] << ", endAddr=" << tokens[END_ADDR_INDEX]
                   << ", dcna=" << tokens[DCNA_INDEX] << ", scna=" << tokens[SCNA_INDEX]
@@ -549,13 +549,13 @@ UbseResult RmObmmUtils::GetBasicPreImportInfos(std::vector<service::mem::BasicPr
     }
     uint64_t preOnlineSize = endAddr - startAddr + 1;
     service::mem::BasicPreImportInfo basicPreImportInfo{startAddr,
-                                          static_cast<uint32_t>(scna),
-                                          static_cast<uint32_t>(dcna),
-                                          0u,
-                                          static_cast<int>(numaId),
-                                          preOnlineSize,
-                                          seid,
-                                          deid};
+                                                        static_cast<uint32_t>(scna),
+                                                        static_cast<uint32_t>(dcna),
+                                                        0u,
+                                                        static_cast<int>(numaId),
+                                                        preOnlineSize,
+                                                        seid,
+                                                        deid};
     basicPreImportInfos.push_back(basicPreImportInfo);
     return UBSE_OK;
 }

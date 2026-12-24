@@ -12,9 +12,9 @@
 
 #ifndef UBSE_CTRL_Q_GET_IDEV_FE_MSG_H
 #define UBSE_CTRL_Q_GET_IDEV_FE_MSG_H
-#include "adapter_plugins/mti/ubse_mti_urma.h"
 #include "ubse_ictrl_q_req_msg.h"
 #include "ubse_ictrl_q_resp_msg.h"
+#include "adapter_plugins/mti/ubse_mti_urma.h"
 namespace ubse::mti::ctrl_q {
 using namespace mti::urma;
 class UbseCtrlQGetIdevFeReqMsg : public ICtrlQReqMsg {

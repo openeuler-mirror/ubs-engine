@@ -631,8 +631,8 @@ uint32_t UbseComMessage::GetMessageBodyLen()
     return head_.GetBodyLen();
 }
 
-UbseComMessagePtr TransRequestMsg(const UbseBaseMessagePtr &requestMsg, const uint16_t &opCode,
-                                  const uint16_t moduleCode, const std::string &finalDstNodeId)
+UbseComMessagePtr TransRequestMsg(const UbseBaseMessagePtr& requestMsg, const uint16_t& opCode,
+                                  const uint16_t moduleCode, const std::string& finalDstNodeId)
 {
     if (requestMsg == nullptr) {
         UBSE_LOG_ERROR << "request is nullptr.";
@@ -670,16 +670,16 @@ UbseComMessagePtr TransRequestMsg(const UbseBaseMessagePtr &requestMsg, const ui
     return msg;
 }
 
-std::shared_ptr<std::vector<uint8_t>> EncodeRequestMsg(const uint16_t &opCode, const uint16_t &moduleCode,
-                                                       const std::string &finalDstNodeId,
-                                                       std::unique_ptr<uint8_t[]> &reqData, uint32_t reqDataSize)
+std::shared_ptr<std::vector<uint8_t>> EncodeRequestMsg(const uint16_t& opCode, const uint16_t& moduleCode,
+                                                       const std::string& finalDstNodeId,
+                                                       std::unique_ptr<uint8_t[]>& reqData, uint32_t reqDataSize)
 {
     auto reqMsg = SafeMakeShared<std::vector<uint8_t>>(sizeof(UbseComMessageHead) + reqDataSize);
     if (!reqMsg) {
         UBSE_LOG_ERROR << "encode request msg alloc failed.";
         return {};
     }
-    auto msgHead = reinterpret_cast<UbseComMessageHead *>(reqMsg->data());
+    auto msgHead = reinterpret_cast<UbseComMessageHead*>(reqMsg->data());
     msgHead->SetOpCode(opCode);
     msgHead->SetModuleCode(moduleCode);
     msgHead->SetBodyLen(reqDataSize);
@@ -698,7 +698,7 @@ std::shared_ptr<std::vector<uint8_t>> EncodeRequestMsg(const uint16_t &opCode, c
     return reqMsg;
 }
 
-UbseResult TransResponse(const UbseBaseMessagePtr &respMsg, UbseComDataDesc &retData, bool withCopy)
+UbseResult TransResponse(const UbseBaseMessagePtr& respMsg, UbseComDataDesc& retData, bool withCopy)
 {
     if (respMsg == nullptr) {
         UBSE_LOG_ERROR << "response is nullptr.";

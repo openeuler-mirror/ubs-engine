@@ -10,20 +10,20 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <gtest/gtest.h>
 #include <cstring>
 #include <functional>
 #include <string>
-#include <gtest/gtest.h>
 
 #include <securec.h>
 #include <mockcpp/mockcpp.hpp>
 
+#include "ubse_error.h"
+#include "ubse_ipc_client.h"
 #include "ssu/ubs_ssu_pack.h"
 #include "ssu/ubs_ssu_validate.h"
 #include "ubs_engine_ssu.h"
 #include "ubs_error.h"
-#include "ubse_error.h"
-#include "ubse_ipc_client.h"
 #include "util/ubs_engine_pack_util.h"
 
 namespace ubse::sdk::ut {
@@ -38,10 +38,10 @@ using namespace ubs::sdk;
 /**
  * 分配指定容量的缓冲区, 通过 filler 填充内容, 并按实际写入字节数设置 length
  */
-static ubse_api_buffer_t BuildResponse(size_t capacity, const std::function<void(PackCtx &)> &filler)
+static ubse_api_buffer_t BuildResponse(size_t capacity, const std::function<void(PackCtx&)>& filler)
 {
     ubse_api_buffer_t buf{};
-    buf.buffer = static_cast<uint8_t *>(malloc(capacity));
+    buf.buffer = static_cast<uint8_t*>(malloc(capacity));
     if (buf.buffer == nullptr) {
         return buf;
     }
@@ -52,9 +52,8 @@ static ubse_api_buffer_t BuildResponse(size_t capacity, const std::function<void
 }
 
 /** 打包一个 NameSpaceInfo (含 1 个 hostNqn) */
-static void PackNamespaceInfo(PackCtx &ctx, const char *tgtEid, const char *tgtNqn, const char *nsUuid,
-                              uint32_t nsId, const char *nsDevPath, uint64_t nsSize, uint32_t lbaFormat,
-                              const char *hostNqn)
+static void PackNamespaceInfo(PackCtx& ctx, const char* tgtEid, const char* tgtNqn, const char* nsUuid, uint32_t nsId,
+                              const char* nsDevPath, uint64_t nsSize, uint32_t lbaFormat, const char* hostNqn)
 {
     packString(ctx, tgtEid, UBS_SSU_MAX_EID_LENGTH - 1);
     packString(ctx, tgtNqn, UBS_SSU_MAX_NQN_LENGTH - 1);
@@ -72,7 +71,7 @@ static void PackNamespaceInfo(PackCtx &ctx, const char *tgtEid, const char *tgtN
 }
 
 /** 打包一个 AllocResultPack */
-static void PackAllocResult(PackCtx &ctx, const char *name, uint8_t strategy)
+static void PackAllocResult(PackCtx& ctx, const char* name, uint8_t strategy)
 {
     packString(ctx, name, UBS_SSU_MAX_NAME_LENGTH - 1);
     packValue(ctx, strategy);
@@ -87,7 +86,7 @@ static void PackAllocResult(PackCtx &ctx, const char *name, uint8_t strategy)
 /** 构造 ubs_ssu_alloc_info_list 的响应: allocResultListSize(uint32) + [AllocResultPack]*size */
 static ubse_api_buffer_t BuildAllocInfoListResponse()
 {
-    return BuildResponse(512, [](PackCtx &ctx) {
+    return BuildResponse(512, [](PackCtx& ctx) {
         uint32_t listSize = 1;
         packValue(ctx, listSize);
         PackAllocResult(ctx, "alloc_result_1", static_cast<uint8_t>(UBS_SSU_ALLOC_STRATEGY_STRIPED));
@@ -97,7 +96,7 @@ static ubse_api_buffer_t BuildAllocInfoListResponse()
 /** 构造 ubs_ssu_space_alloc 的响应: AllocResultPack (单个, 无列表前缀) */
 static ubse_api_buffer_t BuildSpaceAllocResponse()
 {
-    return BuildResponse(512, [](PackCtx &ctx) {
+    return BuildResponse(512, [](PackCtx& ctx) {
         PackAllocResult(ctx, "alloc_result_1", static_cast<uint8_t>(UBS_SSU_ALLOC_STRATEGY_LINEAR));
     });
 }
@@ -105,7 +104,7 @@ static ubse_api_buffer_t BuildSpaceAllocResponse()
 /** 构造 ubs_ssu_ns_stats_get 的响应: listSize(uint32) + [NsStats]*size */
 static ubse_api_buffer_t BuildNsStatsResponse()
 {
-    return BuildResponse(256, [](PackCtx &ctx) {
+    return BuildResponse(256, [](PackCtx& ctx) {
         uint32_t listSize = 1;
         packValue(ctx, listSize);
         packString(ctx, "uuid-stats-001", UBS_SSU_MAX_UUID_LENGTH - 1);
@@ -121,7 +120,7 @@ static ubse_api_buffer_t BuildNsStatsResponse()
 /** 构造 ubs_ssu_connect_info_get 的响应: listSize(uint32) + [ConnectInfo]*size */
 static ubse_api_buffer_t BuildConnectInfoResponse()
 {
-    return BuildResponse(512, [](PackCtx &ctx) {
+    return BuildResponse(512, [](PackCtx& ctx) {
         uint32_t listSize = 1;
         packValue(ctx, listSize);
         packString(ctx, "src_eid", UBS_SSU_MAX_EID_LENGTH - 1);
@@ -137,7 +136,7 @@ static ubse_api_buffer_t BuildConnectInfoResponse()
 /** 构造 ubs_ssu_fe_device_list 的响应: feListSize(uint32) + [FePack]*size (含 1 个 VFE) */
 static ubse_api_buffer_t BuildFeDeviceListResponse()
 {
-    return BuildResponse(256, [](PackCtx &ctx) {
+    return BuildResponse(256, [](PackCtx& ctx) {
         uint32_t listSize = 1;
         packValue(ctx, listSize);
         // FePack: slotId(u8) + chipId(u8) + dieId(u8) + pfeId(u16) + pfeGuid(32 bytes) + vfeCount(u32) + [VfePack]
@@ -177,7 +176,7 @@ static ubse_api_buffer_t BuildFeDeviceListResponse()
 /** 构造 ubs_ssu_space_attach 的响应: nsDevPathsCount(uint32) + [nsDevPath(string)]*count */
 static ubse_api_buffer_t BuildNsDevPathsResponse()
 {
-    return BuildResponse(256, [](PackCtx &ctx) {
+    return BuildResponse(256, [](PackCtx& ctx) {
         uint32_t count = 2;
         packValue(ctx, count);
         packString(ctx, "/dev/ns0", UBS_SSU_MAX_DEV_PATH_LENGTH - 1);
@@ -188,7 +187,7 @@ static ubse_api_buffer_t BuildNsDevPathsResponse()
 /** 构造 ubs_ssu_linear/striped_space_attach 的响应: nsDevPathsCount + [nsDevPath]*count + devPath(string) */
 static ubse_api_buffer_t BuildLinearAttachResponse()
 {
-    return BuildResponse(256, [](PackCtx &ctx) {
+    return BuildResponse(256, [](PackCtx& ctx) {
         uint32_t count = 2;
         packValue(ctx, count);
         packString(ctx, "/dev/ns0", UBS_SSU_MAX_DEV_PATH_LENGTH - 1);
@@ -200,7 +199,7 @@ static ubse_api_buffer_t BuildLinearAttachResponse()
 /** 构造 ubs_ssu_fe_device_alloc 的响应: busInstanceGuid(定长 32 字节) */
 static ubse_api_buffer_t BuildFeDeviceAllocResponse()
 {
-    return BuildResponse(UBS_SSU_GUID_LENGTH + 8, [](PackCtx &ctx) {
+    return BuildResponse(UBS_SSU_GUID_LENGTH + 8, [](PackCtx& ctx) {
         uint8_t guid[UBS_SSU_GUID_LENGTH] = {0};
         guid[0] = 0xDD;
         guid[31] = 0xEE;
@@ -213,7 +212,7 @@ static ubse_api_buffer_t BuildInvalidResponse()
 {
     ubse_api_buffer_t buf{};
     buf.length = 2; // 长度不足, 必然解包失败
-    buf.buffer = static_cast<uint8_t *>(malloc(buf.length));
+    buf.buffer = static_cast<uint8_t*>(malloc(buf.length));
     return buf;
 }
 
@@ -298,7 +297,7 @@ public:
 
 TEST_F(TestUbsEngineSsu, AllocInfoListWhenNullParameters)
 {
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_alloc_info_list(nullptr, &cnt), UBS_ERR_NULL_POINTER);
     EXPECT_EQ(ubs_ssu_alloc_info_list(&results, nullptr), UBS_ERR_NULL_POINTER);
@@ -306,7 +305,7 @@ TEST_F(TestUbsEngineSsu, AllocInfoListWhenNullParameters)
 
 TEST_F(TestUbsEngineSsu, AllocInfoListWhenInvokeCallFailed)
 {
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     uint32_t cnt = 0;
     MOCKER(ubse_invoke_call).stubs().will(returnValue(UBSE_ERR_IPC_CONNECTION_FAILED));
     auto ret = ubs_ssu_alloc_info_list(&results, &cnt);
@@ -316,7 +315,7 @@ TEST_F(TestUbsEngineSsu, AllocInfoListWhenInvokeCallFailed)
 TEST_F(TestUbsEngineSsu, AllocInfoListWhenDaemonInternalErrorMapped)
 {
     // 内部错误码 (>=10000) 应统一映射为 UBS_ENGINE_ERR_INTERNAL
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     uint32_t cnt = 0;
     MOCKER(ubse_invoke_call).stubs().will(returnValue(static_cast<uint32_t>(UBSE_ERROR)));
     auto ret = ubs_ssu_alloc_info_list(&results, &cnt);
@@ -325,7 +324,7 @@ TEST_F(TestUbsEngineSsu, AllocInfoListWhenDaemonInternalErrorMapped)
 
 TEST_F(TestUbsEngineSsu, AllocInfoListWhenUnpackFailed)
 {
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     uint32_t cnt = 0;
     auto respBuffer = BuildInvalidResponse();
     MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
@@ -335,7 +334,7 @@ TEST_F(TestUbsEngineSsu, AllocInfoListWhenUnpackFailed)
 
 TEST_F(TestUbsEngineSsu, AllocInfoListWhenSuccess)
 {
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     uint32_t cnt = 0;
     auto respBuffer = BuildAllocInfoListResponse();
     MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
@@ -353,7 +352,7 @@ TEST_F(TestUbsEngineSsu, AllocInfoListWhenSuccess)
 
 TEST_F(TestUbsEngineSsu, NsStatsGetWhenInvalidName)
 {
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_ns_stats_get(nullptr, &stats, &cnt), UBS_ERR_NULL_POINTER);
     EXPECT_EQ(ubs_ssu_ns_stats_get("", &stats, &cnt), UBS_ERR_OUT_OF_RANGE);
@@ -361,7 +360,7 @@ TEST_F(TestUbsEngineSsu, NsStatsGetWhenInvalidName)
 
 TEST_F(TestUbsEngineSsu, NsStatsGetWhenNullParameters)
 {
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_ns_stats_get("test", nullptr, &cnt), UBS_ERR_NULL_POINTER);
     EXPECT_EQ(ubs_ssu_ns_stats_get("test", &stats, nullptr), UBS_ERR_NULL_POINTER);
@@ -369,7 +368,7 @@ TEST_F(TestUbsEngineSsu, NsStatsGetWhenNullParameters)
 
 TEST_F(TestUbsEngineSsu, NsStatsGetWhenInvokeCallFailed)
 {
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 0;
     MOCKER(ubse_invoke_call).stubs().will(returnValue(UBSE_ERR_IPC_TIMEOUT));
     auto ret = ubs_ssu_ns_stats_get("test", &stats, &cnt);
@@ -378,7 +377,7 @@ TEST_F(TestUbsEngineSsu, NsStatsGetWhenInvokeCallFailed)
 
 TEST_F(TestUbsEngineSsu, NsStatsGetWhenUnpackFailed)
 {
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 0;
     auto respBuffer = BuildInvalidResponse();
     MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
@@ -388,7 +387,7 @@ TEST_F(TestUbsEngineSsu, NsStatsGetWhenUnpackFailed)
 
 TEST_F(TestUbsEngineSsu, NsStatsGetWhenSuccess)
 {
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 0;
     auto respBuffer = BuildNsStatsResponse();
     MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
@@ -407,7 +406,7 @@ TEST_F(TestUbsEngineSsu, NsStatsGetWhenSuccess)
 
 TEST_F(TestUbsEngineSsu, ConnectInfoGetWhenInvalidName)
 {
-    ubs_ssu_connect_info_t *info = nullptr;
+    ubs_ssu_connect_info_t* info = nullptr;
     uint32_t cnt = 0;
     ubs_ub_vfe_t vfe = MakeVfe();
     EXPECT_EQ(ubs_ssu_connect_info_get(nullptr, &vfe, &info, &cnt), UBS_ERR_NULL_POINTER);
@@ -416,7 +415,7 @@ TEST_F(TestUbsEngineSsu, ConnectInfoGetWhenInvalidName)
 
 TEST_F(TestUbsEngineSsu, ConnectInfoGetWhenNullParameters)
 {
-    ubs_ssu_connect_info_t *info = nullptr;
+    ubs_ssu_connect_info_t* info = nullptr;
     uint32_t cnt = 0;
     ubs_ub_vfe_t vfe = MakeVfe();
     EXPECT_EQ(ubs_ssu_connect_info_get("test", &vfe, nullptr, &cnt), UBS_ERR_NULL_POINTER);
@@ -425,7 +424,7 @@ TEST_F(TestUbsEngineSsu, ConnectInfoGetWhenNullParameters)
 
 TEST_F(TestUbsEngineSsu, ConnectInfoGetWhenInvokeCallFailed)
 {
-    ubs_ssu_connect_info_t *info = nullptr;
+    ubs_ssu_connect_info_t* info = nullptr;
     uint32_t cnt = 0;
     ubs_ub_vfe_t vfe = MakeVfe();
     MOCKER(ubse_invoke_call).stubs().will(returnValue(UBSE_ERR_IPC_SERVICE_UNAVAILABLE));
@@ -435,7 +434,7 @@ TEST_F(TestUbsEngineSsu, ConnectInfoGetWhenInvokeCallFailed)
 
 TEST_F(TestUbsEngineSsu, ConnectInfoGetWhenUnpackFailed)
 {
-    ubs_ssu_connect_info_t *info = nullptr;
+    ubs_ssu_connect_info_t* info = nullptr;
     uint32_t cnt = 0;
     ubs_ub_vfe_t vfe = MakeVfe();
     auto respBuffer = BuildInvalidResponse();
@@ -446,7 +445,7 @@ TEST_F(TestUbsEngineSsu, ConnectInfoGetWhenUnpackFailed)
 
 TEST_F(TestUbsEngineSsu, ConnectInfoGetWhenSuccess)
 {
-    ubs_ssu_connect_info_t *info = nullptr;
+    ubs_ssu_connect_info_t* info = nullptr;
     uint32_t cnt = 0;
     ubs_ub_vfe_t vfe = MakeVfe();
     auto respBuffer = BuildConnectInfoResponse();
@@ -465,7 +464,7 @@ TEST_F(TestUbsEngineSsu, ConnectInfoGetWhenSuccess)
 
 TEST_F(TestUbsEngineSsu, FeDeviceListWhenNullParameters)
 {
-    ubs_ub_fe_t *feList = nullptr;
+    ubs_ub_fe_t* feList = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_fe_device_list(nullptr, &cnt), UBS_ERR_NULL_POINTER);
     EXPECT_EQ(ubs_ssu_fe_device_list(&feList, nullptr), UBS_ERR_NULL_POINTER);
@@ -473,7 +472,7 @@ TEST_F(TestUbsEngineSsu, FeDeviceListWhenNullParameters)
 
 TEST_F(TestUbsEngineSsu, FeDeviceListWhenInvokeCallFailed)
 {
-    ubs_ub_fe_t *feList = nullptr;
+    ubs_ub_fe_t* feList = nullptr;
     uint32_t cnt = 0;
     MOCKER(ubse_invoke_call).stubs().will(returnValue(UBSE_ERR_DAEMON_UNREACHABLE));
     auto ret = ubs_ssu_fe_device_list(&feList, &cnt);
@@ -482,7 +481,7 @@ TEST_F(TestUbsEngineSsu, FeDeviceListWhenInvokeCallFailed)
 
 TEST_F(TestUbsEngineSsu, FeDeviceListWhenUnpackFailed)
 {
-    ubs_ub_fe_t *feList = nullptr;
+    ubs_ub_fe_t* feList = nullptr;
     uint32_t cnt = 0;
     auto respBuffer = BuildInvalidResponse();
     MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
@@ -492,7 +491,7 @@ TEST_F(TestUbsEngineSsu, FeDeviceListWhenUnpackFailed)
 
 TEST_F(TestUbsEngineSsu, FeDeviceListWhenSuccess)
 {
-    ubs_ub_fe_t *feList = nullptr;
+    ubs_ub_fe_t* feList = nullptr;
     uint32_t cnt = 0;
     auto respBuffer = BuildFeDeviceListResponse();
     MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
@@ -517,7 +516,7 @@ TEST_F(TestUbsEngineSsu, SpaceAllocWhenNullResult)
 
 TEST_F(TestUbsEngineSsu, SpaceAllocWhenInvalidReq)
 {
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     // null req
     EXPECT_EQ(ubs_ssu_space_alloc(nullptr, &result), UBS_ERR_NULL_POINTER);
     // invalid name (empty)
@@ -532,7 +531,7 @@ TEST_F(TestUbsEngineSsu, SpaceAllocWhenInvalidReq)
 TEST_F(TestUbsEngineSsu, SpaceAllocWhenInvokeCallFailed)
 {
     auto req = MakeAllocSpaceReq();
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     MOCKER(ubse_invoke_call).stubs().will(returnValue(UBSE_ERR_RESOURCE_BUSY));
     auto ret = ubs_ssu_space_alloc(&req, &result);
     EXPECT_EQ(ret, UBS_ERR_RESOURCE_BUSY);
@@ -542,7 +541,7 @@ TEST_F(TestUbsEngineSsu, SpaceAllocWhenInvokeCallFailed)
 TEST_F(TestUbsEngineSsu, SpaceAllocWhenUnpackFailed)
 {
     auto req = MakeAllocSpaceReq();
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     auto respBuffer = BuildInvalidResponse();
     MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
     auto ret = ubs_ssu_space_alloc(&req, &result);
@@ -552,7 +551,7 @@ TEST_F(TestUbsEngineSsu, SpaceAllocWhenUnpackFailed)
 TEST_F(TestUbsEngineSsu, SpaceAllocWhenSuccess)
 {
     auto req = MakeAllocSpaceReq();
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     auto respBuffer = BuildSpaceAllocResponse();
     MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
     auto ret = ubs_ssu_space_alloc(&req, &result);
@@ -592,7 +591,7 @@ TEST_F(TestUbsEngineSsu, SpaceFreeWhenSuccess)
 
 TEST_F(TestUbsEngineSsu, SpaceAttachWhenInvalidReq)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_space_attach(nullptr, &paths, &cnt), UBS_ERR_NULL_POINTER);
     ubs_ssu_space_req_t req = {}; // name 为空
@@ -602,7 +601,7 @@ TEST_F(TestUbsEngineSsu, SpaceAttachWhenInvalidReq)
 TEST_F(TestUbsEngineSsu, SpaceAttachWhenInvokeCallFailed)
 {
     auto req = MakeSpaceReq();
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     MOCKER(ubse_invoke_call).stubs().will(returnValue(UBSE_ERR_PERMISSION_DENIED));
     auto ret = ubs_ssu_space_attach(&req, &paths, &cnt);
@@ -612,7 +611,7 @@ TEST_F(TestUbsEngineSsu, SpaceAttachWhenInvokeCallFailed)
 TEST_F(TestUbsEngineSsu, SpaceAttachWhenUnpackFailed)
 {
     auto req = MakeSpaceReq();
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     auto respBuffer = BuildInvalidResponse();
     MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
@@ -623,7 +622,7 @@ TEST_F(TestUbsEngineSsu, SpaceAttachWhenUnpackFailed)
 TEST_F(TestUbsEngineSsu, SpaceAttachWhenSuccess)
 {
     auto req = MakeSpaceReq();
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     auto respBuffer = BuildNsDevPathsResponse();
     MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
@@ -662,7 +661,7 @@ TEST_F(TestUbsEngineSsu, SpaceDetachWhenSuccess)
 
 TEST_F(TestUbsEngineSsu, LinearSpaceAttachWhenInvalidReq)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     EXPECT_EQ(ubs_ssu_linear_space_attach(nullptr, &paths, &cnt, devPath), UBS_ERR_NULL_POINTER);
@@ -673,7 +672,7 @@ TEST_F(TestUbsEngineSsu, LinearSpaceAttachWhenInvalidReq)
 TEST_F(TestUbsEngineSsu, LinearSpaceAttachWhenInvokeCallFailed)
 {
     auto req = MakeLinearSpaceReq();
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     MOCKER(ubse_invoke_call).stubs().will(returnValue(UBSE_ERR_ACCESS_DENIED));
@@ -684,7 +683,7 @@ TEST_F(TestUbsEngineSsu, LinearSpaceAttachWhenInvokeCallFailed)
 TEST_F(TestUbsEngineSsu, LinearSpaceAttachWhenSuccess)
 {
     auto req = MakeLinearSpaceReq();
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     auto respBuffer = BuildLinearAttachResponse();
@@ -719,7 +718,7 @@ TEST_F(TestUbsEngineSsu, LinearSpaceDetachWhenSuccess)
 
 TEST_F(TestUbsEngineSsu, StripedSpaceAttachWhenInvalidReq)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     EXPECT_EQ(ubs_ssu_striped_space_attach(nullptr, &paths, &cnt, devPath), UBS_ERR_NULL_POINTER);
@@ -731,7 +730,7 @@ TEST_F(TestUbsEngineSsu, StripedSpaceAttachWhenInvalidLevel)
 {
     auto req = MakeStripedSpaceReq();
     req.level = static_cast<ubs_ssu_raid_level_t>(99); // 非法 level
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     EXPECT_EQ(ubs_ssu_striped_space_attach(&req, &paths, &cnt, devPath), UBS_ERR_INVALID_ARG);
@@ -740,7 +739,7 @@ TEST_F(TestUbsEngineSsu, StripedSpaceAttachWhenInvalidLevel)
 TEST_F(TestUbsEngineSsu, StripedSpaceAttachWhenInvokeCallFailed)
 {
     auto req = MakeStripedSpaceReq();
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     MOCKER(ubse_invoke_call).stubs().will(returnValue(UBSE_ERR_AUTHENTICATION_FAILED));
@@ -751,7 +750,7 @@ TEST_F(TestUbsEngineSsu, StripedSpaceAttachWhenInvokeCallFailed)
 TEST_F(TestUbsEngineSsu, StripedSpaceAttachWhenSuccess)
 {
     auto req = MakeStripedSpaceReq();
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     auto respBuffer = BuildLinearAttachResponse();
@@ -893,7 +892,7 @@ TEST_F(TestUbsEngineSsu, FeDeviceFreeWhenSuccess)
 
 TEST_F(TestUbsEngineSsu, AllocInfoListFreeHandlesNullSafely)
 {
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     ubs_ssu_alloc_info_list_free(nullptr, 0);
     ubs_ssu_alloc_info_list_free(&results, 0);
     EXPECT_EQ(results, nullptr);
@@ -901,7 +900,7 @@ TEST_F(TestUbsEngineSsu, AllocInfoListFreeHandlesNullSafely)
 
 TEST_F(TestUbsEngineSsu, NsDevPathsFreeHandlesNullSafely)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     ubs_ssu_ns_dev_paths_free(nullptr, 0);
     ubs_ssu_ns_dev_paths_free(&paths, 0);
     EXPECT_EQ(paths, nullptr);
@@ -909,7 +908,7 @@ TEST_F(TestUbsEngineSsu, NsDevPathsFreeHandlesNullSafely)
 
 TEST_F(TestUbsEngineSsu, NsStatsFreeHandlesNullSafely)
 {
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     ubs_ssu_ns_stats_free(nullptr);
     ubs_ssu_ns_stats_free(&stats);
     EXPECT_EQ(stats, nullptr);
@@ -917,7 +916,7 @@ TEST_F(TestUbsEngineSsu, NsStatsFreeHandlesNullSafely)
 
 TEST_F(TestUbsEngineSsu, ConnectInfoFreeHandlesNullSafely)
 {
-    ubs_ssu_connect_info_t *info = nullptr;
+    ubs_ssu_connect_info_t* info = nullptr;
     ubs_ssu_connect_info_free(nullptr);
     ubs_ssu_connect_info_free(&info);
     EXPECT_EQ(info, nullptr);
@@ -925,7 +924,7 @@ TEST_F(TestUbsEngineSsu, ConnectInfoFreeHandlesNullSafely)
 
 TEST_F(TestUbsEngineSsu, FeDeviceListFreeHandlesNullSafely)
 {
-    ubs_ub_fe_t *feList = nullptr;
+    ubs_ub_fe_t* feList = nullptr;
     ubs_ssu_fe_device_list_free(nullptr, 0);
     ubs_ssu_fe_device_list_free(&feList, 0);
     EXPECT_EQ(feList, nullptr);
@@ -933,7 +932,7 @@ TEST_F(TestUbsEngineSsu, FeDeviceListFreeHandlesNullSafely)
 
 TEST_F(TestUbsEngineSsu, AllocInfoFreeHandlesNullSafely)
 {
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     ubs_ssu_alloc_info_free(nullptr);
     ubs_ssu_alloc_info_free(&result);
     EXPECT_EQ(result, nullptr);

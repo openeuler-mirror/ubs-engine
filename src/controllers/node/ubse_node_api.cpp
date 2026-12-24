@@ -15,8 +15,6 @@
 #include <condition_variable>
 #include <mutex>
 
-#include "adapter_plugins/mti/ubse_smbios.h"
-#include "ubs_engine.h"
 #include "ubse_api_server_module.h"
 #include "ubse_com_module.h"
 #include "ubse_context.h"
@@ -32,6 +30,7 @@
 #include "ubse_serial_util.h"
 #include "ubse_smbios.h"
 #include "ubse_str_util.h"
+#include "adapter_plugins/mti/ubse_smbios.h"
 #include "ubs_engine.h"
 
 namespace ubse::node::api {
@@ -287,7 +286,7 @@ static uint32_t BuildClusterQueryRequest(uint8_t globalQuery, UbseByteBuffer& re
     return UBSE_OK;
 }
 
-static uint32_t QueryClusterInfoDirect(uint8_t globalQuery, std::vector<uint8_t> &response)
+static uint32_t QueryClusterInfoDirect(uint8_t globalQuery, std::vector<uint8_t>& response)
 {
     UbseByteBuffer reqBuffer;
     auto ret = BuildClusterQueryRequest(globalQuery, reqBuffer);
@@ -307,8 +306,8 @@ static uint32_t QueryClusterInfoDirect(uint8_t globalQuery, std::vector<uint8_t>
     return UBSE_OK;
 }
 
-static uint32_t QueryClusterInfoRemote(const std::string &targetNodeId, uint8_t globalQuery,
-                                       std::vector<uint8_t> &response)
+static uint32_t QueryClusterInfoRemote(const std::string& targetNodeId, uint8_t globalQuery,
+                                       std::vector<uint8_t>& response)
 {
     const UbseComEndpoint endpoint{
         .moduleId = static_cast<uint16_t>(UbseModuleCode::NODE_CONTROLLER),
@@ -328,26 +327,26 @@ static uint32_t QueryClusterInfoRemote(const std::string &targetNodeId, uint8_t 
     if (ret != UBSE_OK) {
         return ret;
     }
-    ret = UbseRpcSend(
-        endpoint, reqBuffer, nullptr,
-        [syncData, targetNodeId](void *, const UbseByteBuffer &respData, uint32_t resCode) {
-            {
-                std::lock_guard<std::mutex> lock(syncData->mutex);
-                syncData->queryRet = resCode;
+    ret = UbseRpcSend(endpoint, reqBuffer, nullptr,
+                      [syncData, targetNodeId](void*, const UbseByteBuffer& respData, uint32_t resCode) {
+                          {
+                              std::lock_guard<std::mutex> lock(syncData->mutex);
+                              syncData->queryRet = resCode;
 
-                if (resCode == UBSE_OK) {
-                    if (respData.data == nullptr || respData.len == 0) {
-                        UBSE_LOG_ERROR << "[CLUSTER_QUERY] remote response is empty, targetNodeId=" << targetNodeId;
-                        syncData->queryRet = UBSE_ERROR_NULLPTR;
-                    } else {
-                        syncData->response.assign(respData.data, respData.data + respData.len);
-                    }
-                }
+                              if (resCode == UBSE_OK) {
+                                  if (respData.data == nullptr || respData.len == 0) {
+                                      UBSE_LOG_ERROR << "[CLUSTER_QUERY] remote response is empty, targetNodeId="
+                                                     << targetNodeId;
+                                      syncData->queryRet = UBSE_ERROR_NULLPTR;
+                                  } else {
+                                      syncData->response.assign(respData.data, respData.data + respData.len);
+                                  }
+                              }
 
-                syncData->callbackCalled = true;
-            }
-            syncData->cv.notify_one();
-        });
+                              syncData->callbackCalled = true;
+                          }
+                          syncData->cv.notify_one();
+                      });
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "[CLUSTER_QUERY] send query failed, targetNodeId=" << targetNodeId << ", "
                        << FormatRetCode(ret);
@@ -355,9 +354,7 @@ static uint32_t QueryClusterInfoRemote(const std::string &targetNodeId, uint8_t 
     }
     std::unique_lock<std::mutex> lock(syncData->mutex);
     auto timeout = std::chrono::milliseconds(CLUSTER_QUERY_RPC_TIMEOUT_MS);
-    if (!syncData->cv.wait_for(lock, timeout, [syncData]() {
-            return syncData->callbackCalled;
-        })) {
+    if (!syncData->cv.wait_for(lock, timeout, [syncData]() { return syncData->callbackCalled; })) {
         UBSE_LOG_ERROR << "[CLUSTER_QUERY] query timeout, targetNodeId=" << targetNodeId;
         return CLUSTER_QUERY_TIMEOUT_ERROR;
     }
@@ -368,35 +365,30 @@ static uint32_t QueryClusterInfoRemote(const std::string &targetNodeId, uint8_t 
     return UBSE_OK;
 }
 
-static uint32_t SendClusterInfoResponse(std::vector<uint8_t> &response, const UbseRequestContext &context)
+static uint32_t SendClusterInfoResponse(std::vector<uint8_t>& response, const UbseRequestContext& context)
 {
     if (response.empty()) {
-        return SendErrorResponse(
-            UBSE_ERROR_NULLPTR, context.requestId, "Cluster query response is empty");
+        return SendErrorResponse(UBSE_ERROR_NULLPTR, context.requestId, "Cluster query response is empty");
     }
     auto apiServerModule = UbseContext::GetInstance().GetModule<UbseApiServerModule>();
     if (apiServerModule == nullptr) {
         UBSE_LOG_ERROR << "requestId=" << context.requestId << ", Get api server module failed";
         return UBSE_ERROR_NULLPTR;
     }
-    UbseIpcMessage res{
-        response.data(),
-        static_cast<uint32_t>(response.size())
-    };
+    UbseIpcMessage res{response.data(), static_cast<uint32_t>(response.size())};
     auto ret = apiServerModule->SendResponse(UBSE_OK, context.requestId, res);
     if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "requestId=" << context.requestId
-                       << ", ClusterInfoQuery response send failed, " << FormatRetCode(ret);
+        UBSE_LOG_ERROR << "requestId=" << context.requestId << ", ClusterInfoQuery response send failed, "
+                       << FormatRetCode(ret);
     }
     return ret;
 }
 
-static uint32_t QueryClosClusterInfo(uint8_t globalQuery, const UbseRequestContext &context)
+static uint32_t QueryClosClusterInfo(uint8_t globalQuery, const UbseRequestContext& context)
 {
     auto module = UbseContext::GetInstance().GetModule<UbseElectionModule>();
     if (module == nullptr) {
-        return SendErrorResponse(
-            UBSE_ERROR_NULLPTR, context.requestId, "Election module not loaded");
+        return SendErrorResponse(UBSE_ERROR_NULLPTR, context.requestId, "Election module not loaded");
     }
     Node targetNode{};
     uint32_t ret = UBSE_OK;
@@ -416,8 +408,8 @@ static uint32_t QueryClosClusterInfo(uint8_t globalQuery, const UbseRequestConte
     UBSE_LOG_INFO << "Sending message to node: " << targetNode.id;
     if (ret != UBSE_OK || targetNode.id.empty()) {
         UBSE_LOG_ERROR << "requestId=" << context.requestId
-                       << ", get cluster query target failed, globalQuery="
-                       << static_cast<uint32_t>(globalQuery) << ", " << FormatRetCode(ret);
+                       << ", get cluster query target failed, globalQuery=" << static_cast<uint32_t>(globalQuery)
+                       << ", " << FormatRetCode(ret);
         return SendErrorResponse(ret, context.requestId, "Get cluster query target failed");
     }
     Node currentNode{};
@@ -434,8 +426,7 @@ static uint32_t QueryClosClusterInfo(uint8_t globalQuery, const UbseRequestConte
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "requestId=" << context.requestId
                        << ", query cluster info failed, targetNodeId=" << targetNode.id
-                       << ", globalQuery=" << static_cast<uint32_t>(globalQuery)
-                       << ", " << FormatRetCode(ret);
+                       << ", globalQuery=" << static_cast<uint32_t>(globalQuery) << ", " << FormatRetCode(ret);
         return SendErrorResponse(ret, context.requestId, "Query cluster information failed");
     }
     return SendClusterInfoResponse(response, context);
@@ -452,17 +443,14 @@ static uint32_t SendOriginalClusterInfo(const UbseRequestContext& context)
     ubseSerial << right_v<std::size_t>(nodeList.size());
 
     for (const auto& node : nodeList) {
-        UBSE_LOG_INFO << "requestId=" << context.requestId
-                      << ", hostname=" << node.hostName
-                      << ", slotId=" << node.slotId
-                      << ", clusterState=" << static_cast<uint32_t>(node.clusterState);
+        UBSE_LOG_INFO << "requestId=" << context.requestId << ", hostname=" << node.hostName
+                      << ", slotId=" << node.slotId << ", clusterState=" << static_cast<uint32_t>(node.clusterState);
 
         bool isOnline = node.clusterState == UbseNodeClusterState::UBSE_NODE_SMOOTHING ||
                         node.clusterState == UbseNodeClusterState::UBSE_NODE_WORKING;
 
         std::string slotIdStr = std::to_string(node.slotId);
-        ubseSerial << ((!isOnline || node.hostName.empty() ? "-" : node.hostName) +
-                       "(" + slotIdStr + ")");
+        ubseSerial << ((!isOnline || node.hostName.empty() ? "-" : node.hostName) + "(" + slotIdStr + ")");
 
         if (!isOnline) {
             ubseSerial << "-";
@@ -481,27 +469,21 @@ static uint32_t SendOriginalClusterInfo(const UbseRequestContext& context)
     }
 
     if (!ubseSerial.Check()) {
-        UBSE_LOG_ERROR << "requestId=" << context.requestId
-                       << ", Serialization of cluster response info failed";
+        UBSE_LOG_ERROR << "requestId=" << context.requestId << ", Serialization of cluster response info failed";
         return UBSE_ERROR_SERIALIZE_FAILED;
     }
 
-    UbseIpcMessage res{
-        ubseSerial.GetBuffer(),
-        static_cast<uint32_t>(ubseSerial.GetLength())
-    };
+    UbseIpcMessage res{ubseSerial.GetBuffer(), static_cast<uint32_t>(ubseSerial.GetLength())};
 
     auto apiServerModule = UbseContext::GetInstance().GetModule<UbseApiServerModule>();
     if (apiServerModule == nullptr) {
-        UBSE_LOG_ERROR << "requestId=" << context.requestId
-                       << ", Get api server module failed";
+        UBSE_LOG_ERROR << "requestId=" << context.requestId << ", Get api server module failed";
         return UBSE_ERROR_NULLPTR;
     }
 
     auto ret = apiServerModule->SendResponse(UBSE_OK, context.requestId, res);
     if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "requestId=" << context.requestId
-                       << ", ClusterInfoQuery response send failed, "
+        UBSE_LOG_ERROR << "requestId=" << context.requestId << ", ClusterInfoQuery response send failed, "
                        << FormatRetCode(ret);
         return UBSE_ERROR;
     }
@@ -509,27 +491,21 @@ static uint32_t SendOriginalClusterInfo(const UbseRequestContext& context)
     return UBSE_OK;
 }
 
-uint32_t UbseNodeApi::UbseQueryClusterInfo(const UbseIpcMessage& req,
-                                           const UbseRequestContext& context)
+uint32_t UbseNodeApi::UbseQueryClusterInfo(const UbseIpcMessage& req, const UbseRequestContext& context)
 {
     if (req.buffer == nullptr) {
-        UBSE_LOG_ERROR << "requestId=" << context.requestId
-                       << ", Cluster IPC request info is null.";
+        UBSE_LOG_ERROR << "requestId=" << context.requestId << ", Cluster IPC request info is null.";
         return UBSE_ERROR_NULLPTR;
     }
 
     return SendOriginalClusterInfo(context);
 }
 
-uint32_t UbseNodeApi::UbseQueryCliClusterInfo(const UbseIpcMessage& req,
-                                              const UbseRequestContext& context)
+uint32_t UbseNodeApi::UbseQueryCliClusterInfo(const UbseIpcMessage& req, const UbseRequestContext& context)
 {
     if (req.buffer == nullptr || req.length == 0) {
-        UBSE_LOG_ERROR << "requestId=" << context.requestId
-                       << ", CLI cluster request is empty";
-        return SendErrorResponse(UBSE_ERROR_INVAL,
-                                 context.requestId,
-                                 "CLI cluster request is empty");
+        UBSE_LOG_ERROR << "requestId=" << context.requestId << ", CLI cluster request is empty";
+        return SendErrorResponse(UBSE_ERROR_INVAL, context.requestId, "CLI cluster request is empty");
     }
 
     uint8_t globalQuery = 0;
@@ -537,11 +513,8 @@ uint32_t UbseNodeApi::UbseQueryCliClusterInfo(const UbseIpcMessage& req,
     inStream >> globalQuery;
 
     if (!inStream.Check() || globalQuery > 1) {
-        UBSE_LOG_ERROR << "requestId=" << context.requestId
-                       << ", deserialize global query flag failed";
-        return SendErrorResponse(UBSE_ERROR_INVAL,
-                                 context.requestId,
-                                 "Deserialize global query flag failed");
+        UBSE_LOG_ERROR << "requestId=" << context.requestId << ", deserialize global query flag failed";
+        return SendErrorResponse(UBSE_ERROR_INVAL, context.requestId, "Deserialize global query flag failed");
     }
 
     bool isClos = UbseSmbios::GetInstance().IsClosType();
@@ -556,10 +529,8 @@ uint32_t UbseNodeApi::UbseQueryCliClusterInfo(const UbseIpcMessage& req,
             if (globalQuery == 1) {
                 UBSE_LOG_ERROR << "requestId=" << context.requestId
                                << ", global cluster query is not supported in specified-root election";
-                return SendErrorResponse(
-                    UBSE_ERROR_INVAL,
-                    context.requestId,
-                    "Global cluster query is not supported in specified-root election");
+                return SendErrorResponse(UBSE_ERROR_INVAL, context.requestId,
+                                         "Global cluster query is not supported in specified-root election");
             }
 
             return SendOriginalClusterInfo(context);
@@ -573,10 +544,8 @@ uint32_t UbseNodeApi::UbseQueryCliClusterInfo(const UbseIpcMessage& req,
     if (globalQuery == 1) {
         UBSE_LOG_ERROR << "requestId=" << context.requestId
                        << ", global cluster query is not supported in non-CLOS networking";
-        return SendErrorResponse(
-            UBSE_ERROR_INVAL,
-            context.requestId,
-            "Global cluster query is not supported in non-CLOS networking");
+        return SendErrorResponse(UBSE_ERROR_INVAL, context.requestId,
+                                 "Global cluster query is not supported in non-CLOS networking");
     }
 
     return SendOriginalClusterInfo(context);

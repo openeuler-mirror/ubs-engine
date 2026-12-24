@@ -14,10 +14,10 @@
 
 #include <unordered_map>
 #include <unordered_set>
-#include "adapter_plugins/mti/ubse_mti_mami_def.h"
-#include "plugin_services/mem/ubse_mem_service_def.h"
 #include "ubse_common_def.h"
 #include "ubse_mmi_interface.h"
+#include "adapter_plugins/mti/ubse_mti_mami_def.h"
+#include "plugin_services/mem/ubse_mem_service_def.h"
 
 namespace ubse::mem::decoder::utils {
 using namespace common::def;

@@ -17,8 +17,8 @@
 #include <string>
 #include <vector>
 
-#include "plugin_services/ssu/ubse_ssu_service.h"
 #include "ubse_cli_ssu_limits.h"
+#include "plugin_services/ssu/ubse_ssu_service.h"
 
 namespace ubse::cli::reg {
 using ubse::plugin::service::ssu::UbseSsuAggregationRaidLevel;
@@ -32,7 +32,7 @@ using ubse::plugin::service::ssu::UbseSsuLBAFormat;
 // 详情查询请求：仅携带待查询的分配名称。
 struct UbseCliSsuAllocDetailReq {
     std::string name;
-    bool Serialize(std::vector<uint8_t> &payload) const;
+    bool Serialize(std::vector<uint8_t>& payload) const;
 };
 
 // 空间释放请求：携带待释放的分配名称；resourceUuid 为可选字段，
@@ -40,7 +40,7 @@ struct UbseCliSsuAllocDetailReq {
 struct UbseCliSsuFreeSpaceReq {
     std::string name;
     std::string resourceUuid;
-    bool Serialize(std::vector<uint8_t> &payload) const;
+    bool Serialize(std::vector<uint8_t>& payload) const;
 };
 
 // 分配创建请求：name/size 必填，其余字段在 CLI 侧带缺省值。
@@ -52,7 +52,7 @@ struct UbseCliSsuAllocCreateReq {
     UbseSsuLBAFormat lbaFormat = UbseSsuLBAFormat::LBA_FORMAT_512;
     UbseSsuAllocStrategy strategy = UbseSsuAllocStrategy::NORMAL;
     std::string tenant;
-    bool Serialize(std::vector<uint8_t> &payload) const;
+    bool Serialize(std::vector<uint8_t>& payload) const;
 };
 
 // 普通 attach 请求：只挂载已有命名空间，不创建聚合设备。
@@ -61,7 +61,7 @@ struct UbseCliSsuAttachSpaceReq {
     std::string name;
     std::string hostNqn = SSU_CLI_DEFAULT_HOST_NQN;
     std::string srcEid;
-    bool Serialize(std::vector<uint8_t> &payload) const;
+    bool Serialize(std::vector<uint8_t>& payload) const;
 };
 
 // Linear attach 请求：在普通挂载字段之外携带用户指定的聚合设备名。
@@ -71,7 +71,7 @@ struct UbseCliSsuAttachLinearReq {
     std::string hostNqn = SSU_CLI_DEFAULT_HOST_NQN;
     std::string srcEid;
     std::string devName;
-    bool Serialize(std::vector<uint8_t> &payload) const;
+    bool Serialize(std::vector<uint8_t>& payload) const;
 };
 
 // Striped attach 请求：在线性请求字段之外，显式声明 RAID 级别与 chunk 大小。
@@ -83,20 +83,20 @@ struct UbseCliSsuAttachStripedReq {
     std::string devName;
     UbseSsuAggregationRaidLevel level = UbseSsuAggregationRaidLevel::RAID0;
     UbseSsuChunkSize chunkSize = UbseSsuChunkSize::CHUNK_SIZE_4K;
-    bool Serialize(std::vector<uint8_t> &payload) const;
+    bool Serialize(std::vector<uint8_t>& payload) const;
 };
 
 // 普通 attach 返回命名空间设备路径列表。
 struct UbseCliSsuAttachSpaceRsp {
     std::vector<std::string> nsDevPaths;
-    bool Deserialize(const uint8_t *buffer, uint32_t length);
+    bool Deserialize(const uint8_t* buffer, uint32_t length);
 };
 
 // Linear/Striped attach 按服务接口输出参数顺序返回命名空间设备路径列表和聚合设备路径。
 struct UbseCliSsuAttachAggregatedRsp {
     std::vector<std::string> nsDevPaths;
     std::string devPath;
-    bool Deserialize(const uint8_t *buffer, uint32_t length);
+    bool Deserialize(const uint8_t* buffer, uint32_t length);
 };
 
 struct UbseCliSsuDetachSpaceReq {
@@ -104,7 +104,7 @@ struct UbseCliSsuDetachSpaceReq {
     std::string hostNqn = SSU_CLI_DEFAULT_HOST_NQN;
     std::string srcEid = SSU_CLI_DETACH_SRC_EID;
     std::string resourceUuid; // 可选：精确卸载该resourceUuid对应空间（脑裂合并同名多份场景），空串按name解析
-    bool Serialize(std::vector<uint8_t> &payload) const;
+    bool Serialize(std::vector<uint8_t>& payload) const;
 };
 
 struct UbseCliSsuDetachLinearReq {
@@ -113,7 +113,7 @@ struct UbseCliSsuDetachLinearReq {
     std::string srcEid = SSU_CLI_DETACH_SRC_EID;
     std::string devName;
     std::string resourceUuid; // 可选：精确卸载该resourceUuid对应空间（脑裂合并同名多份场景），空串按name解析
-    bool Serialize(std::vector<uint8_t> &payload) const;
+    bool Serialize(std::vector<uint8_t>& payload) const;
 };
 
 struct UbseCliSsuDetachStripedReq {
@@ -124,7 +124,7 @@ struct UbseCliSsuDetachStripedReq {
     UbseSsuAggregationRaidLevel level = SSU_CLI_DETACH_LEVEL;
     UbseSsuChunkSize chunkSize = SSU_CLI_DETACH_CHUNK_SIZE;
     std::string resourceUuid; // 可选：精确卸载该resourceUuid对应空间（脑裂合并同名多份场景），空串按name解析
-    bool Serialize(std::vector<uint8_t> &payload) const;
+    bool Serialize(std::vector<uint8_t>& payload) const;
 };
 
 // 单个命名空间信息：对应详情表中的一行，字段对齐服务层 UbseSsuNameSpaceInfo。
@@ -145,20 +145,20 @@ struct UbseCliSsuAllocResult {
     std::string resourceUuid; // 分配唯一标识，脑裂合并场景下区分同名分配
     UbseSsuAllocStrategy strategy = UbseSsuAllocStrategy::LINEAR;
     std::vector<UbseCliSsuNameSpaceInfo> nameSpaceList;
-    bool Deserialize(const uint8_t *buffer, uint32_t length);
+    bool Deserialize(const uint8_t* buffer, uint32_t length);
 };
 
 // 摘要查询响应：allocations 为空表示系统中无分配，CLI 据此输出 INFO 提示。
 struct UbseCliSsuAllocListRsp {
     std::vector<UbseCliSsuAllocResult> allocations;
-    bool Deserialize(const uint8_t *buffer, uint32_t length);
+    bool Deserialize(const uint8_t* buffer, uint32_t length);
 };
 
 // 连接信息查询请求：仅携带待查询的分配名称（对应服务端 SsuGetConnectInfoUnpack：name + hasVfe）。
 // CLI 无 VFE 过滤参数，hasVfe 固定 0。
 struct UbseCliSsuConnectInfoReq {
     std::string name;
-    bool Serialize(std::vector<uint8_t> &payload) const;
+    bool Serialize(std::vector<uint8_t>& payload) const;
 };
 
 // 单条连接信息：字段对齐服务层 UbseSsuConnectInfo，线报文字段顺序与服务端 ConnectInfoPack 保持一致。
@@ -174,7 +174,7 @@ struct UbseCliSsuConnectInfo {
 // 连接信息查询响应：connectInfoList 为空时 CLI 输出 INFO 提示。
 struct UbseCliSsuConnectInfoRsp {
     std::vector<UbseCliSsuConnectInfo> connectInfoList;
-    bool Deserialize(const uint8_t *buffer, uint32_t length);
+    bool Deserialize(const uint8_t* buffer, uint32_t length);
 };
 } // namespace ubse::cli::reg
 

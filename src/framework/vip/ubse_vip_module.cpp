@@ -15,12 +15,12 @@
 #include <memory>
 
 #include "ubse_api_server.h"
-#include "ubse_ipc_common.h"
+#include "ubse_conf_manager.h"
+#include "ubse_conf_module.h"
+#include "ubse_context.h"
 #include "ubse_election.h"
 #include "ubse_election_module.h"
-#include "ubse_conf_module.h"
-#include "ubse_conf_manager.h"
-#include "ubse_context.h"
+#include "ubse_ipc_common.h"
 #include "ubse_logger.h"
 #include "ubse_module.h"
 
@@ -93,7 +93,7 @@ void UbseVipModule::Stop()
 
 UbseResult UbseVipModule::LoadConfig()
 {
-    auto &ctx = UbseContext::GetInstance();
+    auto& ctx = UbseContext::GetInstance();
     auto confModule = ctx.GetModule<UbseConfModule>();
     if (confModule == nullptr) {
         UBSE_LOG_ERROR << "[VIP] Get UbseConfModule failed";
@@ -119,21 +119,20 @@ UbseResult UbseVipModule::LoadConfig()
     uint32_t rateLimitRps = 0;
     ret = confModule->GetConf(section, "vip.httpServer.rateLimitRps", rateLimitRps);
     if (ret == UBSE_OK) {
-        if (rateLimitRps <= 10000) {  // 0=不限流，上限 10000 防误配置
+        if (rateLimitRps <= 10000) { // 0=不限流，上限 10000 防误配置
             config_.rateLimitRps = rateLimitRps;
         } else {
             UBSE_LOG_WARN << "[VIP] vip.httpServer.rateLimitRps=" << rateLimitRps
                           << " is out of range [0, 10000], using default: " << config_.rateLimitRps;
         }
     } else {
-        UBSE_LOG_WARN << "[VIP] vip.httpServer.rateLimitRps not configured, using default: "
-                      << config_.rateLimitRps;
+        UBSE_LOG_WARN << "[VIP] vip.httpServer.rateLimitRps not configured, using default: " << config_.rateLimitRps;
     }
 
     uint32_t maxQueuedRequests = 0;
     ret = confModule->GetConf(section, "vip.httpServer.maxQueuedRequests", maxQueuedRequests);
     if (ret == UBSE_OK) {
-        if (maxQueuedRequests <= 100000) {  // 0=不限制，上限 10 万防误配置
+        if (maxQueuedRequests <= 100000) { // 0=不限制，上限 10 万防误配置
             config_.maxQueuedRequests = maxQueuedRequests;
         } else {
             UBSE_LOG_WARN << "[VIP] vip.httpServer.maxQueuedRequests=" << maxQueuedRequests
@@ -171,10 +170,8 @@ UbseResult UbseVipModule::LoadConfig()
         return UBSE_ERROR;
     }
 
-    UBSE_LOG_INFO << "[VIP] Config loaded: listenIp=" << config_.listenIp
-                  << ", listenPort=" << config_.listenPort
-                  << ", iface=" << config_.interface
-                  << ", rateLimitRps=" << config_.rateLimitRps
+    UBSE_LOG_INFO << "[VIP] Config loaded: listenIp=" << config_.listenIp << ", listenPort=" << config_.listenPort
+                  << ", iface=" << config_.interface << ", rateLimitRps=" << config_.rateLimitRps
                   << ", maxQueuedRequests=" << config_.maxQueuedRequests;
     return UBSE_OK;
 }
@@ -190,9 +187,8 @@ UbseResult UbseVipModule::RegisterElectionHandlers()
         .SetPriority(UbseElectionHandlerPriority::HIGH)
         .SetSequenceId(50)
         .SetName("VipChangeToMasterHandler")
-        .SetHandler([this](UbseElectionEventType &type, UBSE_ID_TYPE &nodeId) {
-            return HandleChangeToMaster(type, nodeId);
-        });
+        .SetHandler(
+            [this](UbseElectionEventType& type, UBSE_ID_TYPE& nodeId) { return HandleChangeToMaster(type, nodeId); });
     auto ret = UbseElectionChangeAttachHandler(masterBuilder.Build());
     if (ret != UbseElectionOk) {
         UBSE_LOG_ERROR << "[VIP] Register CHANGE_TO_MASTER handler failed, ret=" << ret;
@@ -204,7 +200,7 @@ UbseResult UbseVipModule::RegisterElectionHandlers()
         .SetPriority(UbseElectionHandlerPriority::HIGH)
         .SetSequenceId(50)
         .SetName("VipStandbyChangeToMasterHandler")
-        .SetHandler([this](UbseElectionEventType &type, UBSE_ID_TYPE &nodeId) {
+        .SetHandler([this](UbseElectionEventType& type, UBSE_ID_TYPE& nodeId) {
             return HandleStandbyChangeToMaster(type, nodeId);
         });
     ret = UbseElectionChangeAttachHandler(standbyToMasterBuilder.Build());
@@ -218,9 +214,8 @@ UbseResult UbseVipModule::RegisterElectionHandlers()
         .SetPriority(UbseElectionHandlerPriority::HIGH)
         .SetSequenceId(50)
         .SetName("VipChangeToStandbyHandler")
-        .SetHandler([this](UbseElectionEventType &type, UBSE_ID_TYPE &nodeId) {
-            return HandleChangeToStandby(type, nodeId);
-        });
+        .SetHandler(
+            [this](UbseElectionEventType& type, UBSE_ID_TYPE& nodeId) { return HandleChangeToStandby(type, nodeId); });
     ret = UbseElectionChangeAttachHandler(standbyBuilder.Build());
     if (ret != UbseElectionOk) {
         UBSE_LOG_ERROR << "[VIP] Register CHANGE_TO_STANDBY handler failed, ret=" << ret;
@@ -232,9 +227,8 @@ UbseResult UbseVipModule::RegisterElectionHandlers()
         .SetPriority(UbseElectionHandlerPriority::HIGH)
         .SetSequenceId(50)
         .SetName("VipChangeToAgentHandler")
-        .SetHandler([this](UbseElectionEventType &type, UBSE_ID_TYPE &nodeId) {
-            return HandleChangeToAgent(type, nodeId);
-        });
+        .SetHandler(
+            [this](UbseElectionEventType& type, UBSE_ID_TYPE& nodeId) { return HandleChangeToAgent(type, nodeId); });
     ret = UbseElectionChangeAttachHandler(agentBuilder.Build());
     if (ret != UbseElectionOk) {
         UBSE_LOG_ERROR << "[VIP] Register CHANGE_TO_AGENT handler failed, ret=" << ret;
@@ -279,7 +273,7 @@ UbseResult UbseVipModule::RegisterContainerInjectionHandler()
     // 注册 IPC handler
     auto ret = api::server::RegisterIpcHandler(
         UBSE_VIP, UBSE_VIP_CFG_PUSH,
-        [weakHandler](const api::server::UbseIpcMessage &msg, const api::server::UbseRequestContext &ctx) {
+        [weakHandler](const api::server::UbseIpcMessage& msg, const api::server::UbseRequestContext& ctx) {
             auto handler = weakHandler.lock();
             if (!handler) {
                 UBSE_LOG_WARN << "[VIP] injection handler already unregistered, reject late push";
@@ -307,7 +301,7 @@ void UbseVipModule::UnregisterContainerInjectionHandler()
     }
 }
 
-uint32_t UbseVipModule::HandleChangeToMaster(UbseElectionEventType &, UBSE_ID_TYPE &nodeId)
+uint32_t UbseVipModule::HandleChangeToMaster(UbseElectionEventType&, UBSE_ID_TYPE& nodeId)
 {
     UBSE_LOG_INFO << "[VIP] CHANGE_TO_MASTER event, nodeId=" << nodeId;
     auto ret = UbseVipManager::GetInstance().BindVip();
@@ -318,7 +312,7 @@ uint32_t UbseVipModule::HandleChangeToMaster(UbseElectionEventType &, UBSE_ID_TY
     return UbseElectionOk;
 }
 
-uint32_t UbseVipModule::HandleStandbyChangeToMaster(UbseElectionEventType &, UBSE_ID_TYPE &nodeId)
+uint32_t UbseVipModule::HandleStandbyChangeToMaster(UbseElectionEventType&, UBSE_ID_TYPE& nodeId)
 {
     UBSE_LOG_INFO << "[VIP] STANDBY_CHANGE_TO_MASTER event, nodeId=" << nodeId;
     auto ret = UbseVipManager::GetInstance().BindVip();
@@ -329,7 +323,7 @@ uint32_t UbseVipModule::HandleStandbyChangeToMaster(UbseElectionEventType &, UBS
     return UbseElectionOk;
 }
 
-uint32_t UbseVipModule::HandleChangeToStandby(UbseElectionEventType &, UBSE_ID_TYPE &nodeId)
+uint32_t UbseVipModule::HandleChangeToStandby(UbseElectionEventType&, UBSE_ID_TYPE& nodeId)
 {
     UBSE_LOG_INFO << "[VIP] CHANGE_TO_STANDBY event, nodeId=" << nodeId;
     auto ret = UbseVipManager::GetInstance().UnbindVip();
@@ -340,7 +334,7 @@ uint32_t UbseVipModule::HandleChangeToStandby(UbseElectionEventType &, UBSE_ID_T
     return UbseElectionOk;
 }
 
-uint32_t UbseVipModule::HandleChangeToAgent(UbseElectionEventType &, UBSE_ID_TYPE &nodeId)
+uint32_t UbseVipModule::HandleChangeToAgent(UbseElectionEventType&, UBSE_ID_TYPE& nodeId)
 {
     UBSE_LOG_INFO << "[VIP] CHANGE_TO_AGENT event, nodeId=" << nodeId;
     auto ret = UbseVipManager::GetInstance().UnbindVip();

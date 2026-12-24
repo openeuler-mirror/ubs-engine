@@ -25,20 +25,20 @@ namespace ubs::sdk {
 
 // 定义解包上下文结构体
 struct UnpackCtx {
-    const uint8_t *ptr;
+    const uint8_t* ptr;
     size_t remaining;
 };
 
 struct PackCtx {
-    uint8_t *ptr;
-    uint8_t *end; // 缓冲区末尾指针, 用于边界校验
+    uint8_t* ptr;
+    uint8_t* end; // 缓冲区末尾指针, 用于边界校验
 };
 
 // max_len/maxLen 为字符串内容最大长度(不含'\0'), 调用方传 MAX_LENGTH - 1
-ubs_error_t packString(PackCtx &ctx, const char *str, uint32_t max_len);
-ubs_error_t unpackString(UnpackCtx &ctx, char *str, size_t maxLen);
+ubs_error_t packString(PackCtx& ctx, const char* str, uint32_t max_len);
+ubs_error_t unpackString(UnpackCtx& ctx, char* str, size_t maxLen);
 template <typename T>
-ubs_error_t unpackValue(UnpackCtx &ctx, T &value)
+ubs_error_t unpackValue(UnpackCtx& ctx, T& value)
 {
     static_assert(std::is_trivially_copyable<T>::value, "T must be trivially copyable");
     if (ctx.remaining < sizeof(T)) {
@@ -54,7 +54,7 @@ ubs_error_t unpackValue(UnpackCtx &ctx, T &value)
 }
 
 template <typename T>
-ubs_error_t unpackArray(UnpackCtx &ctx, T *arr, size_t count)
+ubs_error_t unpackArray(UnpackCtx& ctx, T* arr, size_t count)
 {
     static_assert(std::is_trivially_copyable<T>::value, "T must be trivially copyable");
     const size_t totalSize = sizeof(T) * count;
@@ -73,7 +73,7 @@ ubs_error_t unpackArray(UnpackCtx &ctx, T *arr, size_t count)
 }
 
 template <typename T>
-ubs_error_t packValue(PackCtx &ctx, const T &value)
+ubs_error_t packValue(PackCtx& ctx, const T& value)
 {
     static_assert(std::is_trivially_copyable<T>::value, "T must be trivially copyable");
     if (ctx.ptr == nullptr || ctx.end == nullptr || ctx.ptr + sizeof(T) > ctx.end) {
@@ -88,7 +88,7 @@ ubs_error_t packValue(PackCtx &ctx, const T &value)
 }
 
 template <typename T>
-ubs_error_t packArray(PackCtx &ctx, const T *arr, size_t count)
+ubs_error_t packArray(PackCtx& ctx, const T* arr, size_t count)
 {
     static_assert(std::is_trivially_copyable<T>::value, "T must be trivially copyable");
     if (arr == nullptr)
@@ -104,5 +104,5 @@ ubs_error_t packArray(PackCtx &ctx, const T *arr, size_t count)
     ctx.ptr += totalSize;
     return UBS_SUCCESS;
 }
-}
+} // namespace ubs::sdk
 #endif //UBS_ENGINE_UBS_ENGINE_PACK_UTIL_H

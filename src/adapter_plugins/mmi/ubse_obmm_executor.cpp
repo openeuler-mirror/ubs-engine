@@ -246,7 +246,7 @@ UbseResult RmObmmExecutor::ObmmUnExport(mem_id id)
     return UBSE_OK;
 }
 
-static void FillObmmImportFlags(const ObmmOpParam &opParam, int &obmmFlags)
+static void FillObmmImportFlags(const ObmmOpParam& opParam, int& obmmFlags)
 {
     if (opParam.borrowType == UbseBorrowType::NUMA_BORROW || opParam.borrowType == UbseBorrowType::ADDR_BORROW) {
         obmmFlags = obmmFlags | OBMM_IMPORT_FLAG_NUMA_REMOTE;

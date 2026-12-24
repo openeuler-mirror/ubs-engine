@@ -12,13 +12,13 @@
 
 #include "ubse_node_mgr_module.h"
 
+#include "ubse_error.h"
+#include "ubse_node_static_info_mgr.h"
+#include "ubse_urma_uvs_module.h"
 #include "conf_mode/ubse_node_discovery_config_mode.h"
 #include "root_mode/ubse_node_discovery_common.h"
 #include "root_mode/ubse_node_discovery_root.h"
 #include "static_mode/ubse_node_discovery_static_mode.h"
-#include "ubse_error.h"
-#include "ubse_node_static_info_mgr.h"
-#include "ubse_urma_uvs_module.h"
 
 namespace ubse::nodeMgr {
 using namespace ubse::urma;
@@ -64,4 +64,4 @@ void UbseNodeMgrModule::UnInitialize()
 {
     // Do Nothing
 }
-}
+} // namespace ubse::nodeMgr

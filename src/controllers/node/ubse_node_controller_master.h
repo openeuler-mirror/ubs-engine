@@ -50,22 +50,22 @@ public:
      * 从节点周期采集上报处理回调
      * @param nodeInfo
      */
-    UbseResult UbseNodeReportHandler(const UbseNodeInfo &nodeInfo);
+    UbseResult UbseNodeReportHandler(const UbseNodeInfo& nodeInfo);
 
     // 级联机柜主下线事件，在PD主上触发
-    UbseResult UbseCasCadeNodeDownHandler(const std::string &nodeId);
+    UbseResult UbseCasCadeNodeDownHandler(const std::string& nodeId);
 
     /**
      * 从节点lcne拓扑变化采集上报回调
      * @param nodeInfo
      */
-    UbseResult UbseLcneTopologyChangeHandler(const UbseNodeInfo &nodeInfo);
+    UbseResult UbseLcneTopologyChangeHandler(const UbseNodeInfo& nodeInfo);
 
-    UbseResult UbseCabinetReportHandler(const std::vector<UbseNodeInfo> &infos);
+    UbseResult UbseCabinetReportHandler(const std::vector<UbseNodeInfo>& infos);
 
-    UbseResult UbseGlobalReportHandler(const std::vector<UbseNodeInfo> &infos);
+    UbseResult UbseGlobalReportHandler(const std::vector<UbseNodeInfo>& infos);
 
-    UbseResult UbseSingleNodeReportHandler(const UbseNodeInfo &info);
+    UbseResult UbseSingleNodeReportHandler(const UbseNodeInfo& info);
 
     /**
      * 主节点向备节点实时单点推送节点信息（非主/无备时短路）
@@ -81,11 +81,11 @@ public:
 private:
     UbseResult UbseMasterOnlineHandler(const std::string& nodeId);
 
-    UbseResult UbseGlobalMasterOnlineHandler(const std::string &globalMasterId);
+    UbseResult UbseGlobalMasterOnlineHandler(const std::string& globalMasterId);
 
-    UbseResult UbseNodeDownHandler(const std::string &nodeId);
+    UbseResult UbseNodeDownHandler(const std::string& nodeId);
 
-    UbseResult UbseGlobalNodeDownHandler(const std::string &nodeId);
+    UbseResult UbseGlobalNodeDownHandler(const std::string& nodeId);
 
     UbseResult UbseNodeUpHandler(const std::string& nodeId);
 
@@ -111,9 +111,9 @@ private:
 
     UbseResult UbseNodeRasAfterFaultClearHandler(const std::string& nodeId);
 
-    UbseResult ReportSingleNodeChangeToPrev(const std::string &nodeId, const std::string &reason);
+    UbseResult ReportSingleNodeChangeToPrev(const std::string& nodeId, const std::string& reason);
 
-    UbseResult ProcessGlobalStateAfterReport(const std::string &nodeId);
+    UbseResult ProcessGlobalStateAfterReport(const std::string& nodeId);
 
     void UbseNodeCleanAfterSwitchStandby();
 
@@ -177,11 +177,11 @@ private:
     static constexpr int FAULT_REPORT_THRESHOLD = 150;
 
     // 平滑处理函数
-    void ExecuteNodeSmoothing(const std::string &nodeId);
+    void ExecuteNodeSmoothing(const std::string& nodeId);
 
-    void ClearFaultCounter(const std::string &nodeId);
+    void ClearFaultCounter(const std::string& nodeId);
 
-    int ProcessFaultCounter(const std::string &nodeId);
+    int ProcessFaultCounter(const std::string& nodeId);
 };
 
 /**
@@ -210,11 +210,11 @@ UbseResult LcneChangeNodeInfoHandler(const UbseByteBuffer& req, UbseByteBuffer& 
  */
 UbseResult UbseNodeReportNodeInfoHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
-UbseResult CabinetNodeReportHandler(const UbseByteBuffer &req, UbseByteBuffer &resp);
+UbseResult CabinetNodeReportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
-UbseResult GlobalNodeReportHandler(const UbseByteBuffer &req, UbseByteBuffer &resp);
+UbseResult GlobalNodeReportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
-UbseResult SingleNodeReportHandler(const UbseByteBuffer &req, UbseByteBuffer &resp);
+UbseResult SingleNodeReportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
 /**
 * 处理CLI集群信息查询

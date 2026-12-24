@@ -4,10 +4,10 @@
 
 #include "ubse_node_controller_util.h"
 
-#include <cstring>
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <net/if.h>
+#include <cstring>
 
 #include <optional>
 #include <unordered_map>
@@ -149,13 +149,13 @@ static bool IsGlobalMasterRole(ubse::election::GlobalRoleType role)
     return role == ubse::election::GlobalRoleType::GLOBAL_MASTER;
 }
 
-static bool IsNodeInGroup(const ubse::election::GroupTopology &group, const std::string &nodeId)
+static bool IsNodeInGroup(const ubse::election::GroupTopology& group, const std::string& nodeId)
 {
     if (group.groupMasterId == nodeId || group.groupStandbyId == nodeId) {
         return true;
     }
 
-    for (const auto &node : group.groupNodes) {
+    for (const auto& node : group.groupNodes) {
         if (node == nodeId) {
             return true;
         }
@@ -164,12 +164,12 @@ static bool IsNodeInGroup(const ubse::election::GroupTopology &group, const std:
     return false;
 }
 
-static const ubse::election::GroupTopology *FindGroupByNodeId(const std::vector<ubse::election::GroupTopology> &groups,
-                                                              const std::string &nodeId,
-                                                              const ubse::election::GroupTopology *parentGroup,
-                                                              const ubse::election::GroupTopology *&matchedParentGroup)
+static const ubse::election::GroupTopology* FindGroupByNodeId(const std::vector<ubse::election::GroupTopology>& groups,
+                                                              const std::string& nodeId,
+                                                              const ubse::election::GroupTopology* parentGroup,
+                                                              const ubse::election::GroupTopology*& matchedParentGroup)
 {
-    for (const auto &group : groups) {
+    for (const auto& group : groups) {
         if (IsNodeInGroup(group, nodeId)) {
             matchedParentGroup = parentGroup;
             return &group;
@@ -179,7 +179,7 @@ static const ubse::election::GroupTopology *FindGroupByNodeId(const std::vector<
     return nullptr;
 }
 
-UbseResult GetClosHaTopology(ubse::election::HaTopologyInfo &topology)
+UbseResult GetClosHaTopology(ubse::election::HaTopologyInfo& topology)
 {
     auto module = UbseContext::GetInstance().GetModule<ubse::election::UbseElectionModule>();
     if (module == nullptr) {
@@ -219,8 +219,7 @@ UbseClosNodeRole DetectClosRole()
     }
 
     if (topology.currentGroup.groupId.empty()) {
-        UBSE_LOG_WARN << "current group is empty, nodeId="
-                      << topology.currentNode.nodeId;
+        UBSE_LOG_WARN << "current group is empty, nodeId=" << topology.currentNode.nodeId;
         return UbseClosNodeRole::UNKNOWN;
     }
 
@@ -231,7 +230,7 @@ UbseClosNodeRole DetectClosRole()
     return UbseClosNodeRole::CABINET_MASTER;
 }
 
-static UbseResult GetLocalMasterNodeId(std::string &prevNodeId)
+static UbseResult GetLocalMasterNodeId(std::string& prevNodeId)
 {
     auto module = UbseContext::GetInstance().GetModule<ubse::election::UbseElectionModule>();
     if (module == nullptr) {
@@ -255,7 +254,7 @@ static UbseResult GetLocalMasterNodeId(std::string &prevNodeId)
     return UBSE_OK;
 }
 
-static UbseResult GetGlobalMasterNodeId(std::string &prevNodeId)
+static UbseResult GetGlobalMasterNodeId(std::string& prevNodeId)
 {
     auto module = UbseContext::GetInstance().GetModule<ubse::election::UbseElectionModule>();
     if (module == nullptr) {
@@ -279,7 +278,7 @@ static UbseResult GetGlobalMasterNodeId(std::string &prevNodeId)
     return UBSE_OK;
 }
 
-static UbseResult GetParentGroupMasterNodeId(std::string &prevNodeId)
+static UbseResult GetParentGroupMasterNodeId(std::string& prevNodeId)
 {
     ubse::election::HaTopologyInfo topology{};
     auto ret = GetClosHaTopology(topology);
@@ -288,20 +287,18 @@ static UbseResult GetParentGroupMasterNodeId(std::string &prevNodeId)
     }
 
     if (topology.currentGroup.isManagingGroup) {
-        UBSE_LOG_WARN << "current group is managing group, no parent group, groupId="
-                      << topology.currentGroup.groupId;
+        UBSE_LOG_WARN << "current group is managing group, no parent group, groupId=" << topology.currentGroup.groupId;
         return UBSE_ERROR;
     }
 
-    const ubse::election::GroupTopology *parentGroup = nullptr;
-    for (const auto &group : topology.groups) {
+    const ubse::election::GroupTopology* parentGroup = nullptr;
+    for (const auto& group : topology.groups) {
         if (!group.isManagingGroup || group.groupMasterId.empty()) {
             continue;
         }
 
         if (parentGroup != nullptr && parentGroup->groupId != group.groupId) {
-            UBSE_LOG_WARN << "multiple parent managing groups found, currentGroupId="
-                          << topology.currentGroup.groupId;
+            UBSE_LOG_WARN << "multiple parent managing groups found, currentGroupId=" << topology.currentGroup.groupId;
             return UBSE_ERROR;
         }
 
@@ -309,8 +306,7 @@ static UbseResult GetParentGroupMasterNodeId(std::string &prevNodeId)
     }
 
     if (parentGroup == nullptr) {
-        UBSE_LOG_WARN << "parent managing group not found, currentGroupId="
-                      << topology.currentGroup.groupId
+        UBSE_LOG_WARN << "parent managing group not found, currentGroupId=" << topology.currentGroup.groupId
                       << ", nodeId=" << topology.currentNode.nodeId;
         return UBSE_ERROR;
     }
@@ -321,11 +317,11 @@ static UbseResult GetParentGroupMasterNodeId(std::string &prevNodeId)
 
 bool IsHierarchicalElection()
 {
-    return adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType() &&
-           nodeMgr::GetRootIpList().empty() && nodeMgr::GetAllNodesStoredByGroup().size() > 1;
+    return adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType() && nodeMgr::GetRootIpList().empty() &&
+           nodeMgr::GetAllNodesStoredByGroup().size() > 1;
 }
 
-UbseResult GetPrevReportNodeId(std::string &prevNodeId)
+UbseResult GetPrevReportNodeId(std::string& prevNodeId)
 {
     prevNodeId.clear();
 
@@ -483,7 +479,7 @@ void GetCurNodeInfo(UbseNodeInfo& info)
     info.groupId = GetGroupId();
 }
 
-uint32_t IpToUint32(const std::string &ipStr, uint32_t &ip)
+uint32_t IpToUint32(const std::string& ipStr, uint32_t& ip)
 {
     in_addr addr;
     if (inet_pton(AF_INET, ipStr.c_str(), &addr) <= 0) {
@@ -503,8 +499,7 @@ std::string Uint32ToIp(uint32_t ip)
     return std::string(buf);
 }
 
-static void AppendIpRange(const std::string &startIpStr, const std::string &endIpStr,
-                          std::vector<std::string> &result)
+static void AppendIpRange(const std::string& startIpStr, const std::string& endIpStr, std::vector<std::string>& result)
 {
     uint32_t startIp = 0;
     uint32_t endIp = 0;
@@ -523,7 +518,7 @@ static void AppendIpRange(const std::string &startIpStr, const std::string &endI
     }
 }
 
-std::vector<std::string> ParseIpList(const std::string &ipList)
+std::vector<std::string> ParseIpList(const std::string& ipList)
 {
     std::vector<std::string> result;
     std::stringstream ss(ipList);
@@ -543,7 +538,7 @@ std::vector<std::string> ParseIpList(const std::string &ipList)
     return result;
 }
 
-uint32_t FindSameNetMask(std::string ipStr, std::string &localIp)
+uint32_t FindSameNetMask(std::string ipStr, std::string& localIp)
 {
     uint32_t rootIp = 0;
     auto ret = IpToUint32(ipStr, rootIp);
@@ -551,13 +546,13 @@ uint32_t FindSameNetMask(std::string ipStr, std::string &localIp)
         return ret;
     }
 
-    struct ifaddrs *ifaddr = nullptr;
+    struct ifaddrs* ifaddr = nullptr;
     if (getifaddrs(&ifaddr) == -1) {
         UBSE_LOG_ERROR << "get interface address failed";
         return UBSE_ERROR;
     }
 
-    for (ifaddrs *ifa = ifaddr; ifa != nullptr; ifa = ifa->ifa_next) {
+    for (ifaddrs* ifa = ifaddr; ifa != nullptr; ifa = ifa->ifa_next) {
         if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET) {
             continue;
         }
@@ -572,13 +567,15 @@ uint32_t FindSameNetMask(std::string ipStr, std::string &localIp)
             continue;
         }
 
-        struct sockaddr_in addr {};
+        struct sockaddr_in addr {
+        };
         if (memcpy_s(&addr, sizeof(addr), ifa->ifa_addr, sizeof(addr)) != EOK) {
             UBSE_LOG_WARN << "copy interface address failed";
             continue;
         }
 
-        struct sockaddr_in mask {};
+        struct sockaddr_in mask {
+        };
         if (memcpy_s(&mask, sizeof(mask), ifa->ifa_netmask, sizeof(mask)) != EOK) {
             UBSE_LOG_WARN << "copy interface netmask failed";
             continue;

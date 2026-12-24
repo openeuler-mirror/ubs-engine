@@ -23,12 +23,12 @@
 #include <vector>
 
 namespace ubse::election {
-constexpr uint16_t UBSE_GLOBAL_PROC_INTERVAL = 1; // 单位秒
-constexpr uint16_t UBSE_GLOBAL_COM_INTERVAL = 1; // 单位秒
+constexpr uint16_t UBSE_GLOBAL_PROC_INTERVAL = 1;               // 单位秒
+constexpr uint16_t UBSE_GLOBAL_COM_INTERVAL = 1;                // 单位秒
 constexpr uint16_t UBSE_GLOBAL_QUERY_LOCAL_MASTER_INTERVAL = 1; // 单位秒
-constexpr uint16_t UBSE_GLOBAL_QUERY_COM_INTERVAL = 1; // 单位秒
-constexpr uint16_t UBSE_QUERY_NODES_INTERVAL = 10; // 单位秒
-constexpr const char *INVALID_NODE_ID = "";
+constexpr uint16_t UBSE_GLOBAL_QUERY_COM_INTERVAL = 1;          // 单位秒
+constexpr uint16_t UBSE_QUERY_NODES_INTERVAL = 10;              // 单位秒
+constexpr const char* INVALID_NODE_ID = "";
 constexpr const uint32_t DEFAULT_HEART_BEAT_TIME = 2000;
 constexpr const uint32_t DEFAULT_HEART_BEAT_LOST = 3;
 const uint32_t MAX_HEART_BEAT_LOST = 20;
@@ -37,14 +37,16 @@ constexpr const int NOT_READY = 0;
 using UBSE_ID_TYPE = std::string;
 constexpr const char* NODE_IP_NULL = "";
 constexpr const uint16_t NODE_PORT_NULL = 0;
-enum class RoleType {
+enum class RoleType
+{
     MASTER,
     STANDBY,
     AGENT,
     INITIALIZER,
 };
 
-enum class GlobalRoleType {
+enum class GlobalRoleType
+{
     GLOBAL_NONE,
     GLOBAL_INITIALIZER,
     GLOBAL_AGENT,
@@ -58,12 +60,14 @@ struct GroupSummaryInfo {
     UBSE_ID_TYPE groupStandbyId;
 };
 
-enum class UbseElectionPktType {
+enum class UbseElectionPktType
+{
     HEART_BEAT_PKT,
     BE_MASTER
 };
 
-enum class UbseNodeChangeState {
+enum class UbseNodeChangeState
+{
     INIT,
     UNCHANGED,
     ADD,
@@ -86,7 +90,7 @@ struct GroupTopology {
 
 struct HaTopologyInfo {
     NodeRoleInfo currentNode;
-    GroupTopology currentGroup; // 当前节点所在组信息
+    GroupTopology currentGroup;        // 当前节点所在组信息
     std::vector<GroupTopology> groups; // 所有global组及挂载组节点信息
 };
 
@@ -213,29 +217,29 @@ struct CallbackCtx {
 };
 
 struct GlobalCallbackCtx {
-    std::map<UBSE_ID_TYPE, BroadcastStatus> *broadcast;
-    std::map<UBSE_ID_TYPE, GroupTopology> *globalStandbyAgentGroupTopologies;
-    std::map<UBSE_ID_TYPE, GroupTopology> *globalCascadeGroupTopologies;
+    std::map<UBSE_ID_TYPE, BroadcastStatus>* broadcast;
+    std::map<UBSE_ID_TYPE, GroupTopology>* globalStandbyAgentGroupTopologies;
+    std::map<UBSE_ID_TYPE, GroupTopology>* globalCascadeGroupTopologies;
     std::string destId{};
-    uint8_t *standbyStatus;
-    std::mutex *mtx = nullptr;
-    std::atomic<bool> *stopping;
-    std::atomic<int> *activeCount;
+    uint8_t* standbyStatus;
+    std::mutex* mtx = nullptr;
+    std::atomic<bool>* stopping;
+    std::atomic<int>* activeCount;
 };
 
 struct CallbackQueryCtx {
-    std::mutex *queryMtx = nullptr;
-    std::unordered_map<UBSE_ID_TYPE, GroupSummaryInfo> *groupStates;
+    std::mutex* queryMtx = nullptr;
+    std::unordered_map<UBSE_ID_TYPE, GroupSummaryInfo>* groupStates;
     std::string destId{};
 };
 
 struct CallbackCascadeCtx {
     std::string destId{};
-    std::mutex *mtx = nullptr;
-    std::string *globalMasterId;
-    std::string *globalStandbyId;
-    std::string *upstreamNextHopId;
-    InterGroupInfo *managingGroupInfo;
+    std::mutex* mtx = nullptr;
+    std::string* globalMasterId;
+    std::string* globalStandbyId;
+    std::string* upstreamNextHopId;
+    InterGroupInfo* managingGroupInfo;
 };
 } // namespace ubse::election
 #endif // UBSE_MANAGER_UBSE_ELECTION_DEF_H

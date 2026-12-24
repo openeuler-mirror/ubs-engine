@@ -23,7 +23,7 @@ using ubse::module::UbseModule;
 
 class UbseLoggerModule : public UbseModule {
 public:
-    static constexpr const char *kModuleName = "UbseLoggerModule";
+    static constexpr const char* kModuleName = "UbseLoggerModule";
     UbseResult Initialize() override;
 
     void UnInitialize() override;

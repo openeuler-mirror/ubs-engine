@@ -64,19 +64,27 @@ static const ubs_error_info_t* const ubse_error_infos[] = {
     [UBS_ENGINE_ERR_SSU_NEED_DETACH_BEFORE_FREE - UBSE_ERR_CODE] =
         &(ubs_error_info_t){"UBSE_SSU_ERROR_NEED_DETACH_BEFORE_FREE", "Namespace already attached, detach before free"},
     [UBS_ENGINE_ERR_SSU_STRATEGY_MISMATCH - UBSE_ERR_CODE] =
-        &(ubs_error_info_t){"UBSE_SSU_ERROR_STRATEGY_MISMATCH", "Allocation strategy does not match attach/detach strategy"},
+        &(ubs_error_info_t){"UBSE_SSU_ERROR_STRATEGY_MISMATCH",
+                            "Allocation strategy does not match attach/detach strategy"},
     [UBS_ENGINE_ERR_SSU_ATTACHER_MISMATCH - UBSE_ERR_CODE] =
-        &(ubs_error_info_t){"UBSE_SSU_ERROR_ATTACHER_MISMATCH", "Space is attached by another node, current node is not allowed to operate"},
+        &(ubs_error_info_t){"UBSE_SSU_ERROR_ATTACHER_MISMATCH",
+                            "Space is attached by another node, current node is not allowed to operate"},
     [UBS_ENGINE_ERR_SSU_SPACE_FAULTED - UBSE_ERR_CODE] =
-        &(ubs_error_info_t){"UBSE_SSU_ERROR_SPACE_FAULTED", "Space is on a faulted device, attach/detach is blocked, free is allowed for mitigation"},
+        &(ubs_error_info_t){"UBSE_SSU_ERROR_SPACE_FAULTED",
+                            "Space is on a faulted device, attach/detach is blocked, free is allowed for mitigation"},
     [UBS_ENGINE_ERR_SSU_MASTER_NOT_READY - UBSE_ERR_CODE] =
-        &(ubs_error_info_t){"UBSE_SSU_ERROR_MASTER_NOT_READY", "Master ledger is not ready (first collection or rebuild in progress), please retry"},
+        &(ubs_error_info_t){"UBSE_SSU_ERROR_MASTER_NOT_READY",
+                            "Master ledger is not ready (first collection or rebuild in progress), please retry"},
     [UBS_ENGINE_ERR_SSU_MOUNT_SUSPECTED - UBSE_ERR_CODE] =
-        &(ubs_error_info_t){"UBSE_SSU_ERROR_MOUNT_SUSPECTED", "Suspected residual local mount, manual check required (auto-cleared after free or local device cleanup)"},
+        &(ubs_error_info_t){
+            "UBSE_SSU_ERROR_MOUNT_SUSPECTED",
+            "Suspected residual local mount, manual check required (auto-cleared after free or local device cleanup)"},
     [UBS_ENGINE_ERR_SSU_INSUFFICIENT_SPACE - UBSE_ERR_CODE] =
-        &(ubs_error_info_t){"UBSE_SSU_ERROR_INSUFFICIENT_SPACE", "Insufficient device space (including tenant device quota reached)"},
+        &(ubs_error_info_t){"UBSE_SSU_ERROR_INSUFFICIENT_SPACE",
+                            "Insufficient device space (including tenant device quota reached)"},
     [UBS_ENGINE_ERR_SSU_NAME_DUPLICATED - UBSE_ERR_CODE] =
-        &(ubs_error_info_t){"UBSE_SSU_ERROR_NAME_DUPLICATED", "Multiple resourceUuid entries with the same name exist (suspected split-brain residue), operation rejected"},
+        &(ubs_error_info_t){"UBSE_SSU_ERROR_NAME_DUPLICATED", "Multiple resourceUuid entries with the same name exist "
+                                                              "(suspected split-brain residue), operation rejected"},
 };
 
 #ifdef __cplusplus

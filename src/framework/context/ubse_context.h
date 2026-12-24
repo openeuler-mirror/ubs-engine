@@ -22,14 +22,15 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "ubse_module.h"
 #include "ubse_common_def.h"
+#include "ubse_module.h"
 namespace ubse::context {
 using namespace ubse::module;
 using namespace ubse::common::def;
 using ModulerCreatorFunc = std::function<std::shared_ptr<UbseModule>()>;
 
-enum class ProcessMode {
+enum class ProcessMode
+{
     MANAGER, // manager启动
     CLI,     // cli启动
     DEFAULT  // 默认启动方式, manager启动
@@ -40,18 +41,18 @@ extern std::condition_variable_any g_globalCv;
 
 class UbseContext {
 public:
-    static UbseContext &GetInstance()
+    static UbseContext& GetInstance()
     {
         static UbseContext instance;
         return instance;
     }
 
-    UbseContext(const UbseContext &) = delete;
+    UbseContext(const UbseContext&) = delete;
 
-    UbseContext &operator=(const UbseContext &) = delete;
+    UbseContext& operator=(const UbseContext&) = delete;
 
     // 运行上下文
-    UbseResult Run(int argc, char *argv[], ProcessMode = ProcessMode::MANAGER);
+    UbseResult Run(int argc, char* argv[], ProcessMode = ProcessMode::MANAGER);
     // 停止上下文
     void Stop();
 
@@ -68,7 +69,7 @@ public:
         return nullptr;
     }
 
-    UbseResult GetArgStr(const std::string &argName, std::string &argValue);
+    UbseResult GetArgStr(const std::string& argName, std::string& argValue);
 
     ProcessMode GetProcessMode() const;
 
@@ -85,7 +86,7 @@ public:
     }
 
     // 获取 cmdArgv
-    char **GetArgv() const
+    char** GetArgv() const
     {
         return cmdArgv_;
     }
@@ -115,7 +116,7 @@ private:
 
     UbseResult RegisterArg();
 
-    UbseResult ParserArgs(int argc, char *argv[]);
+    UbseResult ParserArgs(int argc, char* argv[]);
     UbseResult ProcessNonCoreModule();
     UbseResult ProcessingCoreModule();
     UbseResult InitAndStartCoreModules();
@@ -148,7 +149,7 @@ private:
     }
 
     int cmdArgc_ = 0;
-    char **cmdArgv_ = nullptr;
+    char** cmdArgv_ = nullptr;
     std::string ubseRunPath_{};
     ProcessMode processMode_ = ProcessMode::DEFAULT;
     // 命令行参数

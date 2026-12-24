@@ -227,7 +227,8 @@ void SetupDefaultConfig()
     bool subHealthEnableDefault = false;
     MOCKER_CPP(&config::UbseConfModule::GetConf<bool>)
         .stubs()
-        .with(eq(std::string("ubse.memory")), eq(std::string("subHealthPenaltyEnabled")), outBound(subHealthEnableDefault))
+        .with(eq(std::string("ubse.memory")), eq(std::string("subHealthPenaltyEnabled")),
+              outBound(subHealthEnableDefault))
         .will(returnValue(UBSE_OK));
 
     std::string subHealthStrategyDefault = "weight";

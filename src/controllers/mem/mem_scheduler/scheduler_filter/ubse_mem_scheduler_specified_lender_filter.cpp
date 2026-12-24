@@ -140,7 +140,7 @@ UbseResult SpecifiedLenderFilter::ValidatePortId(const adapter_plugins::mmi::Ubs
     auto* socketInfo = nodeInfo.GetSocketInfo(lender.nodeId, socketId);
     if (socketInfo == nullptr) {
         RecordError(std::string("GetSocketInfo failed, node=") + lender.nodeId +
-                       ", socket=" + std::to_string(socketId));
+                    ", socket=" + std::to_string(socketId));
         return UBSE_SCHEDULER_ERROR_INVAL;
     }
     if (socketInfo->GetPorts().count(lender.portId) == 0) {

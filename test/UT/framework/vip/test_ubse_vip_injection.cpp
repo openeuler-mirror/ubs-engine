@@ -10,16 +10,16 @@
  * See the Mulan PSL v2 for more details.
  */
 
-#include "gtest/gtest.h"
 #include "gmock/gmock.h"
+#include "gtest/gtest.h"
 #include "mockcpp/mockcpp.hpp"
 
 #include <cstring>
 #include <string>
 #include <vector>
 
-#include "ubse_vip_manager.h"
 #include "ubse_vip_injection_handler.h"
+#include "ubse_vip_manager.h"
 
 #include "ubse_api_server.h"
 #include "ubse_error.h"
@@ -35,18 +35,18 @@ namespace ubse::ut::vip {
 namespace {
 // 192.168.100.200 的 host 序整数表示（与 IntToIpV4 约定一致）
 constexpr uint32_t kTestAddr = 0xC0A864C8u;
-constexpr const char *kTestAddrStr = "192.168.100.200";
+constexpr const char* kTestAddrStr = "192.168.100.200";
 constexpr uint16_t kTestPort = 10002;
 
 // 10.10.10.99 的 host 序整数表示，用于热更新场景的新地址
 constexpr uint32_t kNewAddr = 0x0A0A0A63u;
-constexpr const char *kNewAddrStr = "10.10.10.99";
+constexpr const char* kNewAddrStr = "10.10.10.99";
 
 // 记录 Exec 拦截到的 shell 命令序列。mockcpp 的 invoke 不接受带捕获的 lambda，
 // 故使用文件级变量 + 普通函数指针
 std::vector<std::string> g_execCmds;
 
-UbseResult MockExecCapture(const std::string &cmd, std::string &result)
+UbseResult MockExecCapture(const std::string& cmd, std::string& result)
 {
     g_execCmds.push_back(cmd);
     result.clear();
@@ -54,9 +54,7 @@ UbseResult MockExecCapture(const std::string &cmd, std::string &result)
 }
 
 // mockcpp 的 returnValue 不支持无参调用，void 函数用 invoke 空函数桩
-void MockNopVoid()
-{
-}
+void MockNopVoid() {}
 
 UbseVipConfig MakeContainerModeConfig()
 {
@@ -69,7 +67,10 @@ UbseVipConfig MakeContainerModeConfig()
 
 class TestUbseVipInjection : public testing::Test {
 public:
-    void SetUp() override { UbseVipManager::GetInstance().Deinit(); }
+    void SetUp() override
+    {
+        UbseVipManager::GetInstance().Deinit();
+    }
 
     void TearDown() override
     {
@@ -220,11 +221,11 @@ TEST_F(TestUbseVipInjection, InjectConfig_MasterBound_HotUpdate_UnbindOldBeforeO
     ASSERT_TRUE(foundDel) << "no 'ip addr del' command executed";
     ASSERT_TRUE(foundAdd) << "no 'ip addr add' command executed";
     EXPECT_LT(delIdx, addIdx) << "unbind must happen before re-bind";
-    EXPECT_NE(g_execCmds[delIdx].find(kTestAddrStr), std::string::npos);   // 旧地址
-    EXPECT_NE(g_execCmds[delIdx].find("eth0"), std::string::npos);         // 旧接口
-    EXPECT_EQ(g_execCmds[delIdx].find(kNewAddrStr), std::string::npos);    // 不应携带新地址
-    EXPECT_NE(g_execCmds[addIdx].find(kNewAddrStr), std::string::npos);    // 新地址
-    EXPECT_NE(g_execCmds[addIdx].find("eth1"), std::string::npos);         // 新接口
+    EXPECT_NE(g_execCmds[delIdx].find(kTestAddrStr), std::string::npos); // 旧地址
+    EXPECT_NE(g_execCmds[delIdx].find("eth0"), std::string::npos);       // 旧接口
+    EXPECT_EQ(g_execCmds[delIdx].find(kNewAddrStr), std::string::npos);  // 不应携带新地址
+    EXPECT_NE(g_execCmds[addIdx].find(kNewAddrStr), std::string::npos);  // 新地址
+    EXPECT_NE(g_execCmds[addIdx].find("eth1"), std::string::npos);       // 新接口
     EXPECT_EQ(std::string(kNewAddrStr), UbseVipManager::GetInstance().GetConfig().address);
     EXPECT_EQ(std::string("eth1"), UbseVipManager::GetInstance().GetConfig().interface);
 }
@@ -233,7 +234,10 @@ TEST_F(TestUbseVipInjection, InjectConfig_MasterBound_HotUpdate_UnbindOldBeforeO
 
 class TestUbseVipInjectionHandler : public testing::Test {
 public:
-    void SetUp() override { UbseVipManager::GetInstance().Deinit(); }
+    void SetUp() override
+    {
+        UbseVipManager::GetInstance().Deinit();
+    }
 
     void TearDown() override
     {
@@ -287,7 +291,7 @@ TEST_F(TestUbseVipInjectionHandler, Handle_ValidPayloadButNotContainerMode_Rejec
 
     UbseVipInjectionHandler handler;
     auto payload = MakeValidPayload();
-    api::server::UbseIpcMessage msg{reinterpret_cast<uint8_t *>(&payload), sizeof(payload)};
+    api::server::UbseIpcMessage msg{reinterpret_cast<uint8_t*>(&payload), sizeof(payload)};
     api::server::UbseRequestContext ctx{};
     EXPECT_EQ(UBSE_ERR_INVALID_ARG, handler.Handle(msg, ctx));
 }
@@ -301,7 +305,7 @@ TEST_F(TestUbseVipInjectionHandler, Handle_ValidPayload_Success)
 
     UbseVipInjectionHandler handler;
     auto payload = MakeValidPayload();
-    api::server::UbseIpcMessage msg{reinterpret_cast<uint8_t *>(&payload), sizeof(payload)};
+    api::server::UbseIpcMessage msg{reinterpret_cast<uint8_t*>(&payload), sizeof(payload)};
     api::server::UbseRequestContext ctx{};
 
     MOCKER(api::server::SendResponse).stubs().will(returnValue(UBSE_OK));

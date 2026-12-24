@@ -16,8 +16,8 @@
 #include <memory>
 #include <string>
 
-#include "message/ubse_mem_share_delete_import_ledger_req_simpo.h"
 #include "ubse_error.h"
+#include "message/ubse_mem_share_delete_import_ledger_req_simpo.h"
 
 namespace ubse::mem::controller::message::ut {
 

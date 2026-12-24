@@ -104,11 +104,11 @@ UBSE_SERIALIZE(::ubse::adapter_plugins::mmi::UbseNumaLocation, void,
                &::ubse::adapter_plugins::mmi::UbseNumaLocation::nodeId,
                &::ubse::adapter_plugins::mmi::UbseNumaLocation::numaId)
 
-UBSE_SERIALIZE(::ubse::adapter_plugins::mmi::UbseTrustRingData, void,
-               &::ubse::adapter_plugins::mmi::UbseTrustRingData::trustRingId,
-               &::ubse::adapter_plugins::mmi::UbseTrustRingData::reqSignedData,
-               LimitedVectorMember<&::ubse::adapter_plugins::mmi::UbseTrustRingData::lendSignedDatas,
-                                   MAX_BORROW_LIST_SIZE>{})
+UBSE_SERIALIZE(
+    ::ubse::adapter_plugins::mmi::UbseTrustRingData, void,
+    &::ubse::adapter_plugins::mmi::UbseTrustRingData::trustRingId,
+    &::ubse::adapter_plugins::mmi::UbseTrustRingData::reqSignedData,
+    LimitedVectorMember<&::ubse::adapter_plugins::mmi::UbseTrustRingData::lendSignedDatas, MAX_BORROW_LIST_SIZE>{})
 
 UBSE_SERIALIZE(::ubse::adapter_plugins::mmi::UbseMemDebtNumaInfo, void,
                &::ubse::adapter_plugins::mmi::UbseMemDebtNumaInfo::nodeId,
@@ -216,17 +216,16 @@ UBSE_SERIALIZE(::ubse::adapter_plugins::mmi::UbseMemFdPermissionResp, void,
                &::ubse::adapter_plugins::mmi::UbseMemFdPermissionResp::result,
                &::ubse::adapter_plugins::mmi::UbseMemFdPermissionResp::requestId)
 
-UBSE_SERIALIZE(::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq, ::ubse::adapter_plugins::mmi::UbseMemBaseBorrowReq,
-               &::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::importNodeId,
-               &::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::size,
-               &::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::distance,
-               LimitedVectorMember<&::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::lenderLocs,
-                                   MAX_BORROW_LIST_SIZE>{},
-               LimitedVectorMember<&::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::lenderSizes,
-                                   MAX_BORROW_LIST_SIZE>{},
-               LimitedVectorMember<&::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::candidateNodeList,
-                                   MAX_BORROW_NODE_LIST_SIZE>{},
-               &::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::owner)
+UBSE_SERIALIZE(
+    ::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq, ::ubse::adapter_plugins::mmi::UbseMemBaseBorrowReq,
+    &::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::importNodeId,
+    &::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::size,
+    &::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::distance,
+    LimitedVectorMember<&::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::lenderLocs, MAX_BORROW_LIST_SIZE>{},
+    LimitedVectorMember<&::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::lenderSizes, MAX_BORROW_LIST_SIZE>{},
+    LimitedVectorMember<&::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::candidateNodeList,
+                        MAX_BORROW_NODE_LIST_SIZE>{},
+    &::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq::owner)
 
 UBSE_SERIALIZE(::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq, ::ubse::adapter_plugins::mmi::UbseMemFdBorrowReq,
                &::ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq::srcSocket,

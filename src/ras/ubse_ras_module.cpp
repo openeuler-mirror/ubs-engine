@@ -17,7 +17,8 @@ using namespace ubse::common;
 using namespace ubse::log;
 using namespace ubse::context;
 
-OPTIONAL_MODULE_IMPL(UbseRasModule, election::UbseElectionModule, com::UbseComModule, nodeController::UbseNodeControllerModule);
+OPTIONAL_MODULE_IMPL(UbseRasModule, election::UbseElectionModule, com::UbseComModule,
+                     nodeController::UbseNodeControllerModule);
 UBSE_DEFINE_THIS_MODULE("ubse");
 
 UbseResult UbseRasModule::Initialize()

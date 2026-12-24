@@ -14,8 +14,8 @@
 #define UBSE_NODE_CONTROLLER_QUERY_API_H
 #include <cstdint>
 #include <vector>
-#include "plugin_services/mem/ubse_mem_service_def.h"
 #include "ubse_node_controller_def.h"
+#include "plugin_services/mem/ubse_mem_service_def.h"
 
 namespace ubse::nodeController {
 /**
@@ -55,7 +55,7 @@ void UbseNodeGet(def::UbseNode& node);
 void UbseNodeGetByNodeIdInMaster(const std::string& nodeId, def::UbseNode& node);
 void UbseNodeGetByNodeId(const std::string& nodeId, def::UbseNode& node);
 
-uint32_t UbseNodeNumaMemGet(const std::string &nodeId, std::vector<service::mem::UbseNumaNodeInfo> &nodeNumaMemList);
+uint32_t UbseNodeNumaMemGet(const std::string& nodeId, std::vector<service::mem::UbseNumaNodeInfo>& nodeNumaMemList);
 
 size_t UbseGetUnitSize();
 } // namespace ubse::nodeController

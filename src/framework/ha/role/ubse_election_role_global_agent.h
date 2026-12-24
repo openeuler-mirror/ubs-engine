@@ -17,13 +17,13 @@
 namespace ubse::election {
 class GlobalAgent : public ElectionRole {
 public:
-    explicit GlobalAgent(RoleContext &ctx);
+    explicit GlobalAgent(RoleContext& ctx);
     ~GlobalAgent();
     void ProcTimer() override;
 
-    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply) override;
+    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply) override;
 
-    void RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo) override;
+    void RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo) override;
 
     UBSE_ID_TYPE GetGlobalMasterNode() override;
 
@@ -60,14 +60,15 @@ public:
     void CleanupRoutes() override;
 
 private:
-    void HandleMasterChange(const ElectionPkt &rcvPkt, ElectionReplyPkt &reply);
-    void RecvPktForSelect(ElectionReplyPkt &reply) const;
-    void RecvPktForHeart(const ElectionPkt &rcvPkt, ElectionReplyPkt &reply);
+    void HandleMasterChange(const ElectionPkt& rcvPkt, ElectionReplyPkt& reply);
+    void RecvPktForSelect(ElectionReplyPkt& reply) const;
+    void RecvPktForHeart(const ElectionPkt& rcvPkt, ElectionReplyPkt& reply);
     bool IsAgentHeartBeatTimeout(uint32_t heartbeatMultiplier) const;
-    void DisconnectAgents(const ElectionPkt &rcvPkt);
-    void AddDownstreamGroupRoute(const InterGroupInfo &cascadeInfo);
+    void DisconnectAgents(const ElectionPkt& rcvPkt);
+    void AddDownstreamGroupRoute(const InterGroupInfo& cascadeInfo);
     void DeleteDownstreamGroupRoute();
     void DetectCascadeGroupTimeout();
+
 private:
     uint64_t lastHeartTime_;
     uint64_t lastCascadeReportTime_;
@@ -82,5 +83,5 @@ private:
     InterGroupInfo cascadeGroupReport_;
     com::RouteEntry downstreamRouteEntry_;
 };
-}
+} // namespace ubse::election
 #endif // UBS_ENGINE_UBSE_ELECTION_ROLE_GLOBAL_AGENT_H

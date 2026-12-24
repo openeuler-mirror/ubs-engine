@@ -94,7 +94,7 @@ std::string GetSendResponseString()
 
 static std::thread gClearThread;
 
-VmResult GetHamMigrateVmInfo(HamMigrateVmInfo &hamMigrateVmInfo, const std::string &nodeId, int pid, VmState vmState)
+VmResult GetHamMigrateVmInfo(HamMigrateVmInfo& hamMigrateVmInfo, const std::string& nodeId, int pid, VmState vmState)
 {
     hamMigrateVmInfo.pid = pid;
     hamMigrateVmInfo.nodeId = nodeId;
@@ -107,7 +107,7 @@ VmResult GetHamMigrateVmInfo(HamMigrateVmInfo &hamMigrateVmInfo, const std::stri
     return VM_OK;
 }
 
-VmResult GetHamMigrateVmInfos(const std::string &nodeId, std::vector<HamMigrateVmInfo> &hamMigrateVmInfos)
+VmResult GetHamMigrateVmInfos(const std::string& nodeId, std::vector<HamMigrateVmInfo>& hamMigrateVmInfos)
 {
     HamMigrateVmInfo hamMigrateVmInfo1;
     GetHamMigrateVmInfo(hamMigrateVmInfo1, NODE, PID, VmState::BORROWED_NOMIGRATE);
@@ -161,7 +161,7 @@ VmResult ReadJsonFile(const std::string& filename, std::string& jsonString)
 VmResult setUbseByteBuffer(const std::string& bodyString, UbseByteBuffer& resp)
 {
     size_t len = bodyString.size();
-    auto *body = new (std::nothrow) uint8_t[len];
+    auto* body = new (std::nothrow) uint8_t[len];
     if (body == nullptr) {
         UBSE_LOGGER_ERROR(VM_MODULE_NAME, VM_MODULE_CODE) << "new response body error";
         return VM_ERROR;
@@ -213,25 +213,25 @@ VmResult GetHostVmDomainInfo(const uint64_t& remoteUsedMem, HostVmDomainInfo& ho
     return VM_OK;
 }
 
-VmResult GetHostVmDomainInfoBorrow(HostVmDomainInfo &hostVmDomainInfo)
+VmResult GetHostVmDomainInfoBorrow(HostVmDomainInfo& hostVmDomainInfo)
 {
     GetHostVmDomainInfo(SPECS_4G, hostVmDomainInfo);
     return VM_OK;
 }
 
-VmResult GetHostVmDomainInfoNoBorrow(HostVmDomainInfo &hostVmDomainInfo)
+VmResult GetHostVmDomainInfoNoBorrow(HostVmDomainInfo& hostVmDomainInfo)
 {
     GetHostVmDomainInfo(0, hostVmDomainInfo);
     return VM_OK;
 }
 
-VmResult GetHamMigrateVmInfoBorrow(const std::string &nodeId, int pid, HamMigrateVmInfo &hamMigrateVmInfo)
+VmResult GetHamMigrateVmInfoBorrow(const std::string& nodeId, int pid, HamMigrateVmInfo& hamMigrateVmInfo)
 {
     GetHamMigrateVmInfo(hamMigrateVmInfo, NODE, PID, VmState::BORROWED_NOMIGRATE);
     return VM_OK;
 }
 
-VmResult GetHamMigrateVmInfoNoBorrow(const std::string &nodeId, int pid, HamMigrateVmInfo &hamMigrateVmInfo)
+VmResult GetHamMigrateVmInfoNoBorrow(const std::string& nodeId, int pid, HamMigrateVmInfo& hamMigrateVmInfo)
 {
     GetHamMigrateVmInfo(hamMigrateVmInfo, NODE, PID, VmState::NOBORROW_NOMIGRATE);
     return VM_OK;
@@ -242,7 +242,7 @@ VmResult GetAllHamMigrateVmInfos(std::vector<HamMigrateVmInfo>& hamMigrateVmInfo
     return GetHamMigrateVmInfos("", hamMigrateVmInfos);
 }
 
-VmResult VmInfosByDstNodeIdNotMigrating(const std::string &dstNodeId, std::vector<HamMigrateVmInfo> &hamMigrateVmInfos)
+VmResult VmInfosByDstNodeIdNotMigrating(const std::string& dstNodeId, std::vector<HamMigrateVmInfo>& hamMigrateVmInfos)
 {
     HamMigrateVmInfo hamMigrateVmInfo;
     hamMigrateVmInfo.vmOpState = VmOpState::BORROWED_ADDRESS;
@@ -262,7 +262,7 @@ VmResult VmInfosByDstNodeIdMigrating(const std::string& dstNodeId, std::vector<H
     return VM_OK;
 }
 
-VmResult DoUbseBorrowAddress(const BorrowInfo &borrowInfo, BorrowResponse &borrowResponse)
+VmResult DoUbseBorrowAddress(const BorrowInfo& borrowInfo, BorrowResponse& borrowResponse)
 {
     borrowResponse.name = "Node0/0/0";
     std::vector<int16_t> numaList;
@@ -274,7 +274,7 @@ VmResult DoUbseBorrowAddress(const BorrowInfo &borrowInfo, BorrowResponse &borro
 }
 
 struct CheckNodeId {
-    explicit CheckNodeId(const std::string &mNodeId) : nodeId(mNodeId) {}
+    explicit CheckNodeId(const std::string& mNodeId) : nodeId(mNodeId) {}
 
     std::string nodeId;
 
@@ -285,23 +285,23 @@ struct CheckNodeId {
 };
 
 struct CheckPid {
-    explicit CheckPid(const int &mPid) : pid(mPid) {}
+    explicit CheckPid(const int& mPid) : pid(mPid) {}
 
     int pid;
 
-    bool operator()(const int &checkPid)
+    bool operator()(const int& checkPid)
     {
         return pid == checkPid;
     }
 };
 
 struct CheckVmInfo {
-    CheckVmInfo(const VmState &mVmState, const VmOpState &mVmOpState) : vmState(mVmState), vmOpstate(mVmOpState) {}
+    CheckVmInfo(const VmState& mVmState, const VmOpState& mVmOpState) : vmState(mVmState), vmOpstate(mVmOpState) {}
 
     VmState vmState;
     VmOpState vmOpstate;
 
-    bool operator()(const HamMigrateVmInfo &hamMigrateVmInfo)
+    bool operator()(const HamMigrateVmInfo& hamMigrateVmInfo)
     {
         return hamMigrateVmInfo.vmState == vmState && hamMigrateVmInfo.vmOpState == vmOpstate;
     }
@@ -315,9 +315,9 @@ void mock_migrate_fail_without_rollback()
     msgJson.Parse(borrowJson.c_str());
 
     MOCKER(HamMigrateVmInfoStorage::SetHamMigrateVmInfo).expects(never());
-    MOCKER(HamMigrate::EnterClearQueue, void(HamMigrateVmInfo & hamMigrateVmInfo, const bool &isUpdate))
+    MOCKER(HamMigrate::EnterClearQueue, void(HamMigrateVmInfo & hamMigrateVmInfo, const bool& isUpdate))
         .expects(never());
-    MOCKER(HamMigrate::EnterClearQueue, void(std::vector<HamMigrateVmInfo> & hamMigrateVmInfos, const bool &isUpdate))
+    MOCKER(HamMigrate::EnterClearQueue, void(std::vector<HamMigrateVmInfo> & hamMigrateVmInfos, const bool& isUpdate))
         .expects(never());
 
     RespInfo respInfo;
@@ -528,7 +528,7 @@ TEST_F(TestHamMigrate, Borrow_BorrowAddress_failed)
         .will(returnValue(VM_OK))
         .id("2");
 
-    MOCKER(HamMigrate::EnterClearQueue, void(HamMigrateVmInfo & hamMigrateVmInfo, const bool &isUpdate))
+    MOCKER(HamMigrate::EnterClearQueue, void(HamMigrateVmInfo & hamMigrateVmInfo, const bool& isUpdate))
         .expects(atLeast(1))
         .with(checkWith(CheckVmInfo(VmState::BORROWED_NOMIGRATE, VmOpState::BORROWED_ADDRESS)));
 
@@ -756,7 +756,7 @@ TEST_F(TestHamMigrate, NoBorrow_BorrowAddress_failed)
         .will(returnValue(VM_OK))
         .id("1");
 
-    MOCKER(HamMigrate::EnterClearQueue, void(HamMigrateVmInfo & hamMigrateVmInfo, const bool &isUpdate))
+    MOCKER(HamMigrate::EnterClearQueue, void(HamMigrateVmInfo & hamMigrateVmInfo, const bool& isUpdate))
         .expects(atLeast(1))
         .with(checkWith(CheckVmInfo(VmState::NOBORROW_NOMIGRATE, VmOpState::BORROWED_ADDRESS)));
 
@@ -1065,7 +1065,7 @@ TEST_F(TestHamMigrate, GetMasterNodeId_Failed)
 TEST_F(TestHamMigrate, SrcNodeInfoReplyHandler_Success)
 {
     UbseMemAddrDesc result{};
-    void *ctx = &result;
+    void* ctx = &result;
     ResponseInfoMessage response;
     response.SetResponseInfo(VM_OK, "1");
     response.Serialize();
@@ -1078,7 +1078,7 @@ TEST_F(TestHamMigrate, SrcNodeInfoReplyHandler_Success)
 TEST_F(TestHamMigrate, SrcNodeInfoReplyHandler_Failed)
 {
     UbseMemAddrDesc result{};
-    void *ctx = &result;
+    void* ctx = &result;
     const UbseByteBuffer respData = {.data = nullptr, .len = 0};
 
     HamMigrate::SrcNodeInfoReplyHandler(ctx, respData, VM_ERROR);
@@ -1088,7 +1088,7 @@ TEST_F(TestHamMigrate, SrcNodeInfoReplyHandler_Failed)
 TEST_F(TestHamMigrate, MasterDstInfoReplyHandler_Success)
 {
     ResponseInfo result{};
-    void *ctx = &result;
+    void* ctx = &result;
     ResponseInfoMessage response;
     response.SetResponseInfo(VM_OK, "Test");
     response.Serialize();
@@ -1101,7 +1101,7 @@ TEST_F(TestHamMigrate, MasterDstInfoReplyHandler_Success)
 TEST_F(TestHamMigrate, MasterDstInfoReplyHandler_Failed)
 {
     ResponseInfo result{};
-    void *ctx = &result;
+    void* ctx = &result;
     const UbseByteBuffer respData = {.data = nullptr, .len = 0};
 
     HamMigrate::MasterDstInfoReplyHandler(ctx, respData, VM_ERROR);

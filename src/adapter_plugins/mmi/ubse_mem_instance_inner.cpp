@@ -12,8 +12,6 @@
 
 #include "ubse_mem_instance_inner.h"
 
-#include "plugin_services/mem/ubse_mem_service.h"
-#include "plugin_services/mem/ubse_mem_service_def.h"
 #include "ubse_error.h"
 #include "ubse_file_util.h"
 #include "ubse_mem_common_utils.h"
@@ -25,6 +23,8 @@
 #include "ubse_obmm_utils.h"
 #include "ubse_str_util.h"
 #include "ubse_topo_util.h"
+#include "plugin_services/mem/ubse_mem_service.h"
+#include "plugin_services/mem/ubse_mem_service_def.h"
 namespace ubse::mmi {
 UBSE_DEFINE_THIS_MODULE("ubse");
 using namespace ubse::adapter_plugins::mmi;
@@ -792,15 +792,15 @@ UbseResult SetPreImportDecoderParam(const SocketCnaInfo& cnaTopoInfo, uint64_t p
     return res;
 }
 
-UbseResult MemPreImport(service::mem::BasicPreImportInfo &basicPreImportInfo,
-                        const service::mem::PreImportDecoderParam &preImportDecoderParam,
+UbseResult MemPreImport(service::mem::BasicPreImportInfo& basicPreImportInfo,
+                        const service::mem::PreImportDecoderParam& preImportDecoderParam,
                         const adapter_plugins::mti::mami::UbseMamiMemImportResult importValue,
                         std::vector<obmm_preimport_info>& obmmPreImportInfos)
 {
     auto ret = UBSE_OK;
     basicPreImportInfo.preOnlineSize = preImportDecoderParam.size;
     service::mem::DecoderEntryLoc loc{preImportDecoderParam.ubpuId, preImportDecoderParam.iouId,
-                                             preImportDecoderParam.marId, 0};
+                                      preImportDecoderParam.marId, 0};
     std::vector<uint64_t> preImportHandles{};
     basicPreImportInfo.pa = importValue.hpa;
     auto preImportInfo = ConstructPreImportInfo(basicPreImportInfo);
@@ -858,7 +858,7 @@ UbseResult GetDcna(const UbsePortInfo portInfo, const SocketCnaInfo cnaTopoInfo,
 
     adapter_plugins::mti::mami::UbseMamiMemImportResult importValue{};
     service::mem::DecoderEntryLoc loc{preImportDecoderParam.ubpuId, preImportDecoderParam.iouId,
-                                             preImportDecoderParam.marId, 0};
+                                      preImportDecoderParam.marId, 0};
     auto memService = service::mem::GetMemService();
     if (!memService) {
         UBSE_LOG_ERROR << MMI_LOG_INFO << "UbseMemService is not registered";

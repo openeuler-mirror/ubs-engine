@@ -48,11 +48,11 @@ std::unique_ptr<UbseHttpServer> UbseHttpModule::httpServer_ = nullptr;
 
 namespace {
 // 调用方初始化时填写的证书路径，路径格式如 "/var/lib/ubse/lcne_cert/server.pem"
-constexpr const char *SERVER_CERT_FILE = "/var/lib/ubse/lcne_cert/server.pem";
-constexpr const char *TRUST_CERT_FILE = "/var/lib/ubse/lcne_cert/trust.pem";
-constexpr const char *CRL_FILE = "/var/lib/ubse/lcne_cert/ca.crl";
-constexpr const char *SERVER_KEY_FILE = "/var/lib/ubse/lcne_cert/server_key.pem";
-constexpr const char *PASSWORD_FILE = "/var/lib/ubse/lcne_cert/key_pwd.txt";
+constexpr const char* SERVER_CERT_FILE = "/var/lib/ubse/lcne_cert/server.pem";
+constexpr const char* TRUST_CERT_FILE = "/var/lib/ubse/lcne_cert/trust.pem";
+constexpr const char* CRL_FILE = "/var/lib/ubse/lcne_cert/ca.crl";
+constexpr const char* SERVER_KEY_FILE = "/var/lib/ubse/lcne_cert/server_key.pem";
+constexpr const char* PASSWORD_FILE = "/var/lib/ubse/lcne_cert/key_pwd.txt";
 
 cert::UbseCertPaths MakeCertPaths()
 {
@@ -129,7 +129,7 @@ UbseResult UbseHttpModule::Initialize()
 
     try {
         httpServer_ = std::make_unique<UbseHttpServer>(config);
-    } catch (const std::exception &e) {
+    } catch (const std::exception& e) {
         UBSE_LOG_ERROR << "Failed to create http server, error=" << e.what();
         return UBSE_ERROR;
     }
@@ -172,7 +172,7 @@ UbseHttpServer* UbseHttpModule::GetServer()
     return httpServer_.get();
 }
 
-UbseResult UbseHttpModule::RegHttpService(UbseHttpMethod method, const std::string &url, UbseHttpHandlerFunc func)
+UbseResult UbseHttpModule::RegHttpService(UbseHttpMethod method, const std::string& url, UbseHttpHandlerFunc func)
 {
     try {
         if (httpServer_) {
@@ -181,7 +181,7 @@ UbseResult UbseHttpModule::RegHttpService(UbseHttpMethod method, const std::stri
             UBSE_LOG_ERROR << "Http server not started yet, cannot register route: " << url;
             return UBSE_ERROR;
         }
-    } catch (const std::exception &) {
+    } catch (const std::exception&) {
         UBSE_LOG_ERROR << "Failed to RegisterRoute.";
         return UBSE_ERROR;
     }
@@ -237,8 +237,7 @@ bool UbseHttpModule::TcpSend(httplib::Request& httpReq, httplib::Response& httpR
         UBSE_LOG_WARN << "Get ubm.server.hostname failed or value is empty, will use default value: localhost";
         hostName = "localhost";
     }
-    SSLClient cli(hostName, port, certPaths.serverCertFile, certPaths.serverKeyFile,
-                  serverKeyPassword.c_str());
+    SSLClient cli(hostName, port, certPaths.serverCertFile, certPaths.serverKeyFile, serverKeyPassword.c_str());
     cli.set_ca_cert_path(certPaths.trustCertFile);
     cli.set_connection_timeout(5, 0); // 设置连接超时时间为5s
     cli.set_path_encode(false);

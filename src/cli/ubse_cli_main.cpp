@@ -15,14 +15,14 @@
 using namespace ubse::cli::reg;
 using namespace ubse::cli::framework;
 
-int main(int argc, char *argv[])
+int main(int argc, char* argv[])
 {
     auto validRet = UbseCliValidateStartupConditions(argc, argv);
     if (validRet != UBSE_OK) {
         return validRet;
     }
 
-    auto &registry = UbseCliModuleRegistry::GetInstance();
+    auto& registry = UbseCliModuleRegistry::GetInstance();
     registry.UbseCliCallAllModuleSignUp();
     auto args = UbseCliBuildArgs(argc, argv);
     validRet = UbseCliValidateArgsByWhitelist(args);

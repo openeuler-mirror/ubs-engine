@@ -21,15 +21,15 @@ using namespace ubse::timer;
 #define MODULE_LOG_NAME "ubse"
 class GlobalMaster : public ElectionRole {
 public:
-    explicit GlobalMaster(RoleContext &ctx);
+    explicit GlobalMaster(RoleContext& ctx);
 
     ~GlobalMaster();
 
     void ProcTimer() override;
 
-    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply) override;
+    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply) override;
 
-    void RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo) override;
+    void RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo) override;
 
     UBSE_ID_TYPE GetGlobalMasterNode() override;
 
@@ -55,20 +55,19 @@ public:
 
     std::vector<GroupTopology> GetCascadeGroupNodeIds() override;
 
-
 private:
-    uint32_t RecvPktHeart(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply);
-    uint32_t RecvPktElection(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply);
-    void DealHbCnt(const UBSE_ID_TYPE &id);
+    uint32_t RecvPktHeart(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply);
+    uint32_t RecvPktElection(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply);
+    void DealHbCnt(const UBSE_ID_TYPE& id);
     void DealNodeUpdate();
-    void PrepareHeartBeatPkt(ElectionPkt &pkt);
-    void ReplaceStandbyNode(ElectionPkt &pkt);
-    void HandleSplitBrainMerge(const ElectionPkt rcvPkt, ElectionReplyPkt &reply);
+    void PrepareHeartBeatPkt(ElectionPkt& pkt);
+    void ReplaceStandbyNode(ElectionPkt& pkt);
+    void HandleSplitBrainMerge(const ElectionPkt rcvPkt, ElectionReplyPkt& reply);
     std::vector<UBSE_ID_TYPE> GetAllGlobalAgentIds() const;
     std::vector<UBSE_ID_TYPE> GetActiveNodes();
     void InitNodesStatus();
     void SyncBroadcastMap();
-    UbseResult SendGlobalHeartBeat(UBSE_ID_TYPE destID, const ElectionPkt &pkt);
+    UbseResult SendGlobalHeartBeat(UBSE_ID_TYPE destID, const ElectionPkt& pkt);
     void DetectCascadeGroupTimeout();
 
 private:
@@ -81,21 +80,21 @@ private:
     uint64_t globalTurnId_{};
     uint8_t globalStandbyStatus_ = 0;
     std::map<UBSE_ID_TYPE, BroadcastStatus> globalStandbyAgentBroadcast_{};
-    std::mutex mtx_{};  // 互斥锁
-    std::atomic<bool> stopping_{};     // Master 是否正在销毁
-    std::atomic<int> activeCount_{};   // 当前活跃回调数量
+    std::mutex mtx_{};               // 互斥锁
+    std::atomic<bool> stopping_{};   // Master 是否正在销毁
+    std::atomic<int> activeCount_{}; // 当前活跃回调数量
     InterGroupInfo cascadeGroupReport_{};
     std::map<UBSE_ID_TYPE, GroupTopology> globalStandbyAgentGroupTopologies_{};
     std::map<UBSE_ID_TYPE, GroupTopology> globalCascadeGroupTopologies_{};
     void InitManagingToCascadeNodeIds();
-    void AddDownstreamGroupRoute(const UBSE_ID_TYPE &groupId, const UBSE_ID_TYPE &dstNodeId,
-                                  const UBSE_ID_TYPE &nextHopNodeId);
-    void DeleteDownstreamGroupRoute(const UBSE_ID_TYPE &groupId);
+    void AddDownstreamGroupRoute(const UBSE_ID_TYPE& groupId, const UBSE_ID_TYPE& dstNodeId,
+                                 const UBSE_ID_TYPE& nextHopNodeId);
+    void DeleteDownstreamGroupRoute(const UBSE_ID_TYPE& groupId);
     void DeleteAllDownstreamGroupRoutes();
     void CleanupRoutes() override;
     std::map<UBSE_ID_TYPE, com::RouteEntry> downstreamRouteEntries_;
     std::map<UBSE_ID_TYPE, UBSE_ID_TYPE> managingToCascadeNodeId_;
 };
 #undef MODULE_LOG_NAME
-}
+} // namespace ubse::election
 #endif // UBS_ENGINE_UBSE_ELECTION_ROLE_GLOBAL_MASTER_H

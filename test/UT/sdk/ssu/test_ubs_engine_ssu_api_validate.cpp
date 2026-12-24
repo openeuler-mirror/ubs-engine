@@ -10,17 +10,17 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <gtest/gtest.h>
 #include <cstring>
 #include <string>
-#include <gtest/gtest.h>
 
 #include <securec.h>
 #include <mockcpp/mockcpp.hpp>
 
-#include "ubs_engine_ssu.h"
-#include "ubs_error.h"
 #include "ubse_error.h"
 #include "ubse_ipc_client.h"
+#include "ubs_engine_ssu.h"
+#include "ubs_error.h"
 
 namespace ubse::sdk::ut {
 
@@ -32,7 +32,10 @@ namespace ubse::sdk::ut {
 
 class TestUbsEngineSsuApiValidate : public testing::Test {
 public:
-    void TearDown() override { GlobalMockObject::verify(); }
+    void TearDown() override
+    {
+        GlobalMockObject::verify();
+    }
 };
 
 // ==================== ubs_ssu_alloc_info_list ====================
@@ -45,7 +48,7 @@ TEST_F(TestUbsEngineSsuApiValidate, AllocInfoListNullResultsReturnsNullPointer)
 
 TEST_F(TestUbsEngineSsuApiValidate, AllocInfoListNullCntReturnsNullPointer)
 {
-    ubs_ssu_alloc_result_t *results = nullptr;
+    ubs_ssu_alloc_result_t* results = nullptr;
     EXPECT_EQ(ubs_ssu_alloc_info_list(&results, nullptr), UBS_ERR_NULL_POINTER);
 }
 
@@ -53,21 +56,21 @@ TEST_F(TestUbsEngineSsuApiValidate, AllocInfoListNullCntReturnsNullPointer)
 
 TEST_F(TestUbsEngineSsuApiValidate, NsStatsGetNullNameReturnsNullPointer)
 {
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_ns_stats_get(nullptr, &stats, &cnt), UBS_ERR_NULL_POINTER);
 }
 
 TEST_F(TestUbsEngineSsuApiValidate, NsStatsGetEmptyNameReturnsOutOfRange)
 {
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_ns_stats_get("", &stats, &cnt), UBS_ERR_OUT_OF_RANGE);
 }
 
 TEST_F(TestUbsEngineSsuApiValidate, NsStatsGetTooLongNameReturnsOutOfRange)
 {
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 0;
     std::string name(48, 'a');
     EXPECT_EQ(ubs_ssu_ns_stats_get(name.c_str(), &stats, &cnt), UBS_ERR_OUT_OF_RANGE);
@@ -75,7 +78,7 @@ TEST_F(TestUbsEngineSsuApiValidate, NsStatsGetTooLongNameReturnsOutOfRange)
 
 TEST_F(TestUbsEngineSsuApiValidate, NsStatsGetInvalidCharNameReturnsInvalidArg)
 {
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_ns_stats_get("test@name", &stats, &cnt), UBS_ERR_INVALID_ARG);
 }
@@ -88,7 +91,7 @@ TEST_F(TestUbsEngineSsuApiValidate, NsStatsGetNullStatsReturnsNullPointer)
 
 TEST_F(TestUbsEngineSsuApiValidate, NsStatsGetNullCntReturnsNullPointer)
 {
-    ubs_ssu_ns_stats_t *stats = nullptr;
+    ubs_ssu_ns_stats_t* stats = nullptr;
     EXPECT_EQ(ubs_ssu_ns_stats_get("test", &stats, nullptr), UBS_ERR_NULL_POINTER);
 }
 
@@ -96,7 +99,7 @@ TEST_F(TestUbsEngineSsuApiValidate, NsStatsGetNullCntReturnsNullPointer)
 
 TEST_F(TestUbsEngineSsuApiValidate, ConnectInfoGetNullNameReturnsNullPointer)
 {
-    ubs_ssu_connect_info_t *info = nullptr;
+    ubs_ssu_connect_info_t* info = nullptr;
     uint32_t cnt = 0;
     ubs_ub_vfe_t vfe = {};
     EXPECT_EQ(ubs_ssu_connect_info_get(nullptr, &vfe, &info, &cnt), UBS_ERR_NULL_POINTER);
@@ -104,7 +107,7 @@ TEST_F(TestUbsEngineSsuApiValidate, ConnectInfoGetNullNameReturnsNullPointer)
 
 TEST_F(TestUbsEngineSsuApiValidate, ConnectInfoGetEmptyNameReturnsOutOfRange)
 {
-    ubs_ssu_connect_info_t *info = nullptr;
+    ubs_ssu_connect_info_t* info = nullptr;
     uint32_t cnt = 0;
     ubs_ub_vfe_t vfe = {};
     EXPECT_EQ(ubs_ssu_connect_info_get("", &vfe, &info, &cnt), UBS_ERR_OUT_OF_RANGE);
@@ -112,7 +115,7 @@ TEST_F(TestUbsEngineSsuApiValidate, ConnectInfoGetEmptyNameReturnsOutOfRange)
 
 TEST_F(TestUbsEngineSsuApiValidate, ConnectInfoGetTooLongNameReturnsOutOfRange)
 {
-    ubs_ssu_connect_info_t *info = nullptr;
+    ubs_ssu_connect_info_t* info = nullptr;
     uint32_t cnt = 0;
     ubs_ub_vfe_t vfe = {};
     std::string name(48, 'a');
@@ -128,7 +131,7 @@ TEST_F(TestUbsEngineSsuApiValidate, ConnectInfoGetNullListReturnsNullPointer)
 
 TEST_F(TestUbsEngineSsuApiValidate, ConnectInfoGetNullCntReturnsNullPointer)
 {
-    ubs_ssu_connect_info_t *info = nullptr;
+    ubs_ssu_connect_info_t* info = nullptr;
     ubs_ub_vfe_t vfe = {};
     EXPECT_EQ(ubs_ssu_connect_info_get("test", &vfe, &info, nullptr), UBS_ERR_NULL_POINTER);
 }
@@ -143,7 +146,7 @@ TEST_F(TestUbsEngineSsuApiValidate, FeDeviceListNullListReturnsNullPointer)
 
 TEST_F(TestUbsEngineSsuApiValidate, FeDeviceListNullCntReturnsNullPointer)
 {
-    ubs_ub_fe_t *feList = nullptr;
+    ubs_ub_fe_t* feList = nullptr;
     EXPECT_EQ(ubs_ssu_fe_device_list(&feList, nullptr), UBS_ERR_NULL_POINTER);
 }
 
@@ -151,7 +154,7 @@ TEST_F(TestUbsEngineSsuApiValidate, FeDeviceListNullCntReturnsNullPointer)
 
 TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocNullReqReturnsNullPointer)
 {
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     EXPECT_EQ(ubs_ssu_space_alloc(nullptr, &result), UBS_ERR_NULL_POINTER);
 }
 
@@ -163,7 +166,7 @@ TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocNullResultReturnsNullPointer)
 
 TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocEmptyNameReturnsOutOfRange)
 {
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     ubs_ssu_alloc_space_req_t req = {};
     req.ns_size = 1ULL * 1024 * 1024 * 1024;
     req.ns_num = 1;
@@ -174,7 +177,7 @@ TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocEmptyNameReturnsOutOfRange)
 
 TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocInvalidCharNameReturnsInvalidArg)
 {
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     ubs_ssu_alloc_space_req_t req = {};
     strncpy(req.name, "test@name", UBS_SSU_MAX_NAME_LENGTH - 1);
     req.ns_size = 1ULL * 1024 * 1024 * 1024;
@@ -186,7 +189,7 @@ TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocInvalidCharNameReturnsInvalidArg)
 
 TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocNsNumZeroReturnsInvalidArg)
 {
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     ubs_ssu_alloc_space_req_t req = {};
     strncpy(req.name, "test", UBS_SSU_MAX_NAME_LENGTH - 1);
     req.ns_size = 1ULL * 1024 * 1024 * 1024;
@@ -198,7 +201,7 @@ TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocNsNumZeroReturnsInvalidArg)
 
 TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocNsSizeZeroReturnsInvalidArg)
 {
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     ubs_ssu_alloc_space_req_t req = {};
     strncpy(req.name, "test", UBS_SSU_MAX_NAME_LENGTH - 1);
     req.ns_size = 0;
@@ -210,7 +213,7 @@ TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocNsSizeZeroReturnsInvalidArg)
 
 TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocNsSizeNot1GMultipleReturnsInvalidArg)
 {
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     ubs_ssu_alloc_space_req_t req = {};
     strncpy(req.name, "test", UBS_SSU_MAX_NAME_LENGTH - 1);
     req.ns_size = 500ULL * 1024 * 1024; // 500MB, not 1G multiple
@@ -222,7 +225,7 @@ TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocNsSizeNot1GMultipleReturnsInvalidA
 
 TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocStripedNotDivisibleReturnsInvalidArg)
 {
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     ubs_ssu_alloc_space_req_t req = {};
     strncpy(req.name, "test", UBS_SSU_MAX_NAME_LENGTH - 1);
     req.ns_size = 3ULL * 1024 * 1024 * 1024; // 3GB, not divisible by ns_num=2
@@ -234,7 +237,7 @@ TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocStripedNotDivisibleReturnsInvalidA
 
 TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocInvalidLbaFormatReturnsInvalidArg)
 {
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     ubs_ssu_alloc_space_req_t req = {};
     strncpy(req.name, "test", UBS_SSU_MAX_NAME_LENGTH - 1);
     req.ns_size = 1ULL * 1024 * 1024 * 1024;
@@ -246,7 +249,7 @@ TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocInvalidLbaFormatReturnsInvalidArg)
 
 TEST_F(TestUbsEngineSsuApiValidate, SpaceAllocInvalidStrategyReturnsInvalidArg)
 {
-    ubs_ssu_alloc_result_t *result = nullptr;
+    ubs_ssu_alloc_result_t* result = nullptr;
     ubs_ssu_alloc_space_req_t req = {};
     strncpy(req.name, "test", UBS_SSU_MAX_NAME_LENGTH - 1);
     req.ns_size = 1ULL * 1024 * 1024 * 1024;
@@ -283,14 +286,14 @@ TEST_F(TestUbsEngineSsuApiValidate, SpaceFreeInvalidCharNameReturnsInvalidArg)
 
 TEST_F(TestUbsEngineSsuApiValidate, SpaceAttachNullReqReturnsNullPointer)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     EXPECT_EQ(ubs_ssu_space_attach(nullptr, &paths, &cnt), UBS_ERR_NULL_POINTER);
 }
 
 TEST_F(TestUbsEngineSsuApiValidate, SpaceAttachEmptyNameReturnsOutOfRange)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     ubs_ssu_space_req_t req = {};
     EXPECT_EQ(ubs_ssu_space_attach(&req, &paths, &cnt), UBS_ERR_OUT_OF_RANGE);
@@ -298,7 +301,7 @@ TEST_F(TestUbsEngineSsuApiValidate, SpaceAttachEmptyNameReturnsOutOfRange)
 
 TEST_F(TestUbsEngineSsuApiValidate, SpaceAttachInvalidCharNameReturnsInvalidArg)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     ubs_ssu_space_req_t req = {};
     strncpy(req.name, "test@name", UBS_SSU_MAX_NAME_LENGTH - 1);
@@ -320,7 +323,7 @@ TEST_F(TestUbsEngineSsuApiValidate, SpaceDetachEmptyNameReturnsOutOfRange)
 
 TEST_F(TestUbsEngineSsuApiValidate, LinearSpaceAttachNullReqReturnsNullPointer)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     EXPECT_EQ(ubs_ssu_linear_space_attach(nullptr, &paths, &cnt, devPath), UBS_ERR_NULL_POINTER);
@@ -328,7 +331,7 @@ TEST_F(TestUbsEngineSsuApiValidate, LinearSpaceAttachNullReqReturnsNullPointer)
 
 TEST_F(TestUbsEngineSsuApiValidate, LinearSpaceAttachEmptyNameReturnsOutOfRange)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     ubs_ssu_linear_space_req_t req = {};
@@ -338,7 +341,7 @@ TEST_F(TestUbsEngineSsuApiValidate, LinearSpaceAttachEmptyNameReturnsOutOfRange)
 
 TEST_F(TestUbsEngineSsuApiValidate, LinearSpaceAttachEmptyDevNameReturnsOutOfRange)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     ubs_ssu_linear_space_req_t req = {};
@@ -349,7 +352,7 @@ TEST_F(TestUbsEngineSsuApiValidate, LinearSpaceAttachEmptyDevNameReturnsOutOfRan
 
 TEST_F(TestUbsEngineSsuApiValidate, LinearSpaceAttachInvalidDevNameCharReturnsInvalidArg)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     ubs_ssu_linear_space_req_t req = {};
@@ -381,7 +384,7 @@ TEST_F(TestUbsEngineSsuApiValidate, LinearSpaceDetachEmptyDevNameReturnsOutOfRan
 
 TEST_F(TestUbsEngineSsuApiValidate, StripedSpaceAttachNullReqReturnsNullPointer)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     EXPECT_EQ(ubs_ssu_striped_space_attach(nullptr, &paths, &cnt, devPath), UBS_ERR_NULL_POINTER);
@@ -389,7 +392,7 @@ TEST_F(TestUbsEngineSsuApiValidate, StripedSpaceAttachNullReqReturnsNullPointer)
 
 TEST_F(TestUbsEngineSsuApiValidate, StripedSpaceAttachEmptyNameReturnsOutOfRange)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     ubs_ssu_striped_space_req_t req = {};
@@ -401,7 +404,7 @@ TEST_F(TestUbsEngineSsuApiValidate, StripedSpaceAttachEmptyNameReturnsOutOfRange
 
 TEST_F(TestUbsEngineSsuApiValidate, StripedSpaceAttachEmptyDevNameReturnsOutOfRange)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     ubs_ssu_striped_space_req_t req = {};
@@ -413,7 +416,7 @@ TEST_F(TestUbsEngineSsuApiValidate, StripedSpaceAttachEmptyDevNameReturnsOutOfRa
 
 TEST_F(TestUbsEngineSsuApiValidate, StripedSpaceAttachInvalidLevelReturnsInvalidArg)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     ubs_ssu_striped_space_req_t req = {};
@@ -426,7 +429,7 @@ TEST_F(TestUbsEngineSsuApiValidate, StripedSpaceAttachInvalidLevelReturnsInvalid
 
 TEST_F(TestUbsEngineSsuApiValidate, StripedSpaceAttachInvalidChunkSizeReturnsInvalidArg)
 {
-    char **paths = nullptr;
+    char** paths = nullptr;
     uint32_t cnt = 0;
     char devPath[UBS_SSU_MAX_DEV_PATH_LENGTH] = {};
     ubs_ssu_striped_space_req_t req = {};

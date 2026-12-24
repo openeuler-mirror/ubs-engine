@@ -12,8 +12,8 @@
 
 #include "test_ubse_node_discovery_root_mode.h"
 
-#include "root_mode/message/ubse_node_discovery_list_serial.h"
 #include "ubse_error.h"
+#include "root_mode/message/ubse_node_discovery_list_serial.h"
 
 namespace ubse::nodeMgr {
 void TestUbseNodeDiscoveryRootMode::SetUp()

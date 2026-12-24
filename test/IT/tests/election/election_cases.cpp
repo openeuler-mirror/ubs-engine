@@ -362,8 +362,7 @@ void RunEightNodeClosCap2ElectionTest(ubse::it::infra::ItCluster& cluster)
     for (const auto& nodeId : nodeIds) {
         auto& cli = cluster.GetCliInvoker(nodeId);
         std::vector<ubse::it::infra::ItNodeInfo> nodes;
-        ASSERT_EQ(cli.QueryClusterInfo(nodes), UBS_SUCCESS)
-            << "节点 " << nodeId << " 执行 display cluster 失败";
+        ASSERT_EQ(cli.QueryClusterInfo(nodes), UBS_SUCCESS) << "节点 " << nodeId << " 执行 display cluster 失败";
         ASSERT_EQ(nodes.size(), 2u) << "节点 " << nodeId << " 期望2节点(1主1备),实际=" << nodes.size();
 
         uint32_t master = 0, standby = 0;
@@ -393,8 +392,7 @@ void RunEightNodeClosCap2ElectionTest(ubse::it::infra::ItCluster& cluster)
         EXPECT_NE(info.role.find("global"), std::string::npos)
             << "全局节点 " << info.node << " 角色应含 global 前缀,实际=" << info.role;
     }
-    EXPECT_EQ(globalNodeNames, localMasterNodes)
-        << "全局视图节点应与各pod本地主集合一致";
+    EXPECT_EQ(globalNodeNames, localMasterNodes) << "全局视图节点应与各pod本地主集合一致";
 }
 
 // 双节点备故障：收敛后kill备节点，主节点检测备下线后清除standbyId，主角色保持master不变；
@@ -505,8 +503,8 @@ void RunFourNodeMasterAndStandbyDownAgentTakesOverTest(ubse::it::infra::ItCluste
     // 校验：新主是原代理节点之一（非原主或原备）
     EXPECT_NE(newMaster, oldMaster);
     EXPECT_NE(newMaster, oldStandby);
-    bool newMasterWasAgent = std::find(before.agentNodeIds.begin(), before.agentNodeIds.end(), newMaster)
-                             != before.agentNodeIds.end();
+    bool newMasterWasAgent = std::find(before.agentNodeIds.begin(), before.agentNodeIds.end(), newMaster) !=
+                             before.agentNodeIds.end();
     EXPECT_TRUE(newMasterWasAgent) << "new master should be one of the original agents";
 
     // 重启原主和原备节点（不等待选举收敛，因为 WaitForElectionConvergence 要求所有节点可查询）

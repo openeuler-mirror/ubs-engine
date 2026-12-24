@@ -17,11 +17,11 @@
 namespace ubse::election {
 class GlobalStandby : public ElectionRole {
 public:
-    explicit GlobalStandby(RoleContext &ctx);
+    explicit GlobalStandby(RoleContext& ctx);
     ~GlobalStandby();
     void ProcTimer() override;
-    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt &reply) override;
-    void RecvInterGroupInfo(const InterGroupInfo &rcvInfo, InterGroupInfo &replyInfo) override;
+    uint32_t RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, ElectionReplyPkt& reply) override;
+    void RecvInterGroupInfo(const InterGroupInfo& rcvInfo, InterGroupInfo& replyInfo) override;
     UBSE_ID_TYPE GetGlobalMasterNode() override;
     UBSE_ID_TYPE GetGlobalStandbyNode() override;
     std::vector<UBSE_ID_TYPE> GetAgentNodes() override;
@@ -60,14 +60,14 @@ private:
     uint8_t globalMasterStatus_ = 0;
     InterGroupInfo cascadeGroupReport_;
     com::RouteEntry downstreamRouteEntry_;
-    void RecvPktForHeart(const ElectionPkt &rcvPkt, ElectionReplyPkt &reply);
+    void RecvPktForHeart(const ElectionPkt& rcvPkt, ElectionReplyPkt& reply);
     bool IsStandbyHeartBeatTimeout(uint32_t heartbeatMultiplier) const;
     void RegisterTimers();
-    void AddDownstreamGroupRoute(const InterGroupInfo &cascadeInfo);
+    void AddDownstreamGroupRoute(const InterGroupInfo& cascadeInfo);
     void DeleteDownstreamGroupRoute();
     void CleanupRoutes() override;
     void DetectCascadeGroupTimeout();
 };
-}
+} // namespace ubse::election
 
 #endif // UBS_ENGINE_UBSE_ELECTION_ROLE_GLOBAL_STANDBY_H
