@@ -209,10 +209,14 @@ stages:
                   - "!**/*.doc"
                   - "!**/*.png"
                   - "!**/*.jpg"
+                  - "!**/*.MD"
+                  - "!**/*.DOC"
+                  - "!**/*.PNG"
+                  - "!**/*.JPG"
       SCA_ubsengine:
         name: SCA_ubsengine
         needs: detect_changes
-        if: ${{ jobs.detect_changes.outputs.no_doc == 'true' }}
+        if: ${{ jobs.detect_changes.outputs.no_doc == true }}
         runs-on: [self-hosted, openeuler, x86, cpu=2]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/docker-xian/beiming-openeuler-22.03-lts-sp4-x86_64:v1
@@ -232,7 +236,7 @@ stages:
       Antipoison_ubsengine:
         name: Antipoison_ubsengine
         needs: detect_changes
-        if: ${{ jobs.detect_changes.outputs.no_doc == 'true' }}
+        if: ${{ jobs.detect_changes.outputs.no_doc == true }}
         runs-on: [self-hosted, openeuler, x86, cpu=2]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/jh-partner-collab/beiming-openeuler-24.03-lts-sp3-x86_64:v2
@@ -252,7 +256,7 @@ stages:
       pre-commit:
         name: pre-commit
         needs: detect_changes
-        if: ${{ jobs.detect_changes.outputs.no_doc == 'true' }}
+        if: ${{ jobs.detect_changes.outputs.no_doc == true }}
         runs-on: [self-hosted, openeuler, x86, cpu=2]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/docker-xian/beiming-openeuler-22.03-lts-sp4-x86_64:v1
@@ -281,20 +285,319 @@ stages:
                 cd -
           - name: pre-commit
             uses: openlibing-pre-commit-action
-      CI:
-        name: Build and UT
+
+      Build_process_mem_compile:
+        name: Build_process_mem_compile
         needs: detect_changes
-        if: ${{ jobs.detect_changes.outputs.no_doc == 'true' }}
-        uses: ./.gitcode/workflows/PR-pipeline_ci.yml
-        with:
-          PR_ID: ${{ atomgit.event.pull_request.number }}
-          process_mem: ${{ needs.detect_changes.outputs.process_mem }}
-          rmrs: ${{ needs.detect_changes.outputs.rmrs }}
-          ubs_engine: ${{ needs.detect_changes.outputs.ubs_engine }}
-          ubs_engine_test: ${{ needs.detect_changes.outputs.ubs_engine_test }}
-          ubs_engine_src: ${{ needs.detect_changes.outputs.ubs_engine_src }}
-          ucache: ${{ needs.detect_changes.outputs.ucache }}
-          virtagent: ${{ needs.detect_changes.outputs.virtagent }}
+        if: ${{ jobs.detect_changes.outputs.process_mem == true && jobs.detect_changes.outputs.no_doc == true }}
+        runs-on: [self-hosted, ubse, arm, cpu=2]
+        container:
+          image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+        timeout-minutes: 30
+        steps:
+          - name: Checkout Source Code
+            uses: checkout
+            with:
+              ref: refs/merge-requests/${{ env.pr_id }}/merge
+              fetch-depth: 0
+              allow-unsafe-pr-checkout: true
+          - name: install ubs-comm
+            uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+          - name: ccache config
+            uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+            with:
+              ccache_dir: ubs_engine
+              ccache_base_dir: ${{ atomgit.workspace }}
+          - name: Build process_mem
+            run: | 
+                set -eux
+                ls -al
+                bash build.sh process_mem -j 2
+                ccache -s
+      UT_process_mem_ut:
+        name: UT_process_mem_ut
+        needs: detect_changes
+        if: ${{ jobs.detect_changes.outputs.process_mem == true && jobs.detect_changes.outputs.no_doc == true }}
+        runs-on: [self-hosted, ubse, arm, cpu=8]
+        container:
+          image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+        timeout-minutes: 30
+        steps:
+          - name: Checkout Source Code
+            uses: checkout
+            with:
+              ref: refs/merge-requests/${{ env.pr_id }}/merge
+              fetch-depth: 0
+              allow-unsafe-pr-checkout: true
+          - name: install ubs-comm
+            uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+          - name: ccache config
+            uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+            with:
+              ccache_dir: ubs_engine
+              ccache_base_dir: ${{ atomgit.workspace }}
+          - name: UT process_mem
+            run: | 
+                set -eux
+                ls -al
+                bash build.sh ubs-engine_process_mem_ut_independent_ut -C -j 8
+                ccache -s
+      Build_rmrs_compile:
+        name: Build_rmrs_compile
+        needs: detect_changes
+        if: ${{ jobs.detect_changes.outputs.rmrs == true && jobs.detect_changes.outputs.no_doc == true }}
+        runs-on: [self-hosted, ubse, arm, cpu=4]
+        container:
+          image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+        timeout-minutes: 30
+        steps:
+          - name: Checkout Source Code
+            uses: checkout
+            with:
+              ref: refs/merge-requests/${{ env.pr_id }}/merge
+              fetch-depth: 0
+              allow-unsafe-pr-checkout: true
+          - name: install ubs-comm
+            uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+          - name: ccache config
+            uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+            with:
+              ccache_dir: ubs_engine
+              ccache_base_dir: ${{ atomgit.workspace }}
+          - name: Build rmrs
+            run: | 
+                set -eux
+                ls -al
+                bash build.sh mempooling -j 4
+                ccache -s
+      UT_rmrs_ut:
+        name: UT_rmrs_ut
+        needs: detect_changes
+        if: ${{ jobs.detect_changes.outputs.rmrs == true && jobs.detect_changes.outputs.no_doc == true }}
+        runs-on: [self-hosted, ubse, arm, cpu=8]
+        container:
+          image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+        timeout-minutes: 30
+        steps:
+          - name: Checkout Source Code
+            uses: checkout
+            with:
+              ref: refs/merge-requests/${{ env.pr_id }}/merge
+              fetch-depth: 0
+              allow-unsafe-pr-checkout: true
+          - name: install ubs-comm
+            uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+          - name: ccache config
+            uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+            with:
+              ccache_dir: ubs_engine
+              ccache_base_dir: ${{ atomgit.workspace }}
+          - name: UT rmrs
+            run: | 
+                set -eux
+                ls -al
+                bash build.sh ubs-engine_rmrs_plugin_ut_independent_ut -C -j 8
+                ccache -s
+      Build_ubs_engine_compile:
+        name: Build_ubs_engine_compile
+        needs: detect_changes
+        if: ${{ (jobs.detect_changes.outputs.ubs_engine == true || jobs.detect_changes.outputs.ubs_engine_src == true || jobs.detect_changes.outputs.ubs_engine_test == true) && jobs.detect_changes.outputs.no_doc == true }}
+        runs-on: [self-hosted, ubse, arm, cpu=8]
+        container:
+          image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+        timeout-minutes: 30
+        steps:
+          - name: Checkout Source Code
+            uses: checkout
+            with:
+              ref: refs/merge-requests/${{ env.pr_id }}/merge
+              fetch-depth: 0
+              allow-unsafe-pr-checkout: true
+          - name: install ubs-comm
+            uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+          - name: ccache config
+            uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+            with:
+              ccache_dir: ubs_engine
+              ccache_base_dir: ${{ atomgit.workspace }}
+          - name: Build ubs-engine
+            run: | 
+                set -eux
+                ls -al
+                bash build.sh ubse -j 8
+                ccache -s
+                bash build.sh ubsectl -j 8
+                ccache -s
+                bash build.sh ubse_sdk -j 8
+                ccache -s
+      UT_ubs_engine_ut:
+        name: UT_ubs_engine_ut
+        needs: detect_changes
+        if: ${{ (jobs.detect_changes.outputs.ubs_engine == true || jobs.detect_changes.outputs.ubs_engine_src == true || jobs.detect_changes.outputs.ubs_engine_test == true) && jobs.detect_changes.outputs.no_doc == true }}
+        runs-on: [self-hosted, ubse, arm, cpu=16]
+        container:
+          image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+        timeout-minutes: 30
+        steps:
+          - name: Checkout Source Code
+            uses: checkout
+            with:
+              ref: refs/merge-requests/${{ env.pr_id }}/merge
+              fetch-depth: 0
+              allow-unsafe-pr-checkout: true
+          - name: install ubs-comm
+            uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+          - name: ccache config
+            uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+            with:
+              ccache_dir: ubs_engine
+              ccache_base_dir: ${{ atomgit.workspace }}
+          - name: UT ubs-engine
+            run: | 
+                set -eux
+                ls -al
+                bash build.sh ubs-engine_ut_independent_ut -C -j 8
+                ccache -s
+      ubs_engine_it:
+        name: ubs_engine_it
+        needs: detect_changes
+        if: ${{ (jobs.detect_changes.outputs.ubs_engine == true || jobs.detect_changes.outputs.ubs_engine_src == true || jobs.detect_changes.outputs.ubs_engine_test == true) && jobs.detect_changes.outputs.no_doc == true }}
+        runs-on: [self-hosted, ubse, arm, cpu=16]
+        container:
+          image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+        timeout-minutes: 30
+        steps:
+          - name: Checkout Source Code
+            uses: checkout
+            with:
+              ref: refs/merge-requests/${{ env.pr_id }}/merge
+              fetch-depth: 0
+              allow-unsafe-pr-checkout: true
+          - name: install ubs-comm
+            uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+          - name: ccache config
+            uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+            with:
+              ccache_dir: ubs_engine
+              ccache_base_dir: ${{ atomgit.workspace }}
+          - name: IT ubs-engine
+            run: | 
+                set -eux
+                ls -al
+                bash build.sh it -C -j 8
+                ccache -s
+      Build_ucache_compile:
+        name: Build_ucache_compile
+        needs: detect_changes
+        if: ${{ jobs.detect_changes.outputs.ucache == true && jobs.detect_changes.outputs.no_doc == true }}
+        runs-on: [self-hosted, ubse, arm, cpu=2]
+        container:
+          image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+        timeout-minutes: 30
+        steps:
+          - name: Checkout Source Code
+            uses: checkout
+            with:
+              ref: refs/merge-requests/${{ env.pr_id }}/merge
+              fetch-depth: 0
+              allow-unsafe-pr-checkout: true
+          - name: install ubs-comm
+            uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+          - name: ccache config
+            uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+            with:
+              ccache_dir: ubs_engine
+              ccache_base_dir: ${{ atomgit.workspace }}
+          - name: Build ucache
+            run: | 
+                set -eux
+                ls -al
+                bash build.sh ucache_plugin -j 2
+                ccache -s
+      UT_ucache_ut:
+        name: UT_ucache_ut
+        needs: detect_changes
+        if: ${{ jobs.detect_changes.outputs.ucache == true && jobs.detect_changes.outputs.no_doc == true }}
+        runs-on: [self-hosted, ubse, arm, cpu=8]
+        container:
+          image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+        timeout-minutes: 30
+        steps:
+          - name: Checkout Source Code
+            uses: checkout
+            with:
+              ref: refs/merge-requests/${{ env.pr_id }}/merge
+              fetch-depth: 0
+              allow-unsafe-pr-checkout: true
+          - name: install ubs-comm
+            uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+          - name: ccache config
+            uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+            with:
+              ccache_dir: ubs_engine
+              ccache_base_dir: ${{ atomgit.workspace }}
+          - name: UT ucache
+            run: | 
+                set -eux
+                ls -al
+                bash build.sh ubs-engine_ucache_plugin_ut_independent_ut -C -j 8
+                ccache -s
+      Build_virtagent_compile:
+        name: Build_virtagent_compile
+        needs: detect_changes
+        if: ${{ jobs.detect_changes.outputs.virtagent == true && jobs.detect_changes.outputs.no_doc == true }}
+        runs-on: [self-hosted, ubse, arm, cpu=2]
+        container:
+          image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+        timeout-minutes: 30
+        steps:
+          - name: Checkout Source Code
+            uses: checkout
+            with:
+              ref: refs/merge-requests/${{ env.pr_id }}/merge
+              fetch-depth: 0
+              allow-unsafe-pr-checkout: true
+          - name: install ubs-comm
+            uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+          - name: ccache config
+            uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+            with:
+              ccache_dir: ubs_engine
+              ccache_base_dir: ${{ atomgit.workspace }}
+          - name: Build virtagent
+            run: | 
+                set -eux
+                ls -al
+                bash build.sh virtagent -j 2
+                ccache -s
+      UT_virtagent_ut:
+        name: UT_virtagent_ut
+        needs: detect_changes
+        if: ${{ jobs.detect_changes.outputs.virtagent == true && jobs.detect_changes.outputs.no_doc == true }}
+        runs-on: [self-hosted, ubse, arm, cpu=8]
+        container:
+          image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+        timeout-minutes: 30
+        steps:
+          - name: Checkout Source Code
+            uses: checkout
+            with:
+              ref: refs/merge-requests/${{ env.pr_id }}/merge
+              fetch-depth: 0
+              allow-unsafe-pr-checkout: true
+          - name: install ubs-comm
+            uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+          - name: ccache config
+            uses: openeuler/ubs-engine/.gitcode/actions/ccache_config@master
+            with:
+              ccache_dir: ubs_engine
+              ccache_base_dir: ${{ atomgit.workspace }}
+          - name: UT virtagent
+            run: | 
+                set -eux
+                ls -al
+                bash build.sh ubs-engine_virtagent_ut_independent_ut -C -j 8
+                ccache -s
 
 post:
   jobs:

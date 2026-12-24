@@ -1,0 +1,26 @@
+name: 'ccache config'
+description: '配置ccache'
+inputs:
+  ccache_dir:
+    description: 'ccache 目录'
+    required: true
+    default: 'common'
+  ccache_base_dir:
+    description: 'ccache 基础目录'
+    required: true
+    default: '/workspace'
+runs:
+  using: 'composite'         # ③ 关键标识
+  steps:                     # ④ 多个 step 打包
+    - name: install
+      shell: bash            # 复合操作里必须显式指定 shell
+      run: |
+        mkdir -p /data/${{ inputs.ccache_dir }}
+        mkdir -p ~/.ccache
+        echo "max_size = 10G" > ~/.ccache/ccache.conf
+        echo "compression = true" >> ~/.ccache/ccache.conf
+        echo "compression_level = 3" >> ~/.ccache/ccache.conf
+        echo "cache_dir = /data/${{ inputs.ccache_dir }}" >> ~/.ccache/ccache.conf
+        echo "base_dir = ${{ inputs.ccache_base_dir }}" >> ~/.ccache/ccache.conf
+        echo "hash_dir = false" >> ~/.ccache/ccache.conf
+        cat ~/.ccache/ccache.conf
