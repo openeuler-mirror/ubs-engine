@@ -346,7 +346,7 @@ stages:
         name: Build_rmrs_compile
         needs: detect_changes
         if: ${{ jobs.detect_changes.outputs.rmrs == true && jobs.detect_changes.outputs.no_doc == true }}
-        runs-on: [self-hosted, ubse, arm, cpu=4]
+        runs-on: [self-hosted, ubse, arm, cpu=2]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
         timeout-minutes: 30
@@ -368,7 +368,7 @@ stages:
             run: | 
                 set -eux
                 ls -al
-                bash build.sh mempooling -j 4
+                bash build.sh mempooling -j 2
                 ccache -s
       UT_rmrs_ut:
         name: UT_rmrs_ut
@@ -402,7 +402,7 @@ stages:
         name: Build_ubs_engine_compile
         needs: detect_changes
         if: ${{ (jobs.detect_changes.outputs.ubs_engine == true || jobs.detect_changes.outputs.ubs_engine_src == true || jobs.detect_changes.outputs.ubs_engine_test == true) && jobs.detect_changes.outputs.no_doc == true }}
-        runs-on: [self-hosted, ubse, arm, cpu=8]
+        runs-on: [self-hosted, ubse, arm, cpu=4]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
         timeout-minutes: 30
@@ -424,17 +424,17 @@ stages:
             run: | 
                 set -eux
                 ls -al
-                bash build.sh ubse -j 8
+                bash build.sh ubse -j 4
                 ccache -s
-                bash build.sh ubsectl -j 8
+                bash build.sh ubsectl -j 4
                 ccache -s
-                bash build.sh ubse_sdk -j 8
+                bash build.sh ubse_sdk -j 4
                 ccache -s
       UT_ubs_engine_ut:
         name: UT_ubs_engine_ut
         needs: detect_changes
         if: ${{ (jobs.detect_changes.outputs.ubs_engine == true || jobs.detect_changes.outputs.ubs_engine_src == true || jobs.detect_changes.outputs.ubs_engine_test == true) && jobs.detect_changes.outputs.no_doc == true }}
-        runs-on: [self-hosted, ubse, arm, cpu=16]
+        runs-on: [self-hosted, ubse, arm, cpu=8]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
         timeout-minutes: 30
@@ -462,7 +462,7 @@ stages:
         name: ubs_engine_it
         needs: detect_changes
         if: ${{ (jobs.detect_changes.outputs.ubs_engine == true || jobs.detect_changes.outputs.ubs_engine_src == true || jobs.detect_changes.outputs.ubs_engine_test == true) && jobs.detect_changes.outputs.no_doc == true }}
-        runs-on: [self-hosted, ubse, arm, cpu=16]
+        runs-on: [self-hosted, ubse, arm, cpu=8]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
         timeout-minutes: 30
@@ -518,7 +518,7 @@ stages:
         name: UT_ucache_ut
         needs: detect_changes
         if: ${{ jobs.detect_changes.outputs.ucache == true && jobs.detect_changes.outputs.no_doc == true }}
-        runs-on: [self-hosted, ubse, arm, cpu=8]
+        runs-on: [self-hosted, ubse, arm, cpu=4]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
         timeout-minutes: 30
@@ -540,7 +540,7 @@ stages:
             run: | 
                 set -eux
                 ls -al
-                bash build.sh ubs-engine_ucache_plugin_ut_independent_ut -C -j 8
+                bash build.sh ubs-engine_ucache_plugin_ut_independent_ut -C -j 4
                 ccache -s
       Build_virtagent_compile:
         name: Build_virtagent_compile
@@ -574,7 +574,7 @@ stages:
         name: UT_virtagent_ut
         needs: detect_changes
         if: ${{ jobs.detect_changes.outputs.virtagent == true && jobs.detect_changes.outputs.no_doc == true }}
-        runs-on: [self-hosted, ubse, arm, cpu=8]
+        runs-on: [self-hosted, ubse, arm, cpu=4]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
         timeout-minutes: 30
@@ -596,7 +596,7 @@ stages:
             run: | 
                 set -eux
                 ls -al
-                bash build.sh ubs-engine_virtagent_ut_independent_ut -C -j 8
+                bash build.sh ubs-engine_virtagent_ut_independent_ut -C -j 4
                 ccache -s
 
 post:

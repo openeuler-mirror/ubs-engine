@@ -8,4 +8,9 @@ if(CCACHE_PROGRAM)
 
     # 设置 CCache 作为 C++ 编译器的前缀
     set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+
+    # PCH 与 ccache 互斥：带 PCH 的编译无法走 direct mode，只能退化为预处理模式，因此装了 ccache 的环境默认关闭 UT 的 PCH。
+    set(UBSE_UT_PCH_DEFAULT OFF)
+else()
+    set(UBSE_UT_PCH_DEFAULT ON)
 endif()
