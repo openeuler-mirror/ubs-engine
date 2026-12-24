@@ -22,22 +22,25 @@
 #include <sstream>
 #include <string>
 
+#include "ubse_def.h"
 #include "ubse_error.h"
 #include "ubse_mem_constants.h"
 #include "ubse_mem_controller.h"
 #include "ubse_mem_debt_ledger.h"
-#include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
 #include "ubse_mmi_interface.h"
 #include "lock/ubse_lock.h"
+#include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
 
 namespace ubse::mem::controller {
 using ubse::adapter_plugins::mmi::MemOperationType;
 using ubse::adapter_plugins::mmi::UBSE_MEM_EXPORT_DESTROYED;
 using ubse::adapter_plugins::mmi::UBSE_MEM_EXPORT_DESTROYING;
+using ubse::adapter_plugins::mmi::UBSE_MEM_EXPORT_DESTROYING_WAIT;
 using ubse::adapter_plugins::mmi::UBSE_MEM_EXPORT_RUNNING;
 using ubse::adapter_plugins::mmi::UBSE_MEM_EXPORT_SUCCESS;
 using ubse::adapter_plugins::mmi::UBSE_MEM_IMPORT_DESTROYED;
 using ubse::adapter_plugins::mmi::UBSE_MEM_IMPORT_DESTROYING;
+using ubse::adapter_plugins::mmi::UBSE_MEM_IMPORT_DESTROYING_WAIT;
 using ubse::adapter_plugins::mmi::UBSE_MEM_IMPORT_RUNNING;
 using ubse::adapter_plugins::mmi::UBSE_MEM_IMPORT_SUCCESS;
 using ubse::adapter_plugins::mmi::UBSE_MEM_SCHEDULING;
@@ -47,6 +50,7 @@ using ubse::adapter_plugins::mmi::UbseMemOperationResp;
 using ubse::adapter_plugins::mmi::UbseMemPrivData;
 using ubse::adapter_plugins::mmi::UbseMemReturnReq;
 using ubse::adapter_plugins::mmi::UbseMemShareBorrowImportObj;
+using ubse::adapter_plugins::mmi::UbseMemState;
 using ubse::adapter_plugins::mmi::UbseShmRegionDesc;
 using ubse::adapter_plugins::mmi::UbseUdsInfo;
 
@@ -150,6 +154,34 @@ UbseMemStage GetOptStageByObjState(const importType& importObj, const bool& expo
     }
 
     if (importObj.status.state == UBSE_MEM_EXPORT_DESTROYED) {
+        return UbseMemStage::UBSE_NOT_EXIST;
+    }
+
+    return UbseMemStage::UBSE_NOT_EXIST;
+}
+
+// CLOS 组网下全量导入对象仅保存在级联主的本地债务账本，全局主按名查询时只能命中轻量导入摘要。
+// 将导入摘要状态映射为查询阶段，状态语义与 GetOptStageByObjState 保持一致。
+inline UbseMemStage GetStageByImportSummaryState(const UbseMemState state, const bool exportExists)
+{
+    if (state == UBSE_MEM_IMPORT_RUNNING || state == UBSE_MEM_EXPORT_RUNNING || state == UBSE_MEM_EXPORT_SUCCESS) {
+        return UbseMemStage::UBSE_CREATING;
+    }
+
+    if (state == UBSE_MEM_IMPORT_DESTROYING || state == UBSE_MEM_IMPORT_DESTROYING_WAIT ||
+        state == UBSE_MEM_EXPORT_DESTROYING || state == UBSE_MEM_EXPORT_DESTROYING_WAIT) {
+        return UbseMemStage::UBSE_DELETING;
+    }
+
+    if (state == UBSE_MEM_IMPORT_DESTROYED) {
+        return exportExists ? UbseMemStage::UBSE_ERR_WAIT_UNEXPORT : UbseMemStage::UBSE_NOT_EXIST;
+    }
+
+    if (state == UBSE_MEM_IMPORT_SUCCESS) {
+        return exportExists ? UbseMemStage::UBSE_EXIST : UbseMemStage::UBSE_ERR_ONLY_IMPORT;
+    }
+
+    if (state == UBSE_MEM_EXPORT_DESTROYED) {
         return UbseMemStage::UBSE_NOT_EXIST;
     }
 

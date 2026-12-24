@@ -6,20 +6,14 @@
 
 #include <ubse_conf_module.h>
 
-#include "message/node_mem_debt_info_simpo.h"
-#include "message/ubse_mem_Ledger_resp_serial.h"
-#include "message/ubse_mem_borrow_simpo.h"
-#include "message/ubse_mem_controller_def_simpo.h"
-#include "message/ubse_mem_share_borrow_exportobj_simpo.h"
-#include "message/ubse_mem_share_borrow_importobj_simpo.h"
-#include "message/ubse_mem_remote_numa_status.h"
 #include "ubse_com_base.h"
 #include "ubse_context.h"
 #include "ubse_election.h"
 #include "ubse_mem_agent_task_manager.h"
 #include "ubse_mem_cabinet_ledger_agg.h"
-#include "ubse_mem_controller_ledger.h"
 #include "ubse_mem_controller.h"
+#include "ubse_mem_controller_helper.h"
+#include "ubse_mem_controller_ledger.h"
 #include "ubse_mem_controller_ledger_filter.h"
 #include "ubse_mem_debt_info.h"
 #include "ubse_mem_debt_info_query.h"
@@ -29,9 +23,17 @@
 #include "ubse_mem_repair_guard.h"
 #include "ubse_mem_util.h"
 #include "ubse_os_util.h"
-#include "ubse_mem_controller_helper.h"
+#include "message/node_mem_debt_info_simpo.h"
+#include "message/ubse_mem_Ledger_resp_serial.h"
+#include "message/ubse_mem_borrow_simpo.h"
+#include "message/ubse_mem_controller_def_simpo.h"
+#include "message/ubse_mem_remote_numa_status.h"
+#include "message/ubse_mem_share_borrow_exportobj_simpo.h"
+#include "message/ubse_mem_share_borrow_importobj_simpo.h"
+
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
+using namespace ubse::adapter_plugins::mmi;
 using namespace ubse::mem::util;
 using namespace ubse::mem::controller::message;
 using namespace ubse::election;
@@ -47,8 +49,9 @@ using namespace ubse::nodeController;
 void RegRespCtrlHandlers()
 {
     const ubse::com::UbseComEndpoint collectEndpoint = {static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
-        static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_LEDGER)};
-    const ubse::com::UbseComEndpoint queryFdImportEndpoint = {static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
+                                                        static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_LEDGER)};
+    const ubse::com::UbseComEndpoint queryFdImportEndpoint = {
+        static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
         static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_FD_IMPORT)};
     const ubse::com::UbseComEndpoint queryNumaImportEndpoint = {
         static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
@@ -56,17 +59,21 @@ void RegRespCtrlHandlers()
     const ubse::com::UbseComEndpoint queryAddrImportEndpoint = {
         static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
         static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_ADDR_IMPORT)};
-    const ubse::com::UbseComEndpoint preOnLineEndpoint = {static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
+    const ubse::com::UbseComEndpoint preOnLineEndpoint = {
+        static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
         static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_PRE_ONLINE_REQ)};
-    const ubse::com::UbseComEndpoint preOnLineReplyEndpoint = {static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
+    const ubse::com::UbseComEndpoint preOnLineReplyEndpoint = {
+        static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
         static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_PRE_ONLINE_RESP)};
     const ubse::com::UbseComEndpoint invalidateImportDebtEndpoint = {
         static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
         static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_INVALIDATE_SINGLE_IMPORT_DEBT)};
-    const ubse::com::UbseComEndpoint getClosShareExportEndpoint = {static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
- 	         static_cast<uint32_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_SHARE_EXPORT)};
-    const ubse::com::UbseComEndpoint getClosShareImportEndpoint = {static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
- 	         static_cast<uint32_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_SHARE_IMPORT)};
+    const ubse::com::UbseComEndpoint getClosShareExportEndpoint = {
+        static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
+        static_cast<uint32_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_SHARE_EXPORT)};
+    const ubse::com::UbseComEndpoint getClosShareImportEndpoint = {
+        static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
+        static_cast<uint32_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_SHARE_IMPORT)};
     const ubse::com::UbseComEndpoint cabinetInvalidateForwardEndpoint = {
         static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
         static_cast<uint32_t>(UbseMemRespCtrlOpCode::UBSE_MEM_CABINET_INVALIDATE_FORWARD)};
@@ -134,7 +141,7 @@ void RegQueryHandlers()
 
     // 6 个 CLOS 点查变体共用同一实现：com 层 handler 不携带 opcode，注册处用 lambda 注入
     const std::vector<UbseMemQueryOpCode> closQueryOpcodes = {
-        UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_FD_EXPORT, UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_FD_IMPORT,
+        UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_FD_EXPORT,   UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_FD_IMPORT,
         UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_NUMA_EXPORT, UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_NUMA_IMPORT,
         UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_ADDR_EXPORT, UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_ADDR_IMPORT};
     for (const auto opCode : closQueryOpcodes) {
@@ -156,7 +163,7 @@ void RegUbseMemControllerHandler()
     RegQueryHandlers();
 }
 
-UbseResult CollectLedge(const std::string &nodeId, NodeMemDebtInfo &info)
+UbseResult CollectLedge(const std::string& nodeId, NodeMemDebtInfo& info)
 {
     NodeMemDebtInfoSimpo simpo{};
     simpo.Serialize();
@@ -399,7 +406,8 @@ UbseResult QueryNumaImportObjHandler(const UbseByteBuffer& req, UbseByteBuffer& 
     UbseMemNumaBorrowImportObj obj{};
     UBSE_LOG_INFO << "query numa import, import nodeId=" << nodeId << " import name=" << numaImportName;
     FindNumaImportObj(nodeId, numaImportName, obj);
-    UbseMemNumaBorrowImportobjSimpoPtr resultSimpo = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowImportObj>();
+    UbseMemNumaBorrowImportobjSimpoPtr resultSimpo = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowImportObj>();
     if (resultSimpo == nullptr) {
         UBSE_LOG_ERROR << "new simpo failed.";
         return UBSE_ERROR_NULLPTR;
@@ -473,7 +481,8 @@ UbseResult QueryAddrImportObjHandler(const UbseByteBuffer& req, UbseByteBuffer& 
     std::string addrImportName = simpo.GetUbseMesgInfo().req.name;
     UbseMemAddrBorrowImportObj obj{};
     FindAddrImportObj(nodeId, addrImportName, obj);
-    UbseMemAddrBorrowImportobjSimpoPtr resultSimpo = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowImportObj>;
+    UbseMemAddrBorrowImportobjSimpoPtr resultSimpo = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowImportObj>;
     if (resultSimpo == nullptr) {
         UBSE_LOG_ERROR << "new simpo failed.";
         return UBSE_ERROR_NULLPTR;
@@ -606,6 +615,29 @@ UbseResult GetLocalNumaInfoByPid(const uint64_t& pid, uint32_t& numaId, uint32_t
     return UBSE_OK;
 }
 
+namespace {
+// 同步 RPC 失败路径显式回填 ERR_NO_REPLY，避免空响应被通道丢弃导致调用方等待至 RPC 超时
+void FillErrNoReplyResp(UbseByteBuffer& resp)
+{
+    const std::string errStr = UbseReplyResultToString(UbseReplyResult::ERR_NO_REPLY);
+    const size_t size = errStr.length();
+    auto* ptr = new (std::nothrow) uint8_t[size];
+    if (ptr == nullptr) {
+        UBSE_LOG_ERROR << "fail to alloc err_no_reply resp buffer";
+        return;
+    }
+    auto ret = memcpy_s(ptr, size, errStr.data(), size);
+    if (ret != EOK) {
+        UBSE_LOG_ERROR << "memcpy_s err_no_reply resp failed, ErrorCode=" << ret;
+        SafeDeleteArray(ptr, size);
+        return;
+    }
+    resp = {ptr, size, [size](uint8_t* p) noexcept {
+                SafeDeleteArray(p, size);
+            }};
+}
+} // namespace
+
 UbseResult GetNumaInfoByPidHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
 {
     uint64_t pid = -1;
@@ -615,16 +647,20 @@ UbseResult GetNumaInfoByPidHandler(const UbseByteBuffer& req, UbseByteBuffer& re
     input >> pid;
     if (!input.Check()) {
         UBSE_LOG_ERROR << "deserialize get numa info req failed.";
+        FillErrNoReplyResp(resp);
         return UBSE_ERROR;
     }
     auto ret = GetLocalNumaInfoByPid(pid, numaId, socketId);
     if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "get local numa info failed, pid=" << pid << ", " << FormatRetCode(ret);
+        FillErrNoReplyResp(resp);
         return ret;
     }
     UbseSerialization output;
     output << numaId << socketId;
     if (!output.Check()) {
         UBSE_LOG_ERROR << "serialize get numa info resp failed.";
+        FillErrNoReplyResp(resp);
         return UBSE_ERROR;
     }
     resp = UbseByteBuffer{
@@ -683,23 +719,35 @@ UbseResult GetNumaInfoFromAgent(const std::string& nodeId, const uint64_t& pid, 
                         GetNumaInfoFromRemoteRespHandler(respData, resCode, numaId, socketId, getRet);
                     });
     if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "send get numa info msg failed, " << FormatRetCode(ret);
+        UBSE_LOG_ERROR << "send get numa info msg failed, " << FormatRetCode(ret) << ", targetNode=" << nodeId
+                       << ", pid=" << pid;
         return ret;
     }
     return getRet;
 }
 
-UbseResult QueryFdExport(def::UbseMemDebtQueryRequest request, UbseMemFdBorrowExportObj& obj)
+UbseResult QueryFdExport(def::UbseMemDebtQueryRequest request, UbseMemFdBorrowExportObj& obj, bool isClos)
 {
-    const SendParam sendParam{request.exportNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
-                              static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_FD_EXPORT)};
+    SendParam sendParam{request.exportNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
+                        static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_FD_EXPORT)};
+    if (isClos) {
+        std::string cascadeMasterNodeId;
+        auto ret = UbseGetCascadeMasterNodeIdByAgentNodeId(request.exportNodeId, cascadeMasterNodeId);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "Failed to get cascade master for export node, exportNodeId=" << request.exportNodeId
+                           << ", " << FormatRetCode(ret);
+            return ret;
+        }
+        sendParam.SetRemoteId(cascadeMasterNodeId);
+    }
 
     UbseMemDebtQueryRequestSimpoPtr ubseRequestPtr = new (std::nothrow) UbseMemDebtQueryRequestSimpo();
     if (ubseRequestPtr == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
     ubseRequestPtr->SetUbseMemDebtQueryRequest(request);
-    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>();
+    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>();
     if (ubseResponsePtr == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
@@ -712,7 +760,8 @@ UbseResult QueryFdExport(def::UbseMemDebtQueryRequest request, UbseMemFdBorrowEx
         UBSE_LOG_ERROR << "rpc sync send query fd export obj failed, " << FormatRetCode(retCode);
         return retCode;
     }
-    auto exportPtr = UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>>(ubseResponsePtr);
+    auto exportPtr =
+        UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>>(ubseResponsePtr);
     if (exportPtr == nullptr) {
         UBSE_LOG_ERROR << "exportPtr is null, " << FormatRetCode(UBSE_ERROR_NULLPTR);
         return UBSE_ERROR_NULLPTR;
@@ -723,6 +772,7 @@ UbseResult QueryFdExport(def::UbseMemDebtQueryRequest request, UbseMemFdBorrowEx
 
 UbseResult QueryFdExportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
 {
+    std::string curNodeId = UbseNodeController::GetInstance().GetCurrentNodeId();
     UbseMemDebtQueryRequestSimpo simpo{req.data, static_cast<uint32_t>(req.len)};
     auto ret = simpo.Deserialize();
     size_t size = 0;
@@ -734,8 +784,10 @@ UbseResult QueryFdExportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
         return ret;
     }
     def::UbseMemDebtQueryRequest memReq = simpo.GetUbseMemDebtQueryRequest();
-    UbseMemFdBorrowExportObj obj = UbseFdExportObjGet(memReq.exportNodeId, memReq.name, memReq.importNodeId, true);
-    UbseMemFdBorrowExportobjSimpoPtr resultSimpo = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>;
+    UbseMemFdBorrowExportObj obj =
+        UbseFdExportObjGet(memReq.exportNodeId, memReq.name, memReq.importNodeId, memReq.exportNodeId == curNodeId);
+    UbseMemFdBorrowExportobjSimpoPtr resultSimpo = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowExportObj>;
     if (resultSimpo == nullptr) {
         UBSE_LOG_ERROR << "new simpo failed.";
         return UBSE_ERROR_NULLPTR;
@@ -749,17 +801,28 @@ UbseResult QueryFdExportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
     return CreateRespBuffer(*resultSimpo.Get(), resp);
 }
 
-UbseResult QueryNumaExport(def::UbseMemDebtQueryRequest request, UbseMemNumaBorrowExportObj& obj)
+UbseResult QueryNumaExport(def::UbseMemDebtQueryRequest request, UbseMemNumaBorrowExportObj& obj, bool isClos)
 {
-    const SendParam sendParam{request.exportNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
-                              static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_NUMA_EXPORT)};
+    SendParam sendParam{request.exportNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
+                        static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_NUMA_EXPORT)};
+    if (isClos) {
+        std::string cascadeMasterNodeId;
+        auto ret = UbseGetCascadeMasterNodeIdByAgentNodeId(request.exportNodeId, cascadeMasterNodeId);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "Failed to get cascade master for export node, exportNodeId=" << request.exportNodeId
+                           << ", " << FormatRetCode(ret);
+            return ret;
+        }
+        sendParam.SetRemoteId(cascadeMasterNodeId);
+    }
 
     UbseMemDebtQueryRequestSimpoPtr ubseRequestPtr = new (std::nothrow) UbseMemDebtQueryRequestSimpo();
     if (ubseRequestPtr == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
     ubseRequestPtr->SetUbseMemDebtQueryRequest(request);
-    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj>();
+    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj>();
     if (ubseResponsePtr == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
@@ -772,7 +835,8 @@ UbseResult QueryNumaExport(def::UbseMemDebtQueryRequest request, UbseMemNumaBorr
         UBSE_LOG_ERROR << "rpc sync send query numa export obj failed, " << FormatRetCode(retCode);
         return retCode;
     }
-    auto exportPtr = UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj>>(ubseResponsePtr);
+    auto exportPtr =
+        UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj>>(ubseResponsePtr);
     if (exportPtr == nullptr) {
         UBSE_LOG_ERROR << "exportPtr is null, " << FormatRetCode(UBSE_ERROR_NULLPTR);
         return UBSE_ERROR_NULLPTR;
@@ -795,8 +859,10 @@ UbseResult QueryNumaExportHandler(const UbseByteBuffer& req, UbseByteBuffer& res
         return ret;
     }
     def::UbseMemDebtQueryRequest memReq = simpo.GetUbseMemDebtQueryRequest();
-    UbseMemNumaBorrowExportObj obj = UbseNumaExportObjGet(memReq.exportNodeId, memReq.name, memReq.importNodeId, true);
-    UbseMemNumaBorrowExportobjSimpoPtr resultSimpo = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj>;
+    UbseMemNumaBorrowExportObj obj =
+        UbseNumaExportObjGet(memReq.exportNodeId, memReq.name, memReq.importNodeId, memReq.exportNodeId == curNodeId);
+    UbseMemNumaBorrowExportobjSimpoPtr resultSimpo = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj>;
     if (resultSimpo == nullptr) {
         UBSE_LOG_ERROR << "new simpo failed.";
         return UBSE_ERROR_NULLPTR;
@@ -810,17 +876,28 @@ UbseResult QueryNumaExportHandler(const UbseByteBuffer& req, UbseByteBuffer& res
     return CreateRespBuffer(*resultSimpo.Get(), resp);
 }
 
-UbseResult QueryAddrExport(def::UbseMemDebtQueryRequest request, UbseMemAddrBorrowExportObj& obj)
+UbseResult QueryAddrExport(def::UbseMemDebtQueryRequest request, UbseMemAddrBorrowExportObj& obj, bool isClos)
 {
-    const SendParam sendParam{request.exportNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
-                              static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_ADDR_EXPORT)};
+    SendParam sendParam{request.exportNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
+                        static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_ADDR_EXPORT)};
+    if (isClos) {
+        std::string cascadeMasterNodeId;
+        auto ret = UbseGetCascadeMasterNodeIdByAgentNodeId(request.exportNodeId, cascadeMasterNodeId);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "Failed to get cascade master for export node, exportNodeId=" << request.exportNodeId
+                           << ", " << FormatRetCode(ret);
+            return ret;
+        }
+        sendParam.SetRemoteId(cascadeMasterNodeId);
+    }
 
     UbseMemDebtQueryRequestSimpoPtr ubseRequestPtr = new (std::nothrow) UbseMemDebtQueryRequestSimpo();
     if (ubseRequestPtr == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
     ubseRequestPtr->SetUbseMemDebtQueryRequest(request);
-    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowExportObj>();
+    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowExportObj>();
     if (ubseResponsePtr == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
@@ -833,7 +910,8 @@ UbseResult QueryAddrExport(def::UbseMemDebtQueryRequest request, UbseMemAddrBorr
         UBSE_LOG_ERROR << "rpc sync send query addr export obj failed, " << FormatRetCode(retCode);
         return retCode;
     }
-    auto exportPtr = UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowExportObj>>(ubseResponsePtr);
+    auto exportPtr =
+        UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowExportObj>>(ubseResponsePtr);
     if (exportPtr == nullptr) {
         UBSE_LOG_ERROR << "exportPtr is null, " << FormatRetCode(UBSE_ERROR_NULLPTR);
         return UBSE_ERROR_NULLPTR;
@@ -856,8 +934,10 @@ UbseResult QueryAddrExportHandler(const UbseByteBuffer& req, UbseByteBuffer& res
         return ret;
     }
     def::UbseMemDebtQueryRequest memReq = simpo.GetUbseMemDebtQueryRequest();
-    UbseMemAddrBorrowExportObj obj = UbseAddrExportObjGet(memReq.exportNodeId, memReq.name, memReq.importNodeId, true);
-    UbseMemAddrBorrowExportobjSimpoPtr resultSimpo = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowExportObj>();
+    UbseMemAddrBorrowExportObj obj =
+        UbseAddrExportObjGet(memReq.exportNodeId, memReq.name, memReq.importNodeId, memReq.exportNodeId == curNodeId);
+    UbseMemAddrBorrowExportobjSimpoPtr resultSimpo = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowExportObj>();
     if (resultSimpo == nullptr) {
         UBSE_LOG_ERROR << "new simpo failed.";
         return UBSE_ERROR_NULLPTR;
@@ -871,17 +951,17 @@ UbseResult QueryAddrExportHandler(const UbseByteBuffer& req, UbseByteBuffer& res
     return CreateRespBuffer(*resultSimpo.Get(), resp);
 }
 
- UbseResult QueryShareExport(def::UbseMemDebtQueryRequest request, UbseMemShareBorrowExportObj &obj, bool isClos)
+UbseResult QueryShareExport(def::UbseMemDebtQueryRequest request, UbseMemShareBorrowExportObj& obj, bool isClos)
 {
-
-     SendParam sendParam{request.exportNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
- 	                               static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_SHARE_EXPORT)};
+    SendParam sendParam{request.exportNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
+                        static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_SHARE_EXPORT)};
     if (isClos) {
         sendParam.SetOpCode(static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_SHARE_EXPORT));
         std::string cascadeMasterNodeId;
         auto ret = UbseGetCascadeMasterNodeIdByAgentNodeId(request.exportNodeId, cascadeMasterNodeId);
         if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "Failed to get cascade master for export node, exportNodeId=" << request.exportNodeId << ", " << FormatRetCode(ret);
+            UBSE_LOG_ERROR << "Failed to get cascade master for export node, exportNodeId=" << request.exportNodeId
+                           << ", " << FormatRetCode(ret);
             return ret;
         }
         sendParam.SetRemoteId(cascadeMasterNodeId);
@@ -902,7 +982,8 @@ UbseResult QueryAddrExportHandler(const UbseByteBuffer& req, UbseByteBuffer& res
     auto retCode = ubseComModule->RpcSend(sendParam, ubseRequestPtr, ubseResponsePtr);
     if (retCode != UBSE_OK) {
         UBSE_LOG_ERROR << "rpc sync send query share export obj failed, " << FormatRetCode(retCode)
-        << ", exportNodeId=" << request.exportNodeId << ", isClos=" << isClos << ", remoteId=" << sendParam.GetRemoteId();
+                       << ", exportNodeId=" << request.exportNodeId << ", isClos=" << isClos
+                       << ", remoteId=" << sendParam.GetRemoteId();
         return retCode;
     }
     auto exportPtr = UbseBaseMessage::DeConvert<UbseMemShareBorrowExportobjSimpo>(ubseResponsePtr);
@@ -939,12 +1020,12 @@ UbseResult QueryShareExportHandler(const UbseByteBuffer& req, UbseByteBuffer& re
     return CreateRespBuffer(*resultSimpo.Get(), resp);
 }
 
-UbseResult QueryShareExportClosHandler(const UbseByteBuffer &req, UbseByteBuffer &resp)
+UbseResult QueryShareExportClosHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
 {
     UbseMemDebtQueryRequestSimpo simpo{req.data, static_cast<uint32_t>(req.len)};
     auto ret = simpo.Deserialize();
     size_t size = 0;
-    resp = {nullptr, 0, [size](uint8_t *p) noexcept {
+    resp = {nullptr, 0, [size](uint8_t* p) noexcept {
                 SafeDeleteArray(p, size);
             }};
     if (ret != UBSE_OK) {
@@ -967,17 +1048,28 @@ UbseResult QueryShareExportClosHandler(const UbseByteBuffer &req, UbseByteBuffer
     return CreateRespBuffer(*resultSimpo.Get(), resp);
 }
 
-UbseResult QueryFdImport(def::UbseMemDebtQueryRequest request, UbseMemFdBorrowImportObj &obj)
+UbseResult QueryFdImport(def::UbseMemDebtQueryRequest request, UbseMemFdBorrowImportObj& obj, bool isClos)
 {
-    const SendParam sendParam{request.importNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
-                              static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_FD_IMPORT)};
+    SendParam sendParam{request.importNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
+                        static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_FD_IMPORT)};
+    if (isClos) {
+        std::string cascadeMasterNodeId;
+        auto ret = UbseGetCascadeMasterNodeIdByAgentNodeId(request.importNodeId, cascadeMasterNodeId);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "Failed to get cascade master for import node, importNodeId=" << request.importNodeId
+                           << ", " << FormatRetCode(ret);
+            return ret;
+        }
+        sendParam.SetRemoteId(cascadeMasterNodeId);
+    }
 
     UbseMemDebtQueryRequestSimpoPtr ubseRequestPtr = new (std::nothrow) UbseMemDebtQueryRequestSimpo();
     if (ubseRequestPtr == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
     ubseRequestPtr->SetUbseMemDebtQueryRequest(request);
-    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowImportObj>();
+    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowImportObj>();
     if (ubseResponsePtr == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
@@ -990,7 +1082,8 @@ UbseResult QueryFdImport(def::UbseMemDebtQueryRequest request, UbseMemFdBorrowIm
         UBSE_LOG_ERROR << "rpc sync send query fd import obj failed, " << FormatRetCode(retCode);
         return retCode;
     }
-    auto importPtr = UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowImportObj>>(ubseResponsePtr);
+    auto importPtr =
+        UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowImportObj>>(ubseResponsePtr);
     if (importPtr == nullptr) {
         UBSE_LOG_ERROR << "importPtr is null, " << FormatRetCode(UBSE_ERROR_NULLPTR);
         return UBSE_ERROR_NULLPTR;
@@ -1013,8 +1106,10 @@ UbseResult QueryFdImportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
         return ret;
     }
     def::UbseMemDebtQueryRequest memReq = simpo.GetUbseMemDebtQueryRequest();
-    UbseMemFdBorrowImportObj obj = UbseFdImportObjGet(memReq.importNodeId, memReq.name, true);
-    UbseMemFdBorrowImportobjSimpoPtr resultSimpo = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowImportObj>;
+    UbseMemFdBorrowImportObj obj =
+        UbseFdImportObjGet(memReq.importNodeId, memReq.name, memReq.importNodeId == curNodeId);
+    UbseMemFdBorrowImportobjSimpoPtr resultSimpo = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowImportObj>;
     if (resultSimpo == nullptr) {
         UBSE_LOG_ERROR << "new simpo failed.";
         return UBSE_ERROR_NULLPTR;
@@ -1028,17 +1123,28 @@ UbseResult QueryFdImportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
     return CreateRespBuffer(*resultSimpo.Get(), resp);
 }
 
-UbseResult QueryNumaImport(def::UbseMemDebtQueryRequest request, UbseMemNumaBorrowImportObj& obj)
+UbseResult QueryNumaImport(def::UbseMemDebtQueryRequest request, UbseMemNumaBorrowImportObj& obj, bool isClos)
 {
-    const SendParam sendParam{request.importNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
-                              static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_NUMA_IMPORT)};
+    SendParam sendParam{request.importNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
+                        static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_NUMA_IMPORT)};
+    if (isClos) {
+        std::string cascadeMasterNodeId;
+        auto ret = UbseGetCascadeMasterNodeIdByAgentNodeId(request.importNodeId, cascadeMasterNodeId);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "Failed to get cascade master for import node, importNodeId=" << request.importNodeId
+                           << ", " << FormatRetCode(ret);
+            return ret;
+        }
+        sendParam.SetRemoteId(cascadeMasterNodeId);
+    }
 
     UbseMemDebtQueryRequestSimpoPtr ubseRequestPtr = new (std::nothrow) UbseMemDebtQueryRequestSimpo();
     if (ubseRequestPtr == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
     ubseRequestPtr->SetUbseMemDebtQueryRequest(request);
-    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowImportObj>();
+    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowImportObj>();
     if (ubseResponsePtr == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
@@ -1051,7 +1157,8 @@ UbseResult QueryNumaImport(def::UbseMemDebtQueryRequest request, UbseMemNumaBorr
         UBSE_LOG_ERROR << "rpc sync send query numa import obj failed, " << FormatRetCode(retCode);
         return retCode;
     }
-    auto importPtr = UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowImportObj>>(ubseResponsePtr);
+    auto importPtr =
+        UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowImportObj>>(ubseResponsePtr);
     if (importPtr == nullptr) {
         UBSE_LOG_ERROR << "importPtr is null, " << FormatRetCode(UBSE_ERROR_NULLPTR);
         return UBSE_ERROR_NULLPTR;
@@ -1074,8 +1181,10 @@ UbseResult QueryNumaImportHandler(const UbseByteBuffer& req, UbseByteBuffer& res
         return ret;
     }
     def::UbseMemDebtQueryRequest memReq = simpo.GetUbseMemDebtQueryRequest();
-    UbseMemNumaBorrowImportObj obj = UbseNumaImportObjGet(memReq.importNodeId, memReq.name, true);
-    UbseMemNumaBorrowImportobjSimpoPtr resultSimpo = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowImportObj>;
+    UbseMemNumaBorrowImportObj obj =
+        UbseNumaImportObjGet(memReq.importNodeId, memReq.name, memReq.importNodeId == curNodeId);
+    UbseMemNumaBorrowImportobjSimpoPtr resultSimpo = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowImportObj>;
     if (resultSimpo == nullptr) {
         UBSE_LOG_ERROR << "new simpo failed.";
         return UBSE_ERROR_NULLPTR;
@@ -1089,17 +1198,28 @@ UbseResult QueryNumaImportHandler(const UbseByteBuffer& req, UbseByteBuffer& res
     return CreateRespBuffer(*resultSimpo.Get(), resp);
 }
 
-UbseResult QueryAddrImport(def::UbseMemDebtQueryRequest request, UbseMemAddrBorrowImportObj& obj)
+UbseResult QueryAddrImport(def::UbseMemDebtQueryRequest request, UbseMemAddrBorrowImportObj& obj, bool isClos)
 {
-    const SendParam sendParam{request.importNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
-                              static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_ADDR_IMPORT)};
+    SendParam sendParam{request.importNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
+                        static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_ADDR_IMPORT)};
+    if (isClos) {
+        std::string cascadeMasterNodeId;
+        auto ret = UbseGetCascadeMasterNodeIdByAgentNodeId(request.importNodeId, cascadeMasterNodeId);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "Failed to get cascade master for import node, importNodeId=" << request.importNodeId
+                           << ", " << FormatRetCode(ret);
+            return ret;
+        }
+        sendParam.SetRemoteId(cascadeMasterNodeId);
+    }
 
     UbseMemDebtQueryRequestSimpoPtr ubseRequestPtr = new (std::nothrow) UbseMemDebtQueryRequestSimpo();
     if (ubseRequestPtr == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
     ubseRequestPtr->SetUbseMemDebtQueryRequest(request);
-    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowImportObj>();
+    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowImportObj>();
     if (ubseResponsePtr == nullptr) {
         return UBSE_ERROR_NULLPTR;
     }
@@ -1112,7 +1232,8 @@ UbseResult QueryAddrImport(def::UbseMemDebtQueryRequest request, UbseMemAddrBorr
         UBSE_LOG_ERROR << "rpc sync send query addr import obj failed, " << FormatRetCode(retCode);
         return retCode;
     }
-    auto importPtr = UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowImportObj>>(ubseResponsePtr);
+    auto importPtr =
+        UbseBaseMessage::DeConvert<ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowImportObj>>(ubseResponsePtr);
     if (importPtr == nullptr) {
         UBSE_LOG_ERROR << "importPtr is null, " << FormatRetCode(UBSE_ERROR_NULLPTR);
         return UBSE_ERROR_NULLPTR;
@@ -1135,8 +1256,10 @@ UbseResult QueryAddrImportHandler(const UbseByteBuffer& req, UbseByteBuffer& res
         return ret;
     }
     def::UbseMemDebtQueryRequest memReq = simpo.GetUbseMemDebtQueryRequest();
-    UbseMemAddrBorrowImportObj obj = UbseAddrImportObjGet(memReq.importNodeId, memReq.name, true);
-    UbseMemAddrBorrowImportobjSimpoPtr resultSimpo = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowImportObj>;
+    UbseMemAddrBorrowImportObj obj =
+        UbseAddrImportObjGet(memReq.importNodeId, memReq.name, memReq.importNodeId == curNodeId);
+    UbseMemAddrBorrowImportobjSimpoPtr resultSimpo = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowImportObj>;
     if (resultSimpo == nullptr) {
         UBSE_LOG_ERROR << "new simpo failed.";
         return UBSE_ERROR_NULLPTR;
@@ -1150,10 +1273,10 @@ UbseResult QueryAddrImportHandler(const UbseByteBuffer& req, UbseByteBuffer& res
     return CreateRespBuffer(*resultSimpo.Get(), resp);
 }
 
-UbseResult QueryShareImport(def::UbseMemDebtQueryRequest request, UbseMemShareBorrowImportObj &obj, bool isClos)
+UbseResult QueryShareImport(def::UbseMemDebtQueryRequest request, UbseMemShareBorrowImportObj& obj, bool isClos)
 {
-     SendParam sendParam{request.importNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
- 	                               static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_SHARE_IMPORT)};
+    SendParam sendParam{request.importNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_QUERY),
+                        static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_SHARE_IMPORT)};
     if (isClos) {
         sendParam.SetOpCode(static_cast<uint16_t>(UbseMemQueryOpCode::UBSE_MEM_QUERY_CLOS_SHARE_IMPORT));
         std::string cascadeMasterId;
@@ -1220,12 +1343,12 @@ UbseResult QueryShareImportHandler(const UbseByteBuffer& req, UbseByteBuffer& re
     return CreateRespBuffer(*resultSimpo.Get(), resp);
 }
 
- UbseResult QueryShareImportClosHandler(const UbseByteBuffer &req, UbseByteBuffer &resp)
+UbseResult QueryShareImportClosHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
 {
     UbseMemDebtQueryRequestSimpo simpo{req.data, static_cast<uint32_t>(req.len)};
     auto ret = simpo.Deserialize();
     size_t size = 0;
-    resp = {nullptr, 0, [size](uint8_t *p) noexcept {
+    resp = {nullptr, 0, [size](uint8_t* p) noexcept {
                 SafeDeleteArray(p, size);
             }};
     if (ret != UBSE_OK) {

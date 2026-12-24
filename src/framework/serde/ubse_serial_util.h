@@ -382,6 +382,12 @@ public:
         return mLen_;
     }
 
+    // false also when the stream is invalid; callers must still check Check().
+    inline bool HasRemaining() const
+    {
+        return mFlag_ && mBuf_ != nullptr && mPos_ < mBuf_ + mLen_;
+    }
+
     /**
      * @brief 检验该函数调用前的反序列化是否成功
      * @details 如果有重要的反序列化数据，建议一次反序列化完直接调用判断

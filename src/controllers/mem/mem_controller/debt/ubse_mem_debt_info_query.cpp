@@ -18,13 +18,13 @@
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_mem_controller_api_common.h"
-#include "ubse_mem_debt_ledger.h"
-#include "ubse_node_controller.h"
-#include "ubse_str_util.h"
-#include "ubse_smbios.h"
 #include "ubse_mem_controller_helper.h"
 #include "ubse_mem_controller_msg.h"
+#include "ubse_mem_debt_ledger.h"
 #include "ubse_mem_share_store.h"
+#include "ubse_node_controller.h"
+#include "ubse_smbios.h"
+#include "ubse_str_util.h"
 
 namespace ubse::mem::controller::debt {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -32,6 +32,12 @@ using namespace ubse::log;
 using namespace ubse::election;
 using namespace ubse::utils;
 using namespace ubse::adapter_plugins::smbios;
+
+bool UseClosGlobalSummaryQuery()
+{
+    return UbseSmbios::GetInstance().IsClosType() &&
+           ubse::nodeController::UbseNodeController::GetInstance().IsHierarchical();
+}
 
 inline uint64_t BytesToMB(uint64_t bytes)
 {
@@ -93,6 +99,32 @@ void CollectGenericImportSize(std::unordered_map<std::string, std::unordered_map
     }
 }
 
+using NodeBorrowSizes = std::unordered_map<std::string, std::unordered_map<std::string, uint64_t>>;
+
+static void CollectSummaryImportSize(const UbseGlobalNodeLedgerSummaryTable& summaries,
+                                     UbseGlobalLedgerSummary UbseGlobalNodeLedgerSummary::*ledger,
+                                     NodeBorrowSizes& sizes)
+{
+    for (const auto& [exportNodeId, node] : summaries) {
+        for (const auto& [key, item] : (node.*ledger).exportItems) {
+            if (item.state != UBSE_MEM_EXPORT_SUCCESS) {
+                continue;
+            }
+            auto peer = summaries.find(item.importNodeId);
+            if (peer == summaries.end()) {
+                continue;
+            }
+            const auto& imports = (peer->second.*ledger).importItems;
+            auto it = imports.find(key);
+            if (it == imports.end() || it->second.state != UBSE_MEM_IMPORT_SUCCESS) {
+                continue;
+            }
+            const auto& sizeSource = it->second.exportNumaInfos.empty() ? item : it->second;
+            sizes[exportNodeId][item.importNodeId] += BytesToMB(SumSummaryExportSize(sizeSource));
+        }
+    }
+}
+
 uint32_t UbseMemNodeBorrowQuery(std::vector<UbseNodeBorrowInfo>& nodeBorrowInfo)
 {
     // 获取当前节点
@@ -106,10 +138,18 @@ uint32_t UbseMemNodeBorrowQuery(std::vector<UbseNodeBorrowInfo>& nodeBorrowInfo)
         return UBSE_ERROR;
     }
     // 聚集fd numa addr类型借用size
-    std::unordered_map<std::string, std::unordered_map<std::string, uint64_t>> nodeBorrowSizeMap;
-    CollectGenericImportSize<FdDebtTraits>(nodeBorrowSizeMap);
-    CollectGenericImportSize<NumaDebtTraits>(nodeBorrowSizeMap);
-    CollectGenericImportSize<AddrDebtTraits>(nodeBorrowSizeMap);
+    NodeBorrowSizes nodeBorrowSizeMap;
+    if (UseClosGlobalSummaryQuery()) {
+        UbseGlobalNodeLedgerSummaryTable summaries;
+        UbseGlobalLedgerSummaryStore::GetInstance().GetAllNodeSummaries(summaries);
+        CollectSummaryImportSize(summaries, &UbseGlobalNodeLedgerSummary::fdSummary, nodeBorrowSizeMap);
+        CollectSummaryImportSize(summaries, &UbseGlobalNodeLedgerSummary::numaSummary, nodeBorrowSizeMap);
+        CollectSummaryImportSize(summaries, &UbseGlobalNodeLedgerSummary::addrSummary, nodeBorrowSizeMap);
+    } else {
+        CollectGenericImportSize<FdDebtTraits>(nodeBorrowSizeMap);
+        CollectGenericImportSize<NumaDebtTraits>(nodeBorrowSizeMap);
+        CollectGenericImportSize<AddrDebtTraits>(nodeBorrowSizeMap);
+    }
     // build resp
     auto nodeInfos = nodeController::UbseNodeController::GetInstance().GetAllNodes();
     for (const auto& [exportNodeId, importNodeInfo] : nodeBorrowSizeMap) {
@@ -393,30 +433,23 @@ UbseResult UbseQueryNumaPortFaultHandleInfo(const std::string& nodeId, const std
     return QueryPortFaultHandleInfo<UbseMemNumaBorrowImportObj>(nodeId, chipId, portId, importHandInfo, "numa");
 }
 
-template <typename ImportObjType>
-uint32_t GetExportErrorCode(ImportObjType& importObj, const def::UbseMemIdQueryRequest& request)
+static uint32_t GetExportErrorCodeByNodeId(const std::string& nodeId, const def::UbseMemIdQueryRequest& request)
 {
-    auto nodeInfo =
-        nodeController::UbseNodeController::GetInstance().GetNodeById(importObj.algoResult.exportNumaInfos[0].nodeId);
+    auto nodeInfo = nodeController::UbseNodeController::GetInstance().GetNodeById(nodeId);
     if (nodeInfo.nodeId.empty()) {
-        UBSE_LOG_ERROR << "Failed to find exportObj by name=" << request.name
-                       << ", importNodeId=" << request.importNodeId << ", importMemId=" << request.importMemId
-                       << ", exportNodeId=" << importObj.algoResult.exportNumaInfos[0].nodeId << " is not in cluster";
+        UBSE_LOG_ERROR << "Missing export, name=" << request.name << ", importNodeId=" << request.importNodeId
+                       << ", importMemId=" << request.importMemId << ", exportNodeId=" << nodeId
+                       << " is not in cluster";
         return UBSE_ENGINE_ERR_EXPORT_LEDGERING;
     }
-    if (nodeInfo.clusterState == nodeController::UbseNodeClusterState::UBSE_NODE_INIT ||
-        nodeInfo.clusterState == nodeController::UbseNodeClusterState::UBSE_NODE_SMOOTHING ||
-        nodeInfo.clusterState == nodeController::UbseNodeClusterState::UBSE_NODE_UNKNOWN) {
-        UBSE_LOG_ERROR << "Failed to find exportObj by name=" << request.name
-                       << ", importNodeId=" << request.importNodeId << ", importMemId=" << request.importMemId
-                       << ", nodeId=" << importObj.algoResult.exportNumaInfos[0].nodeId
-                       << " state=" << static_cast<uint32_t>(nodeInfo.clusterState);
+    UBSE_LOG_ERROR << "Missing export, name=" << request.name << ", importNodeId=" << request.importNodeId
+                   << ", importMemId=" << request.importMemId << ", exportNodeId=" << nodeId
+                   << ", state=" << static_cast<uint32_t>(nodeInfo.clusterState);
+    using State = nodeController::UbseNodeClusterState;
+    if (nodeInfo.clusterState == State::UBSE_NODE_INIT || nodeInfo.clusterState == State::UBSE_NODE_SMOOTHING ||
+        nodeInfo.clusterState == State::UBSE_NODE_UNKNOWN) {
         return UBSE_ENGINE_ERR_EXPORT_LEDGERING;
     }
-    UBSE_LOG_ERROR << "Failed to find exportObj by name=" << request.name << ", importNodeId=" << request.importNodeId
-                   << ", importMemId=" << request.importMemId
-                   << ", exportNodeId=" << importObj.algoResult.exportNumaInfos[0].nodeId
-                   << " state=" << static_cast<uint32_t>(nodeInfo.clusterState);
     return UBSE_ERR_NOT_EXIST;
 }
 
@@ -446,7 +479,7 @@ uint32_t ValidateObjs(const std::shared_ptr<const ImportObjType>& importObjPtr,
         return UBSE_ERR_AUTH_FAILED;
     }
     if (!exportObjPtr || exportObjPtr->algoResult.exportNumaInfos.empty()) {
-        return GetExportErrorCode(importObj, request);
+        return GetExportErrorCodeByNodeId(importObj.algoResult.exportNumaInfos.front().nodeId, request);
     }
     UbseMemStage memStage = GetMemStageByImportObjState(importObjPtr);
     if (memStage != UbseMemStage::UBSE_CREATING && memStage != UbseMemStage::UBSE_DELETING) {
@@ -496,8 +529,8 @@ uint32_t ProcessImportObjByPtr(
     return UBSE_OK;
 }
 
-static uint32_t ProcessShmImport(IShareStore &store, const def::UbseMemIdQueryRequest &request,
-                               def::UbseExportMemDesc &memDesc)
+static uint32_t ProcessShmImport(IShareStore& store, const def::UbseMemIdQueryRequest& request,
+                                 def::UbseExportMemDesc& memDesc)
 {
     UbseMemShareBorrowExportObj exportObj;
     store.LoadExport(request.name, exportObj);
@@ -507,38 +540,105 @@ static uint32_t ProcessShmImport(IShareStore &store, const def::UbseMemIdQueryRe
     if (!request.importNodeId.empty()) {
         auto ret = store.LoadImport(request.importNodeId, request.name, importObj);
         if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "LoadImport failed, name=" << request.name
-                           << ", importNodeId=" << request.importNodeId << ", ret=" << FormatRetCode(ret);
+            UBSE_LOG_ERROR << "LoadImport failed, name=" << request.name << ", importNodeId=" << request.importNodeId
+                           << ", ret=" << FormatRetCode(ret);
             return UBSE_ERR_NOT_EXIST;
         }
         importObjPtr = std::make_shared<const UbseMemShareBorrowImportObj>(std::move(importObj));
     }
-    return ProcessImportObjByPtr<UbseMemShareBorrowImportObj, UbseMemShareBorrowExportObj>(
-        {importObjPtr, exportObjPtr}, request, memDesc);
+    return ProcessImportObjByPtr<UbseMemShareBorrowImportObj, UbseMemShareBorrowExportObj>({importObjPtr, exportObjPtr},
+                                                                                           request, memDesc);
 }
 
-uint32_t UbseMemGetMemIdByImport(const def::UbseMemIdQueryRequest &request, def::UbseExportMemDesc &memDesc)
+template <auto GetImportItem, auto GetExportItem>
+static uint32_t ProcessImportSummary(const def::UbseMemIdQueryRequest& request, def::UbseExportMemDesc& memDesc)
 {
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    UbseGlobalLedgerSummaryItem importSummary{}, exportSummary{};
+    if ((store.*GetImportItem)(request.name, request.importNodeId, importSummary) != UBSE_OK) {
+        UBSE_LOG_ERROR << "Failed to find import summary, name=" << request.name
+                       << ", importNodeId=" << request.importNodeId << ", importMemId=" << request.importMemId;
+        return UBSE_ERR_NOT_EXIST;
+    }
+    if (IsDestroyedSummaryState(importSummary.state) || importSummary.exportNumaInfos.empty()) {
+        UBSE_LOG_ERROR << "Destroyed import summary or missing exportNumaInfos, name=" << request.name
+                       << ", importNodeId=" << request.importNodeId << ", importMemId=" << request.importMemId
+                       << ", state=" << importSummary.state
+                       << ", exportNumaInfosSize=" << importSummary.exportNumaInfos.size();
+        return UBSE_ERR_NOT_EXIST;
+    }
+    if (!importSummary.userInfo.CheckPermission(request.udsInfo)) {
+        UBSE_LOG_ERROR << "Permission denied, name=" << request.name << ", importNodeId=" << request.importNodeId
+                       << ", importMemId=" << request.importMemId << ", src_uid=" << request.udsInfo.uid
+                       << ", dst_uid=" << importSummary.userInfo.uid;
+        return UBSE_ERR_AUTH_FAILED;
+    }
+    if ((store.*GetExportItem)(request.name, request.importNodeId, exportSummary) != UBSE_OK) {
+        return GetExportErrorCodeByNodeId(importSummary.exportNumaInfos.front().nodeId, request);
+    }
+    if (IsDestroyedSummaryState(exportSummary.state) || exportSummary.exportNumaInfos.empty()) {
+        UBSE_LOG_ERROR << "Destroyed export summary or missing exportNumaInfos, name=" << request.name
+                       << ", importNodeId=" << request.importNodeId << ", importMemId=" << request.importMemId
+                       << ", state=" << exportSummary.state;
+        return UBSE_ERR_NOT_EXIST;
+    }
+    for (auto state : {importSummary.state, exportSummary.state}) {
+        if (state == UBSE_MEM_IMPORT_RUNNING || state == UBSE_MEM_EXPORT_RUNNING) {
+            UBSE_LOG_ERROR << "Resource is being borrowed, name=" << request.name << ", state=" << state
+                           << ", importNodeId=" << request.importNodeId << ", importMemId=" << request.importMemId;
+            return UBSE_ERR_CREATING;
+        }
+        if (state == UBSE_MEM_IMPORT_DESTROYING || state == UBSE_MEM_EXPORT_DESTROYING ||
+            state == UBSE_MEM_IMPORT_DESTROYING_WAIT || state == UBSE_MEM_EXPORT_DESTROYING_WAIT) {
+            UBSE_LOG_ERROR << "Resource is being returned, name=" << request.name << ", state=" << state
+                           << ", importNodeId=" << request.importNodeId << ", importMemId=" << request.importMemId;
+            return UBSE_ERR_DELETING;
+        }
+    }
+    for (size_t i = 0; i < importSummary.memids.size(); ++i) {
+        if (static_cast<uint64_t>(importSummary.memids[i]) == request.importMemId) {
+            if (i >= exportSummary.memids.size()) {
+                UBSE_LOG_ERROR << "Import memid index out of export range, name=" << request.name
+                               << ", importNodeId=" << request.importNodeId << ", importMemId=" << request.importMemId
+                               << ", index=" << i << ", exportMemIdsSize=" << exportSummary.memids.size();
+                return UBSE_ERR_NOT_EXIST;
+            }
+            if (ConvertStrToUint32(exportSummary.exportNumaInfos.front().nodeId, memDesc.exportSlotId) != UBSE_OK) {
+                UBSE_LOG_ERROR << "ConvertStrToUint32 failed, str=" << exportSummary.exportNumaInfos.front().nodeId
+                               << ", name=" << request.name << ", importNodeId=" << request.importNodeId
+                               << ", importMemId=" << request.importMemId;
+                return UBSE_ERROR;
+            }
+            memDesc.exportMemId = exportSummary.memids[i];
+            return UBSE_OK;
+        }
+    }
+    UBSE_LOG_ERROR << "Failed to find export mem id, name=" << request.name << ", importNodeId=" << request.importNodeId
+                   << ", importMemId=" << request.importMemId;
+    return UBSE_ERR_NOT_EXIST;
+}
+
+uint32_t UbseMemGetMemIdByImport(const def::UbseMemIdQueryRequest& request, def::UbseExportMemDesc& memDesc)
+{
+    using Store = UbseGlobalLedgerSummaryStore;
     switch (static_cast<UbseMemBorrowType>(request.borrowType)) {
         case UbseMemBorrowType::FD_BORROW:
-            if (UbseSmbios::GetInstance().IsClosType()) {
-                return UBSE_ERR_NOT_SUPPORTED;
+            if (UseClosGlobalSummaryQuery()) {
+                return ProcessImportSummary<&Store::GetFdImportItem, &Store::GetFdExportItem>(request, memDesc);
             }
-            return ProcessImportObjByPtr(
-                FindBorrowObjPair<UbseMemFdBorrowImportObj, UbseMemFdBorrowExportObj>(
-                    request.name, request.importNodeId),
-                request, memDesc);
+            return ProcessImportObjByPtr(FindBorrowObjPair<UbseMemFdBorrowImportObj, UbseMemFdBorrowExportObj>(
+                                             request.name, request.importNodeId),
+                                         request, memDesc);
         case UbseMemBorrowType::NUMA_BORROW:
-            if (UbseSmbios::GetInstance().IsClosType()) {
-                return UBSE_ERR_NOT_SUPPORTED;
+            if (UseClosGlobalSummaryQuery()) {
+                return ProcessImportSummary<&Store::GetNumaImportItem, &Store::GetNumaExportItem>(request, memDesc);
             }
-            return ProcessImportObjByPtr(
-                FindBorrowObjPair<UbseMemNumaBorrowImportObj, UbseMemNumaBorrowExportObj>(
-                    request.name, request.importNodeId),
-                request, memDesc);
+            return ProcessImportObjByPtr(FindBorrowObjPair<UbseMemNumaBorrowImportObj, UbseMemNumaBorrowExportObj>(
+                                             request.name, request.importNodeId),
+                                         request, memDesc);
         case UbseMemBorrowType::SHM_ATTACH:
         case UbseMemBorrowType::SHM_BORROW: {
-            if (UbseCheckWithoutGlobalMasterNodeId()) {
+            if (!UseClosGlobalSummaryQuery()) {
                 CascadeMasterStore store;
                 return ProcessShmImport(store, request, memDesc);
             }

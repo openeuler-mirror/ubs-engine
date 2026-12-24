@@ -6,9 +6,9 @@
 #define UBSE_MANAGER_UBSE_MEM_CONTROLLER_MSG_H
 
 #include "ubse_com_module.h"
+#include "ubse_mem_controller_def.h"
 #include "ubse_mem_controller_pre_online.h"
 #include "ubse_mmi_interface.h"
-#include "ubse_mem_controller_def.h"
 
 namespace ubse::mem::controller {
 using namespace ubse::com;
@@ -79,43 +79,45 @@ UbseResult GetNumaInfoByPidHandler(const UbseByteBuffer& req, UbseByteBuffer& re
 
 UbseResult GetNumaInfoFromAgent(const std::string& nodeId, const uint64_t& pid, uint32_t& numaId, uint32_t& socketId);
 
-UbseResult QueryFdExport(def::UbseMemDebtQueryRequest request, UbseMemFdBorrowExportObj& obj);
+UbseResult QueryFdExport(def::UbseMemDebtQueryRequest request, UbseMemFdBorrowExportObj& obj, bool isClos = false);
 
 UbseResult QueryFdExportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
-UbseResult QueryNumaExport(def::UbseMemDebtQueryRequest request, UbseMemNumaBorrowExportObj& obj);
+UbseResult QueryNumaExport(def::UbseMemDebtQueryRequest request, UbseMemNumaBorrowExportObj& obj, bool isClos = false);
 
 UbseResult QueryNumaExportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
-UbseResult QueryAddrExport(def::UbseMemDebtQueryRequest request, UbseMemAddrBorrowExportObj& obj);
+UbseResult QueryAddrExport(def::UbseMemDebtQueryRequest request, UbseMemAddrBorrowExportObj& obj, bool isClos = false);
 
 UbseResult QueryAddrExportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
-UbseResult QueryShareExport(def::UbseMemDebtQueryRequest request, UbseMemShareBorrowExportObj &obj, bool isClos = false);
+UbseResult QueryShareExport(def::UbseMemDebtQueryRequest request, UbseMemShareBorrowExportObj& obj,
+                            bool isClos = false);
 
 UbseResult QueryShareExportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
-UbseResult QueryShareExportClosHandler(const UbseByteBuffer &req, UbseByteBuffer &resp);
+UbseResult QueryShareExportClosHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
-UbseResult QueryFdImport(def::UbseMemDebtQueryRequest request, UbseMemFdBorrowImportObj &obj);
+UbseResult QueryFdImport(def::UbseMemDebtQueryRequest request, UbseMemFdBorrowImportObj& obj, bool isClos = false);
 
 UbseResult QueryFdImportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
-UbseResult QueryNumaImport(def::UbseMemDebtQueryRequest request, UbseMemNumaBorrowImportObj& obj);
+UbseResult QueryNumaImport(def::UbseMemDebtQueryRequest request, UbseMemNumaBorrowImportObj& obj, bool isClos = false);
 
 UbseResult QueryNumaImportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
-UbseResult QueryAddrImport(def::UbseMemDebtQueryRequest request, UbseMemAddrBorrowImportObj& obj);
+UbseResult QueryAddrImport(def::UbseMemDebtQueryRequest request, UbseMemAddrBorrowImportObj& obj, bool isClos = false);
 
 UbseResult QueryAddrImportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
-UbseResult QueryShareImport(def::UbseMemDebtQueryRequest request, UbseMemShareBorrowImportObj &obj, bool isClos = false);
+UbseResult QueryShareImport(def::UbseMemDebtQueryRequest request, UbseMemShareBorrowImportObj& obj,
+                            bool isClos = false);
 
 UbseResult QueryShareImportHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
-UbseResult QueryShareImportClosHandler(const UbseByteBuffer &req, UbseByteBuffer &resp);
+UbseResult QueryShareImportClosHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
-UbseResult SendInvalidateSingleImportDebtRpcHandler(const UbseByteBuffer &req, UbseByteBuffer &resp);
+UbseResult SendInvalidateSingleImportDebtRpcHandler(const UbseByteBuffer& req, UbseByteBuffer& resp);
 
 UbseResult NotifyRemoteNumaStatus(const std::string& nodeId, const std::vector<std::pair<int64_t, int>>& numaStatus);
 

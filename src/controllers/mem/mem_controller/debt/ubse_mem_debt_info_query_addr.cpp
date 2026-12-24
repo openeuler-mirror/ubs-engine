@@ -15,9 +15,11 @@
 #include "ubse_logger.h"
 #include "ubse_mem_agent_task_manager.h"
 #include "ubse_mem_controller_api_common.h"
+#include "ubse_mem_controller_msg.h"
 #include "ubse_mem_controller_query_api.h"
 #include "ubse_mem_debt_info_query.h"
 #include "ubse_node_controller_query_api.h"
+#include "ubse_str_util.h"
 #include "ubs_engine_topo.h"
 
 namespace ubse::mem::controller::debt {
@@ -39,44 +41,103 @@ uint32_t UbseMemAddrGet(const UbseMemDebtQueryRequest& request, UbseMemAddrDesc&
     }
     const std::string name = request.name;
     const std::string importNodeId = request.importNodeId;
+    const UbseUdsInfo udsInfo = request.udsInfo;
 
-    auto importObjPtr =
-        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowImportObj>().GetResource(importNodeId, name);
-    if (!importObjPtr) {
-        UBSE_LOG_ERROR << "Failed to find no delete debt, name: " << name << "related node id: " << importNodeId;
+    const bool useSummary = UseClosGlobalSummaryQuery();
+    auto fillDesc = [&](const auto& metadata, const std::string& exportNodeId, int64_t numaId,
+                        const auto& exportInfos) -> uint32_t {
+        if (numaId < 0 || utils::ConvertStrToUint32(exportNodeId, desc.lender.slotId) != UBSE_OK) {
+            return UBSE_ERROR;
+        }
+        desc.name = name;
+        desc.numaId = numaId;
+        nodeController::def::UbseNode node{};
+        if (!useSummary) {
+            nodeController::UbseNodeGetByNodeId(importNodeId, node);
+        } else {
+            nodeController::UbseNodeGetByNodeIdInMaster(importNodeId, node);
+        }
+        desc.importNode.slotId = node.slotId;
+        desc.importNode.hostName = node.hostName;
+        desc.importNode.socketIdList.clear();
+        for (int i = 0; i < UBS_TOPO_SOCKET_NUM; ++i) {
+            desc.importNode.socketIdList.push_back(static_cast<int16_t>(node.socketId[i]));
+        }
+        desc.lender.pid = metadata.exportPid;
+        desc.lender.socketId = metadata.dstSocket;
+        desc.lender.vaLists.clear();
+        for (const auto& val : metadata.exportAddrList) {
+            desc.lender.vaLists.push_back({val.addr, val.size});
+        }
+        desc.size = 0;
+        for (const auto& val : exportInfos) {
+            desc.size += val.size;
+        }
+        return UBSE_OK;
+    };
+    auto fillFromObj = [&](const UbseMemAddrBorrowImportObj& obj) -> uint32_t {
+        if (obj.status.importResults.empty()) {
+            return UBSE_ERROR;
+        }
+        return fillDesc(obj.req, obj.req.exportNodeId, obj.status.importResults.front().numaId,
+                        obj.algoResult.exportNumaInfos);
+    };
+    if (!useSummary) {
+        auto importObjPtr =
+            UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowImportObj>().GetResource(importNodeId, name);
+        if (!importObjPtr) {
+            UBSE_LOG_ERROR << "Failed to find no delete debt, name: " << name << ", related node id: " << importNodeId;
+            return UBSE_ERR_NOT_EXIST;
+        }
+        if (!importObjPtr->req.udsInfo.CheckPermission(udsInfo)) {
+            UBSE_LOG_ERROR << "Permission denied, name=" << name << ", importNodeId=" << importNodeId;
+            return UBSE_ERR_AUTH_FAILED;
+        }
+        return fillFromObj(*importObjPtr);
+    }
+    UbseGlobalLedgerSummaryItem summary{};
+    if (UbseGlobalLedgerSummaryStore::GetInstance().GetAddrImportItem(name, importNodeId, summary) != UBSE_OK ||
+        IsDestroyedSummaryState(summary.state)) {
+        UBSE_LOG_ERROR << "Failed to find import summary, name: " << name << ", importNodeId: " << importNodeId;
         return UBSE_ERR_NOT_EXIST;
     }
-    // 找到目标对象，提取信息
-    desc.name = name;
-    if (importObjPtr->status.importResults.empty()) {
+    if (!summary.userInfo.CheckPermission(udsInfo)) {
+        UBSE_LOG_ERROR << "Permission denied, name=" << name << ", importNodeId=" << importNodeId;
+        return UBSE_ERR_AUTH_FAILED;
+    }
+    if (GetStageByImportSummaryState(summary.state, false) == UbseMemStage::UBSE_CREATING) {
+        UBSE_LOG_WARN << "ADDR import summary is creating, name: " << name << ", importNodeId: " << importNodeId
+                      << ", state: " << summary.state;
         return UBSE_ERROR;
     }
-    desc.numaId = importObjPtr->status.importResults[0].numaId;
-    // 填充导入信息
-    ubse::nodeController::def::UbseNode importNode;
-    ubse::nodeController::UbseNodeGetByNodeId(importNodeId, importNode);
-    desc.importNode.slotId = importNode.slotId;
-    desc.importNode.hostName = importNode.hostName;
-    desc.importNode.socketIdList.clear();
-    for (int i = 0; i < UBS_TOPO_SOCKET_NUM; i++) {
-        desc.importNode.socketIdList.push_back(static_cast<int16_t>(importNode.socketId[i]));
+    if (summary.exportAddrList.empty()) {
+        UBSE_LOG_WARN << "Missing ADDR metadata, querying cascade master, name=" << name << ", node=" << importNodeId;
+        UbseMemAddrBorrowImportObj fullImportObj{};
+        auto ret = QueryAddrImport(request, fullImportObj, true);
+        if (ret != UBSE_OK) {
+            return ret;
+        }
+        if (fullImportObj.req.name.empty() || IsDestroyedSummaryState(fullImportObj.status.state)) {
+            UBSE_LOG_ERROR << "Failed to find ADDR import, name: " << name << ", importNodeId: " << importNodeId;
+            return UBSE_ERR_NOT_EXIST;
+        }
+        if (!fullImportObj.req.udsInfo.CheckPermission(udsInfo)) {
+            UBSE_LOG_ERROR << "Permission denied, name=" << name << ", importNodeId=" << importNodeId;
+            return UBSE_ERR_AUTH_FAILED;
+        }
+        return fillFromObj(fullImportObj);
     }
-    // 填充导出信息
-    desc.lender.pid = importObjPtr->req.exportPid;
-    desc.lender.slotId = static_cast<uint32_t>(std::stoul(importObjPtr->req.exportNodeId));
-    desc.lender.socketId = importObjPtr->req.dstSocket;
-    for (const auto& val : importObjPtr->req.exportAddrList) {
-        desc.lender.vaLists.push_back({val.addr, val.size});
+    if (summary.exportNumaInfos.empty()) {
+        return UBSE_ERROR;
     }
-    for (const auto& val : importObjPtr->algoResult.exportNumaInfos) {
-        desc.size += val.size;
-    }
-    return UBSE_OK;
+    return fillDesc(summary, summary.exportNumaInfos.front().nodeId, summary.importNumaId, summary.exportNumaInfos);
 }
 
 UbseMemResult GetAddrStageByObj(const std::string& name, const std::string& importNodeId)
 {
-    return GetStageByObj<UbseMemAddrBorrowImportObj, UbseMemAddrBorrowExportObj>(name, importNodeId);
+    return GetStageByObj<UbseMemAddrBorrowImportObj, UbseMemAddrBorrowExportObj,
+                         &UbseGlobalLedgerSummaryStore::GetAddrExportItem,
+                         &UbseGlobalLedgerSummaryStore::GetAddrImportItem>(name, importNodeId);
 }
 
 UbseMemAddrBorrowExportObj UbseAddrExportObjGet(const std::string& nodeId, const std::string& name,

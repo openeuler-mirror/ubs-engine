@@ -16,6 +16,8 @@
 #include "ubse_common_def.h"
 #include "ubse_error.h"
 #include "ubse_mem_controller_helper.h"
+#include "ubse_mem_global_ledger_summary_store.h"
+#include "debt/ubse_mem_debt_info_partial_fetch.cpp"
 #include "debt/ubse_mem_debt_ledger.h"
 
 namespace ubse::mem::controller::debt {
@@ -36,10 +38,12 @@ constexpr uint64_t BYTES_PER_MEGABYTE = 1024 * 1024;
 void TestUbseMemDebtInfoPartialFetch::SetUp()
 {
     Test::SetUp();
+    ubse::mem::controller::UbseGlobalLedgerSummaryStore::GetInstance().Clear();
 }
 
 void TestUbseMemDebtInfoPartialFetch::TearDown()
 {
+    ubse::mem::controller::UbseGlobalLedgerSummaryStore::GetInstance().Clear();
     Test::TearDown();
     GlobalMockObject::verify();
 }
@@ -231,6 +235,54 @@ TEST_F(TestUbseMemDebtInfoPartialFetch, FetchDebtInfoByTypeAndPage_ExportFd)
     EXPECT_EQ(result.flatDebt[0].name, "test_fd");
     EXPECT_EQ(result.flatDebt[0].lendId, "lendFdNode");
     EXPECT_EQ(result.flatDebt[0].importId, "importFdNode");
+}
+
+TEST_F(TestUbseMemDebtInfoPartialFetch, FetchDebtInfoByTypeAndPage_ClosFdSameNameDifferentImportNodes)
+{
+    auto& store = ubse::mem::controller::UbseGlobalLedgerSummaryStore::GetInstance();
+    UbseMemDebtNumaInfo numaInfo{.nodeId = "3", .size = BYTES_PER_MEGABYTE};
+    for (const auto& importNodeId : {"1", "2"}) {
+        ubse::mem::controller::UbseGlobalLedgerSummaryItem exportItem{};
+        exportItem.name = "shared_fd_name";
+        exportItem.importNodeId = importNodeId;
+        exportItem.state = UBSE_MEM_EXPORT_SUCCESS;
+        exportItem.exportNumaInfos.push_back(numaInfo);
+        store.PutNodeFdExportItem("3", exportItem);
+
+        auto importItem = exportItem;
+        importItem.state = UBSE_MEM_IMPORT_SUCCESS;
+        store.PutNodeFdImportItem(importNodeId, importItem);
+    }
+    MOCKER_CPP(&ubse::mem::controller::UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(false));
+
+    DebtFetchInfo fetchInfo{};
+    fetchInfo.name = "shared_fd_name";
+    fetchInfo.borrowType = AccountType::FD;
+    fetchInfo.pageNum = 1;
+    fetchInfo.pageSize = 10;
+    fetchInfo.type = DebtFetchType::IMPORT;
+    for (const auto& importNodeId : {"1", "2"}) {
+        fetchInfo.nodeId = importNodeId;
+        PartialFetchRes result{};
+        EXPECT_EQ(UBSE_OK, FetchDebtInfoByTypeAndPage(fetchInfo, result));
+        ASSERT_EQ(1U, result.flatDebt.size());
+        EXPECT_EQ("shared_fd_name", result.flatDebt[0].name);
+        EXPECT_EQ(importNodeId, result.flatDebt[0].importId);
+    }
+
+    fetchInfo.nodeId = "3";
+    fetchInfo.type = DebtFetchType::EXPORT;
+    PartialFetchRes result{};
+    EXPECT_EQ(UBSE_OK, FetchDebtInfoByTypeAndPage(fetchInfo, result));
+    ASSERT_EQ(2U, result.flatDebt.size());
+    EXPECT_EQ("shared_fd_name", result.flatDebt[0].name);
+    EXPECT_EQ("shared_fd_name", result.flatDebt[1].name);
+    EXPECT_NE(result.flatDebt[0].importId, result.flatDebt[1].importId);
+
+    store.RemoveNodeFdImportItem("1", "shared_fd_name", "1");
+    PartialFetchRes exportOnlyResult{};
+    EXPECT_EQ(UBSE_OK, FetchDebtInfoByTypeAndPage(fetchInfo, exportOnlyResult));
+    EXPECT_EQ(2U, exportOnlyResult.flatDebt.size());
 }
 
 TEST_F(TestUbseMemDebtInfoPartialFetch, FetchDebtInfoByTypeAndPage_ExportShm)
@@ -588,5 +640,57 @@ TEST_F(TestUbseMemDebtInfoPartialFetch, FetchDebtInfoByTypeAndPage_ImportAddr)
     EXPECT_EQ(FetchDebtInfoByTypeAndPage(fetchInfo, result), UBSE_OK);
     ASSERT_EQ(result.flatDebt.size(), 1);
     EXPECT_EQ(result.flatDebt[0].name, "test_addr_import");
+}
+
+TEST_F(TestUbseMemDebtInfoPartialFetch, BuildAddrDebtInfoFromGlobalStore_PopulatesImportNumaId)
+{
+    auto& store = ubse::mem::controller::UbseGlobalLedgerSummaryStore::GetInstance();
+    ubse::mem::controller::UbseGlobalLedgerSummaryItem item{};
+    item.name = "addr_global_numa";
+    item.importNodeId = "2";
+    item.state = UBSE_MEM_IMPORT_SUCCESS;
+    item.importNumaId = 11;
+    item.memids = {101, 102};
+    item.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "1", .socketId = 0, .numaId = 2, .size = 4096});
+    store.PutNodeAddrImportItem("2", item);
+
+    UbseNodeMemDebtInfo info{};
+    BuildAddrDebtInfoFromGlobalStore("2", true, info);
+    auto it = info.addrImportObjMap.find("addr_global_numa");
+    ASSERT_NE(info.addrImportObjMap.end(), it);
+    ASSERT_NE(nullptr, it->second);
+    ASSERT_EQ(2U, it->second->status.importResults.size());
+    EXPECT_EQ(101U, it->second->status.importResults[0].memId);
+    EXPECT_EQ(11, it->second->status.importResults[0].numaId);
+    EXPECT_EQ(102U, it->second->status.importResults[1].memId);
+    EXPECT_EQ(11, it->second->status.importResults[1].numaId);
+}
+
+TEST_F(TestUbseMemDebtInfoPartialFetch, BuildDebtInfoFromGlobalStore_SkipsEmptyImportNodeIdExportItems)
+{
+    using namespace ubse::mem::controller;
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    auto makeExport = [](const char* name, const char* importer) {
+        UbseGlobalLedgerSummaryItem item{};
+        item.name = name;
+        item.importNodeId = importer;
+        item.state = UBSE_MEM_EXPORT_SUCCESS;
+        item.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "1", .size = BYTES_PER_MEGABYTE});
+        return item;
+    };
+    store.PutNodeFdExportItem("1", makeExport("fd_empty", ""));
+    store.PutNodeFdExportItem("1", makeExport("fd_valid", "2"));
+    store.PutNodeNumaExportItem("1", makeExport("numa_empty", ""));
+    store.PutNodeNumaExportItem("1", makeExport("numa_valid", "2"));
+    store.PutNodeAddrExportItem("1", makeExport("addr_empty", ""));
+    store.PutNodeAddrExportItem("1", makeExport("addr_valid", "2"));
+
+    auto info = BuildNodeMemDebtInfoFromGlobalStore("1", true);
+    EXPECT_EQ(1U, info.fdExportObjMap.size());
+    EXPECT_EQ(1U, info.fdExportObjMap.count(GenerateExportObjKey("fd_valid", "2")));
+    EXPECT_EQ(1U, info.numaExportObjMap.size());
+    EXPECT_EQ(1U, info.numaExportObjMap.count(GenerateExportObjKey("numa_valid", "2")));
+    EXPECT_EQ(1U, info.addrExportObjMap.size());
+    EXPECT_EQ(1U, info.addrExportObjMap.count(GenerateExportObjKey("addr_valid", "2")));
 }
 } // namespace ubse::mem_controller::ut

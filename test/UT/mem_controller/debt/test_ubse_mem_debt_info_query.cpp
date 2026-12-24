@@ -15,8 +15,9 @@
 #include "ubse_common_def.h"
 #include "ubse_election.h"
 #include "ubse_error.h"
-#include "ubse_node_controller.h"
 #include "ubse_mem_controller_helper.h"
+#include "ubse_mem_global_ledger_summary_store.h"
+#include "ubse_node_controller.h"
 #include "debt/ubse_mem_debt_ledger.h"
 
 namespace ubse::mem::controller::debt {
@@ -40,6 +41,7 @@ void TestUbseMemDebtInfoQuery::SetUp()
 {
     Test::SetUp();
     UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
+    UbseGlobalLedgerSummaryStore::GetInstance().Clear();
 }
 
 void TestUbseMemDebtInfoQuery::TearDown()
@@ -47,6 +49,7 @@ void TestUbseMemDebtInfoQuery::TearDown()
     Test::TearDown();
     GlobalMockObject::verify();
     UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
+    UbseGlobalLedgerSummaryStore::GetInstance().Clear();
 }
 
 static uint32_t MockGetCurrentNodeInfoMaster(UbseRoleInfo& info)
@@ -535,7 +538,7 @@ TEST_F(TestUbseMemDebtInfoQuery, GetMemIdByImport_PermissionDenied)
     req.udsInfo.username = "different_user";
     req.udsInfo.uid = 2000;
     UbseExportMemDesc memDesc;
-    MOCKER_CPP(&ubse::mem::controller::UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::mem::controller::debt::UseClosGlobalSummaryQuery).stubs().will(returnValue(false));
     EXPECT_EQ(UbseMemGetMemIdByImport(req, memDesc), UBSE_ERR_AUTH_FAILED);
 }
 
@@ -557,7 +560,7 @@ TEST_F(TestUbseMemDebtInfoQuery, GetMemIdByImport_ExportNodeNotFound)
 
     auto req = MakeShmRequest("test", "importNode", 42);
     UbseExportMemDesc memDesc;
-    MOCKER_CPP(&ubse::mem::controller::UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::mem::controller::debt::UseClosGlobalSummaryQuery).stubs().will(returnValue(false));
     EXPECT_EQ(UbseMemGetMemIdByImport(req, memDesc), UBSE_ENGINE_ERR_EXPORT_LEDGERING);
 }
 
@@ -571,7 +574,7 @@ TEST_F(TestUbseMemDebtInfoQuery, GetMemIdByImport_ExportNodeInit)
 
     auto req = MakeShmRequest("test", "importNode", 42);
     UbseExportMemDesc memDesc;
-    MOCKER_CPP(&ubse::mem::controller::UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::mem::controller::debt::UseClosGlobalSummaryQuery).stubs().will(returnValue(false));
     EXPECT_EQ(UbseMemGetMemIdByImport(req, memDesc), UBSE_ENGINE_ERR_EXPORT_LEDGERING);
 }
 
@@ -585,7 +588,7 @@ TEST_F(TestUbseMemDebtInfoQuery, GetMemIdByImport_ExportNodeSmoothing)
 
     auto req = MakeShmRequest("test", "importNode", 42);
     UbseExportMemDesc memDesc;
-    MOCKER_CPP(&ubse::mem::controller::UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::mem::controller::debt::UseClosGlobalSummaryQuery).stubs().will(returnValue(false));
     EXPECT_EQ(UbseMemGetMemIdByImport(req, memDesc), UBSE_ENGINE_ERR_EXPORT_LEDGERING);
 }
 
@@ -599,7 +602,7 @@ TEST_F(TestUbseMemDebtInfoQuery, GetMemIdByImport_ExportNodeUnknown)
 
     auto req = MakeShmRequest("test", "importNode", 42);
     UbseExportMemDesc memDesc;
-    MOCKER_CPP(&ubse::mem::controller::UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::mem::controller::debt::UseClosGlobalSummaryQuery).stubs().will(returnValue(false));
     EXPECT_EQ(UbseMemGetMemIdByImport(req, memDesc), UBSE_ENGINE_ERR_EXPORT_LEDGERING);
 }
 
@@ -646,7 +649,7 @@ TEST_F(TestUbseMemDebtInfoQuery, GetMemIdByImport_ImportObjCreating)
 
     auto req = MakeShmRequest("test", "importNode", 42);
     UbseExportMemDesc memDesc;
-    MOCKER_CPP(&ubse::mem::controller::UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::mem::controller::debt::UseClosGlobalSummaryQuery).stubs().will(returnValue(false));
     EXPECT_EQ(UbseMemGetMemIdByImport(req, memDesc), UBSE_ERR_CREATING);
 }
 
@@ -665,7 +668,7 @@ TEST_F(TestUbseMemDebtInfoQuery, GetMemIdByImport_ImportObjDeleting)
 
     auto req = MakeShmRequest("test", "importNode", 42);
     UbseExportMemDesc memDesc;
-    MOCKER_CPP(&ubse::mem::controller::UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::mem::controller::debt::UseClosGlobalSummaryQuery).stubs().will(returnValue(false));
     EXPECT_EQ(UbseMemGetMemIdByImport(req, memDesc), UBSE_ERR_DELETING);
 }
 
@@ -702,7 +705,7 @@ TEST_F(TestUbseMemDebtInfoQuery, GetMemIdByImport_ConvertNodeIdFail)
 
     auto req = MakeShmRequest("test", "importNode", 42);
     UbseExportMemDesc memDesc;
-    MOCKER_CPP(&ubse::mem::controller::UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::mem::controller::debt::UseClosGlobalSummaryQuery).stubs().will(returnValue(false));
     EXPECT_EQ(UbseMemGetMemIdByImport(req, memDesc), UBSE_ERROR);
 }
 
@@ -721,7 +724,7 @@ TEST_F(TestUbseMemDebtInfoQuery, GetMemIdByImport_Success)
 
     auto req = MakeShmRequest("test", "importNode", 42);
     UbseExportMemDesc memDesc;
-    MOCKER_CPP(&ubse::mem::controller::UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::mem::controller::debt::UseClosGlobalSummaryQuery).stubs().will(returnValue(false));
     EXPECT_EQ(UbseMemGetMemIdByImport(req, memDesc), UBSE_OK);
     EXPECT_EQ(memDesc.exportSlotId, 7);
     EXPECT_EQ(memDesc.exportMemId, 100);
@@ -733,5 +736,209 @@ TEST_F(TestUbseMemDebtInfoQuery, GetMemIdByImport_InvalidBorrowType)
     request.borrowType = 999;
     UbseExportMemDesc memDesc;
     EXPECT_EQ(UbseMemGetMemIdByImport(request, memDesc), UBSE_ERROR_INVAL);
+}
+
+namespace {
+UbseMemIdQueryRequest MakeMemIdReq(const std::string& name, uint64_t memId, UbseMemBorrowType type,
+                                   const std::string& user = "ubse")
+{
+    UbseMemIdQueryRequest req{};
+    req.name = name;
+    req.importNodeId = "2";
+    req.importMemId = memId;
+    req.borrowType = static_cast<uint32_t>(type);
+    req.udsInfo.username = user;
+    return req;
+}
+
+UbseGlobalLedgerSummaryItem SeedImportExportPair(UbseGlobalLedgerSummaryStore& store, const std::string& name,
+                                                 const std::vector<uint16_t>& impMemIds,
+                                                 const std::vector<uint16_t>& expMemIds, UbseMemState expState,
+                                                 UbseMemBorrowType type = UbseMemBorrowType::FD_BORROW)
+{
+    UbseGlobalLedgerSummaryItem imp{};
+    imp.name = name;
+    imp.importNodeId = "2";
+    imp.state = UBSE_MEM_IMPORT_SUCCESS;
+    imp.userInfo.username = "ubse";
+    imp.memids = impMemIds;
+    imp.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "7"});
+    auto exp = imp;
+    exp.state = expState;
+    exp.memids = expMemIds;
+    if (type == UbseMemBorrowType::FD_BORROW) {
+        store.PutNodeFdImportItem("2", imp);
+        store.PutNodeFdExportItem("7", exp);
+    } else {
+        store.PutNodeNumaImportItem("2", imp);
+        store.PutNodeNumaExportItem("7", exp);
+    }
+    return exp;
+}
+} // namespace
+
+TEST_F(TestUbseMemDebtInfoQuery, GetMemIdByImport_HierarchicalClosFdAndNumaSuccess)
+{
+    MOCKER_CPP(&ubse::mem::controller::debt::UseClosGlobalSummaryQuery).stubs().will(returnValue(true));
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+
+    // Group-0/Group-1 split pair: absent from local ledger, present only in global summary store.
+    SeedImportExportPair(store, "split_fd", {11, 22}, {111, 222}, UBSE_MEM_EXPORT_SUCCESS);
+    auto fdReq = MakeMemIdReq("split_fd", 22, UbseMemBorrowType::FD_BORROW);
+    UbseExportMemDesc desc{};
+    EXPECT_EQ(UBSE_OK, UbseMemGetMemIdByImport(fdReq, desc));
+    EXPECT_EQ(7U, desc.exportSlotId);
+    EXPECT_EQ(222U, desc.exportMemId);
+
+    SeedImportExportPair(store, "split_numa", {33}, {333}, UBSE_MEM_EXPORT_SUCCESS, UbseMemBorrowType::NUMA_BORROW);
+    auto numaReq = MakeMemIdReq("split_numa", 33, UbseMemBorrowType::NUMA_BORROW);
+    desc = {};
+    EXPECT_EQ(UBSE_OK, UbseMemGetMemIdByImport(numaReq, desc));
+    EXPECT_EQ(7U, desc.exportSlotId);
+    EXPECT_EQ(333U, desc.exportMemId);
+}
+
+TEST_F(TestUbseMemDebtInfoQuery, GetMemIdByImport_HierarchicalClosErrorsAndStates)
+{
+    MOCKER_CPP(&ubse::mem::controller::debt::UseClosGlobalSummaryQuery).stubs().will(returnValue(true));
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+
+    UbseGlobalLedgerSummaryItem imp{};
+    imp.name = "err_fd";
+    imp.importNodeId = "2";
+    imp.state = UBSE_MEM_IMPORT_SUCCESS;
+    imp.userInfo.username = "owner";
+    imp.userInfo.uid = 1000;
+    imp.memids = {42};
+    imp.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "7"});
+    store.PutNodeFdImportItem("2", imp);
+
+    auto req = MakeMemIdReq("err_fd", 42, UbseMemBorrowType::FD_BORROW, "other");
+    req.udsInfo.uid = 2000;
+    UbseExportMemDesc desc{};
+    EXPECT_EQ(UBSE_ERR_AUTH_FAILED, UbseMemGetMemIdByImport(req, desc));
+
+    // Missing export with export node in INIT -> UBSE_ENGINE_ERR_EXPORT_LEDGERING.
+    req.udsInfo.username = "owner";
+    req.udsInfo.uid = 1000;
+    ubse::nodeController::UbseNodeInfo nodeInit{};
+    nodeInit.nodeId = "7";
+    nodeInit.clusterState = ubse::nodeController::UbseNodeClusterState::UBSE_NODE_INIT;
+    MOCKER_CPP(&ubse::nodeController::UbseNodeController::GetNodeById).stubs().will(returnValue(nodeInit));
+    EXPECT_EQ(UBSE_ENGINE_ERR_EXPORT_LEDGERING, UbseMemGetMemIdByImport(req, desc));
+
+    // Confirmed DESTROYED export -> UBSE_ERR_NOT_EXIST even when export node is INIT.
+    UbseGlobalLedgerSummaryItem exp = imp;
+    exp.state = UBSE_MEM_EXPORT_DESTROYED;
+    exp.memids = {99};
+    store.PutNodeFdExportItem("7", exp);
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, UbseMemGetMemIdByImport(req, desc));
+
+    // RUNNING -> UBSE_ERR_CREATING; DESTROYING -> UBSE_ERR_DELETING.
+    exp.state = UBSE_MEM_EXPORT_RUNNING;
+    store.PutNodeFdExportItem("7", exp);
+    EXPECT_EQ(UBSE_ERR_CREATING, UbseMemGetMemIdByImport(req, desc));
+
+    exp.state = UBSE_MEM_EXPORT_DESTROYING;
+    store.PutNodeFdExportItem("7", exp);
+    EXPECT_EQ(UBSE_ERR_DELETING, UbseMemGetMemIdByImport(req, desc));
+
+    // Empty importSummary.exportNumaInfos -> UBSE_ERR_NOT_EXIST (not EXPORT_LEDGERING).
+    auto emptyNumaImp = imp;
+    emptyNumaImp.name = "empty_numa_fd";
+    emptyNumaImp.exportNumaInfos.clear();
+    store.PutNodeFdImportItem("2", emptyNumaImp);
+    req.name = "empty_numa_fd";
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, UbseMemGetMemIdByImport(req, desc));
+
+    // DESTROYED import -> UBSE_ERR_NOT_EXIST.
+    req.name = "err_fd";
+    imp.state = UBSE_MEM_IMPORT_DESTROYED;
+    store.PutNodeFdImportItem("2", imp);
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, UbseMemGetMemIdByImport(req, desc));
+}
+
+TEST_F(TestUbseMemDebtInfoQuery, GetMemIdByImport_HierarchicalClosWidenedUint64AndInvalidSlot)
+{
+    MOCKER_CPP(&ubse::mem::controller::debt::UseClosGlobalSummaryQuery).stubs().will(returnValue(true));
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+
+    auto exp = SeedImportExportPair(store, "widen_fd", {42, 43}, {100}, UBSE_MEM_EXPORT_SUCCESS);
+
+    // Widened uint64_t > UINT16_MAX whose low 16 bits equal 42 must NOT match.
+    auto req = MakeMemIdReq("widen_fd", (1ULL << 16) + 42ULL, UbseMemBorrowType::FD_BORROW);
+    UbseExportMemDesc desc{};
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, UbseMemGetMemIdByImport(req, desc));
+
+    // Index past exportSummary.memids.size() must NOT match.
+    req.importMemId = 43;
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, UbseMemGetMemIdByImport(req, desc));
+
+    // Invalid exportSlotId conversion fails with UBSE_ERROR.
+    exp.exportNumaInfos[0].nodeId = "bad_slot";
+    store.PutNodeFdExportItem("bad_slot", exp);
+    store.RemoveNodeFdExportItem("7", "widen_fd", "2");
+    req.importMemId = 42;
+    EXPECT_EQ(UBSE_ERROR, UbseMemGetMemIdByImport(req, desc));
+}
+
+// ==================== Hierarchical CLOS UbseMemNodeBorrowQuery ====================
+
+TEST_F(TestUbseMemDebtInfoQuery, NodeBorrowQuery_HierarchicalClosAggregatesFdNumaAddrAndExcludesShm)
+{
+    MOCKER_CPP(UbseGetCurrentNodeInfo).stubs().will(invoke(MockGetCurrentNodeInfoMaster));
+    MOCKER_CPP(&ubse::mem::controller::debt::UseClosGlobalSummaryQuery).stubs().will(returnValue(true));
+
+    ubse::nodeController::UbseNodeInfo exportNodeInfo{};
+    exportNodeInfo.nodeId = "exportNode";
+    exportNodeInfo.slotId = 1;
+    exportNodeInfo.hostName = "exportHost";
+    ubse::nodeController::UbseNodeInfo importNodeInfo{};
+    importNodeInfo.nodeId = "importNode";
+    importNodeInfo.slotId = 2;
+    importNodeInfo.hostName = "importHost";
+    std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> nodeMap{{"exportNode", exportNodeInfo},
+                                                                                {"importNode", importNodeInfo}};
+    MOCKER_CPP(&ubse::nodeController::UbseNodeController::GetAllNodes).stubs().will(returnValue(nodeMap));
+
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    auto makeItem = [](const std::string& name, UbseMemState state, uint64_t sizeMB) {
+        UbseGlobalLedgerSummaryItem item{};
+        item.name = name;
+        item.importNodeId = "importNode";
+        item.state = state;
+        if (sizeMB > 0) {
+            item.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "exportNode", .size = sizeMB * BYTES_TO_MB});
+        }
+        return item;
+    };
+
+    // Paired FD (10MB), NUMA (20MB), ADDR (30MB with empty import exportNumaInfos -> falls back to export size).
+    store.PutNodeFdExportItem("exportNode", makeItem("fd_ok", UBSE_MEM_EXPORT_SUCCESS, 10));
+    store.PutNodeFdImportItem("importNode", makeItem("fd_ok", UBSE_MEM_IMPORT_SUCCESS, 10));
+    store.PutNodeNumaExportItem("exportNode", makeItem("numa_ok", UBSE_MEM_EXPORT_SUCCESS, 20));
+    store.PutNodeNumaImportItem("importNode", makeItem("numa_ok", UBSE_MEM_IMPORT_SUCCESS, 20));
+    store.PutNodeAddrExportItem("exportNode", makeItem("addr_ok", UBSE_MEM_EXPORT_SUCCESS, 30));
+    store.PutNodeAddrImportItem("importNode", makeItem("addr_ok", UBSE_MEM_IMPORT_SUCCESS, 0));
+
+    // Unpaired / non-success items must be excluded.
+    store.PutNodeFdExportItem("exportNode", makeItem("fd_orphan", UBSE_MEM_EXPORT_SUCCESS, 50));
+    store.PutNodeNumaExportItem("exportNode", makeItem("numa_running", UBSE_MEM_EXPORT_RUNNING, 50));
+    store.PutNodeNumaImportItem("importNode", makeItem("numa_running", UBSE_MEM_IMPORT_SUCCESS, 50));
+    store.PutNodeAddrExportItem("exportNode", makeItem("addr_destroying", UBSE_MEM_EXPORT_SUCCESS, 50));
+    store.PutNodeAddrImportItem("importNode", makeItem("addr_destroying", UBSE_MEM_IMPORT_DESTROYING, 50));
+
+    // Paired SHM items must be explicitly excluded.
+    store.PutNodeExportItem("exportNode", makeItem("shm_ok", UBSE_MEM_EXPORT_SUCCESS, 100));
+    store.PutNodeImportItem("importNode", makeItem("shm_ok", UBSE_MEM_IMPORT_SUCCESS, 100));
+
+    std::vector<UbseNodeBorrowInfo> result;
+    EXPECT_EQ(UBSE_OK, UbseMemNodeBorrowQuery(result));
+    ASSERT_EQ(1U, result.size());
+    EXPECT_EQ(2U, result[0].borrowSlotId);
+    EXPECT_EQ("importHost", result[0].borrowHostname);
+    EXPECT_EQ(1U, result[0].lendSlotId);
+    EXPECT_EQ("exportHost", result[0].lendHostname);
+    EXPECT_EQ(60U, result[0].size);
 }
 } // namespace ubse::mem_controller::ut

@@ -17,8 +17,11 @@
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_controller_def.h"
 #include "ubse_mem_debt_ledger.h"
+#include "ubse_mem_global_ledger_summary_store.h"
 
 namespace ubse::mem::controller::debt {
+bool UseClosGlobalSummaryQuery();
+
 using ubse::mem::def::FdHandleInfoVec;
 using ubse::mem::def::NumaHandleInfoVec;
 using ubse::mem::def::ShareHandleInfoVec;
@@ -55,16 +58,47 @@ FindBorrowObjPair(const std::string& name, const std::string& importNodeId)
     return {importObj, exportObj};
 }
 
-template <typename ImportType, typename ExportType>
+inline uint64_t SumSummaryExportSize(const UbseGlobalLedgerSummaryItem& summary)
+{
+    uint64_t totalSize = 0;
+    for (const auto& numaInfo : summary.exportNumaInfos) {
+        totalSize += numaInfo.size;
+    }
+    return totalSize;
+}
+
+template <typename ImportType, typename ExportType, auto GetExportSummary, auto GetImportSummary>
 UbseMemResult GetStageByObj(const std::string& name, const std::string& importNodeId)
 {
     UbseMemResult result{};
     result.name = name;
     result.importNodeId = importNodeId;
 
+    if (UseClosGlobalSummaryQuery()) {
+        auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+        UbseGlobalLedgerSummaryItem exportSummary{};
+        UbseGlobalLedgerSummaryItem importSummary{};
+        const bool exportExists = (store.*GetExportSummary)(name, importNodeId, exportSummary) == UBSE_OK;
+        const bool importExists = (store.*GetImportSummary)(name, importNodeId, importSummary) == UBSE_OK;
+        if (!importExists && !exportExists) {
+            result.stage = UbseMemStage::UBSE_NOT_EXIST;
+            return result;
+        }
+        if (!importExists) {
+            result.realSize = SumSummaryExportSize(exportSummary);
+            result.stage = UbseMemStage::UBSE_ERR_WAIT_UNEXPORT;
+            return result;
+        }
+        result.realSize = SumSummaryExportSize(
+            (!importSummary.exportNumaInfos.empty() || !exportExists) ? importSummary : exportSummary);
+        result.stage = GetStageByImportSummaryState(importSummary.state, exportExists);
+        return result;
+    }
+
     auto [importObjPtr, exportObjPtr] = FindBorrowObjPair<ImportType, ExportType>(name, importNodeId);
+    const bool exportExists = exportObjPtr != nullptr;
     // 无导入导出
-    if (!importObjPtr && !exportObjPtr) {
+    if (!importObjPtr && !exportExists) {
         result.stage = UbseMemStage::UBSE_NOT_EXIST;
         return result;
     }
@@ -88,7 +122,7 @@ UbseMemResult GetStageByObj(const std::string& name, const std::string& importNo
     } else {
         result.realSize = importObjPtr->req.size;
     }
-    result.stage = GetOptStageByObjState(*importObjPtr, (exportObjPtr != nullptr));
+    result.stage = GetOptStageByObjState(*importObjPtr, exportExists);
     return result;
 }
 

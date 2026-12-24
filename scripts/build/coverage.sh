@@ -26,7 +26,7 @@ set -o pipefail   # Catch failures in pipes
 declare -r DEFAULT_BUILD_DIR="${PWD}/cmake-build-debug"
 declare -r DEFAULT_LCOVRC="${PWD}/.lcovrc"
 declare -r coverage_dir="${1:-${DEFAULT_BUILD_DIR}}/coverage"
-declare -r FASTCOV_PATH="${HOME}/.local/bin/fastcov"
+declare FASTCOV_PATH="${HOME}/.local/bin/fastcov"
 
 # --------------------------
 # Module mapping table
@@ -126,8 +126,9 @@ function error_exit() {
 ##
 ensure_fastcov_installed() {
     # 检查两种安装方式的存在性（PATH 和指定路径）
-    if ! command -v fastcov >/dev/null 2>&1 && \
-       [[ ! -f "${FASTCOV_PATH}" ]]; then
+    if command -v fastcov >/dev/null 2>&1; then
+        FASTCOV_PATH="$(command -v fastcov)"
+    elif [[ ! -f "${FASTCOV_PATH}" ]]; then
         echo "Installing fastcov via pip..."
         if ! pip3 install fastcov \
                --disable-pip-version-check \

@@ -361,6 +361,34 @@ TEST_F(TestUbseMemControllerMsg, GetNumaInfoByPidHandler)
     EXPECT_EQ(respSocketId, socketId);
 }
 
+TEST_F(TestUbseMemControllerMsg, GetNumaInfoByPidHandlerFailRepliesErrNoReply)
+{
+    uint64_t pid = 1234;
+    MOCKER(GetLocalNumaInfoByPid).stubs().will(returnValue(UBSE_ERROR));
+
+    serial::UbseSerialization output;
+    output << pid;
+    UbseByteBuffer req{output.GetBuffer(true), output.GetLength(), [](uint8_t* p) {
+                           SafeDeleteArray(p);
+                       }};
+
+    UbseByteBuffer resp{};
+    EXPECT_EQ(GetNumaInfoByPidHandler(req, resp), UBSE_ERROR);
+    ASSERT_NE(resp.data, nullptr);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(resp.data), resp.len), "ERR_NO_REPLY");
+    ASSERT_NE(resp.freeFunc, nullptr);
+    resp.freeFunc(resp.data);
+    req.freeFunc(req.data);
+
+    UbseByteBuffer emptyReq{};
+    UbseByteBuffer badResp{};
+    EXPECT_EQ(GetNumaInfoByPidHandler(emptyReq, badResp), UBSE_ERROR);
+    ASSERT_NE(badResp.data, nullptr);
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(badResp.data), badResp.len), "ERR_NO_REPLY");
+    ASSERT_NE(badResp.freeFunc, nullptr);
+    badResp.freeFunc(badResp.data);
+}
+
 TEST_F(TestUbseMemControllerMsg, GetNumaInfoFromRemoteRespHandler)
 {
     uint32_t numaId = 1;
@@ -659,5 +687,118 @@ TEST_F(TestUbseMemControllerMsg, QueryShareImportHandler)
     auto func = &UbseComModule::RpcSend<UbseMemDebtQueryRequestSimpoPtr, UbseBaseMessagePtr>;
     MOCKER(func).stubs().will(returnValue(UBSE_OK));
     EXPECT_EQ(QueryShareImportHandler(req, resp), UBSE_OK);
+}
+
+namespace {
+template <typename Obj, typename Handler>
+UbseResult InvokeDebtQueryHandler(Handler handler, const UbseMemDebtQueryRequest& request, Obj& outObj)
+{
+    UbseByteBuffer req{};
+    UbseMemDebtQueryRequestSimpo reqSimpo{};
+    reqSimpo.SetUbseMemDebtQueryRequest(request);
+    const auto serRet = reqSimpo.Serialize();
+    if (serRet != UBSE_OK) {
+        return serRet;
+    }
+    req.data = reqSimpo.mOutputRawData.get();
+    req.len = reqSimpo.mOutputRawDataSize;
+
+    UbseByteBuffer resp{};
+    const auto handleRet = handler(req, resp);
+    if (handleRet != UBSE_OK) {
+        if (resp.freeFunc != nullptr && resp.data != nullptr) {
+            resp.freeFunc(resp.data);
+        }
+        return handleRet;
+    }
+
+    ubse::simpo::util::UbseAutoSimpo<Obj> respSimpo(resp.data, static_cast<uint32_t>(resp.len));
+    const auto deserRet = respSimpo.Deserialize();
+    if (resp.freeFunc != nullptr && resp.data != nullptr) {
+        resp.freeFunc(resp.data);
+    }
+    if (deserRet != UBSE_OK) {
+        return deserRet;
+    }
+    outObj = respSimpo.GetUbseMesgInfo();
+    return UBSE_OK;
+}
+
+UbseMemDebtQueryRequest MakeDebtQueryReq(const std::string& name, const std::string& exportNode,
+                                         const std::string& importNode)
+{
+    UbseMemDebtQueryRequest req{};
+    req.name = name;
+    req.exportNodeId = exportNode;
+    req.importNodeId = importNode;
+    return req;
+}
+
+template <typename Obj, bool IsExport, typename Handler>
+void VerifyQueryNameCollision(Handler handler, const std::string& name)
+{
+    const std::string curNodeId = "local_node";
+    const std::string remoteNodeId = "remote_node";
+    auto& debtMap = UbseMemDebtLedger::GetInstance().GetDebtMap<Obj>();
+    debtMap.ClearAllNodeMaps();
+
+    auto makeObj = [&](const std::string& node, uint64_t id) {
+        Obj obj{};
+        obj.req.name = name;
+        obj.req.requestId = id;
+        if constexpr (IsExport) {
+            obj.algoResult.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = node});
+        } else {
+            obj.req.importNodeId = node;
+        }
+        return obj;
+    };
+    const uint32_t taskId = UbseMemAgentTaskManager::GenerateTaskId();
+    ASSERT_EQ(UBSE_OK, UbseMemAgentTaskManager::AddTaskObj(taskId, makeObj(curNodeId, 1001)));
+
+    const std::string ledgerKey = IsExport ? GenerateExportObjKey(name, "") : name;
+    if constexpr (!IsExport) {
+        debtMap.PutResource(curNodeId, ledgerKey, makeObj(curNodeId, 2001));
+    }
+    debtMap.PutResource(remoteNodeId, ledgerKey, makeObj(remoteNodeId, 2002));
+
+    auto makeReq = [&](const std::string& node) {
+        return IsExport ? MakeDebtQueryReq(name, node, "") : MakeDebtQueryReq(name, "", node);
+    };
+    Obj out{};
+    EXPECT_EQ(UBSE_OK, InvokeDebtQueryHandler(handler, makeReq(curNodeId), out));
+    EXPECT_EQ(name, out.req.name);
+    EXPECT_EQ(1001U, out.req.requestId);
+
+    out = {};
+    EXPECT_EQ(UBSE_OK, InvokeDebtQueryHandler(handler, makeReq(remoteNodeId), out));
+    EXPECT_EQ(name, out.req.name);
+    EXPECT_EQ(2002U, out.req.requestId);
+
+    if constexpr (IsExport) {
+        debtMap.ClearAllNodeMaps();
+    }
+    out = {};
+    EXPECT_EQ(UBSE_OK, InvokeDebtQueryHandler(handler, makeReq(IsExport ? remoteNodeId : "missing_remote_node"), out));
+    EXPECT_TRUE(out.req.name.empty());
+    EXPECT_EQ(0U, out.req.requestId);
+
+    EXPECT_EQ(UBSE_OK, UbseMemAgentTaskManager::DeleteTaskObj(taskId));
+    debtMap.ClearAllNodeMaps();
+}
+} // namespace
+
+TEST_F(TestUbseMemControllerMsg, QueryHandlersUseTaskManagerOnlyForCurrentNode)
+{
+    const std::string curNodeId = "local_node";
+    MOCKER(&nodeController::UbseNodeController::GetCurrentNodeId).stubs().will(returnValue(curNodeId));
+
+    VerifyQueryNameCollision<UbseMemFdBorrowExportObj, true>(QueryFdExportHandler, "collision_fd_export");
+    VerifyQueryNameCollision<UbseMemNumaBorrowExportObj, true>(QueryNumaExportHandler, "collision_numa_export");
+    VerifyQueryNameCollision<UbseMemAddrBorrowExportObj, true>(QueryAddrExportHandler, "collision_addr_export");
+
+    VerifyQueryNameCollision<UbseMemFdBorrowImportObj, false>(QueryFdImportHandler, "collision_fd_import");
+    VerifyQueryNameCollision<UbseMemNumaBorrowImportObj, false>(QueryNumaImportHandler, "collision_numa_import");
+    VerifyQueryNameCollision<UbseMemAddrBorrowImportObj, false>(QueryAddrImportHandler, "collision_addr_import");
 }
 } // namespace ubse::mem_controller::ut

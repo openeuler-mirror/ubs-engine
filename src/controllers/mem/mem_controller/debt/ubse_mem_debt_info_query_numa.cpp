@@ -53,6 +53,40 @@ uint32_t FillNumaDesc(const std::string& name, const std::string& importNodeId,
     numaDesc.size = importObj.req.size;
     return UBSE_OK;
 }
+
+static uint32_t FillNumaDescByImportSummary(const std::string& name, const std::string& importNodeId,
+                                            const UbseGlobalLedgerSummaryItem& importSummary,
+                                            def::UbseMemNumaDesc& numaDesc)
+{
+    numaDesc.name = name;
+    bool exportExists = false;
+    if (importSummary.state == UBSE_MEM_IMPORT_SUCCESS || importSummary.state == UBSE_MEM_IMPORT_DESTROYED) {
+        const auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+        const std::string emptyNodeId;
+        const auto& exportHint = importSummary.exportNumaInfos.empty() ? emptyNodeId :
+                                                                         importSummary.exportNumaInfos.front().nodeId;
+        exportExists = store.HasNumaExportItem(importSummary.name, importNodeId, exportHint);
+    }
+    numaDesc.state = GetStageByImportSummaryState(importSummary.state, exportExists);
+    if (numaDesc.state != UbseMemStage::UBSE_EXIST && numaDesc.state != UbseMemStage::UBSE_ERR_ONLY_IMPORT) {
+        // 内存的中间状态、其余信息并不完整、无需继续获取
+        return UBSE_OK;
+    }
+    if (importSummary.importNumaId < 0) {
+        UBSE_LOG_WARN << "Invalid importNumaId, name: " << name << ", importNodeId: " << importNodeId;
+        return UBSE_ERROR;
+    }
+    numaDesc.numaId = importSummary.importNumaId;
+    // 填充导入信息
+    nodeController::UbseNodeGetByNodeIdInMaster(importNodeId, numaDesc.importNode);
+    // 填充导出信息
+    if (!importSummary.exportNumaInfos.empty()) {
+        nodeController::UbseNodeGetByNodeIdInMaster(importSummary.exportNumaInfos[0].nodeId, numaDesc.exportNode);
+        numaDesc.size = SumSummaryExportSize(importSummary);
+    }
+    return UBSE_OK;
+}
+
 uint32_t UbseMemNumaGet(const UbseMemDebtQueryRequest& request, def::UbseMemNumaDesc& numaDesc)
 {
     UbseRoleInfo currentRoleInfo{};
@@ -67,6 +101,23 @@ uint32_t UbseMemNumaGet(const UbseMemDebtQueryRequest& request, def::UbseMemNuma
     const UbseUdsInfo udsInfo = request.udsInfo;
     const std::string importNodeId = request.importNodeId;
 
+    if (UseClosGlobalSummaryQuery()) {
+        UbseGlobalLedgerSummaryItem importSummary{};
+        if (UbseGlobalLedgerSummaryStore::GetInstance().GetNumaImportItem(name, importNodeId, importSummary) !=
+            UBSE_OK) {
+            UBSE_LOG_ERROR << "Failed to find import summary, name: " << name << ", importNodeId: " << importNodeId;
+            return UBSE_ERR_NOT_EXIST;
+        }
+        // 校验权限
+        if (!importSummary.userInfo.CheckPermission(udsInfo)) {
+            UBSE_LOG_ERROR << "src udsInfo: username: " << udsInfo.username << ", uid: " << udsInfo.uid
+                           << ", dst udsInfo: username: " << importSummary.userInfo.username
+                           << ", uid: " << importSummary.userInfo.uid;
+            UBSE_LOG_ERROR << "Permission denied. related name: " << name;
+            return UBSE_ERR_AUTH_FAILED;
+        }
+        return FillNumaDescByImportSummary(name, importNodeId, importSummary, numaDesc);
+    }
     auto importObjPtr =
         UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowImportObj>().GetResource(importNodeId, name);
     if (!importObjPtr) {
@@ -120,6 +171,30 @@ uint32_t UbseMemNumaList(const UbseMemDebtQueryRequest& request, std::vector<def
         UBSE_LOG_ERROR << "current role is not master. nodeId: " << currentRoleInfo.nodeId;
         return UBSE_ERR_INTERNAL;
     }
+    if (UseClosGlobalSummaryQuery()) {
+        UbseGlobalNodeLedgerSummary node{};
+        auto ret = UbseGlobalLedgerSummaryStore::GetInstance().GetNodeSummary(request.importNodeId, node);
+        if (ret != UBSE_OK) {
+            return ret == UBSE_ERR_NODE_NOT_EXIST ? UBSE_OK : ret;
+        }
+        numaDescs.reserve(node.numaSummary.importItems.size());
+        for (const auto& [_, item] : node.numaSummary.importItems) {
+            if (IsDestroyedSummaryState(item.state) || !item.userInfo.CheckPermission(udsInfo)) {
+                continue;
+            }
+            def::UbseMemNumaDesc desc{};
+            if (auto fillRet = FillNumaDescByImportSummary(item.name, request.importNodeId, item, desc);
+                fillRet != UBSE_OK) {
+                UBSE_LOG_WARN << "fill numa desc failed, ret: " << fillRet << ", name: " << item.name
+                              << ", importNodeId: " << request.importNodeId;
+                continue;
+            }
+            FillExportNuma(desc, item.exportNumaInfos);
+            std::copy_n(item.usrInfo, UBSE_MAX_USR_INFO_LEN, desc.usrInfo);
+            numaDescs.push_back(std::move(desc));
+        }
+        return UBSE_OK;
+    }
     auto nodeImportMap =
         UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowImportObj>().FindNodeMap(request.importNodeId);
     if (!nodeImportMap) {
@@ -163,45 +238,59 @@ uint32_t UbseMemNumaGetWithImportNode(const UbseMemDebtQueryRequest& request, Ub
     const std::string importNodeId = request.importNodeId;
     UBSE_LOG_INFO << "UbseMemNumaGetWithImportNode enter, name: " << name << ", importNodeId: " << importNodeId;
 
-    auto importObjPtr =
-        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowImportObj>().GetResource(importNodeId, name);
-    if (!importObjPtr) {
-        UBSE_LOG_ERROR << "Failed to find no delete debt, name: " << name << "related node id: " << importNodeId;
-        return UBSE_ERR_NOT_EXIST;
-    }
-    // 找到目标对象，提取信息
-    numaDesc.name = name;
-    if (importObjPtr->status.importResults.empty()) {
-        return UBSE_ERROR;
-    }
-    numaDesc.numaId = importObjPtr->status.importResults[0].numaId;
-    // 填充导入信息
-    ubse::nodeController::def::UbseNode importNode;
-    ubse::nodeController::UbseNodeGetByNodeIdInMaster(importNodeId, importNode);
-    numaDesc.importNode.slotId = importNode.slotId;
-    numaDesc.importNode.hostName = importNode.hostName;
-    for (int i = 0; i < UBS_TOPO_SOCKET_NUM; i++) {
-        numaDesc.importNode.socketIdList.push_back(static_cast<int16_t>(importNode.socketId[i]));
-    }
-
-    // 填充导出信息
-    if (!importObjPtr->algoResult.exportNumaInfos.empty()) {
-        ubse::nodeController::def::UbseNode exportNode;
-        ubse::nodeController::UbseNodeGetByNodeIdInMaster(importObjPtr->algoResult.exportNumaInfos[0].nodeId,
-                                                          exportNode);
-        numaDesc.exportNode.slotId = exportNode.slotId;
-        numaDesc.exportNode.hostName = exportNode.hostName;
-        for (int i = 0; i < UBS_TOPO_SOCKET_NUM; i++) {
-            numaDesc.exportNode.socketIdList.push_back(static_cast<int16_t>(exportNode.socketId[i]));
+    std::shared_ptr<const UbseMemNumaBorrowImportObj> importObjPtr;
+    UbseGlobalLedgerSummaryItem summary{};
+    if (UseClosGlobalSummaryQuery()) {
+        auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+        if (store.GetNumaImportItem(name, importNodeId, summary) != UBSE_OK || IsDestroyedSummaryState(summary.state)) {
+            UBSE_LOG_ERROR << "Failed to find import summary, name: " << name << ", importNodeId: " << importNodeId;
+            return UBSE_ERR_NOT_EXIST;
         }
+        if (summary.importNumaId < 0) {
+            UBSE_LOG_WARN << "Invalid importNumaId, name: " << name << ", importNodeId: " << importNodeId;
+            return UBSE_ERROR;
+        }
+        numaDesc.numaId = summary.importNumaId;
+        numaDesc.size = SumSummaryExportSize(summary);
+        std::copy_n(summary.usrInfo, UBSE_MAX_USR_INFO_LEN, numaDesc.usrInfo);
+    } else {
+        importObjPtr =
+            UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowImportObj>().GetResource(importNodeId, name);
+        if (!importObjPtr) {
+            UBSE_LOG_ERROR << "Failed to find no delete debt, name: " << name << ", related node id: " << importNodeId;
+            return UBSE_ERR_NOT_EXIST;
+        }
+        if (importObjPtr->status.importResults.empty()) {
+            return UBSE_ERROR;
+        }
+        numaDesc.numaId = importObjPtr->status.importResults.front().numaId;
+        numaDesc.size = importObjPtr->req.size;
+        std::copy_n(importObjPtr->req.usrInfo, UBSE_MAX_USR_INFO_LEN, numaDesc.usrInfo);
     }
-    numaDesc.size = importObjPtr->req.size;
-    return UBSE_OK; // 根据查找结果返回
+    auto fillNode = [](const std::string& id, UbseTopoNode& dest) {
+        nodeController::def::UbseNode node{};
+        nodeController::UbseNodeGetByNodeIdInMaster(id, node);
+        dest.slotId = node.slotId;
+        dest.hostName = node.hostName;
+        dest.socketIdList.clear();
+        for (int i = 0; i < UBS_TOPO_SOCKET_NUM; ++i) {
+            dest.socketIdList.push_back(static_cast<int16_t>(node.socketId[i]));
+        }
+    };
+    numaDesc.name = name;
+    fillNode(importNodeId, numaDesc.importNode);
+    const auto& infos = importObjPtr ? importObjPtr->algoResult.exportNumaInfos : summary.exportNumaInfos;
+    if (!infos.empty()) {
+        fillNode(infos.front().nodeId, numaDesc.exportNode);
+    }
+    return UBSE_OK;
 }
 
 UbseMemResult GetNumaStageByObj(const std::string& name, const std::string& importNodeId)
 {
-    return GetStageByObj<UbseMemNumaBorrowImportObj, UbseMemNumaBorrowExportObj>(name, importNodeId);
+    return GetStageByObj<UbseMemNumaBorrowImportObj, UbseMemNumaBorrowExportObj,
+                         &UbseGlobalLedgerSummaryStore::GetNumaExportItem,
+                         &UbseGlobalLedgerSummaryStore::GetNumaImportItem>(name, importNodeId);
 }
 
 UbseMemNumaBorrowExportObj UbseNumaExportObjGet(const std::string& nodeId, const std::string& name,

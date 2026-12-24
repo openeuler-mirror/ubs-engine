@@ -72,11 +72,11 @@ UbseResult PackSimpoToResp(const UbseBaseMessage& simpo, UbseByteBuffer& resp)
 
 // 跨柜点查转发应答：柜内直达目标节点实时拉取后原样回包，复用既有 0x000E~0x0013 直发函数，不读柜主副本
 template <typename Obj>
-UbseResult ForwardPointQueryAndPack(UbseResult (*queryFn)(def::UbseMemDebtQueryRequest, Obj&),
+UbseResult ForwardPointQueryAndPack(UbseResult (*queryFn)(def::UbseMemDebtQueryRequest, Obj&, bool),
                                     const def::UbseMemDebtQueryRequest& request, UbseByteBuffer& resp)
 {
     Obj obj{};
-    const auto ret = queryFn(request, obj);
+    const auto ret = queryFn(request, obj, false);
     if (ret != UBSE_OK) {
         UBSE_LOG_WARN << "[CLOS_CAB] action=forward_query result=query_failed, " << FormatRetCode(ret);
         return ret;
