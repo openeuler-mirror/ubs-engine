@@ -25,11 +25,11 @@
 #include "ubse_os_util.h"
 #include "message/node_mem_debt_info_simpo.h"
 #include "message/ubse_mem_Ledger_resp_serial.h"
+#include "message/ubse_mem_borrow_simpo.h"
 #include "message/ubse_mem_controller_def_simpo.h"
 #include "message/ubse_mem_remote_numa_status.h"
 #include "message/ubse_mem_share_borrow_exportobj_simpo.h"
 #include "message/ubse_mem_share_borrow_importobj_simpo.h"
-#include "message/ubse_mem_borrow_simpo.h"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");

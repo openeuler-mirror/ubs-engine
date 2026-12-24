@@ -679,6 +679,13 @@ UbseGlobalLedgerSummaryItem BuildAddrSummaryItem(const UbseMemAddrBorrowImportOb
     item.exportNumaInfos = obj.algoResult.exportNumaInfos;
     item.userInfo = obj.req.udsInfo;
     item.memids = BuildImportMemIds(obj.status.importResults);
+    // 导入成功的远端numaId随摘要上报，支撑全局主重启重建后borrow_detail展示handle列
+    for (const auto& result : obj.status.importResults) {
+        if (result.numaId >= 0) {
+            item.importNumaId = result.numaId;
+            break;
+        }
+    }
     return item;
 }
 

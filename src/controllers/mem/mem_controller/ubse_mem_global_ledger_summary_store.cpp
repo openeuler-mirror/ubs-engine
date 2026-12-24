@@ -194,6 +194,26 @@ UbseResult UbseGlobalLedgerSummaryStore::PutNodeSummary(const UbseGlobalNodeLedg
     const auto oldAddrExportItems = storedSummary.addrSummary.exportItems;
     const auto oldAddrImportItems = storedSummary.addrSummary.importItems;
     storedSummary = summary;
+    // requestNodeId 及 ADDR 的 exportPid/dstSocket/exportAddrList 仅全局主内存保留、不随摘要上报，
+    // 对账覆盖后回填旧值，避免权威 key 释放后这些字段被清空。
+    auto restoreLocalOnlyFields = [](const auto& oldItems, auto& mergedItems) {
+        for (auto& [key, item] : mergedItems) {
+            const auto old = oldItems.find(key);
+            if (old == oldItems.end()) {
+                continue;
+            }
+            item.requestNodeId = old->second.requestNodeId;
+            item.exportPid = old->second.exportPid;
+            item.dstSocket = old->second.dstSocket;
+            item.exportAddrList = old->second.exportAddrList;
+        }
+    };
+    restoreLocalOnlyFields(oldFdExportItems, storedSummary.fdSummary.exportItems);
+    restoreLocalOnlyFields(oldFdImportItems, storedSummary.fdSummary.importItems);
+    restoreLocalOnlyFields(oldNumaExportItems, storedSummary.numaSummary.exportItems);
+    restoreLocalOnlyFields(oldNumaImportItems, storedSummary.numaSummary.importItems);
+    restoreLocalOnlyFields(oldAddrExportItems, storedSummary.addrSummary.exportItems);
+    restoreLocalOnlyFields(oldAddrImportItems, storedSummary.addrSummary.importItems);
     const auto now = std::chrono::steady_clock::now();
     // Keep local mutations over stale reports; release acknowledged keys and expire old tombstones.
     auto mergeFdItems = [now](const auto& oldItems, const auto& reportedItems, auto& mergedItems, auto& keys) {

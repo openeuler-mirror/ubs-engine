@@ -595,8 +595,14 @@ static uint32_t ProcessImportSummary(const def::UbseMemIdQueryRequest& request, 
             return UBSE_ERR_DELETING;
         }
     }
-    for (size_t i = 0; i < importSummary.memids.size() && i < exportSummary.memids.size(); ++i) {
+    for (size_t i = 0; i < importSummary.memids.size(); ++i) {
         if (static_cast<uint64_t>(importSummary.memids[i]) == request.importMemId) {
+            if (i >= exportSummary.memids.size()) {
+                UBSE_LOG_ERROR << "Import memid index out of export range, name=" << request.name
+                               << ", importNodeId=" << request.importNodeId << ", importMemId=" << request.importMemId
+                               << ", index=" << i << ", exportMemIdsSize=" << exportSummary.memids.size();
+                return UBSE_ERR_NOT_EXIST;
+            }
             if (ConvertStrToUint32(exportSummary.exportNumaInfos.front().nodeId, memDesc.exportSlotId) != UBSE_OK) {
                 UBSE_LOG_ERROR << "ConvertStrToUint32 failed, str=" << exportSummary.exportNumaInfos.front().nodeId
                                << ", name=" << request.name << ", importNodeId=" << request.importNodeId
