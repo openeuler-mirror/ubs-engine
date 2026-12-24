@@ -205,6 +205,8 @@ private:
     UbseResult UnRegisterVfeFromBusi(std::vector<std::shared_ptr<CollectionDeviceIdevVfe>>& devList,
                                      const CollectionDevId& busiGuid);
     UbseResult RollBack();
+    void StartRollBackInBackground();
+    void RollBackInBackground();
     void ExecuteFreeQueueBackGround();
     template <typename T>
     UbseResult SendUnRegisterNicRequest(const std::vector<std::shared_ptr<T>>& devList, bool& needRollback);
@@ -1600,33 +1602,40 @@ UbseResult UbseNpuManagerApi::RollBack()
         SetState(NpuManagerState::ROLLBACK_BG);
         // 创建异步线程，继续rollback。ROLLBACK_BG期间请求线程阻塞在wait(AVAILABLE)，
         // operationHistory_仅本线程访问（状态机保证互斥），无需加锁
-        try {
-            std::thread rollbackThread([this]() {
-                while (!operationHistory_.empty()) {
-                    std::shared_ptr<OperationHistory> op_bg = operationHistory_.top();
-                    operationHistory_.pop();
-                    UbseResult res = op_bg->operation();
-                    if (res != UBSE_OK) {
-                        UBSE_LOG_ERROR << "rollback failed";
-                        break;
-                    }
-                }
-                SetState(NpuManagerState::AVAILABLE);
-            });
-            // 分离线程，使其在主线程结束后继续运行
-            rollbackThread.detach();
-        } catch (const std::system_error& e) {
-            // 线程创建失败必须归还状态，否则状态机卡在ROLLBACK_BG导致后续请求永久阻塞
-            UBSE_LOG_ERROR << "Create rollback background thread failed: " << e.what();
-            SetState(NpuManagerState::AVAILABLE);
-        } catch (...) {
-            UBSE_LOG_ERROR << "Unknown error while creating rollback background thread";
-            SetState(NpuManagerState::AVAILABLE);
-        }
+        StartRollBackInBackground();
         return result;
     }
     SetState(NpuManagerState::AVAILABLE);
     return UBSE_OK;
+}
+
+void UbseNpuManagerApi::StartRollBackInBackground()
+{
+    try {
+        std::thread rollbackThread([this]() { RollBackInBackground(); });
+        // 分离线程，使其在主线程结束后继续运行
+        rollbackThread.detach();
+    } catch (const std::system_error& e) {
+        // 线程创建失败必须归还状态，否则状态机卡在ROLLBACK_BG导致后续请求永久阻塞
+        UBSE_LOG_ERROR << "Create rollback background thread failed: " << e.what();
+        SetState(NpuManagerState::AVAILABLE);
+    } catch (...) {
+        UBSE_LOG_ERROR << "Unknown error while creating rollback background thread";
+        SetState(NpuManagerState::AVAILABLE);
+    }
+}
+
+void UbseNpuManagerApi::RollBackInBackground()
+{
+    while (!operationHistory_.empty()) {
+        std::shared_ptr<OperationHistory> op = operationHistory_.top();
+        operationHistory_.pop();
+        if (op->operation() != UBSE_OK) {
+            UBSE_LOG_ERROR << "rollback failed";
+            break;
+        }
+    }
+    SetState(NpuManagerState::AVAILABLE);
 }
 
 void UbseNpuManagerApi::FreeQueue(const UbseAllocRequest& requestInfo, const CollectionDevId& hostBusInstanceGuid,

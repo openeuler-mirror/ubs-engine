@@ -2983,9 +2983,6 @@ TEST_F(TestUbseNpuResourceCollection, RefreshPfeEidUpdatesMatchingDevicesTest)
     EXPECT_EQ(rc.SetDevice(nicPfeBase), UBSE_OK);
 
     CollectDeviceLoc idevPfeLoc;
-    idevPfeLoc.chipId = 10;
-    idevPfeLoc.dieId = 11;
-    idevPfeLoc.pfeId = 12;
     idevPfeLoc.guid = idevPfeGuid;
     auto idevPfe = std::make_shared<CollectionDeviceIdevPfe>(idevPfeLoc);
     std::shared_ptr<CollectionDevice> idevPfeBase = CollectionDevice::CollectionToBase(idevPfe);

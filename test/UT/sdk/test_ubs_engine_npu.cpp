@@ -405,9 +405,9 @@ TEST_F(TestUbsEngineNpu, UbsNpuDeviceAllocWhenHotResetNonZeroNormalized)
     // 调用方入参保持只读，归一化在打包侧完成
     EXPECT_EQ(allocInfo.hot_reset, 0x7f);
     // 报文固定部分: upi_str(4) + bus_instance_guid(32) + hot_reset(1)
-    constexpr size_t HOT_RESET_OFFSET = MACRO_UBSE_UB_UPI_STR_SIZE + MACRO_UBSE_UB_DEVICE_GUID_SIZE;
-    ASSERT_GE(g_capturedReqLen, HOT_RESET_OFFSET + 1);
-    EXPECT_EQ(g_capturedReq[HOT_RESET_OFFSET], 1);
+    constexpr size_t hotResetOffset = MACRO_UBSE_UB_UPI_STR_SIZE + MACRO_UBSE_UB_DEVICE_GUID_SIZE;
+    ASSERT_GE(g_capturedReqLen, hotResetOffset + 1);
+    EXPECT_EQ(g_capturedReq[hotResetOffset], 1);
     ubs_npu_device_list_free(&deviceList);
 }
 
@@ -426,9 +426,9 @@ TEST_F(TestUbsEngineNpu, UbsNpuDeviceAllocWhenHotResetZero)
     EXPECT_EQ(ret, UBS_SUCCESS);
     EXPECT_EQ(allocInfo.hot_reset, 0);
     // 报文固定部分: upi_str(4) + bus_instance_guid(32) + hot_reset(1)
-    constexpr size_t HOT_RESET_OFFSET = MACRO_UBSE_UB_UPI_STR_SIZE + MACRO_UBSE_UB_DEVICE_GUID_SIZE;
-    ASSERT_GE(g_capturedReqLen, HOT_RESET_OFFSET + 1);
-    EXPECT_EQ(g_capturedReq[HOT_RESET_OFFSET], 0);
+    constexpr size_t hotResetOffset = MACRO_UBSE_UB_UPI_STR_SIZE + MACRO_UBSE_UB_DEVICE_GUID_SIZE;
+    ASSERT_GE(g_capturedReqLen, hotResetOffset + 1);
+    EXPECT_EQ(g_capturedReq[hotResetOffset], 0);
     ubs_npu_device_list_free(&deviceList);
 }
 
