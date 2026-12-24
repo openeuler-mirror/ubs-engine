@@ -1208,11 +1208,11 @@ TEST_F(TestSchedulerEndToEnd, MemoryConfig_BlockSizeMismatch)
 /**
  * @brief 用例 43: MemoryConfig_BlockSizeOutOfRange
  *
- * 两 lender 的 blockSize=5000（>4096），MemoryConfigFilter 检测到超出范围，返回 UBSE_ERROR_CONF_INVALID。
+ * 两 lender 的 blockSize=262145（>262144=256G），MemoryConfigFilter 检测到超出范围，返回 UBSE_ERROR_CONF_INVALID。
  */
 TEST_F(TestSchedulerEndToEnd, MemoryConfig_BlockSizeOutOfRange)
 {
-    auto nodeMap = CreateNodeMap(2, UbseAllocator::BUDDY_HIGHMEM, 5000);
+    auto nodeMap = CreateNodeMap(2, UbseAllocator::BUDDY_HIGHMEM, 262145);
     AddFullMeshPeers(nodeMap);
     SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["2"]);
     SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["1"]);

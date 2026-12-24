@@ -32,9 +32,9 @@ using namespace ubse::common::def;
 CORE_MODULE_IMPL(UbseApiServerModule, UbseConfModule, UbseLoggerModule);
 UBSE_DEFINE_THIS_MODULE("ubse");
 
-const uint16_t UDS_PERM = 0660;             // uds最小权限
-const uint16_t THREAD_POOL_SIZE = 8;        // 线程池size
-const uint16_t THREAD_POOL_QUEUE_SIZE = 16; // 线程池队列size
+const uint16_t UDS_PERM = 0660;              // uds最小权限
+const uint16_t THREAD_POOL_SIZE = 128;       // 线程池size
+const uint16_t THREAD_POOL_QUEUE_SIZE = 256; // 线程池队列size
 
 UbseResult UbseApiServerModule::Initialize()
 {
