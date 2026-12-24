@@ -25,10 +25,6 @@
 #include "ubse_mem_controller_fault_handle.h"
 #include "ubse_mem_debt_info.h"
 
-#include "api/ubse_mem_controller_helper.h"
-#include "api/ubse_mem_controller_share_api.h"
-#include "rpc/forward/ubse_mem_share_forward.h"
-#include "logging_lock_guard.h"
 #include "ubse_context.h"
 #include "ubse_election_module.h"
 #include "ubse_mem_cabinet_ledger.h"
@@ -37,9 +33,9 @@
 #include "ubse_mem_controller_ledger_filter.h"
 #include "ubse_mem_controller_msg.h"
 #include "ubse_mem_debt_info_query.h"
-#include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
 #include "ubse_mem_def.h"
 #include "ubse_mem_global_ledger_report.h"
+#include "ubse_mem_global_ledger_summary_store.h"
 #include "ubse_mem_repair_guard.h"
 #include "ubse_mem_update_obj_state.simpo.h"
 #include "ubse_mem_util.h"
@@ -47,7 +43,11 @@
 #include "ubse_node_controller_util.h"
 #include "ubse_security_module.h"
 #include "ubse_smbios.h"
-#include "ubse_mem_global_ledger_summary_store.h"
+#include "api/ubse_mem_controller_helper.h"
+#include "api/ubse_mem_controller_share_api.h"
+#include "logging_lock_guard.h"
+#include "rpc/forward/ubse_mem_share_forward.h"
+#include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
 
 namespace ubse::mem::controller {
 using namespace ubse::mem::util;
@@ -124,9 +124,9 @@ static UbseResult ReportNodeLedgerSummaryAfterLedger(const std::string& nodeId)
     return ret;
 }
 
-bool CheckHasZeroCleanPermission(bool &isGlobalMaster)
+bool CheckHasZeroCleanPermission(bool& isGlobalMaster)
 {
-    auto &ubseContext = ubse::context::UbseContext::GetInstance();
+    auto& ubseContext = ubse::context::UbseContext::GetInstance();
     auto electionModule = ubseContext.GetModule<UbseElectionModule>();
     if (electionModule == nullptr) {
         UBSE_LOG_ERROR << "election module is not loaded";
@@ -140,7 +140,8 @@ bool CheckHasZeroCleanPermission(bool &isGlobalMaster)
     if (topoInfo.currentNode.groupRole != RoleType::MASTER) {
         return false;
     }
-    if (topoInfo.currentNode.globalRole != GlobalRoleType::GLOBAL_MASTER && topoInfo.currentNode.globalRole != GlobalRoleType::GLOBAL_NONE) {
+    if (topoInfo.currentNode.globalRole != GlobalRoleType::GLOBAL_MASTER &&
+        topoInfo.currentNode.globalRole != GlobalRoleType::GLOBAL_NONE) {
         return false;
     }
     isGlobalMaster = topoInfo.currentNode.globalRole == GlobalRoleType::GLOBAL_MASTER;
@@ -844,8 +845,8 @@ bool IsPeerInForeignCabinet(const std::string& peerNodeId)
 // 仅对端记录确认缺失（MISSING）或对端节点确认故障（FAULT）才放行；
 // 对端仍存活（ALIVE）或点查失败（FAILED）一律保守放弃，交下轮再判，不设重试循环
 bool AllowDestructiveRepair(UbseMemBorrowType borrowType, UbseRepairQuerySide side,
-                            const def::UbseMemDebtQueryRequest& baseQuery,
-                            const std::vector<std::string>& peerNodeIds, const std::string& debtName)
+                            const def::UbseMemDebtQueryRequest& baseQuery, const std::vector<std::string>& peerNodeIds,
+                            const std::string& debtName)
 {
     if (!IsCrossCabinetLedgerEnabled()) {
         return true;
@@ -875,14 +876,13 @@ bool AllowDestructiveRepair(UbseMemBorrowType borrowType, UbseRepairQuerySide si
             query.exportNodeId = peerNodeId;
         }
         const auto confirm = ConfirmBeforeDestructiveRepair(borrowType, side, query);
-        if (confirm == UbseRepairConfirmResult::CONFIRM_MISSING ||
-            confirm == UbseRepairConfirmResult::CONFIRM_FAULT) {
+        if (confirm == UbseRepairConfirmResult::CONFIRM_MISSING || confirm == UbseRepairConfirmResult::CONFIRM_FAULT) {
             UBSE_LOG_INFO << "[CLOS_CAB] action=master_diff_destroy name=" << debtName << " peer=" << peerNodeId
                           << " result=confirm_pass, confirm=" << static_cast<uint32_t>(confirm);
             continue;
         }
-        UBSE_LOG_WARN << "[CLOS_CAB] action=master_diff_destroy defer name=" << debtName
-                      << " peer=" << peerNodeId << " confirm=" << static_cast<uint32_t>(confirm);
+        UBSE_LOG_WARN << "[CLOS_CAB] action=master_diff_destroy defer name=" << debtName << " peer=" << peerNodeId
+                      << " confirm=" << static_cast<uint32_t>(confirm);
         return false;
     }
     return true;
@@ -2559,22 +2559,18 @@ bool CleanShmTimer(int sleep_seconds)
     return !g_globalStop.load(); // 返回是否被中断
 }
 
-NodeMemDebtInfoMap BuildShareNodeMemDebtInfoMap(IShareStore &store)
+NodeMemDebtInfoMap BuildShareNodeMemDebtInfoMap(IShareStore& store)
 {
     NodeMemDebtInfoMap result;
-    store.ForEachExport([&](const std::string &nodeId, const std::string &name,
-                            const UbseMemShareBorrowExportObj &obj) {
-        result[nodeId].shareExportObjMap[name] = obj;
-    });
-    store.ForEachImport([&](const std::string &nodeId, const std::string &name,
-                            const UbseMemShareBorrowImportObj &obj) {
-        result[nodeId].shareImportObjMap[name] = obj;
-    });
+    store.ForEachExport([&](const std::string& nodeId, const std::string& name,
+                            const UbseMemShareBorrowExportObj& obj) { result[nodeId].shareExportObjMap[name] = obj; });
+    store.ForEachImport([&](const std::string& nodeId, const std::string& name,
+                            const UbseMemShareBorrowImportObj& obj) { result[nodeId].shareImportObjMap[name] = obj; });
     return result;
 }
 
-void HandleClean(const std::vector<UbseMemShareBorrowExportObj> &originalToClean,
-                 IShareStore &store, bool isGlobalMaster)
+void HandleClean(const std::vector<UbseMemShareBorrowExportObj>& originalToClean, IShareStore& store,
+                 bool isGlobalMaster)
 {
     const std::string tag = isGlobalMaster ? " Clos mode" : "";
     UBSE_LOG_INFO << "[CleanShm]" << tag << " HandleClean started, count=" << originalToClean.size();
@@ -2635,33 +2631,33 @@ void CleanShmZeroImportHandler()
     UBSE_LOG_INFO << "[CleanShm]" << tag << " CleanShm finished.";
 }
 
-void ExecuteShareMemoryCleanClos(const std::vector<UbseMemShareBorrowExportObj> &toClean)
+void ExecuteShareMemoryCleanClos(const std::vector<UbseMemShareBorrowExportObj>& toClean)
 {
-    for (const auto &obj : toClean) {
+    for (const auto& obj : toClean) {
         std::string name = obj.req.name;
         if (obj.algoResult.exportNumaInfos.empty()) {
             continue;
         }
         std::string exportNodeId = obj.algoResult.exportNumaInfos[0].nodeId;
         UBSE_LOG_INFO << "[CleanShm] Clos mode: deleting " << name << ", node=" << exportNodeId;
-        UbseGlobalLedgerSummaryStore::GetInstance().UpdateNodeExportItem(
-            exportNodeId, name, UBSE_MEM_EXPORT_DESTROYING);
+        UbseGlobalLedgerSummaryStore::GetInstance().UpdateNodeExportItem(exportNodeId, name,
+                                                                         UBSE_MEM_EXPORT_DESTROYING);
         def::UbseMemDebtQueryRequest queryReq;
         queryReq.name = name;
         queryReq.exportNodeId = exportNodeId;
         UbseMemShareBorrowExportObj fullExportObj;
         if (QueryShareExport(queryReq, fullExportObj, true) != UBSE_OK) {
             UBSE_LOG_ERROR << "[CleanShm] Clos mode: failed to query full obj for " << name;
-            UbseGlobalLedgerSummaryStore::GetInstance().UpdateNodeExportItem(
-                exportNodeId, name, UBSE_MEM_EXPORT_SUCCESS);
+            UbseGlobalLedgerSummaryStore::GetInstance().UpdateNodeExportItem(exportNodeId, name,
+                                                                             UBSE_MEM_EXPORT_SUCCESS);
             continue;
         }
         fullExportObj.status.state = UBSE_MEM_EXPORT_DESTROYING;
         fullExportObj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
         if (ForwardDeleteToCascade(fullExportObj) != UBSE_OK) {
             UBSE_LOG_ERROR << "[CleanShm] Clos mode: failed to send delete for " << name;
-            UbseGlobalLedgerSummaryStore::GetInstance().UpdateNodeExportItem(
-                exportNodeId, name, UBSE_MEM_EXPORT_SUCCESS);
+            UbseGlobalLedgerSummaryStore::GetInstance().UpdateNodeExportItem(exportNodeId, name,
+                                                                             UBSE_MEM_EXPORT_SUCCESS);
         }
     }
 }
@@ -2795,8 +2791,8 @@ std::vector<UbseMemShareBorrowImportObj> GetAllImportObjsByName(IShareStore& sto
 }
 
 // 收集指定 name 的导出对象，按 baseNodeId 分组
-std::unordered_map<std::string, UbseMemShareBorrowExportObj> CollectExportObjsByName(
-    IShareStore& store, const std::string& name)
+std::unordered_map<std::string, UbseMemShareBorrowExportObj> CollectExportObjsByName(IShareStore& store,
+                                                                                     const std::string& name)
 {
     auto baseToExportObjs = std::unordered_map<std::string, UbseMemShareBorrowExportObj>();
     std::vector<UbseMemShareBorrowExportObj> exports;

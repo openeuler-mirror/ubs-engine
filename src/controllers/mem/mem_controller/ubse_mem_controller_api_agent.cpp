@@ -493,7 +493,7 @@ static UbseResult SendRpcRequestForFdBorrow(const UbseMemFdBorrowReq& req)
 }
 
 static UbseResult SubmitTimeoutRecoveryTask(const std::string& requestId, const char* operation,
-                                           std::function<UbseResult()> recover)
+                                            std::function<UbseResult()> recover)
 {
     auto executor = GetExecutor("ubseMemController");
     if (executor == nullptr) {
@@ -1053,9 +1053,8 @@ uint32_t UbseMemReturn(const UbseMemReturnReq& req, const MemOperationType& type
         resp.errorCode = UBSE_ERR_TIMEOUT;
         UBSE_LOG_ERROR << "requestId=" << requestId << " return timeout.";
         BorrowFailedAdvice({MemFault::RETURN_TIME_OUT, req.name, GetMemType(type), 0, "", "", req.requestNodeId});
-        auto submitRet = SubmitTimeoutRecoveryTask(requestId, "return retry", [req, type] {
-            return SendRpcRequestForReturn(req, type);
-        });
+        auto submitRet = SubmitTimeoutRecoveryTask(requestId, "return retry",
+                                                   [req, type] { return SendRpcRequestForReturn(req, type); });
         return submitRet == UBSE_ERROR_NULLPTR ? UBSE_ERROR_NULLPTR : UBSE_ERROR;
     }
     UBSE_LOG_INFO << "End to wait resp, name=" << req.name << ", requestNodeId=" << req.requestNodeId

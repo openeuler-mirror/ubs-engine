@@ -20,7 +20,6 @@
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_mem_advice.h"
-#include "flow/ubse_mem_clos_borrow_flow.h"
 #include "ubse_mem_common_utils.h"
 #include "ubse_mem_configuration.h"
 #include "ubse_mem_controller_api_common.h"
@@ -28,7 +27,6 @@
 #include "ubse_mem_debt_info_query.h"
 #include "ubse_mem_debt_ledger.h"
 #include "ubse_mem_global_ledger_summary_store.h"
-#include "rpc/forward/ubse_mem_numa_forward.h"
 #include "ubse_mem_scheduler_impl.h"
 #include "ubse_node_controller.h"
 #include "ubse_node_controller_util.h"
@@ -40,19 +38,21 @@
 #include "../ubse_mem_controller_ledger.h"
 #include "../ubse_mem_controller_msg.h"
 #include "../ubse_mem_rpc_processor.h"
+#include "agent_executor/ubse_mem_obj_call_back.hpp"
 #include "flow/ubse_mem_allocate_retry.hpp"
 #include "flow/ubse_mem_borrow_admission.hpp"
+#include "flow/ubse_mem_clos_borrow_flow.h"
 #include "flow/ubse_mem_clos_callback_flow.hpp"
 #include "flow/ubse_mem_clos_global_callback.hpp"
 #include "flow/ubse_mem_clos_obj_build.hpp"
 #include "flow/ubse_mem_clos_object_flow.hpp"
 #include "flow/ubse_mem_clos_result.hpp"
 #include "flow/ubse_mem_clos_return_flow.hpp"
-#include "ubse_mem_controller_common_api.hpp"
-#include "ubse_mem_controller_resource_api.hpp"
 #include "flow/ubse_mem_local_borrow_flow.hpp"
 #include "flow/ubse_mem_local_return_flow.hpp"
-#include "agent_executor/ubse_mem_obj_call_back.hpp"
+#include "rpc/forward/ubse_mem_numa_forward.h"
+#include "ubse_mem_controller_common_api.hpp"
+#include "ubse_mem_controller_resource_api.hpp"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -625,8 +625,7 @@ uint32_t NumaReturnExistImport(UbseMemNumaBorrowImportObj& importObj, bool hasEx
         exportObj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
         exportObj.status.state = UBSE_MEM_EXPORT_DESTROYING;
         exportObj.req.requestId = req.requestId;
-        if (auto ret = SendObjToExecutor(exportObj.algoResult.exportNumaInfos[0].nodeId, exportObj);
-            ret != UBSE_OK) {
+        if (auto ret = SendObjToExecutor(exportObj.algoResult.exportNumaInfos[0].nodeId, exportObj); ret != UBSE_OK) {
             BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_EX_SEND_FAILED, name, MemType::NUMA, 0, exportNodeId,
                                 requestNodeId, requestNodeId});
             DealSendNumaUnExportObjFailed(resp, name, exportObj);

@@ -649,13 +649,12 @@ TEST_F(TestUbseMemControllerNumaApi, NonClosNumaReturnCallbacksCompleteCleanly)
         .will(returnValue(UBSE_OK));
     MOCKER(SendObjToExecutor<UbseMemNumaBorrowExportObj>)
         .expects(once())
-        .will(
-            invoke(+[](const std::string& nodeId, const UbseMemNumaBorrowExportObj& obj) -> UbseResult {
-                EXPECT_EQ("2", nodeId);
-                EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, obj.status.state);
-                EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYED, obj.status.expectState);
-                return UBSE_OK;
-            }));
+        .will(invoke(+[](const std::string& nodeId, const UbseMemNumaBorrowExportObj& obj) -> UbseResult {
+            EXPECT_EQ("2", nodeId);
+            EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, obj.status.state);
+            EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYED, obj.status.expectState);
+            return UBSE_OK;
+        }));
     MOCKER_CPP(BuildOperationRespWhenSuccess)
         .expects(once())
         .will(invoke(+[](UbseMemOperationResp& resp, UbseResult errorCode, MemOperationType type) -> uint32_t {

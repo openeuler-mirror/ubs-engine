@@ -12,9 +12,9 @@
 #include "ubse_mem_controller_api.h"
 #include "ubse_mem_controller_query_api.h"
 #include "ubse_str_util.h"
+#include "agent_executor/ubse_mem_obj_call_back.hpp"
 #include "message/ubse_mem_operation_resp_simpo.h"
 #include "message/ubse_mem_simpo_types.h"
-#include "agent_executor/ubse_mem_obj_call_back.hpp"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");

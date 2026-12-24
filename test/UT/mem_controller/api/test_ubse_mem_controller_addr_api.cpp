@@ -19,7 +19,6 @@
 using ubse::mem::scheduler::SchedulerImpl;
 #include "ubse_election.h"
 #include "ubse_mem_account.h"
-#include "rpc/forward/ubse_mem_addr_forward.h"
 #include "ubse_mem_advice.h"
 #include "ubse_mem_controller.h"
 #include "ubse_mem_controller_addr_api.h"
@@ -31,17 +30,18 @@ using ubse::mem::scheduler::SchedulerImpl;
 #include "ubse_mem_sign_verifier.h"
 #include "ubse_mem_util.h"
 #include "ubse_thread_pool.h"
+#include "agent_executor/ubse_mem_obj_call_back.hpp"
+#include "agent_executor/ubse_mem_obj_executor.hpp"
 #include "debt/ubse_mem_debt_ledger.h"
+#include "flow/ubse_mem_clos_callback_flow.hpp"
+#include "flow/ubse_mem_clos_object_flow.hpp"
 #include "logging_lock_guard.h"
 #include "message/ubse_mem_operation_resp_simpo.h"
 #include "message/ubse_mem_simpo_types.h"
+#include "rpc/forward/ubse_mem_addr_forward.h"
 #include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
-#include "agent_executor/ubse_mem_obj_call_back.hpp"
-#include "flow/ubse_mem_clos_callback_flow.hpp"
 #include "ubse_mem_clos_cb_handler.hpp"
-#include "flow/ubse_mem_clos_object_flow.hpp"
 #include "ubse_mem_controller_common_api.hpp"
-#include "agent_executor/ubse_mem_obj_executor.hpp"
 
 namespace ubse::mem::controller {
 bool NodeControllerTryReadLock(const UbseMemAddrBorrowReq& req);
@@ -918,13 +918,12 @@ TEST_F(TestUbseMemControllerAddrApi, UbseMemAddrBorrowSuccess)
     MOCKER_CPP(&GetNumaInfoFromAgent).stubs().will(returnValue(UBSE_OK));
     MOCKER(SendObjToExecutor<UbseMemAddrBorrowExportObj>)
         .expects(once())
-        .will(
-            invoke(+[](const std::string& nodeId, const UbseMemAddrBorrowExportObj& obj) -> UbseResult {
-                EXPECT_EQ(NODE_ONE, nodeId);
-                EXPECT_EQ("ring-addr", obj.req.trustRingData.trustRingId);
-                EXPECT_EQ("addr-req-signature", obj.req.trustRingData.reqSignedData);
-                return UBSE_OK;
-            }));
+        .will(invoke(+[](const std::string& nodeId, const UbseMemAddrBorrowExportObj& obj) -> UbseResult {
+            EXPECT_EQ(NODE_ONE, nodeId);
+            EXPECT_EQ("ring-addr", obj.req.trustRingData.trustRingId);
+            EXPECT_EQ("addr-req-signature", obj.req.trustRingData.reqSignedData);
+            return UBSE_OK;
+        }));
     EXPECT_EQ(mem::controller::UbseMemAddrBorrow(req, resp, NODE_ONE), UBSE_OK);
 
     auto storedImport =
@@ -2320,13 +2319,12 @@ TEST_F(TestUbseMemControllerAddrApi, DeleteAddrExport_SendsToReqExportNodeId)
     auto& exportMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemAddrBorrowExportObj>();
     MOCKER(SendObjToExecutor<UbseMemAddrBorrowExportObj>)
         .expects(exactly(2))
-        .will(
-            invoke(+[](const std::string& nodeId, const UbseMemAddrBorrowExportObj& obj) -> UbseResult {
-                EXPECT_EQ(NODE_TWO, nodeId);
-                EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, obj.status.state);
-                EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYED, obj.status.expectState);
-                return UBSE_OK;
-            }));
+        .will(invoke(+[](const std::string& nodeId, const UbseMemAddrBorrowExportObj& obj) -> UbseResult {
+            EXPECT_EQ(NODE_TWO, nodeId);
+            EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, obj.status.state);
+            EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYED, obj.status.expectState);
+            return UBSE_OK;
+        }));
 
     for (const bool withDiffNuma : {false, true}) {
         UbseMemAddrBorrowExportObj exportObj{};

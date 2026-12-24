@@ -84,7 +84,8 @@ auto ExpectedClosPendingState(const Obj& obj)
     return obj.status.expectState == Traits::DESTROYED_STATE ? Traits::DESTROYING_STATE : Traits::RUNNING_STATE;
 }
 
-enum class CascadeCallbackAction {
+enum class CascadeCallbackAction
+{
     IGNORE,
     FORWARD_ONLY,
     UPDATE_AND_FORWARD

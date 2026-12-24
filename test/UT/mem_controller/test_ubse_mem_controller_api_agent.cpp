@@ -436,8 +436,12 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemShareDetach)
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemShareDetachReqSimpoPtr, UbseBaseMessagePtr>;
     // 三次原始请求均已发送，只有最后一次成功投递补偿任务，重试 RPC 失败。
-    MOCKER(sendFunc).expects(exactly(4)).will(returnValue(UBSE_OK)).then(returnValue(UBSE_OK))
-        .then(returnValue(UBSE_OK)).then(returnValue(UBSE_ERROR));
+    MOCKER(sendFunc)
+        .expects(exactly(4))
+        .will(returnValue(UBSE_OK))
+        .then(returnValue(UBSE_OK))
+        .then(returnValue(UBSE_OK))
+        .then(returnValue(UBSE_ERROR));
     StubResponseTimeout();
     auto executor = task_executor::UbseTaskExecutor::Create("ubseMemController", 1, 1);
     ASSERT_NE(executor, nullptr);

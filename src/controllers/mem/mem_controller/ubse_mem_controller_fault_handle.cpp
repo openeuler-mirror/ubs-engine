@@ -38,8 +38,8 @@
 #include "ubse_mem_controller_share_api.h"
 #include "ubse_mem_debt_info_query.h"
 #include "ubse_mem_single_import_message.h"
-#include "ubse_serial_util.h"
 #include "ubse_node_mgr.h"
+#include "ubse_serial_util.h"
 #include "ubse_smbios.h"
 #include "ubse_timer.h"
 
@@ -917,8 +917,7 @@ UbseResult UbseMemFaultManager::InitMemFaultManager()
     }
 
     if (UbseSmbios::GetInstance().IsClosType()) {
-        ret = RegisterAlarmFaultHandler(ALARM_PANIC_EVENT, CLOS_IMPORT_MEM_FAULT_ALARM_NAME,
-                                         ClosImportMemFaultHandler);
+        ret = RegisterAlarmFaultHandler(ALARM_PANIC_EVENT, CLOS_IMPORT_MEM_FAULT_ALARM_NAME, ClosImportMemFaultHandler);
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to register clos import mem fault alarm (panic). "
                            << FormatRetCode(ret);
@@ -926,7 +925,7 @@ UbseResult UbseMemFaultManager::InitMemFaultManager()
         }
 
         ret = RegisterAlarmFaultHandler(ALARM_KERNEL_REBOOT_EVENT, CLOS_IMPORT_MEM_FAULT_ALARM_NAME,
-                                         ClosImportMemFaultHandler);
+                                        ClosImportMemFaultHandler);
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to register clos import mem fault alarm (kernel reboot). "
                            << FormatRetCode(ret);
@@ -1162,7 +1161,7 @@ UbseResult UbseMemFaultManager::MemReportWhenExportNodeOnFault(ALARM_FAULT_TYPE 
 }
 
 uint32_t UbseMemFaultManager::ClosImportMemFaultHandler(ALARM_FAULT_TYPE alarmFaultEvent,
-                                                              const std::string& faultNodeId)
+                                                        const std::string& faultNodeId)
 {
     UBSE_LOG_INFO << "[MEM_CONTROLLER] ClosImportMemFaultHandler triggered, "
                   << "faultType=" << static_cast<uint32_t>(alarmFaultEvent) << ", faultNodeId=" << faultNodeId;

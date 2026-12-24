@@ -135,8 +135,8 @@ uint32_t CascadeMasterHandleGlobalObjBorrow(const Obj& obj)
         }
         if (existingObj->req.requestId != obj.req.requestId) {
             UBSE_LOG_WARN << "Conflicting " << Traits::OBJ_NAME << ", name=" << obj.req.name
-                          << ", importNodeId=" << obj.req.importNodeId << ", storedRequestId=" << existingObj->req.requestId
-                          << ", requestId=" << obj.req.requestId;
+                          << ", importNodeId=" << obj.req.importNodeId
+                          << ", storedRequestId=" << existingObj->req.requestId << ", requestId=" << obj.req.requestId;
             return RejectClosObject<ForwardToGlobal>(obj, UBSE_ERR_CREATING);
         }
         if (status.state == Traits::RUNNING_STATE) {

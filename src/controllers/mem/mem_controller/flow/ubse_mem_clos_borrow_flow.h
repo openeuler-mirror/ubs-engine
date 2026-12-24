@@ -16,7 +16,6 @@
 #include <type_traits>
 
 #include "ubse_mem_advice.h"
-#include "ubse_mem_clos_result.hpp"
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_global_ledger_summary_store.h"
 #include "ubse_mem_scheduler_impl.h"
@@ -24,6 +23,7 @@
 #include "ubse_mmi_interface.h"
 #include "traits/ubse_obj_traits.hpp"
 #include "ubse_mem_clos_obj_build.hpp"
+#include "ubse_mem_clos_result.hpp"
 
 #define MODULE_LOG_NAME "ubse"
 
@@ -193,8 +193,8 @@ uint32_t GlobalMasterStartImportAfterExport(const ExportObj& exportObj, const st
     using Traits = traits::ObjTraits<ExportObj>;
     using SummaryAccess = ClosSummaryAccess<Traits::MEM_TYPE>;
     constexpr MemType type = Traits::MEM_TYPE;
-    constexpr MemFault prepareFault = (type == MemType::ADDR) ? MemFault::BORROW_FAULT_INTERNAL
-                                                              : MemFault::BORROW_FAULT_IMPORT_INTERNAL;
+    constexpr MemFault prepareFault = (type == MemType::ADDR) ? MemFault::BORROW_FAULT_INTERNAL :
+                                                                MemFault::BORROW_FAULT_IMPORT_INTERNAL;
     const size_t size = Traits::GetSize(exportObj);
     auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
     ImportObj importObj{};
@@ -204,8 +204,8 @@ uint32_t GlobalMasterStartImportAfterExport(const ExportObj& exportObj, const st
 
     UbseGlobalLedgerSummaryItem importSummary{};
     if (SummaryAccess::GetImport(store, name, importNodeId, importSummary) != UBSE_OK) {
-        UBSE_LOG_WARN << "Import removed, rolling back export only, name=" << name
-                      << ", importNodeId=" << importNodeId << ", requestId=" << exportObj.req.requestId;
+        UBSE_LOG_WARN << "Import removed, rolling back export only, name=" << name << ", importNodeId=" << importNodeId
+                      << ", requestId=" << exportObj.req.requestId;
         return rollbackExportOnly(importObj, exportNodeId);
     }
     if (exportObj.status.exportObmmInfo.empty()) {

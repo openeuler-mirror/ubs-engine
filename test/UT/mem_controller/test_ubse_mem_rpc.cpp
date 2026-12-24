@@ -16,7 +16,6 @@
 
 #include <mockcpp/mockcpp.hpp>
 
-#include "agent_executor/ubse_mem_obj_call_back.hpp"
 #include "ubse_api_server_module.h"
 #include "ubse_com_module.h"
 #include "ubse_context.h"
@@ -33,6 +32,7 @@
 #include "ubse_mem_util.h"
 #include "ubse_smbios.h"
 #include "ubse_thread_pool.h"
+#include "agent_executor/ubse_mem_obj_call_back.hpp"
 #include "message/ubse_mem_operation_resp_simpo.h"
 #include "message/ubse_mem_return_req_simpo.h"
 #include "message/ubse_mem_share_attach_req_simpo.h"

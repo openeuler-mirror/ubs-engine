@@ -18,7 +18,6 @@
 #include "ubse_com_base.h"
 #include "ubse_com_op_code.h"
 #include "ubse_mmi_interface.h"
-#include "rpc/forward/ubse_mem_addr_forward.h"
 #include "api/ubse_mem_controller_addr_api.h"
 #include "api/ubse_mem_controller_api_common.h"
 #include "api/ubse_mem_controller_fd_api.h"
@@ -30,6 +29,7 @@
 #include "message/ubse_mem_share_borrow_req_simpo.h"
 #include "message/ubse_mem_share_detach_req_simpo.h"
 #include "message/ubse_mem_simpo_types.h"
+#include "rpc/forward/ubse_mem_addr_forward.h"
 
 // 运行层级：多层共用（LocalMaster / CascadeMaster）
 // 职责与流向：客户端借用、归还 RPC 入口通过 DispatchMemRequest 将请求路由至 LocalMaster 或 CascadeMaster。

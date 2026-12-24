@@ -55,8 +55,8 @@ using UbseMemShareBorrowExportObjCallbackMessageHandler =
 using UbseMemShareBorrowImportObjCallbackMessageHandler =
     ObjCbHandler<adapter_plugins::mmi::UbseMemShareBorrowImportObj>;
 
-#define UBSE_DECLARE_OBJ_CB_HANDLER(ObjType)          \
-    extern template class ObjAgentHandler<ObjType>;  \
+#define UBSE_DECLARE_OBJ_CB_HANDLER(ObjType)        \
+    extern template class ObjAgentHandler<ObjType>; \
     extern template class ObjCbHandler<ObjType>;
 UBSE_MEM_RPC_OBJ_TYPES(UBSE_DECLARE_OBJ_CB_HANDLER)
 #undef UBSE_DECLARE_OBJ_CB_HANDLER

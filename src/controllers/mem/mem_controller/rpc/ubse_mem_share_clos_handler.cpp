@@ -8,6 +8,7 @@
 #include "ubse_mem_async_processor.h"
 #include "ubse_mem_controller_api.h"
 #include "ubse_mem_controller_api_common.h"
+#include "agent_executor/ubse_mem_obj_call_back.hpp"
 #include "api/ubse_mem_controller_helper.h"
 #include "message/ubse_mem_return_req_simpo.h"
 #include "message/ubse_mem_share_attach_req_simpo.h"
@@ -18,7 +19,6 @@
 #include "message/ubse_mem_share_detach_req_simpo.h"
 #include "message/ubse_mem_simpo_types.h"
 #include "trace_context.h"
-#include "agent_executor/ubse_mem_obj_call_back.hpp"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");

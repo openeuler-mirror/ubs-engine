@@ -552,7 +552,8 @@ struct ImportCallbackPolicy : CallbackPolicyBase<Obj> {
 };
 
 template <class Obj>
-struct ExportCallbackPolicy : CallbackPolicyBase<Obj> {};
+struct ExportCallbackPolicy : CallbackPolicyBase<Obj> {
+};
 } // namespace detail
 
 template <>
