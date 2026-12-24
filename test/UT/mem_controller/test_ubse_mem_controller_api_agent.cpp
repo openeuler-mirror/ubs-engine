@@ -16,12 +16,14 @@
 
 #include "ubse_api_server_module.h"
 #include "ubse_com_base.h"
+#include "ubse_com_op_code.h"
 #include "ubse_conf.h"
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
 #include "ubse_election.h"
 #include "ubse_election_module.h"
 #include "ubse_error.h"
+#include "ubse_mem_advice.h"
 #include "ubse_mem_controller_api_agent.h"
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_controller_handler.h"
@@ -31,13 +33,16 @@
 #include "ubse_mem_util.h"
 #include "ubse_node_controller.h"
 #include "ubse_serial_util.h"
+#include "ubse_smbios.h"
+#include "ubse_str_util.h"
 #include "ubse_thread_pool_module.h"
+#include "framework/misc/ubse_future_mgr.h"
 #include "message/test_ubse_mem_share_detach_req_simpo.h"
-#include "message/ubse_mem_borrow_simpo.h"
 #include "message/ubse_mem_return_req_simpo.h"
 #include "message/ubse_mem_share_attach_req_simpo.h"
 #include "message/ubse_mem_share_borrow_req_simpo.h"
-#include "framework/misc/ubse_future_mgr.h"
+#include "message/ubse_mem_simpo_types.h"
+#include "request_id.h"
 
 namespace ubse::mem::controller::agent {
 UbseResult FillLinkInfo(const std::vector<std::string>& link, UbseMemNumaBorrowReq& numaBorrowReq);
@@ -65,9 +70,52 @@ using namespace ubse::election;
 using namespace ubse::nodeController;
 using namespace ubse::config;
 using namespace ubse::misc::future;
+
 using ::api::server::UbseApiServerModule;
 using ubse::com::SendParam;
 using ubse::com::UbseComModule;
+
+namespace {
+void StubResponseTimeout()
+{
+    using RespFuture = std::future<UbseMemOperationResp>;
+    auto waitFor = &RespFuture::wait_for<std::chrono::seconds::rep, std::chrono::seconds::period>;
+    MOCKER(waitFor).stubs().will(returnValue(std::future_status::timeout));
+}
+
+bool RunRecoveryTask(task_executor::UbseTaskExecutor*, const std::function<void()>& task)
+{
+    task();
+    return true;
+}
+
+void StubGlobalMaster(const std::string& id, UbseResult firstResult = UBSE_ERROR)
+{
+    if (id.empty()) {
+        MOCKER_CPP(&election::UbseGetMasterInfo).stubs().will(returnValue(firstResult));
+        return;
+    }
+    election::UbseRoleInfo master{};
+    master.nodeId = id;
+    MOCKER_CPP(&election::UbseGetMasterInfo)
+        .stubs()
+        .with(outBound(master))
+        .will(returnValue(firstResult))
+        .then(returnValue(UBSE_OK));
+}
+
+void StubLocalMaster(const std::string& id, UbseResult firstResult = UBSE_ERROR)
+{
+    UbseResult (UbseElectionModule::*getMaster)(election::Node&) = &UbseElectionModule::GetLocalMasterNode;
+    if (id.empty()) {
+        MOCKER(getMaster).stubs().will(returnValue(firstResult));
+        return;
+    }
+    election::Node master{};
+    master.id = id;
+    MOCKER(getMaster).stubs().with(outBound(master)).will(returnValue(firstResult)).then(returnValue(UBSE_OK));
+}
+} // namespace
 
 void TestUbseMemControllerApiAgent::SetUp()
 {
@@ -137,13 +185,7 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemNumaBorrow)
     UbseRoleInfo currentNode;
     currentNode.nodeRole = election::ELECTION_ROLE_MASTER;
     MOCKER_CPP(&UbseGetCurrentNodeInfo).stubs().with(outBound(currentNode)).will(returnValue(UBSE_OK));
-    election::UbseRoleInfo masterInfo{};
-    masterInfo.nodeId = "1";
-    MOCKER_CPP(&election::UbseGetMasterInfo)
-        .stubs()
-        .with(outBound(masterInfo))
-        .will(returnValue(UBSE_ERROR))
-        .then(returnValue(UBSE_OK));
+    StubGlobalMaster("1");
     UbseMemNumaBorrowReq req{};
     UbseMemOperationResp resp{};
     MOCKER_CPP(WaitInitLedgerSuccess).stubs().will(returnValue(UBSE_OK));
@@ -156,9 +198,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemNumaBorrow)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemNumaBorrowReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -168,13 +209,7 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemNumaBorrow)
 TEST_F(TestUbseMemControllerApiAgent, UbseMemReturn)
 {
     MOCKER_CPP(ubse::mem::controller::UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
-    election::UbseRoleInfo masterInfo{};
-    masterInfo.nodeId = "1";
-    MOCKER_CPP(&election::UbseGetMasterInfo)
-        .stubs()
-        .with(outBound(masterInfo))
-        .will(returnValue(UBSE_ERROR))
-        .then(returnValue(UBSE_OK));
+    StubGlobalMaster("1");
     UbseMemReturnReq req{};
     UbseMemOperationResp resp{};
     EXPECT_EQ(UbseMemReturn(req, MemOperationType::NUMA_RETURN, resp), UBSE_ERROR);
@@ -186,16 +221,31 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemReturn)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemReturnReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     Ref<ubse::task_executor::UbseTaskExecutor> taskExecutorPtr =
         new ubse::task_executor::UbseTaskExecutor("task", 0, 0);
     MOCKER_CPP(&ubse::mem::util::GetExecutor).stubs().will(returnValue(taskExecutorPtr));
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
     EXPECT_EQ(UbseMemReturn(req, MemOperationType::NUMA_RETURN, resp), UBSE_ERROR);
+}
+
+TEST_F(TestUbseMemControllerApiAgent, UbseMemReturn_InvalidType)
+{
+    UbseMemReturnReq req{};
+    req.name = "test_name";
+    req.requestNodeId = "node1";
+
+    for (auto type : {MemOperationType::FD_BORROW, MemOperationType::COMMON_RETURN}) {
+        UbseMemOperationResp resp{};
+        EXPECT_EQ(UbseMemReturn(req, type, resp), UBSE_ERR_INVALID_ARG);
+        EXPECT_EQ(resp.name, req.name);
+        EXPECT_EQ(resp.requestNodeId, req.requestNodeId);
+        EXPECT_EQ(resp.errorCode, UBSE_ERR_INVALID_ARG);
+        EXPECT_EQ(resp.errMsg, "Invalid memory return type.");
+    }
 }
 
 TEST_F(TestUbseMemControllerApiAgent, DeleteMemoryHandler)
@@ -230,13 +280,7 @@ TEST_F(TestUbseMemControllerApiAgent, DeleteMemoryHandler)
 TEST_F(TestUbseMemControllerApiAgent, UbseMemNumaBorrow1)
 {
     MOCKER(&election::UbseGetCurrentNodeInfo).stubs().will(returnValue(UBSE_OK));
-    election::UbseRoleInfo masterInfo{};
-    masterInfo.nodeId = "1";
-    MOCKER_CPP(&election::UbseGetMasterInfo)
-        .stubs()
-        .with(outBound(masterInfo))
-        .will(returnValue(UBSE_ERROR))
-        .then(returnValue(UBSE_OK));
+    StubGlobalMaster("1");
     UbseMemNumaBorrowReq req{};
     UbseMemOperationResp resp{};
     EXPECT_EQ(UbseMemNumaBorrow(req, resp), UBSE_ERROR);
@@ -248,9 +292,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemNumaBorrow1)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemNumaBorrowReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -260,14 +303,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemNumaBorrow1)
 TEST_F(TestUbseMemControllerApiAgent, UbseMemReturn1)
 {
     MOCKER_CPP(ubse::mem::controller::UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
-    election::UbseRoleInfo masterInfo{};
-    masterInfo.nodeId = "1";
     MOCKER(&election::UbseGetCurrentNodeInfo).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&election::UbseGetMasterInfo)
-        .stubs()
-        .with(outBound(masterInfo))
-        .will(returnValue(UBSE_ERROR))
-        .then(returnValue(UBSE_OK));
+    StubGlobalMaster("1");
     UbseMemReturnReq req{};
     UbseMemOperationResp resp{};
     EXPECT_EQ(UbseMemReturn(req, MemOperationType::NUMA_RETURN, resp), UBSE_ERROR);
@@ -279,12 +316,11 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemReturn1)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemReturnReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
     Ref<ubse::task_executor::UbseTaskExecutor> taskExecutorPtr =
         new ubse::task_executor::UbseTaskExecutor("task", 0, 0);
     MOCKER_CPP(&ubse::mem::util::GetExecutor).stubs().will(returnValue(taskExecutorPtr));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -294,13 +330,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemReturn1)
 TEST_F(TestUbseMemControllerApiAgent, UbseMemAddrBorrow)
 {
     MOCKER(&election::UbseGetCurrentNodeInfo).stubs().will(returnValue(UBSE_OK));
-    election::UbseRoleInfo masterInfo{};
-    masterInfo.nodeId = "1";
-    MOCKER_CPP(&election::UbseGetMasterInfo)
-        .stubs()
-        .with(outBound(masterInfo))
-        .will(returnValue(UBSE_ERROR))
-        .then(returnValue(UBSE_OK));
+    StubGlobalMaster("1");
+
     UbseMemAddrBorrowReq req{};
     UbseMemOperationResp resp{};
     EXPECT_EQ(UbseMemAddrBorrow(req, resp), UBSE_ERROR);
@@ -312,9 +343,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemAddrBorrow)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemAddrBorrowReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -324,17 +354,13 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemAddrBorrow)
 TEST_F(TestUbseMemControllerApiAgent, UbseMemAddrBorrow1)
 {
     MOCKER(&election::UbseGetCurrentNodeInfo).stubs().will(returnValue(UBSE_OK));
-    election::UbseRoleInfo masterInfo{};
-    masterInfo.nodeId = "1";
-    MOCKER_CPP(&election::UbseGetMasterInfo)
-        .stubs()
-        .with(outBound(masterInfo))
-        .will(returnValue(UBSE_ERROR))
-        .then(returnValue(UBSE_OK));
+    StubGlobalMaster("1");
+
     UbseMemAddrBorrowReq req{};
     req.ubseMemPrivData.wrDelayComp = 1;
     UbseMemOperationResp resp{};
     EXPECT_EQ(ubse::mem::controller::agent::UbseMemAddrBorrow(req, resp), UBSE_ERROR);
+
     std::shared_ptr<UbseComModule> nullModule = nullptr;
     std::shared_ptr<UbseComModule> module = std::make_shared<UbseComModule>();
     MOCKER_CPP(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(nullModule)).then(returnValue(module));
@@ -342,9 +368,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemAddrBorrow1)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemAddrBorrowReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -353,13 +378,7 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemAddrBorrow1)
 
 TEST_F(TestUbseMemControllerApiAgent, UbseMemShareBorrow)
 {
-    election::UbseRoleInfo masterInfo{};
-    masterInfo.nodeId = "1";
-    MOCKER_CPP(&election::UbseGetMasterInfo)
-        .stubs()
-        .with(outBound(masterInfo))
-        .will(returnValue(UBSE_ERROR))
-        .then(returnValue(UBSE_OK));
+    StubGlobalMaster("1");
     UbseMemShareBorrowReq req{};
     UbseMemOperationResp resp{};
     EXPECT_EQ(ubse::mem::controller::agent::UbseMemShareBorrow(req, resp), UBSE_ERROR);
@@ -370,9 +389,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemShareBorrow)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemShareBorrowReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -381,13 +399,7 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemShareBorrow)
 
 TEST_F(TestUbseMemControllerApiAgent, UbseMemShareAttach)
 {
-    election::UbseRoleInfo masterInfo{};
-    masterInfo.nodeId = "1";
-    MOCKER_CPP(&election::UbseGetMasterInfo)
-        .stubs()
-        .with(outBound(masterInfo))
-        .will(returnValue(UBSE_ERROR))
-        .then(returnValue(UBSE_OK));
+    StubGlobalMaster("1");
     UbseMemShareAttachReq req{};
     UbseMemOperationResp resp{};
     EXPECT_EQ(ubse::mem::controller::agent::UbseMemShareAttach(req, resp), UBSE_ERROR);
@@ -398,9 +410,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemShareAttach)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemShareAttachReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
     MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    StubResponseTimeout();
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
@@ -410,13 +421,9 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemShareAttach)
 TEST_F(TestUbseMemControllerApiAgent, UbseMemShareDetach)
 {
     auto electionModule = std::make_shared<ubse::election::UbseElectionModule>();
-    MOCKER_CPP(&UbseContext::GetModule<ubse::election::UbseElectionModule>)
-        .stubs()
-        .will(returnValue(electionModule));
+    MOCKER_CPP(&UbseContext::GetModule<ubse::election::UbseElectionModule>).stubs().will(returnValue(electionModule));
 
-    UbseResult (ubse::election::UbseElectionModule::*getLocalMasterNodeFunc)(ubse::election::Node &) =
-        &ubse::election::UbseElectionModule::GetLocalMasterNode;
-    MOCKER(getLocalMasterNodeFunc).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
+    StubLocalMaster("1");
 
     UbseMemShareDetachReq req{};
     UbseMemOperationResp resp{};
@@ -428,13 +435,26 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemShareDetach)
 
     const auto sendFunc =
         &UbseComModule::RpcSend<mem::controller::message::UbseMemShareDetachReqSimpoPtr, UbseBaseMessagePtr>;
-    std::chrono::seconds timeout(1);
-    MOCKER(sendFunc).stubs().will(returnValue(UBSE_OK));
-    MOCKER_CPP(&GetWaitTimeout).stubs().will(returnValue(timeout));
+    // 三次原始请求均已发送，只有最后一次成功投递补偿任务，重试 RPC 失败。
+    MOCKER(sendFunc)
+        .expects(exactly(4))
+        .will(returnValue(UBSE_OK))
+        .then(returnValue(UBSE_OK))
+        .then(returnValue(UBSE_OK))
+        .then(returnValue(UBSE_ERROR));
+    StubResponseTimeout();
+    auto executor = task_executor::UbseTaskExecutor::Create("ubseMemController", 1, 1);
+    ASSERT_NE(executor, nullptr);
+    task_executor::UbseTaskExecutorPtr noExecutor;
+    MOCKER_CPP(&ubse::mem::util::GetExecutor).stubs().will(returnValue(noExecutor)).then(returnValue(executor));
     bool (task_executor::UbseTaskExecutor::*func)(const std::function<void()>& task) =
         &task_executor::UbseTaskExecutor::Execute;
-    MOCKER(func).stubs().will(returnValue(true));
-    EXPECT_EQ(ubse::mem::controller::agent::UbseMemShareDetach(req, resp), UBSE_ERROR);
+    MOCKER(func).expects(exactly(2)).will(returnValue(false)).then(invoke(RunRecoveryTask));
+    for (int i = 0; i < 3; ++i) {
+        resp = {};
+        EXPECT_EQ(ubse::mem::controller::agent::UbseMemShareDetach(req, resp), UBSE_ERROR);
+        EXPECT_EQ(resp.errorCode, UBSE_ERR_TIMEOUT);
+    }
 }
 
 TEST_F(TestUbseMemControllerApiAgent, FillLinkInfo_Success)
@@ -1132,6 +1152,49 @@ TEST_F(TestUbseMemControllerApiAgent, DealLinkInfo_SecondLinkMatch)
     EXPECT_EQ(numaBorrowReq.linkInfo.lenderNode, "0");
 }
 
+TEST_F(TestUbseMemControllerApiAgent, DealLinkInfo_ClosSkipsDirectTopologyCheck)
+{
+    const std::string linkInfo = "0/36/5-1/36/5";
+    UbseMemNumaBorrowReq numaBorrowReq;
+    UbseRoleInfo currentNodeInfo;
+    currentNodeInfo.nodeId = "0";
+    std::string errorMsg;
+    MOCKER_CPP(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::mem::controller::agent::CheckLinkExist).stubs().will(returnValue(UBSE_ERROR));
+
+    auto ret = DealLinkInfo(linkInfo, numaBorrowReq, currentNodeInfo, errorMsg);
+    EXPECT_EQ(ret, UBSE_OK);
+    EXPECT_EQ(numaBorrowReq.srcSocket, 36);
+    EXPECT_EQ(numaBorrowReq.linkInfo.lenderNode, "1");
+    EXPECT_EQ(numaBorrowReq.linkInfo.lenderSocketId, 36);
+    EXPECT_EQ(numaBorrowReq.linkInfo.lenderPort, 5);
+}
+
+TEST_F(TestUbseMemControllerApiAgent, DealLinkInfo_ClosRejectsMismatchedPorts)
+{
+    UbseMemNumaBorrowReq numaBorrowReq;
+    UbseRoleInfo currentNodeInfo;
+    currentNodeInfo.nodeId = "0";
+    std::string errorMsg;
+    MOCKER_CPP(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
+    MOCKER_CPP(&ubse::mem::controller::agent::CheckLinkExist).stubs().will(returnValue(UBSE_ERROR));
+
+    EXPECT_EQ(DealLinkInfo("0/36/2-1/36/5", numaBorrowReq, currentNodeInfo, errorMsg), UBSE_ERROR);
+    EXPECT_EQ(errorMsg, "CLOS linkInfo requires matching non-negative port IDs on both endpoints.");
+
+    EXPECT_EQ(DealLinkInfo("0/36/5-/36/5", numaBorrowReq, currentNodeInfo, errorMsg), UBSE_ERROR);
+    EXPECT_EQ(errorMsg, "CLOS linkInfo requires a non-empty remote nodeId and non-negative socket IDs.");
+
+    MOCKER_CPP(ubse::utils::ConvertStrToInt).stubs().will(invoke(+[](const std::string& str, int& out) -> UbseResult {
+        out = (str == "neg") ? -1 : std::stoi(str);
+        return UBSE_OK;
+    }));
+    EXPECT_EQ(DealLinkInfo("0/neg/5-1/36/5", numaBorrowReq, currentNodeInfo, errorMsg), UBSE_ERROR);
+    EXPECT_EQ(errorMsg, "CLOS linkInfo requires a non-empty remote nodeId and non-negative socket IDs.");
+    EXPECT_EQ(DealLinkInfo("0/36/5-1/neg/5", numaBorrowReq, currentNodeInfo, errorMsg), UBSE_ERROR);
+    EXPECT_EQ(errorMsg, "CLOS linkInfo requires a non-empty remote nodeId and non-negative socket IDs.");
+}
+
 TEST_F(TestUbseMemControllerApiAgent, DealLinkInfo_ConvertSrcSocketFail)
 {
     std::string linkInfo = "0/abc/1-1/0/1";
@@ -1182,7 +1245,8 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemFdBorrow_GetMasterFail)
     GlobalMockObject::reset();
     UbseMemFdBorrowReq req{};
     UbseMemOperationResp resp{};
-    MOCKER_CPP(&election::UbseGetMasterInfo).stubs().will(returnValue(UBSE_ERROR));
+    StubGlobalMaster("", UBSE_ERROR);
+    MOCKER_CPP(&ubse::mem::controller::IsHighSafety).stubs().will(returnValue(false));
     EXPECT_EQ(ubse::mem::controller::agent::UbseMemFdBorrow(req, resp), UBSE_ERROR);
 }
 
@@ -1191,9 +1255,7 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemFdBorrow_ComModuleNull)
     GlobalMockObject::reset();
     UbseMemFdBorrowReq req{};
     UbseMemOperationResp resp{};
-    election::UbseRoleInfo masterInfo{};
-    masterInfo.nodeId = "1";
-    MOCKER_CPP(&election::UbseGetMasterInfo).stubs().with(outBound(masterInfo)).will(returnValue(UBSE_OK));
+    StubGlobalMaster("1", UBSE_OK);
     std::shared_ptr<UbseComModule> nullModule = nullptr;
     MOCKER_CPP(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(nullModule));
     MOCKER_CPP(&ubse::mem::controller::IsHighSafety).stubs().will(returnValue(false));
@@ -1207,6 +1269,89 @@ TEST_F(TestUbseMemControllerApiAgent, UbseMemFdBorrow_SignFailed)
     MOCKER_CPP(&ubse::mem::controller::IsHighSafety).stubs().will(returnValue(true));
     MOCKER_CPP(&ubse::mem::controller::UbseMemSignVerifier::Sign).stubs().will(returnValue(UBSE_ERROR));
     EXPECT_EQ(ubse::mem::controller::agent::UbseMemFdBorrow(req, resp), UBSE_ERROR);
+}
+
+TEST_F(TestUbseMemControllerApiAgent, AgentRoutesShareDetachToLocalMaster)
+{
+    auto electionModule = std::make_shared<UbseElectionModule>();
+    MOCKER_CPP(&UbseContext::GetModule<UbseElectionModule>).stubs().will(returnValue(electionModule));
+    auto comModule = std::make_shared<UbseComModule>();
+    MOCKER_CPP(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(comModule));
+    MOCKER_CPP(&election::UbseGetMasterInfo).expects(never());
+
+    election::Node localMaster{};
+    localMaster.id = "cascade-master-detach";
+    MOCKER(&UbseElectionModule::GetLocalMasterNode)
+        .expects(once())
+        .with(outBound(localMaster))
+        .will(returnValue(UBSE_OK));
+
+    using DetachReqSimpoPtr = mem::controller::message::UbseMemShareDetachReqSimpoPtr;
+    const auto sendFunc = &UbseComModule::RpcSend<DetachReqSimpoPtr, UbseBaseMessagePtr>;
+    MOCKER(sendFunc).expects(once()).will(
+        invoke(+[](UbseComModule*, const SendParam& sendParam, DetachReqSimpoPtr& request, UbseBaseMessagePtr&,
+                   const bool) -> UbseResult {
+            EXPECT_EQ("cascade-master-detach", sendParam.GetRemoteId());
+            EXPECT_EQ(static_cast<uint16_t>(com::UbseModuleCode::UBSE_MEM_BORROW), sendParam.GetModuleCode());
+            EXPECT_EQ(static_cast<uint16_t>(com::UbseMemBorrowCallbackOpCode::UBSE_MEM_SHARE_DETACH),
+                      sendParam.GetOpCode());
+            EXPECT_NE(request, nullptr);
+            if (request != nullptr) {
+                const auto sentReq = request->GetUbseMemShareDetachReq();
+                UbseMemOperationResp okResp{};
+                okResp.name = sentReq.name;
+                okResp.requestNodeId = sentReq.requestNodeId;
+                okResp.errorCode = UBSE_OK;
+                UbseFutureMgr::SetResult(GetRequestIdNew(sentReq.name, sentReq.requestNodeId), okResp);
+            }
+            return UBSE_OK;
+        }));
+
+    UbseMemShareDetachReq req{};
+    req.name = "share-detach-local-master";
+    req.requestNodeId = "agent-detach-1";
+    UbseMemOperationResp resp{};
+    EXPECT_EQ(UBSE_OK, agent::UbseMemShareDetach(req, resp));
+}
+
+TEST_F(TestUbseMemControllerApiAgent, AgentLocalMasterFailureModesForShareDetach)
+{
+    enum class FailMode
+    {
+        NULL_ELECTION,
+        LOOKUP_ERROR,
+        EMPTY_MASTER_ID
+    };
+    for (auto mode : {FailMode::NULL_ELECTION, FailMode::LOOKUP_ERROR, FailMode::EMPTY_MASTER_ID}) {
+        GlobalMockObject::verify();
+        SCOPED_TRACE(static_cast<int>(mode));
+        MOCKER_CPP(BorrowFailedAdvice).stubs();
+        MOCKER_CPP(&election::UbseGetMasterInfo).expects(never());
+        MOCKER_CPP(&UbseContext::GetModule<UbseComModule>).expects(never());
+        std::shared_ptr<UbseElectionModule> module;
+        uint32_t expected = UBSE_ERROR_NULLPTR;
+        if (mode != FailMode::NULL_ELECTION) {
+            module = std::make_shared<UbseElectionModule>();
+            if (mode == FailMode::LOOKUP_ERROR) {
+                MOCKER(&UbseElectionModule::GetLocalMasterNode).expects(once()).will(returnValue(UBSE_ERROR));
+                expected = UBSE_ERROR;
+            } else {
+                election::Node master{};
+                MOCKER(&UbseElectionModule::GetLocalMasterNode)
+                    .expects(once())
+                    .with(outBound(master))
+                    .will(returnValue(UBSE_OK));
+                expected = UBSE_ERR_NODE_NOT_EXIST;
+            }
+        }
+        MOCKER_CPP(&UbseContext::GetModule<UbseElectionModule>).stubs().will(returnValue(module));
+        UbseMemShareDetachReq req{};
+        req.name = "share-detach-fail-" + std::to_string(static_cast<int>(mode));
+        req.requestNodeId = "agent-1";
+        UbseMemOperationResp resp{};
+        EXPECT_EQ(expected, agent::UbseMemShareDetach(req, resp));
+        EXPECT_EQ(UBSE_ERR_TIMEOUT, resp.errorCode);
+    }
 }
 
 } // namespace ubse::mem_controller::ut

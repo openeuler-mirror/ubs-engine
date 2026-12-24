@@ -16,7 +16,7 @@
 #include <gtest/gtest.h>
 #include <mockcpp/mockcpp.hpp>
 
-#include "ubse_mem_share_forward.h"
+#include "rpc/forward/ubse_mem_share_forward.h"
 
 namespace ubse::mem::controller::ut {
 class TestShareForward : public testing::Test {

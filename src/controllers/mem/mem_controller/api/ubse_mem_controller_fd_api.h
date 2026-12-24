@@ -32,6 +32,45 @@ using ubse::adapter_plugins::mmi::UbseMemReturnReq;
 uint32_t UbseMemFdBorrow(const UbseMemFdBorrowReq& req, UbseMemOperationResp& resp);
 
 /* *
+ * CLOS组网FD内存借用（全局主侧入口）
+ * @param req [IN] 请求参数
+ * @param resp [IN/OUT] 操作结果
+ * @return 0: 成功; 非0: 失败
+ */
+uint32_t UbseMemFdBorrowClos(const UbseMemFdBorrowReq& req, UbseMemOperationResp& resp);
+
+/* *
+ * CLOS组网FD内存归还（全局主侧入口）
+ */
+uint32_t UbseMemFdReturnClos(const UbseMemReturnReq& req, UbseMemOperationResp& resp,
+                             const std::string& realRequestNodeId);
+
+/* *
+ * 级联主将FD借用/归还请求转发到全局主（CLOS组网）
+ */
+void CascadeMasterSendFdBorrowReqToGlobalMaster(const UbseMemFdBorrowReq& req, UbseMemOperationResp& resp);
+void CascadeMasterSendFdReturnReqToGlobalMaster(const UbseMemReturnReq& req, UbseMemOperationResp& resp);
+
+/* *
+ * 级联主接收全局主下发的FD导出/导入对象（级联主落全量账本后下发执行节点）
+ */
+uint32_t CascadeMasterHandlerGlobalFdExportObj(const UbseMemFdBorrowExportObj& exportObj);
+uint32_t CascadeMasterHandlerGlobalFdImportObj(const UbseMemFdBorrowImportObj& importObj);
+
+/* *
+ * 级联主将 Agent 上报的 FD 导出/导入结果存入本地账本，
+ * 再转发给全局主；转发失败则恢复之前的账本对象。
+ */
+uint32_t CascadeMasterForwardFdExportCallback(const UbseMemFdBorrowExportObj& exportObj);
+uint32_t CascadeMasterForwardFdImportCallback(const UbseMemFdBorrowImportObj& importObj);
+
+/* *
+ * 全局主接收级联主上报的FD导出/导入结果回调（CLOS组网）
+ */
+uint32_t GlobalMasterHandlerFdBorrowExportCallback(const UbseMemFdBorrowExportObj& exportObj);
+uint32_t GlobalMasterHandlerFdBorrowImportCallback(const UbseMemFdBorrowImportObj& importObj);
+
+/* *
  * Fd内存借用设置导入设备权限
  * @param req [IN] 请求参数
  * @param realRequestNodeId [IN] 从通信链路中获取的请求节点ID
@@ -48,14 +87,14 @@ uint32_t UbseMemFdBorrowExportObjCallback(const UbseMemFdBorrowExportObj& export
 
 /* *
  * Fd类型内存的Import对象回调
- * @param exportObj [IN] Fd类型内存的Import对象
+ * @param importObj [IN] Fd类型内存的Import对象
  * @return 0: 成功; 非0: 失败
  */
 uint32_t UbseMemFdBorrowImportObjCallback(const UbseMemFdBorrowImportObj& importObj);
 
 /* *
  * Fd类型内存的Import对象设置权限回调
- * @param exportObj [IN] Fd类型内存的Import对象
+ * @param importObj [IN] Fd类型内存的Import对象
  * @return 0: 成功; 非0: 失败
  */
 uint32_t UbseMemFdBorrowImportObjForPermissionCallback(const UbseMemFdBorrowImportObj& importObj);

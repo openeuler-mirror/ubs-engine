@@ -551,8 +551,8 @@ bool SchedulerNodeManager::IsSocketPairSubHealthy(const NodeId& importNodeId, co
 bool SchedulerNodeManager::IsHostExportSubHealthy(const NodeId& importNodeId, const NodeId& exportNodeId,
                                                   SocketId exportSocketId) const
 {
-    return ::ubse::nodeController::UbseNodeController::GetInstance().IsHostExportSubHealthy(
-        importNodeId, exportNodeId, exportSocketId);
+    return ::ubse::nodeController::UbseNodeController::GetInstance().IsHostExportSubHealthy(importNodeId, exportNodeId,
+                                                                                            exportSocketId);
 }
 
 void SchedulerNodeManager::Clear()

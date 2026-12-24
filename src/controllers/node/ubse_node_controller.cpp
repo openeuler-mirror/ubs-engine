@@ -149,7 +149,8 @@ void ReapSubHealthProcessAsync(pid_t pid)
 
 uint32_t RunSubHealthDetection(const std::atomic<bool>& subHealthEnabled)
 {
-    struct stat toolStat{};
+    struct stat toolStat {
+    };
     if (stat(SUB_HEALTH_HIKPTOOL_BIN.c_str(), &toolStat) != 0 || !S_ISREG(toolStat.st_mode) ||
         access(SUB_HEALTH_HIKPTOOL_BIN.c_str(), X_OK) != 0) {
         UBSE_LOG_ERROR << "[SUB_HEALTH] hikptool is invalid or not executable"
@@ -2265,8 +2266,9 @@ uint32_t UbseNodeController::RestoreNodeInfoFromMirror(const UbseNodeInfo& info,
     // 使用numaInfos更新拓扑数据中的本端信息
     UbseSocketIdChange(info.nodeId);
     rwMutex.unlock();
-    UBSE_LOG_INFO << "nodeId=" << info.nodeId << " restored from mirror, state="
-                  << static_cast<uint32_t>(info.clusterState) << ", faultUpdateTimeSysMs=" << faultTimeSysMs;
+    UBSE_LOG_INFO << "nodeId=" << info.nodeId
+                  << " restored from mirror, state=" << static_cast<uint32_t>(info.clusterState)
+                  << ", faultUpdateTimeSysMs=" << faultTimeSysMs;
     return UBSE_OK;
 }
 
@@ -2327,11 +2329,26 @@ std::map<std::string, PhysicalLink> UbseNodeController::UbseGetDirConnectInfo()
 
 std::set<uint32_t> UbseNodeController::UbseGetAllDeployedNode()
 {
-    std::map<std::string, PhysicalLink> connectInfo = UbseNodeController::GetInstance().UbseGetDirConnectInfo();
     std::set<uint32_t> deployedNode;
-    for (auto& connect : connectInfo) {
-        deployedNode.insert(connect.second.slotId);
-        deployedNode.insert(connect.second.peerSlotId);
+    if (UbseSmbios::GetInstance().IsClosType()) {
+        // CLOS 无直连链路，按全局主维护的节点枚举，静态规划还可能包含未部署的节点。
+        for (const auto& nodeInfo : GetAllNodes()) {
+            uint32_t nodeId = 0;
+            if (nodeInfo.first.empty() ||
+                !std::all_of(nodeInfo.first.begin(), nodeInfo.first.end(),
+                             [](unsigned char c) { return std::isdigit(c); }) ||
+                ubse::utils::ConvertStrToUint32(nodeInfo.first, nodeId) != UBSE_OK) {
+                UBSE_LOG_WARN << "[node_controller] invalid nodeId in CLOS nodeInfos, nodeId=" << nodeInfo.first;
+                continue;
+            }
+            deployedNode.insert(nodeId);
+        }
+    } else {
+        std::map<std::string, PhysicalLink> connectInfo = UbseNodeController::GetInstance().UbseGetDirConnectInfo();
+        for (auto& connect : connectInfo) {
+            deployedNode.insert(connect.second.slotId);
+            deployedNode.insert(connect.second.peerSlotId);
+        }
     }
     std::ostringstream oss;
     std::for_each(deployedNode.begin(), deployedNode.end(),

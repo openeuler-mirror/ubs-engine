@@ -11,13 +11,17 @@
  */
 
 #include "ubse_mem_controller_api_agent.h"
+#include <functional>
 #include <regex>
+#include <utility>
 #include "ubse_api_server_module.h"
 #include "ubse_com_module.h"
 #include "ubse_conf.h"
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
 #include "ubse_election.h"
+#include "ubse_election_def.h"
+#include "ubse_election_module.h"
 #include "ubse_error.h"
 #include "ubse_ipc_common.h"
 #include "ubse_logger.h"
@@ -27,23 +31,21 @@
 #include "ubse_mem_controller_api.h"
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_controller_handler.h"
+#include "ubse_mem_controller_helper.h"
 #include "ubse_mem_rpc_processor.h"
 #include "ubse_mem_sign_verifier.h"
 #include "ubse_mem_util.h"
 #include "ubse_serial_util.h"
+#include "ubse_smbios.h"
 #include "ubse_str_util.h"
 #include "ubse_thread_pool_module.h"
-#include "message/ubse_mem_borrow_simpo.h"
+#include "framework/misc/ubse_future_mgr.h"
 #include "message/ubse_mem_return_req_simpo.h"
 #include "message/ubse_mem_share_attach_req_simpo.h"
 #include "message/ubse_mem_share_borrow_req_simpo.h"
 #include "message/ubse_mem_share_detach_req_simpo.h"
-#include "framework/misc/ubse_future_mgr.h"
+#include "message/ubse_mem_simpo_types.h"
 #include "request_id.h"
-#include "ubse_smbios.h"
-#include "ubse_mem_controller_helper.h"
-#include "ubse_election_def.h"
-#include "ubse_election_module.h"
 
 namespace ubse::mem::controller::agent {
 using namespace ubse::election;
@@ -224,6 +226,49 @@ UbseResult DealLinkInfo(const std::string& linkInfo, UbseMemNumaBorrowReq& numaB
         UBSE_LOG_ERROR << "Invalid link infos.";
         return UBSE_ERROR;
     }
+    if (UbseSmbios::GetInstance().IsClosType()) {
+        const std::vector<std::string>* localLink = nullptr;
+        const std::vector<std::string>* remoteLink = nullptr;
+        if (firstLink[0] == currentNodeInfo.nodeId && secondLink[0] != currentNodeInfo.nodeId) {
+            localLink = &firstLink;
+            remoteLink = &secondLink;
+        } else if (secondLink[0] == currentNodeInfo.nodeId && firstLink[0] != currentNodeInfo.nodeId) {
+            localLink = &secondLink;
+            remoteLink = &firstLink;
+        } else {
+            errorMsg = "The node and the linkInfo is not matched.";
+            UBSE_LOG_ERROR << errorMsg;
+            return UBSE_ERROR;
+        }
+
+        if (auto ret = ubse::utils::ConvertStrToInt((*localLink)[1], numaBorrowReq.srcSocket); ret != UBSE_OK) {
+            errorMsg = "Invalid local socket in linkInfo.";
+            return ret;
+        }
+        int localPort{};
+        if (auto ret = ubse::utils::ConvertStrToInt((*localLink)[2], localPort); ret != UBSE_OK) {
+            errorMsg = "Invalid local port in linkInfo.";
+            return ret;
+        }
+        if (auto ret = FillLinkInfo(*remoteLink, numaBorrowReq); ret != UBSE_OK) {
+            errorMsg = "Invalid remote endpoint in linkInfo.";
+            return ret;
+        }
+        if ((*remoteLink)[0].empty() || numaBorrowReq.srcSocket < 0 || numaBorrowReq.linkInfo.lenderSocketId < 0) {
+            errorMsg = "CLOS linkInfo requires a non-empty remote nodeId and non-negative socket IDs.";
+            UBSE_LOG_ERROR << errorMsg << " remoteNode=" << (*remoteLink)[0]
+                           << ", srcSocket=" << numaBorrowReq.srcSocket
+                           << ", lenderSocketId=" << numaBorrowReq.linkInfo.lenderSocketId;
+            return UBSE_ERROR;
+        }
+        if (localPort < 0 || localPort != numaBorrowReq.linkInfo.lenderPort) {
+            errorMsg = "CLOS linkInfo requires matching non-negative port IDs on both endpoints.";
+            UBSE_LOG_ERROR << errorMsg << " localPort=" << localPort
+                           << ", lenderPort=" << numaBorrowReq.linkInfo.lenderPort;
+            return UBSE_ERROR;
+        }
+        return UBSE_OK;
+    }
     if (auto ret = CheckLinkExist(firstLink, secondLink); ret != UBSE_OK) {
         errorMsg = "Link not exist.";
         UBSE_LOG_ERROR << "Link not exist.";
@@ -397,6 +442,26 @@ std::chrono::seconds GetWaitTimeout()
     return WAIT_TIMEOUT;
 }
 
+static UbseResult GetLocalMasterNodeId(std::string& masterNodeId)
+{
+    auto electionModule = UbseContext::GetInstance().GetModule<UbseElectionModule>();
+    if (electionModule == nullptr) {
+        UBSE_LOG_ERROR << "[ELECTION] Getting the election module failed.";
+        return UBSE_ERROR_NULLPTR;
+    }
+    Node master{};
+    if (auto ret = electionModule->GetLocalMasterNode(master); ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "GetLocalMasterNode failed, " << FormatRetCode(ret);
+        return ret;
+    }
+    if (master.id.empty()) {
+        UBSE_LOG_ERROR << "Local master node ID is empty.";
+        return UBSE_ERR_NODE_NOT_EXIST;
+    }
+    masterNodeId = std::move(master.id);
+    return UBSE_OK;
+}
+
 static UbseResult SendRpcRequestForFdBorrow(const UbseMemFdBorrowReq& req)
 {
     UbseRoleInfo masterInfo{};
@@ -412,7 +477,8 @@ static UbseResult SendRpcRequestForFdBorrow(const UbseMemFdBorrowReq& req)
         UBSE_LOG_ERROR << "Getting ComModule failed.";
         return UBSE_ERROR_NULLPTR;
     }
-    UbseMemFdBorrowReqSimpoPtr ubseRequestPtr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowReq>();
+    UbseMemFdBorrowReqSimpoPtr ubseRequestPtr = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemFdBorrowReq>();
     if (ubseRequestPtr == nullptr) {
         UBSE_LOG_ERROR << "Getting ubse request ptr failed.";
         return UBSE_ERROR_NULLPTR;
@@ -426,41 +492,45 @@ static UbseResult SendRpcRequestForFdBorrow(const UbseMemFdBorrowReq& req)
     return comModule->RpcSend(sendParam, ubseRequestPtr, ubseResponsePtr);
 }
 
+static UbseResult SubmitTimeoutRecoveryTask(const std::string& requestId, const char* operation,
+                                            std::function<UbseResult()> recover)
+{
+    auto executor = GetExecutor("ubseMemController");
+    if (executor == nullptr) {
+        UBSE_LOG_ERROR << operation << " executor unavailable, requestId=" << requestId;
+        return UBSE_ERROR_NULLPTR;
+    }
+    const bool submitted = executor->Execute([requestId, operation, recover = std::move(recover)] {
+        const auto ret = recover();
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << operation << " failed, requestId=" << requestId << ", " << FormatRetCode(ret);
+        }
+    });
+    if (!submitted) {
+        UBSE_LOG_ERROR << "Failed to submit " << operation << ", requestId=" << requestId;
+        return UBSE_ERROR;
+    }
+    return UBSE_OK;
+}
+
 void DealBorrowWaitTimeOut(const std::string& name, const std::string& requestNodeId, const std::string& importNodeId,
                            const MemOperationType& type)
 {
-    auto memBorrowWaitTimeOutExecutor = GetExecutor("ubseMemController");
-    if (memBorrowWaitTimeOutExecutor == nullptr) {
-        return;
-    }
     UbseMemReturnReq returnReq;
     returnReq.name = name;
     returnReq.requestNodeId = requestNodeId;
     returnReq.importNodeId = importNodeId;
-    memBorrowWaitTimeOutExecutor->Execute([returnReq, type] {
-        UbseMemOperationResp returnResp;
-        ubse::mem::controller::agent::UbseMemReturn(returnReq, type, returnResp);
+    SubmitTimeoutRecoveryTask(GetRequestIdNew(name, requestNodeId), "borrow compensation", [returnReq, type] {
+        UbseMemOperationResp returnResp{};
+        auto ret = ubse::mem::controller::agent::UbseMemReturn(returnReq, type, returnResp);
+        return ret == UBSE_OK ? returnResp.errorCode : ret;
     });
 }
 
-static uint32_t ClosModeNotSupported(UbseMemOperationResp &resp, const std::string &name,
-                                      const std::string &requestNodeId, const std::string &opType)
-{
-    resp.name = name;
-    resp.requestNodeId = requestNodeId;
-    resp.errorCode = UBSE_ERR_NOT_SUPPORTED;
-    resp.errMsg = opType + " not supported in clos mode.";
-    UBSE_LOG_ERROR << opType << " not supported in clos mode, name=" << name;
-    return UBSE_ERR_NOT_SUPPORTED;
-}
-
-uint32_t UbseMemFdBorrow(UbseMemFdBorrowReq &req, UbseMemOperationResp &resp)
+uint32_t UbseMemFdBorrow(UbseMemFdBorrowReq& req, UbseMemOperationResp& resp)
 {
     UBSE_LOG_INFO << "begin fd borrow, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", request_id=" << req.requestId;
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return ClosModeNotSupported(resp, req.name, req.requestNodeId, "FD borrow");
-    }
     if (IsHighSafety()) {
         if (const auto res =
                 UbseMemSignVerifier::Sign("fd", req.trustRingData.reqSignedData, req.trustRingData.trustRingId);
@@ -520,7 +590,8 @@ static UbseResult SendRpcRequestForNumaBorrow(const UbseMemNumaBorrowReq& req)
         UBSE_LOG_ERROR << "Getting ComModule failed.";
         return UBSE_ERROR_NULLPTR;
     }
-    UbseMemNumaBorrowReqSimpoPtr ubseRequestPtr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowReq>();
+    UbseMemNumaBorrowReqSimpoPtr ubseRequestPtr = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowReq>();
     if (ubseRequestPtr == nullptr) {
         UBSE_LOG_ERROR << "Getting ubse request ptr failed.";
         return UBSE_ERROR_NULLPTR;
@@ -538,9 +609,6 @@ uint32_t UbseMemNumaBorrow(UbseMemNumaBorrowReq& req, UbseMemOperationResp& resp
 {
     UBSE_LOG_INFO << "begin numa borrow, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", request_id=" << req.requestId;
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return ClosModeNotSupported(resp, req.name, req.requestNodeId, "NUMA borrow");
-    }
     if (IsHighSafety()) {
         if (const auto res =
                 UbseMemSignVerifier::Sign("numa", req.trustRingData.reqSignedData, req.trustRingData.trustRingId);
@@ -600,13 +668,18 @@ static UbseResult SendRpcRequestForAddrBorrow(const UbseMemAddrBorrowReq& req)
         UBSE_LOG_ERROR << "Getting ComModule failed.";
         return UBSE_ERROR_NULLPTR;
     }
-    UbseMemAddrBorrowReqSimpoPtr ubseRequestPtr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowReq>();
+    UbseMemAddrBorrowReqSimpoPtr ubseRequestPtr = new (std::nothrow)
+        ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowReq>();
     if (ubseRequestPtr == nullptr) {
         UBSE_LOG_ERROR << "Getting ubse request ptr failed.";
         return UBSE_ERROR_NULLPTR;
     }
     ubseRequestPtr->SetUbseMesgInfo(req);
     UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) UbseMemCallbackMessage();
+    if (ubseResponsePtr == nullptr) {
+        UBSE_LOG_ERROR << "Getting ubse response ptr failed.";
+        return UBSE_ERROR_NULLPTR;
+    }
     return comModule->RpcSend(sendParam, ubseRequestPtr, ubseResponsePtr);
 }
 
@@ -629,9 +702,6 @@ uint32_t UbseMemAddrBorrow(UbseMemAddrBorrowReq& req, UbseMemOperationResp& resp
     // 创建请求
     UBSE_LOG_INFO << "begin addr borrow, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", request_id=" << req.requestId;
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return ClosModeNotSupported(resp, req.name, req.requestNodeId, "ADDR borrow");
-    }
     if (IsHighSafety()) {
         if (const auto res =
                 UbseMemSignVerifier::Sign("addr", req.trustRingData.reqSignedData, req.trustRingData.trustRingId);
@@ -819,19 +889,11 @@ uint32_t UbseMemShareAttach(const UbseMemShareAttachReq& req, UbseMemOperationRe
 
 static UbseResult SendRpcRequestForShareDetach(const UbseMemShareDetachReq& req)
 {
-    Node master;
-    auto &ubseContext = ubse::context::UbseContext::GetInstance();
-    auto electionModule = ubseContext.GetModule<ubse::election::UbseElectionModule>();
-    if (electionModule == nullptr) {
-        UBSE_LOG_ERROR << "[ELECTION] Getting the election module failed.";
-        return UBSE_ERROR_NULLPTR;
-    }    
-    auto ret = electionModule->GetLocalMasterNode(master);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "GetMasterNodeId failed, " << FormatRetCode(ret);
+    std::string masterNodeId;
+    if (auto ret = GetLocalMasterNodeId(masterNodeId); ret != UBSE_OK) {
         return ret;
     }
-    SendParam sendParam{master.id, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_BORROW),
+    SendParam sendParam{masterNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_BORROW),
                         static_cast<uint16_t>(UbseMemBorrowCallbackOpCode::UBSE_MEM_SHARE_DETACH)};
     auto comModule = ubse::context::UbseContext::GetInstance().GetModule<ubse::com::UbseComModule>();
     if (comModule == nullptr) {
@@ -845,6 +907,10 @@ static UbseResult SendRpcRequestForShareDetach(const UbseMemShareDetachReq& req)
     }
     ubseRequestPtr->SetUbseMemShareDetachReq(req);
     UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) UbseMemCallbackMessage();
+    if (ubseResponsePtr == nullptr) {
+        UBSE_LOG_ERROR << "Getting ubse response ptr failed.";
+        return UBSE_ERROR_NULLPTR;
+    }
     return comModule->RpcSend(sendParam, ubseRequestPtr, ubseResponsePtr);
 }
 
@@ -872,10 +938,9 @@ uint32_t UbseMemShareDetach(const UbseMemShareDetachReq& req, UbseMemOperationRe
         resp.name = req.name;
         resp.requestNodeId = req.requestNodeId;
         resp.errorCode = UBSE_ERR_TIMEOUT;
-        UBSE_LOG_ERROR << "requestId=" << requestId << " borrow timeout.";
+        UBSE_LOG_ERROR << "requestId=" << requestId << " share detach timeout.";
         BorrowFailedAdvice({MemFault::RETURN_TIME_OUT, req.name, MemType::SHM, 0, "", "", req.requestNodeId});
-        auto memBorrowWaitTimeOutExecutor = GetExecutor("ubseMemController");
-        memBorrowWaitTimeOutExecutor->Execute([req, resp] { SendRpcRequestForShareDetach(req); });
+        SubmitTimeoutRecoveryTask(requestId, "share detach retry", [req] { return SendRpcRequestForShareDetach(req); });
         return UBSE_ERROR;
     }
     UBSE_LOG_INFO << "End to wait resp, name=" << req.name << ", requestNodeId=" << req.requestNodeId;
@@ -911,7 +976,8 @@ static UbseResult SendRpcRequestForReturn(const UbseMemReturnReq& req, const Mem
         UBSE_LOG_ERROR << "Get master info failed, " << FormatRetCode(res);
         return res;
     }
-    UBSE_LOG_INFO << "name=" << req.name << ", masterInfo.nodeId=" << masterInfo.nodeId << ", requestId=" << req.requestId;
+    UBSE_LOG_INFO << "name=" << req.name << ", masterInfo.nodeId=" << masterInfo.nodeId
+                  << ", requestId=" << req.requestId;
     SendParam sendParam{masterInfo.nodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
                         static_cast<uint16_t>(UbseMemRespCtrlOpCode::UBSE_MEM_NUMA_RETURN)};
     SwitchReturnType(sendParam, type);
@@ -952,8 +1018,14 @@ uint32_t UbseMemReturn(const UbseMemReturnReq& req, const MemOperationType& type
 {
     UBSE_LOG_INFO << "begin mem return, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", request_id=" << req.requestId;
-    if (type != MemOperationType::SHARED_RETURN && UbseSmbios::GetInstance().IsClosType()) {
-        return ClosModeNotSupported(resp, req.name, req.requestNodeId, "Fd return and numa return");
+    if (type != MemOperationType::SHARED_RETURN && type != MemOperationType::FD_RETURN &&
+        type != MemOperationType::NUMA_RETURN && type != MemOperationType::ADDR_RETURN) {
+        resp.name = req.name;
+        resp.requestNodeId = req.requestNodeId;
+        resp.errorCode = UBSE_ERR_INVALID_ARG;
+        resp.errMsg = "Invalid memory return type.";
+        UBSE_LOG_ERROR << resp.errMsg << " name=" << req.name << ", type=" << static_cast<int>(type);
+        return resp.errorCode;
     }
     // 创建请求
     auto requestId = GetRequestIdNew(req.name, req.requestNodeId);
@@ -979,15 +1051,11 @@ uint32_t UbseMemReturn(const UbseMemReturnReq& req, const MemOperationType& type
         resp.name = req.name;
         resp.requestNodeId = req.requestNodeId;
         resp.errorCode = UBSE_ERR_TIMEOUT;
-        UBSE_LOG_ERROR << "requestId=" << requestId << " borrow timeout.";
+        UBSE_LOG_ERROR << "requestId=" << requestId << " return timeout.";
         BorrowFailedAdvice({MemFault::RETURN_TIME_OUT, req.name, GetMemType(type), 0, "", "", req.requestNodeId});
-        auto memBorrowWaitTimeOutExecutor = GetExecutor("ubseMemController");
-        if (memBorrowWaitTimeOutExecutor == nullptr) {
-            UBSE_LOG_ERROR << "Get memBorrowWaitTimeOutExecutor is nullptr";
-            return UBSE_ERROR_NULLPTR;
-        }
-        memBorrowWaitTimeOutExecutor->Execute([req, type] { SendRpcRequestForReturn(req, type); });
-        return UBSE_ERROR;
+        auto submitRet = SubmitTimeoutRecoveryTask(requestId, "return retry",
+                                                   [req, type] { return SendRpcRequestForReturn(req, type); });
+        return submitRet == UBSE_ERROR_NULLPTR ? UBSE_ERROR_NULLPTR : UBSE_ERROR;
     }
     UBSE_LOG_INFO << "End to wait resp, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", request_id=" << req.requestId;

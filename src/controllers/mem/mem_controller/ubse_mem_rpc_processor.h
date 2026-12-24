@@ -10,111 +10,18 @@
 #include "ubse_error.h"
 #include "ubse_ipc_server.h"
 #include "ubse_mmi_interface.h"
+#include "ubse_mem_obj_cb_handler.hpp"
+#include "ubse_mem_req_cb_handler.hpp"
 
 namespace ubse::mem::controller {
 using namespace ubse::com;
 using namespace ubse::utils;
 using namespace ubse::adapter_plugins::mmi;
 
-class UbseMemFdBorrowMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
+// SHARE 请求处理器别名位于 ubse_mem_req_cb_handler.hpp。
 
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemNumaBorrowMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemAddrBorrowMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemShareBorrowMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemShareAttachMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemShareDetachMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemFdReturnHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemNumaReturnHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemShareReturnHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemAddrReturnHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
+inline const std::string SYNC_SUCCESS = "sync_success";
+inline const std::string SYNC_FAILED = "sync_failed";
 
 class UbseMemCallbackMessage : public UbseBaseMessage {
 public:
@@ -130,25 +37,8 @@ public:
 };
 
 using UbseMemCallbackMessagePtr = Ref<UbseMemCallbackMessage>;
-class UbseMemFdBorrowExportObjCallbackMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
 
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemFdBorrowImportObjCallbackMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
+// SHARE 对象回调处理器别名位于 ubse_mem_obj_cb_handler.hpp。
 
 class UbseMemFdBorrowImportObjForPermissionCallbackMessageHandler : public UbseComBaseMessageHandler {
 public:
@@ -160,39 +50,9 @@ public:
     uint16_t GetModuleCode() override;
 };
 
-class UbseMemNumaBorrowExportObjCallbackMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemNumaBorrowImportObjCallbackMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemShareBorrowExportObjCallbackMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
 class UbseMemShareBorrowCascadeToGlobalMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;
@@ -202,7 +62,7 @@ public:
 
 class UbseMemShareBorrowGlobalMasterMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;
@@ -212,7 +72,7 @@ public:
 
 class UbseMemShareAttachGlobalMasterMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;
@@ -222,7 +82,7 @@ public:
 
 class UbseMemShareReturnGlobalMasterMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;
@@ -232,7 +92,7 @@ public:
 
 class UbseMemShareBorrowGlobalToCascadeMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;
@@ -242,7 +102,7 @@ public:
 
 class UbseMemShareAttachGlobalToCascadeMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;
@@ -252,7 +112,7 @@ public:
 
 class UbseMemShareAttachCascadeToGlobalMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;
@@ -260,9 +120,9 @@ public:
     uint16_t GetModuleCode() override;
 };
 
-class UbseMemShareDetachManageMessageHandler  : public UbseComBaseMessageHandler {
+class UbseMemShareDetachManageMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;
@@ -270,9 +130,9 @@ public:
     uint16_t GetModuleCode() override;
 };
 
-class UbseMemShareDetachGlobalMessageHandler  : public UbseComBaseMessageHandler {
+class UbseMemShareDetachGlobalMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;
@@ -282,7 +142,7 @@ public:
 
 class UbseMemShareDetachCascadeMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;
@@ -292,7 +152,7 @@ public:
 
 class UbseMemShareDeleteCascadeMasterMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;
@@ -302,7 +162,7 @@ public:
 
 class UbseMemShareDeleteCascadeToGlobalMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;
@@ -312,7 +172,7 @@ public:
 
 class UbseMemShareDetachCascadeToGlobalMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
+    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
     uint16_t GetOpCode() override;
@@ -322,16 +182,6 @@ public:
 
 class UbseMemCascadeDeleteShareImportDebtsMessageHandler : public UbseComBaseMessageHandler {
 public:
-    UbseResult Handle(const UbseBaseMessagePtr &req, const UbseBaseMessagePtr &rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemShareBorrowImportObjCallbackMessageHandler : public UbseComBaseMessageHandler {
-public:
     UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
                       UbseComBaseMessageHandlerCtxPtr ctx) override;
 
@@ -340,25 +190,8 @@ public:
     uint16_t GetModuleCode() override;
 };
 
-class UbseMemAddrBorrowExportObjCallbackMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
+// CLOS FD/NUMA/ADDR 流程处理器：ClosCbHandler<Flow>，声明于 ubse_mem_clos_cb_handler.hpp。
 
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
-
-class UbseMemAddrBorrowImportObjCallbackMessageHandler : public UbseComBaseMessageHandler {
-public:
-    UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
-                      UbseComBaseMessageHandlerCtxPtr ctx) override;
-
-    uint16_t GetOpCode() override;
-
-    uint16_t GetModuleCode() override;
-};
 class UbseMemShmCreateRespMessageHandler : public UbseComBaseMessageHandler {
 public:
     UbseResult Handle(const UbseBaseMessagePtr& req, const UbseBaseMessagePtr& rsp,
@@ -479,15 +312,18 @@ public:
     static UbseResult RegHandler();
 
 private:
-    static UbseResult RegisterFdBorrowHandlers(const std::shared_ptr<UbseComModule> &comModule);
-    static UbseResult RegisterNumaBorrowHandlers(const std::shared_ptr<UbseComModule> &comModule);
-    static UbseResult RegisterAddrBorrowHandlers(const std::shared_ptr<UbseComModule> &comModule);
-    static UbseResult RegisterShareBorrowHandlers(const std::shared_ptr<UbseComModule> &comModule);
-    static UbseResult RegisterReturnHandler(const std::shared_ptr<UbseComModule> &comModule);
-    static UbseResult RegisterShmCreateRespHandlers(const std::shared_ptr<UbseComModule> &comModule);
-    static UbseResult RegisterShmAttachRespHandlers(const std::shared_ptr<UbseComModule> &comModule);
-    static UbseResult RegisterShmDetachRespHandlers(const std::shared_ptr<UbseComModule> &comModule);
-    static UbseResult RegisterClosShmMemHandlers(const std::shared_ptr<UbseComModule> &comModule);
+    static UbseResult RegisterFdBorrowHandlers(const std::shared_ptr<UbseComModule>& comModule);
+    static UbseResult RegisterNumaBorrowHandlers(const std::shared_ptr<UbseComModule>& comModule);
+    static UbseResult RegisterAddrBorrowHandlers(const std::shared_ptr<UbseComModule>& comModule);
+    static UbseResult RegisterShareBorrowHandlers(const std::shared_ptr<UbseComModule>& comModule);
+    static UbseResult RegisterReturnHandler(const std::shared_ptr<UbseComModule>& comModule);
+    static UbseResult RegisterShmCreateRespHandlers(const std::shared_ptr<UbseComModule>& comModule);
+    static UbseResult RegisterShmAttachRespHandlers(const std::shared_ptr<UbseComModule>& comModule);
+    static UbseResult RegisterShmDetachRespHandlers(const std::shared_ptr<UbseComModule>& comModule);
+    static UbseResult RegisterClosShmMemHandlers(const std::shared_ptr<UbseComModule>& comModule);
+    static UbseResult RegisterClosFdMemHandlers(const std::shared_ptr<UbseComModule>& comModule);
+    static UbseResult RegisterClosNumaMemHandlers(const std::shared_ptr<UbseComModule>& comModule);
+    static UbseResult RegisterClosMemHandlers(const std::shared_ptr<UbseComModule>& comModule);
 };
 } // namespace ubse::mem::controller
 #endif // UBSE_MEM_RPC_H

@@ -12,6 +12,8 @@
 
 #include "test_ubse_mem_controller_serial.h"
 
+#include <cstring>
+
 #include "mockcpp/mockcpp.hpp"
 
 #include "ubse_error.h"
@@ -803,5 +805,154 @@ TEST_F(TestUbseMemControllerSerial, NodeMemDebtInfoDeserialization)
     MOCKER_CPP(UbseMemNumaExportObjMapDeserialization).stubs().will(returnValue(false)).then(returnValue(true));
     EXPECT_FALSE(NodeMemDebtInfoDeserialization(in, data));
     EXPECT_TRUE(NodeMemDebtInfoDeserialization(in, data));
+}
+
+namespace {
+template <class... Fields>
+void WriteRaw(UbseSerialization& out, const Fields&... fields)
+{
+    (out << ... << fields);
+    ASSERT_TRUE(out.Check());
+}
+} // namespace
+
+TEST_F(TestUbseMemControllerSerial, UbseMemLenderLinkInfoDeSerialization_TruncatedAndThreeFieldLayout)
+{
+    // Truncated payload (missing lenderPort) must return false.
+    {
+        UbseSerialization out;
+        ASSERT_NO_FATAL_FAILURE(WriteRaw(out, std::string("node-lender"), 2));
+
+        UbseDeSerialization in(out.GetBuffer(false), out.GetLength());
+        ubse::adapter_plugins::mmi::UbseMemLenderLinkInfo linkInfo{};
+        EXPECT_FALSE(UbseMemLenderLinkInfoDeSerialization(in, linkInfo));
+    }
+
+    // Valid 3-field round-trip decodes lenderNode, lenderSocketId, and lenderPort.
+    {
+        ubse::adapter_plugins::mmi::UbseMemLenderLinkInfo expected{};
+        expected.lenderNode = "node-3";
+        expected.lenderSocketId = 1;
+        expected.lenderPort = 4;
+
+        UbseSerialization out;
+        ASSERT_TRUE(UbseMemLenderLinkInfoSerialization(out, expected));
+
+        UbseDeSerialization in(out.GetBuffer(false), out.GetLength());
+        ubse::adapter_plugins::mmi::UbseMemLenderLinkInfo actual{};
+        ASSERT_TRUE(UbseMemLenderLinkInfoDeSerialization(in, actual));
+        EXPECT_FALSE(in.HasRemaining());
+        EXPECT_EQ("node-3", actual.lenderNode);
+        EXPECT_EQ(1, actual.lenderSocketId);
+        EXPECT_EQ(4, actual.lenderPort);
+    }
+}
+
+TEST_F(TestUbseMemControllerSerial, UbseMemNumaBorrowReqDeserialization_ThreeFieldLinkAndUsrInfo)
+{
+    UbseMemNumaBorrowReq expected{};
+    expected.name = "numa-req";
+    expected.importNodeId = "node-imp";
+    expected.requestNodeId = "node-req";
+    expected.size = 4096;
+    expected.srcSocket = 1;
+    expected.srcNuma = 2;
+    expected.highWatermark = 90;
+    expected.lowWatermark = 20;
+    expected.requestId = 0xCAFEBABEULL;
+    expected.linkInfo.lenderNode = "node-exp";
+    expected.linkInfo.lenderSocketId = 3;
+    expected.linkInfo.lenderPort = 6;
+    for (uint32_t i = 0; i < ubse::adapter_plugins::mmi::UBSE_MAX_USR_INFO_LEN; ++i) {
+        expected.usrInfo[i] = static_cast<uint8_t>(0xA0U + i);
+    }
+
+    // Hand-encode 3-field UbseMemLenderLinkInfo followed by usrInfo[32].
+    UbseSerialization out;
+    ASSERT_TRUE(UbseMemFdBorrowReqSerialization(out, expected));
+    const auto& link = expected.linkInfo;
+    ASSERT_NO_FATAL_FAILURE(WriteRaw(out, expected.srcSocket, expected.srcNuma, expected.highWatermark,
+                                     expected.lowWatermark, expected.requestId, link.lenderNode, link.lenderSocketId,
+                                     link.lenderPort));
+    for (uint32_t i = 0; i < ubse::adapter_plugins::mmi::UBSE_MAX_USR_INFO_LEN; ++i) {
+        out << expected.usrInfo[i];
+    }
+    ASSERT_TRUE(out.Check());
+
+    UbseDeSerialization in(out.GetBuffer(false), out.GetLength());
+    UbseMemNumaBorrowReq actual{};
+    ASSERT_TRUE(UbseMemNumaBorrowReqDeserialization(in, actual));
+    EXPECT_TRUE(in.Check());
+    EXPECT_FALSE(in.HasRemaining());
+    EXPECT_EQ(expected.name, actual.name);
+    EXPECT_EQ(expected.importNodeId, actual.importNodeId);
+    EXPECT_EQ(expected.srcSocket, actual.srcSocket);
+    EXPECT_EQ(expected.srcNuma, actual.srcNuma);
+    EXPECT_EQ(expected.highWatermark, actual.highWatermark);
+    EXPECT_EQ(expected.lowWatermark, actual.lowWatermark);
+    EXPECT_EQ(expected.requestId, actual.requestId);
+    EXPECT_EQ(expected.linkInfo.lenderNode, actual.linkInfo.lenderNode);
+    EXPECT_EQ(expected.linkInfo.lenderSocketId, actual.linkInfo.lenderSocketId);
+    EXPECT_EQ(expected.linkInfo.lenderPort, actual.linkInfo.lenderPort);
+    EXPECT_EQ(0, std::memcmp(expected.usrInfo, actual.usrInfo, ubse::adapter_plugins::mmi::UBSE_MAX_USR_INFO_LEN));
+}
+
+TEST_F(TestUbseMemControllerSerial, UbseDeSerialization_HasRemainingBoundaryAndInvalidState)
+{
+    UbseDeSerialization defaultStream;
+    EXPECT_FALSE(defaultStream.HasRemaining());
+
+    UbseDeSerialization nullBufStream(nullptr, 16);
+    EXPECT_FALSE(nullBufStream.Check());
+    EXPECT_FALSE(nullBufStream.HasRemaining());
+    uint8_t dummy[16] = {};
+    UbseDeSerialization zeroLenStream(dummy, 0);
+    EXPECT_FALSE(zeroLenStream.Check());
+    EXPECT_FALSE(zeroLenStream.HasRemaining());
+
+    UbseSerialization emptyOut;
+    ASSERT_TRUE(emptyOut.Check());
+    UbseDeSerialization emptyPayloadStream(emptyOut.GetBuffer(false), emptyOut.GetLength());
+    EXPECT_TRUE(emptyPayloadStream.Check());
+    EXPECT_FALSE(emptyPayloadStream.HasRemaining());
+
+    // Partial read returns true; reading exactly to the end returns false.
+    {
+        UbseSerialization out;
+        uint32_t first = 11U;
+        uint32_t second = 22U;
+        ASSERT_NO_FATAL_FAILURE(WriteRaw(out, first, second));
+
+        UbseDeSerialization in(out.GetBuffer(false), out.GetLength());
+        EXPECT_TRUE(in.Check());
+        EXPECT_TRUE(in.HasRemaining());
+
+        uint32_t decodedFirst = 0;
+        in >> decodedFirst;
+        EXPECT_TRUE(in.Check());
+        EXPECT_EQ(first, decodedFirst);
+        EXPECT_TRUE(in.HasRemaining());
+
+        uint32_t decodedSecond = 0;
+        in >> decodedSecond;
+        EXPECT_TRUE(in.Check());
+        EXPECT_EQ(second, decodedSecond);
+        EXPECT_FALSE(in.HasRemaining());
+    }
+
+    // Failed read sets mFlag_ to false; HasRemaining() must return false even when unread bytes remain.
+    {
+        UbseSerialization out;
+        ASSERT_NO_FATAL_FAILURE(WriteRaw(out, 101U, 202U));
+
+        UbseDeSerialization in(out.GetBuffer(false), out.GetLength());
+        ASSERT_TRUE(in.Check());
+        ASSERT_TRUE(in.HasRemaining());
+
+        uint64_t wrongType = 0;
+        in >> wrongType;
+        EXPECT_FALSE(in.Check());
+        EXPECT_FALSE(in.HasRemaining());
+    }
 }
 } // namespace ubse::mem::serial::ut

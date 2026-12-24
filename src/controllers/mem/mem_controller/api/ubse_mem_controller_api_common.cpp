@@ -24,11 +24,11 @@
 #include "ubse_init_ledger_state.h"
 #include "ubse_logger.h"
 #include "ubse_mem_configuration.h"
+#include "ubse_mem_controller_helper.h"
 #include "ubse_mem_controller_pre_online.h"
-#include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
-#include "src/controllers/mem/mem_decoder_utils/ubse_mem_prehandle_manager.h"
 #include "ubse_mem_sign_verifier.h"
 #include "ubse_mmi_interface.h"
+#include "ubse_node_controller.h"
 #include "ubse_sign_token_bucket.h"
 #include "../message/node_mem_debtInfo_query_req_simpo.h"
 #include "../message/ubse_mem_operation_resp_simpo.h"
@@ -36,6 +36,8 @@
 #include "../ubse_mem_residual_decoder.h"
 #include "../ubse_mem_rpc_processor.h"
 #include "adapter_plugins/mti/ubse_mti_interface.h"
+#include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
+#include "src/controllers/mem/mem_decoder_utils/ubse_mem_prehandle_manager.h"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -158,12 +160,41 @@ void SendParamSwitcher(const MemOperationType& type, SendParam& sendParam)
     }
 }
 
+static UbseResult SendOperationRespToAgent(const std::shared_ptr<UbseComModule>& comModule, SendParam& sendParam,
+                                           const UbseMemOperationResp& resp)
+{
+    UbseMemOperationRespSimpoPtr ptr = new (std::nothrow) UbseMemOperationRespSimpo();
+    if (ptr == nullptr) {
+        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << resp.requestId;
+        return UBSE_ERROR_NULLPTR;
+    }
+    ptr->SetUbseMemOperationResp(resp);
+    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) UbseMemCallbackMessage();
+    if (ubseResponsePtr == nullptr) {
+        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << resp.requestId;
+        return UBSE_ERROR_NULLPTR;
+    }
+    UbseResult ret = UBSE_ERROR;
+    for (int i = 0; i < RPC_RETRY_TIMES; ++i) {
+        ret = comModule->RpcSend(sendParam, ptr, ubseResponsePtr);
+        if (ret == UBSE_OK) {
+            UBSE_LOG_INFO << "Sent operation response, name=" << resp.name << ", requestId=" << resp.requestId;
+            return ret;
+        }
+    }
+    UBSE_LOG_ERROR << "Failed to send resp, name=" << resp.name << ", requestId=" << resp.requestId;
+    return ret;
+}
+
 uint32_t BuildOperationRespWhenFail(UbseMemOperationResp& resp, const std::string& name,
                                     const std::string& requestNodeId, std::string errMsg, uint32_t errorCode,
                                     MemOperationType type)
 {
     election::UbseRoleInfo currNodeInfo;
-    election::UbseGetCurrentNodeInfo(currNodeInfo);
+    if (election::UbseGetCurrentNodeInfo(currNodeInfo) != UBSE_OK) {
+        UBSE_LOG_ERROR << "Failed to get current node info, requestId=" << resp.requestId;
+        return UBSE_ERROR;
+    }
     if (currNodeInfo.nodeRole != election::ELECTION_ROLE_MASTER) {
         UBSE_LOG_WARN << "currNode is not master, stop send response";
         return UBSE_ERROR;
@@ -179,40 +210,26 @@ uint32_t BuildOperationRespWhenFail(UbseMemOperationResp& resp, const std::strin
     resp.errMsg = errMsg;
     resp.name = name;
     resp.requestNodeId = requestNodeId;
-    resp.errorCode = errorCode;
+    // 兜底：调用方可能以 errorCode=0 传入（对象中间态未携带错误码），失败响应必须携带明确非零错误码
+    if (errorCode == 0) {
+        UBSE_LOG_WARN << "Fail response built with errorCode=0, name=" << name << ", requestId=" << resp.requestId;
+    }
+    resp.errorCode = (errorCode != 0) ? errorCode : UBSE_ERROR;
     SendParam sendParam(resp.requestNodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_RESP),
                         static_cast<uint16_t>(UbseMemRespCtrlOpCode::UBSE_MEM_BORROW_RESULT_NOTIFY));
     if (IsSdkRequest(resp.requestId)) {
         SendParamSwitcher(type, sendParam);
     }
-    UbseMemOperationRespSimpoPtr ptr = new (std::nothrow) UbseMemOperationRespSimpo();
-    if (ptr == nullptr) {
-        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << resp.requestId;
-        return UBSE_ERROR_NULLPTR;
-    }
-    ptr->SetUbseMemOperationResp(resp);
-    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) UbseMemCallbackMessage();
-    if (ubseResponsePtr == nullptr) {
-        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << resp.requestId;
-        return UBSE_ERROR_NULLPTR;
-    }
-    UbseResult ret = UBSE_OK;
-    for (int i = 0; i < RPC_RETRY_TIMES; ++i) {
-        ret = comModule->RpcSend(sendParam, ptr, ubseResponsePtr);
-        if (ret == UBSE_OK) {
-            UBSE_LOG_INFO << "Success to send resp when action is successful, name=" << resp.name
-                          << ", requestId=" << resp.requestId;
-            return ret;
-        }
-    }
-    UBSE_LOG_ERROR << "Failed to send resp, name=" << resp.name << ", requestId=" << resp.requestId;
-    return ret;
+    return SendOperationRespToAgent(comModule, sendParam, resp);
 }
 
 uint32_t BuildOperationRespWhenSuccess(UbseMemOperationResp& resp, UbseResult errorCode, MemOperationType type)
 {
     election::UbseRoleInfo currNodeInfo;
-    election::UbseGetCurrentNodeInfo(currNodeInfo);
+    if (election::UbseGetCurrentNodeInfo(currNodeInfo) != UBSE_OK) {
+        UBSE_LOG_ERROR << "Failed to get current node info, requestId=" << resp.requestId;
+        return UBSE_ERROR;
+    }
     if (currNodeInfo.nodeRole != election::ELECTION_ROLE_MASTER) {
         UBSE_LOG_WARN << "currNode is not master, stop send response";
         return UBSE_ERROR;
@@ -229,28 +246,7 @@ uint32_t BuildOperationRespWhenSuccess(UbseMemOperationResp& resp, UbseResult er
         resp.errorCode = UBSE_OK;
         SendParamSwitcher(type, sendParam);
     }
-    UbseMemOperationRespSimpoPtr ptr = new (std::nothrow) UbseMemOperationRespSimpo();
-    if (ptr == nullptr) {
-        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << resp.requestId;
-        return UBSE_ERROR_NULLPTR;
-    }
-    ptr->SetUbseMemOperationResp(resp);
-    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) UbseMemCallbackMessage();
-    if (ubseResponsePtr == nullptr) {
-        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << resp.requestId;
-        return UBSE_ERROR_NULLPTR;
-    }
-    UbseResult ret = UBSE_OK;
-    for (int i = 0; i < RPC_RETRY_TIMES; ++i) {
-        ret = comModule->RpcSend(sendParam, ptr, ubseResponsePtr);
-        if (ret == UBSE_OK) {
-            UBSE_LOG_INFO << "Success to send resp when action is successful, name=" << resp.name
-                          << ", requestId=" << resp.requestId;
-            return ret;
-        }
-    }
-    UBSE_LOG_ERROR << "Failed to send resp, name=" << resp.name << ", requestId=" << resp.requestId;
-    return ret;
+    return SendOperationRespToAgent(comModule, sendParam, resp);
 }
 
 void InitializeResponse(const UbseMemReturnReq& req, UbseMemOperationResp& resp)
@@ -282,7 +278,7 @@ void SetMamiImportInfoByExportInfo(const UbseMemObmmInfo& exportInfo, UbseMamiMe
     mamiImportInfo.marId = exportInfo.desc.marId;
 }
 
-void SetDecoderLocByMamiImportInfo(const UbseMamiMemImportInfo &mamiImportInfo, service::mem::DecoderEntryLoc &loc)
+void SetDecoderLocByMamiImportInfo(const UbseMamiMemImportInfo& mamiImportInfo, service::mem::DecoderEntryLoc& loc)
 {
     loc.ubpuId = mamiImportInfo.ubpuId;
     loc.iouId = mamiImportInfo.iouId;
@@ -290,9 +286,9 @@ void SetDecoderLocByMamiImportInfo(const UbseMamiMemImportInfo &mamiImportInfo, 
     loc.marId = mamiImportInfo.marId;
 }
 
-UbseResult AddDecoderEntryByPreOnline(const service::mem::DecoderEntryLoc &loc, UbseMamiMemImportInfo &mamiImportInfo,
-                                      UbseMemImportStatus &status,
-                                      const ubse::adapter_plugins::mti::UbseDecoderTrustRingData &trustRingData)
+UbseResult AddDecoderEntryByPreOnline(const service::mem::DecoderEntryLoc& loc, UbseMamiMemImportInfo& mamiImportInfo,
+                                      UbseMemImportStatus& status,
+                                      const ubse::adapter_plugins::mti::UbseDecoderTrustRingData& trustRingData)
 {
     UbseMamiMemImportResult importResult{};
     auto res = decoder::utils::UbseMemPrehandleManager::GetInstance().GetPreHandleByDcna(loc, mamiImportInfo.dstCNA,
@@ -508,6 +504,9 @@ bool CheckCommonReturnPermission(const UbseUdsInfo& memUds, const UbseUdsInfo& r
                                  const std::string& realRequestNodeId, const std::string& importNodeId,
                                  const std::string& exportNodeId)
 {
+    if (realRequestNodeId.empty()) {
+        return false;
+    }
     std::string masterId;
     if (ubse::election::UbseGetMasterNodeId(masterId) != UBSE_OK) {
         return false;

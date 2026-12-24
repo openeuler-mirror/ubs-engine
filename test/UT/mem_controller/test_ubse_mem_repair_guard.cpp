@@ -32,9 +32,9 @@
 #include "ubse_node_controller.h"
 #include "ubse_node_controller_util.h"
 #include "ubse_serial_util.h"
-#include "message/ubse_mem_borrow_simpo.h"
 #include "message/ubse_mem_cabinet_ledger_serial.h"
 #include "message/ubse_mem_controller_def_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 
 namespace ubse::mem_controller::ut {
 // 不整体 using mmi 命名空间：mmi::ubse::nodeController::UbseNodeInfo 与 nodeController::ubse::nodeController::UbseNodeInfo 同名会二义

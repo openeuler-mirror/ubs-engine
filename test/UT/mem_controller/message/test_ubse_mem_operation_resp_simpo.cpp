@@ -4,6 +4,9 @@
 
 #include "test_ubse_mem_operation_resp_simpo.h"
 
+#include <cstdint>
+#include <vector>
+
 #include "mockcpp/mockcpp.hpp"
 
 #include "ubse_error.h"
@@ -76,5 +79,35 @@ TEST_F(TestUbseMemOperationRespSimpo, Deserialize)
     MOCKER_CPP(&UbseDeSerialization::Check).reset();
     MOCKER_CPP(&UbseDeSerialization::Check).stubs().will(returnValue(true));
     EXPECT_TRUE(UBSE_OK == obj->Deserialize());
+}
+
+TEST_F(TestUbseMemOperationRespSimpo, ReuseClearsStaleMemIdList)
+{
+    UbseMemOperationRespSimpo reused;
+    const std::vector<std::vector<uint64_t>> sequences = {
+        {101ULL, 102ULL},
+        {203ULL},
+        {},
+    };
+    for (const auto& expectedMemIds : sequences) {
+        UbseMemOperationResp resp{};
+        resp.name = "op-resp-reuse";
+        resp.requestNodeId = "node-1";
+        resp.errorCode = 0U;
+        resp.errMsg = "ok";
+        resp.realSize = "134217728";
+        resp.memIdList = expectedMemIds;
+        resp.remoteNumaId = 2;
+        resp.requestId = 99ULL;
+
+        UbseMemOperationRespSimpo writer;
+        writer.SetErrCode(3U);
+        writer.SetUbseMemOperationResp(resp);
+        ASSERT_EQ(UBSE_OK, writer.Serialize());
+
+        ASSERT_EQ(UBSE_OK, reused.SetInputRawData(writer.SerializedData(), writer.SerializedDataSize()));
+        ASSERT_EQ(UBSE_OK, reused.Deserialize());
+        EXPECT_EQ(expectedMemIds, reused.GetUbseMemOperationResp().memIdList);
+    }
 }
 } // namespace ubse::mem::controller::message::ut

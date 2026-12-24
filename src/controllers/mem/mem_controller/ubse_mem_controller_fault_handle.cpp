@@ -38,8 +38,8 @@
 #include "ubse_mem_controller_share_api.h"
 #include "ubse_mem_debt_info_query.h"
 #include "ubse_mem_single_import_message.h"
-#include "ubse_serial_util.h"
 #include "ubse_node_mgr.h"
+#include "ubse_serial_util.h"
 #include "ubse_smbios.h"
 #include "ubse_timer.h"
 
@@ -193,10 +193,11 @@ static bool IsHierarchicalMode()
 }
 
 // SRP: 场景判定单一职责，集中在一处
-enum class FaultMode {
+enum class FaultMode
+{
     CLOS_DOUBLE_LAYER, // Clos双层: 双层选主
     CLOS_SINGLE_LAYER, // Clos单层: Clos硬件 + 单层选主
-    NON_CLOS            // 非Clos: 非Clos硬件 + 单层选主
+    NON_CLOS           // 非Clos: 非Clos硬件 + 单层选主
 };
 
 static FaultMode DetectFaultMode()
@@ -272,16 +273,15 @@ static void PushFaultEvent(const std::string& faultNodeId, uint32_t faultTypeVal
 
 static UbseResult SendFaultToNode(const std::string& nodeId, const std::string& faultNodeId, uint32_t faultTypeValue)
 {
-    UBSE_LOG_INFO << "[MEM_CONTROLLER] SendFaultToNode sending to nodeId=" << nodeId
-                  << ", faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue
-                  << "(" << FaultTypeName(faultTypeValue) << ").";
+    UBSE_LOG_INFO << "[MEM_CONTROLLER] SendFaultToNode sending to nodeId=" << nodeId << ", faultNodeId=" << faultNodeId
+                  << ", faultType=" << faultTypeValue << "(" << FaultTypeName(faultTypeValue) << ").";
 
     UbseSerialization output;
     output << faultNodeId << faultTypeValue;
     if (!output.Check()) {
         UBSE_LOG_ERROR << "[MEM_CONTROLLER] SendFaultToNode failed to serialize, nodeId=" << nodeId
-                       << ", faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue
-                       << "(" << FaultTypeName(faultTypeValue) << ").";
+                       << ", faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue << "("
+                       << FaultTypeName(faultTypeValue) << ").";
         return UBSE_ERROR_SERIALIZE_FAILED;
     }
     // 异步回调不处理
@@ -360,13 +360,31 @@ public:
 
 class ClosDoubleLayerStrategy : public FaultModeStrategy {
 public:
-    std::string Name() const override { return "CLOS_DOUBLE_LAYER"; }
-    bool ShouldHandleBmc() const override { return IsGlobalMasterNode(); }
-    bool ShouldProcessFaultQueue() const override { return IsGlobalMasterNode(); }
+    std::string Name() const override
+    {
+        return "CLOS_DOUBLE_LAYER";
+    }
+    bool ShouldHandleBmc() const override
+    {
+        return IsGlobalMasterNode();
+    }
+    bool ShouldProcessFaultQueue() const override
+    {
+        return IsGlobalMasterNode();
+    }
     // Clos 双层：全局主只转发给组长，不清理本节点债务，由组长/agent 通过 FaultAgentsNotifyHandler 清理
-    bool ShouldHandlePanicLocal() const override { return false; }
-    bool ShouldForwardPanic() const override { return IsGlobalMasterNode(); }
-    bool ShouldForwardToGroupNodes() const override { return true; }
+    bool ShouldHandlePanicLocal() const override
+    {
+        return false;
+    }
+    bool ShouldForwardPanic() const override
+    {
+        return IsGlobalMasterNode();
+    }
+    bool ShouldForwardToGroupNodes() const override
+    {
+        return true;
+    }
     bool GetTargetNodeIds(std::set<std::string>& ids) const override
     {
         return GetAllManagingGroupMasterIds(ids);
@@ -375,13 +393,31 @@ public:
 
 class ClosSingleLayerStrategy : public FaultModeStrategy {
 public:
-    std::string Name() const override { return "CLOS_SINGLE_LAYER"; }
-    bool ShouldHandleBmc() const override { return IsLocalMasterNode(); }
-    bool ShouldProcessFaultQueue() const override { return IsLocalMasterNode(); }
+    std::string Name() const override
+    {
+        return "CLOS_SINGLE_LAYER";
+    }
+    bool ShouldHandleBmc() const override
+    {
+        return IsLocalMasterNode();
+    }
+    bool ShouldProcessFaultQueue() const override
+    {
+        return IsLocalMasterNode();
+    }
     // Clos 单层：本地主只转发给其他节点，不清理本节点债务，由其他节点通过 FaultAgentsNotifyHandler 清理
-    bool ShouldHandlePanicLocal() const override { return false; }
-    bool ShouldForwardPanic() const override { return IsLocalMasterNode(); }
-    bool ShouldForwardToGroupNodes() const override { return false; }
+    bool ShouldHandlePanicLocal() const override
+    {
+        return false;
+    }
+    bool ShouldForwardPanic() const override
+    {
+        return IsLocalMasterNode();
+    }
+    bool ShouldForwardToGroupNodes() const override
+    {
+        return false;
+    }
     bool GetTargetNodeIds(std::set<std::string>& ids) const override
     {
         return GetAllNodeIdsFromRoleInfos(ids);
@@ -390,14 +426,32 @@ public:
 
 class NonClosStrategy : public FaultModeStrategy {
 public:
-    std::string Name() const override { return "NON_CLOS"; }
-    bool ShouldHandleBmc() const override { return IsLocalMasterNode(); }
-    bool ShouldProcessFaultQueue() const override { return IsLocalMasterNode(); }
+    std::string Name() const override
+    {
+        return "NON_CLOS";
+    }
+    bool ShouldHandleBmc() const override
+    {
+        return IsLocalMasterNode();
+    }
+    bool ShouldProcessFaultQueue() const override
+    {
+        return IsLocalMasterNode();
+    }
     // 非 Clos：所有节点都收到 Panic，都需清理本节点导入债务
-    bool ShouldHandlePanicLocal() const override { return true; }
+    bool ShouldHandlePanicLocal() const override
+    {
+        return true;
+    }
     // 非 Clos：所有节点都收到，无需转发
-    bool ShouldForwardPanic() const override { return false; }
-    bool ShouldForwardToGroupNodes() const override { return false; }
+    bool ShouldForwardPanic() const override
+    {
+        return false;
+    }
+    bool ShouldForwardToGroupNodes() const override
+    {
+        return false;
+    }
     bool GetTargetNodeIds(std::set<std::string>& ids) const override
     {
         return GetAllNodeIdsFromRoleInfos(ids);
@@ -426,13 +480,13 @@ static void ForwardFaultToGroupNodes(const std::string& faultNodeId, uint32_t fa
     UbseRoleInfo curNodeInfo{};
     if (UbseGetCurrentNodeInfo(curNodeInfo) != UBSE_OK || curNodeInfo.nodeRole != ELECTION_ROLE_MASTER) {
         UBSE_LOG_INFO << "[MEM_CONTROLLER] ForwardFaultToGroupNodes skip, current node is not local master,"
-                      << " faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue
-                      << "(" << FaultTypeName(faultTypeValue) << ").";
+                      << " faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue << "("
+                      << FaultTypeName(faultTypeValue) << ").";
         return;
     }
     UBSE_LOG_INFO << "[MEM_CONTROLLER] ForwardFaultToGroupNodes pushing to group forward queue,"
-                  << " faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue
-                  << "(" << FaultTypeName(faultTypeValue) << ").";
+                  << " faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue << "("
+                  << FaultTypeName(faultTypeValue) << ").";
 
     MemFaultEvent event;
     event.faultNodeId = faultNodeId;
@@ -444,8 +498,8 @@ static void ForwardFaultToGroupNodes(const std::string& faultNodeId, uint32_t fa
     auto it = g_pendingGroupForwardEvents.find(faultNodeId);
     if (it != g_pendingGroupForwardEvents.end()) {
         UBSE_LOG_INFO << "[MEM_CONTROLLER] ForwardFaultToGroupNodes event already exists, refreshing,"
-                      << " faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue
-                      << "(" << FaultTypeName(faultTypeValue) << ").";
+                      << " faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue << "("
+                      << FaultTypeName(faultTypeValue) << ").";
         it->second.createTime = std::chrono::steady_clock::now();
         it->second.retryCount = 0;
         return;
@@ -529,18 +583,16 @@ static void ProcessGroupForwardEvents()
             return;
         }
         UBSE_LOG_INFO << "[MEM_CONTROLLER] ProcessGroupForwardEvents start, pendingCount="
-                       << g_pendingGroupForwardEvents.size() << ", targetCount=" << groupNodeIds.size();
+                      << g_pendingGroupForwardEvents.size() << ", targetCount=" << groupNodeIds.size();
         for (auto& [faultNodeId, event] : g_pendingGroupForwardEvents) {
             SendFaultToPendingNodes(faultNodeId, event, groupNodeIds);
             auto elapsedSec = std::chrono::duration_cast<std::chrono::seconds>(now - event.createTime).count();
-            if (event.sentNodeIds.size() >= groupNodeIds.size() ||
-                event.retryCount >= FAULT_DELIVER_MAX_RETRY_COUNT ||
+            if (event.sentNodeIds.size() >= groupNodeIds.size() || event.retryCount >= FAULT_DELIVER_MAX_RETRY_COUNT ||
                 elapsedSec > FAULT_DELIVER_TIMEOUT_SECONDS) {
                 eventsToRemove.push_back(faultNodeId);
-                UBSE_LOG_INFO << "[MEM_CONTROLLER] ProcessGroupForwardEvents event done, faultNodeId="
-                              << faultNodeId << ", faultType=" << event.faultTypeValue
-                              << "(" << FaultTypeName(event.faultTypeValue) << "), sentCount="
-                              << event.sentNodeIds.size() << ", retryCount=" << event.retryCount
+                UBSE_LOG_INFO << "[MEM_CONTROLLER] ProcessGroupForwardEvents event done, faultNodeId=" << faultNodeId
+                              << ", faultType=" << event.faultTypeValue << "(" << FaultTypeName(event.faultTypeValue)
+                              << "), sentCount=" << event.sentNodeIds.size() << ", retryCount=" << event.retryCount
                               << ", elapsed=" << elapsedSec << "s.";
             }
             event.retryCount++;
@@ -567,13 +619,13 @@ static void SendFaultToPendingNodes(const std::string& faultNodeId, MemFaultEven
             event.sentNodeIds.insert(nodeId);
             sentCount++;
             UBSE_LOG_INFO << "[MEM_CONTROLLER] SendFaultToPendingNodes sent to nodeId=" << nodeId
-                          << ", faultNodeId=" << faultNodeId << ", faultType=" << event.faultTypeValue
-                          << "(" << FaultTypeName(event.faultTypeValue) << ").";
+                          << ", faultNodeId=" << faultNodeId << ", faultType=" << event.faultTypeValue << "("
+                          << FaultTypeName(event.faultTypeValue) << ").";
         } else {
             failedCount++;
             UBSE_LOG_ERROR << "[MEM_CONTROLLER] SendFaultToPendingNodes failed to send to nodeId=" << nodeId
-                           << ", faultNodeId=" << faultNodeId << ", faultType=" << event.faultTypeValue
-                           << "(" << FaultTypeName(event.faultTypeValue) << ").";
+                           << ", faultNodeId=" << faultNodeId << ", faultType=" << event.faultTypeValue << "("
+                           << FaultTypeName(event.faultTypeValue) << ").";
         }
     }
     if (sentCount > 0 || failedCount > 0) {
@@ -590,8 +642,8 @@ static bool ProcessSingleFaultEvent(const std::string& faultNodeId, MemFaultEven
     auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - event.createTime).count();
     if (elapsed > FAULT_DELIVER_TIMEOUT_SECONDS || event.retryCount >= FAULT_DELIVER_MAX_RETRY_COUNT) {
         UBSE_LOG_INFO << "[MEM_CONTROLLER] ProcessSingleFaultEvent timeout or max retry reached, faultNodeId="
-                      << faultNodeId << ", faultType=" << event.faultTypeValue
-                      << "(" << FaultTypeName(event.faultTypeValue) << "), elapsed=" << elapsed
+                      << faultNodeId << ", faultType=" << event.faultTypeValue << "("
+                      << FaultTypeName(event.faultTypeValue) << "), elapsed=" << elapsed
                       << "s, retryCount=" << event.retryCount << ", sentNodeCount=" << event.sentNodeIds.size();
         return true; // 防止主备倒换集群节点不全，结束条件为达到最大次数，或者超时
     }
@@ -641,9 +693,8 @@ static void ProcessFaultEvents()
         if (g_pendingFaultEvents.empty()) {
             return;
         }
-        UBSE_LOG_INFO << "[MEM_CONTROLLER] ProcessFaultEvents start, pendingCount="
-                      << g_pendingFaultEvents.size() << ", targetCount=" << allNodeIds.size()
-                      << ", currentNodeId=" << curNodeInfo.nodeId;
+        UBSE_LOG_INFO << "[MEM_CONTROLLER] ProcessFaultEvents start, pendingCount=" << g_pendingFaultEvents.size()
+                      << ", targetCount=" << allNodeIds.size() << ", currentNodeId=" << curNodeInfo.nodeId;
         for (auto& [faultNodeId, event] : g_pendingFaultEvents) {
             if (ProcessSingleFaultEvent(faultNodeId, event, allNodeIds, now)) {
                 eventsToRemove.push_back(faultNodeId);
@@ -651,8 +702,7 @@ static void ProcessFaultEvents()
         }
         for (const auto& faultNodeId : eventsToRemove) {
             g_pendingFaultEvents.erase(faultNodeId);
-            UBSE_LOG_WARN << "[MEM_CONTROLLER] ProcessFaultEvents removed completed event, faultNodeId="
-                          << faultNodeId;
+            UBSE_LOG_WARN << "[MEM_CONTROLLER] ProcessFaultEvents removed completed event, faultNodeId=" << faultNodeId;
         }
     }
 }
@@ -867,8 +917,7 @@ UbseResult UbseMemFaultManager::InitMemFaultManager()
     }
 
     if (UbseSmbios::GetInstance().IsClosType()) {
-        ret = RegisterAlarmFaultHandler(ALARM_PANIC_EVENT, CLOS_IMPORT_MEM_FAULT_ALARM_NAME,
-                                         ClosImportMemFaultHandler);
+        ret = RegisterAlarmFaultHandler(ALARM_PANIC_EVENT, CLOS_IMPORT_MEM_FAULT_ALARM_NAME, ClosImportMemFaultHandler);
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to register clos import mem fault alarm (panic). "
                            << FormatRetCode(ret);
@@ -876,7 +925,7 @@ UbseResult UbseMemFaultManager::InitMemFaultManager()
         }
 
         ret = RegisterAlarmFaultHandler(ALARM_KERNEL_REBOOT_EVENT, CLOS_IMPORT_MEM_FAULT_ALARM_NAME,
-                                         ClosImportMemFaultHandler);
+                                        ClosImportMemFaultHandler);
         if (ret != UBSE_OK) {
             UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to register clos import mem fault alarm (kernel reboot). "
                            << FormatRetCode(ret);
@@ -1000,22 +1049,22 @@ uint32_t UbseMemFaultManager::PanicRebootFaultEventHandler(std::string& eventId,
             return ret;
         }
     } else {
-        UBSE_LOG_INFO << "[MEM_CONTROLLER] PanicRebootFaultEventHandler skip local cleanup, mode="
-                      << strategy.Name() << ", eventMessage=" << eventMessage << ".";
+        UBSE_LOG_INFO << "[MEM_CONTROLLER] PanicRebootFaultEventHandler skip local cleanup, mode=" << strategy.Name()
+                      << ", eventMessage=" << eventMessage << ".";
     }
 
     // 转发：根据策略决定是否转发给其他节点
     // 非 Clos 下所有节点都收到，无需转发；Clos 下只有主收到，需转发给其他节点
     if (strategy.ShouldForwardPanic()) {
         UBSE_LOG_INFO << "[MEM_CONTROLLER] PanicRebootFaultEventHandler forwarding, mode=" << strategy.Name()
-                      << ", faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue
-                      << "(" << FaultTypeName(faultTypeValue) << ").";
+                      << ", faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue << "("
+                      << FaultTypeName(faultTypeValue) << ").";
         PushFaultEvent(faultNodeId, faultTypeValue);
         ProcessFaultEvents();
     } else {
         UBSE_LOG_INFO << "[MEM_CONTROLLER] PanicRebootFaultEventHandler skip forward, mode=" << strategy.Name()
-                      << ", faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue
-                      << "(" << FaultTypeName(faultTypeValue) << ").";
+                      << ", faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue << "("
+                      << FaultTypeName(faultTypeValue) << ").";
     }
     return UBSE_OK;
 }
@@ -1023,8 +1072,8 @@ uint32_t UbseMemFaultManager::PanicRebootFaultEventHandler(std::string& eventId,
 uint32_t UbseMemFaultManager::BmcFaultHandler(ALARM_FAULT_TYPE alarmFaultEvent, const std::string& faultInfo)
 {
     UBSE_LOG_INFO << "[MEM_CONTROLLER] BmcFaultHandler received, faultInfo=" << faultInfo
-                  << ", faultType=" << static_cast<uint32_t>(alarmFaultEvent)
-                  << "(" << FaultTypeName(static_cast<uint32_t>(alarmFaultEvent)) << ").";
+                  << ", faultType=" << static_cast<uint32_t>(alarmFaultEvent) << "("
+                  << FaultTypeName(static_cast<uint32_t>(alarmFaultEvent)) << ").";
 
     UbseRoleInfo curNodeInfo{};
     auto ret = UbseGetCurrentNodeInfo(curNodeInfo);
@@ -1042,8 +1091,8 @@ uint32_t UbseMemFaultManager::BmcFaultHandler(ALARM_FAULT_TYPE alarmFaultEvent, 
 
     std::string faultNodeId = faultInfo;
     UBSE_LOG_INFO << "[MEM_CONTROLLER] BmcFaultHandler handling, mode=" << strategy.Name()
-                  << ", faultNodeId=" << faultNodeId << ", faultType=" << static_cast<uint32_t>(alarmFaultEvent)
-                  << "(" << FaultTypeName(static_cast<uint32_t>(alarmFaultEvent)) << ").";
+                  << ", faultNodeId=" << faultNodeId << ", faultType=" << static_cast<uint32_t>(alarmFaultEvent) << "("
+                  << FaultTypeName(static_cast<uint32_t>(alarmFaultEvent)) << ").";
 
     PushFaultEvent(faultNodeId, static_cast<uint32_t>(alarmFaultEvent));
 
@@ -1081,15 +1130,15 @@ void UbseMemFaultManager::FaultAgentsNotifyHandler(const UbseByteBuffer& req, Ub
     ALARM_FAULT_TYPE faultType = static_cast<ALARM_FAULT_TYPE>(faultTypeValue);
     auto& strategy = GetStrategy();
     UBSE_LOG_INFO << "[MEM_CONTROLLER] FaultAgentsNotifyHandler processing, mode=" << strategy.Name()
-                  << ", faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue
-                  << "(" << FaultTypeName(faultTypeValue) << ").";
+                  << ", faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue << "("
+                  << FaultTypeName(faultTypeValue) << ").";
 
     MemReportWhenExportNodeOnFault(faultType, faultNodeId);
 
     if (strategy.ShouldForwardToGroupNodes()) {
         UBSE_LOG_INFO << "[MEM_CONTROLLER] FaultAgentsNotifyHandler forwarding to local group nodes, mode="
-                      << strategy.Name() << ", faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue
-                      << "(" << FaultTypeName(faultTypeValue) << ").";
+                      << strategy.Name() << ", faultNodeId=" << faultNodeId << ", faultType=" << faultTypeValue << "("
+                      << FaultTypeName(faultTypeValue) << ").";
         ForwardFaultToGroupNodes(faultNodeId, faultTypeValue);
     }
 }
@@ -1112,7 +1161,7 @@ UbseResult UbseMemFaultManager::MemReportWhenExportNodeOnFault(ALARM_FAULT_TYPE 
 }
 
 uint32_t UbseMemFaultManager::ClosImportMemFaultHandler(ALARM_FAULT_TYPE alarmFaultEvent,
-                                                              const std::string& faultNodeId)
+                                                        const std::string& faultNodeId)
 {
     UBSE_LOG_INFO << "[MEM_CONTROLLER] ClosImportMemFaultHandler triggered, "
                   << "faultType=" << static_cast<uint32_t>(alarmFaultEvent) << ", faultNodeId=" << faultNodeId;

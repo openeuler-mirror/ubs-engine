@@ -15,11 +15,8 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <utility>
 
-#include "../logging_lock_guard.h"
-#include "../ubse_mem_controller_def.h"
-#include "../ubse_mem_controller_ledger.h"
-#include "../ubse_mem_controller_msg.h"
 #include "ubse_election.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
@@ -31,13 +28,20 @@
 #include "ubse_mem_debt_ledger.h"
 #include "ubse_mem_global_ledger_summary_store.h"
 #include "ubse_mem_scheduler_impl.h"
-#include "ubse_mem_share_capabilities.h"
-#include "ubse_mem_share_forward.h"
 #include "ubse_mem_share_store.h"
 #include "ubse_mem_sign_verifier.h"
 #include "ubse_mem_util.h"
 #include "ubse_mmi_def.h"
+#include "ubse_node_controller.h"
 #include "ubse_node_controller_util.h"
+#include "../logging_lock_guard.h"
+#include "../ubse_mem_controller_def.h"
+#include "../ubse_mem_controller_ledger.h"
+#include "../ubse_mem_controller_msg.h"
+#include "agent_executor/ubse_mem_obj_call_back.hpp"
+#include "flow/ubse_mem_share_capabilities.h"
+#include "rpc/forward/ubse_mem_share_forward.h"
+#include "traits/ubse_obj_traits.hpp"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -57,15 +61,15 @@ using namespace ubse::mem::util;
 using namespace ubse::mem::controller::debt;
 const std::string ClusterHandlerKey = "NODE_CLUSTER_HDL";
 
-static uint32_t ShareBorrowFailed(const UbseMemShareBorrowReq &req, UbseMemOperationResp &resp, const std::string &msg,
+static uint32_t ShareBorrowFailed(const UbseMemShareBorrowReq& req, UbseMemOperationResp& resp, const std::string& msg,
                                   uint32_t errCode, MemFault faultCode)
 {
     BorrowFailedAdvice({faultCode, req.name, MemType::SHM, req.size, "", "", req.requestNodeId});
     return BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, msg, errCode, MemOperationType::SHARED_BORROW);
 }
 
-static uint32_t PrepareBorrowExport(UbseMemShareBorrowReq &req, UbseMemOperationResp &resp, IShareStore &store,
-                                    UbseMemShareBorrowExportObj &exportObj)
+static uint32_t PrepareBorrowExport(UbseMemShareBorrowReq& req, UbseMemOperationResp& resp, IShareStore& store,
+                                    UbseMemShareBorrowExportObj& exportObj)
 {
     NormalizeShareRegion(req);
     resp.name = req.name;
@@ -75,8 +79,8 @@ static uint32_t PrepareBorrowExport(UbseMemShareBorrowReq &req, UbseMemOperation
         return UBSE_ERR_EXISTED;
     }
     if (!ValidateAffinityParams(req)) {
-        ShareBorrowFailed(req, resp, "Invalid Affinity parameters",
-                                 UBSE_ERR_SHM_AFFINITY_PARAMS_ABNORMAL, MemFault::SHARED_BORROW_CHECK_FAILED);
+        ShareBorrowFailed(req, resp, "Invalid Affinity parameters", UBSE_ERR_SHM_AFFINITY_PARAMS_ABNORMAL,
+                          MemFault::SHARED_BORROW_CHECK_FAILED);
         return UBSE_ERR_SHM_AFFINITY_PARAMS_ABNORMAL;
     }
     exportObj.req = req;
@@ -85,8 +89,7 @@ static uint32_t PrepareBorrowExport(UbseMemShareBorrowReq &req, UbseMemOperation
     if (SetNodeIndex(exportObj.req) != UBSE_OK) {
         UBSE_LOG_ERROR << "[MMC] Failed to SetNodeIndex, name=" << exportObj.req.name
                        << ", requestNodeId=" << exportObj.req.requestNodeId << ", requestId=" << req.requestId;
-        ShareBorrowFailed(req, resp, "SetNodeIndex Failed.", UBSE_ERR_INTERNAL,
-                                 MemFault::BORROW_SCHEDULE_FAILED);
+        ShareBorrowFailed(req, resp, "SetNodeIndex Failed.", UBSE_ERR_INTERNAL, MemFault::BORROW_SCHEDULE_FAILED);
         return UBSE_ERR_INTERNAL;
     }
 
@@ -95,8 +98,7 @@ static uint32_t PrepareBorrowExport(UbseMemShareBorrowReq &req, UbseMemOperation
         UBSE_LOG_ERROR << "[MMC] Failed to allocate, name=" << exportObj.req.name
                        << ", requestNodeId=" << exportObj.req.requestNodeId << ", " << FormatRetCode(ret)
                        << ", requestId=" << resp.requestId;
-        ShareBorrowFailed(req, resp, "Failed to allocate", UBSE_ERR_ALLOCATE,
-                                 MemFault::BORROW_SCHEDULE_FAILED);
+        ShareBorrowFailed(req, resp, "Failed to allocate", UBSE_ERR_ALLOCATE, MemFault::BORROW_SCHEDULE_FAILED);
         return UBSE_ERR_ALLOCATE;
     }
     exportObj.status.state = UBSE_MEM_EXPORT_RUNNING;
@@ -105,8 +107,8 @@ static uint32_t PrepareBorrowExport(UbseMemShareBorrowReq &req, UbseMemOperation
     return UBSE_OK;
 }
 
-static uint32_t HandleBorrowExportError(IShareStore &store, UbseMemShareBorrowExportObj &exportObj,
-                                        const UbseMemShareBorrowReq &req, UbseMemOperationResp &resp)
+static uint32_t HandleBorrowExportError(IShareStore& store, UbseMemShareBorrowExportObj& exportObj,
+                                        const UbseMemShareBorrowReq& req, UbseMemOperationResp& resp)
 {
     store.RemoveExport(exportObj);
     auto copy = exportObj;
@@ -116,7 +118,24 @@ static uint32_t HandleBorrowExportError(IShareStore &store, UbseMemShareBorrowEx
                                       MemOperationType::SHARED_BORROW);
 }
 
-uint32_t UbseMemShareBorrow(UbseMemShareBorrowReq &req, UbseMemOperationResp &resp)
+template <class SendExport>
+static uint32_t BorrowShareExport(UbseMemShareBorrowReq& req, UbseMemOperationResp& resp, IShareStore& store,
+                                  SendExport&& sendExport)
+{
+    UbseMemShareBorrowExportObj exportObj;
+    if (auto ret = PrepareBorrowExport(req, resp, store, exportObj); ret != UBSE_OK) {
+        return ret;
+    }
+    const auto& exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
+    if (std::forward<SendExport>(sendExport)(exportObj, exportNodeId) != UBSE_OK) {
+        BorrowFailedAdvice({MemFault::BORROW_MASTER_TO_EX_SEND_FAILED, req.name, MemType::SHM, req.size, exportNodeId,
+                            "", req.requestNodeId});
+        return HandleBorrowExportError(store, exportObj, req, resp);
+    }
+    return UBSE_OK;
+}
+
+uint32_t UbseMemShareBorrow(UbseMemShareBorrowReq& req, UbseMemOperationResp& resp)
 {
     UBSE_LOG_INFO << "Share borrow begins, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", requestId=" << req.requestId;
@@ -124,26 +143,17 @@ uint32_t UbseMemShareBorrow(UbseMemShareBorrowReq &req, UbseMemOperationResp &re
     resp.requestId = req.requestId;
     resp.name = req.name;
     if (!IsMemShareModeFeatureSupported(req.ubseMemPrivData.cacheableFlag)) {
-        BorrowFailedAdvice({MemFault::SHARED_CHIP_MODE_NOT_SUPPORTED, req.name, MemType::SHM, 0, "", "", req.requestNodeId});
+        BorrowFailedAdvice(
+            {MemFault::SHARED_CHIP_MODE_NOT_SUPPORTED, req.name, MemType::SHM, 0, "", "", req.requestNodeId});
         return BuildMemFeatureNotSupportedResp(resp, req.name, req.requestNodeId, MemOperationType::SHARED_BORROW);
     }
     CascadeMasterStore store;
-    UbseMemShareBorrowExportObj exportObj;
-    if (auto ret = PrepareBorrowExport(req, resp, store, exportObj); ret != UBSE_OK) {
-        return ret;
-    }
-    auto ret = ForwardExportObjToExecutor(exportObj, exportObj.algoResult.exportNumaInfos[0].nodeId);
-    if (ret != UBSE_OK) {
-        BorrowFailedAdvice({MemFault::BORROW_MASTER_TO_EX_SEND_FAILED, req.name, MemType::SHM, req.size,
-                            exportObj.algoResult.exportNumaInfos[0].nodeId, "", req.requestNodeId});
-        return HandleBorrowExportError(store, exportObj, req, resp);
-    }
-    return UBSE_OK;
+    return BorrowShareExport(req, resp, store, ForwardExportObjToExecutor);
 }
 
-void FindShareBorrowObjByName(IShareStore &store, const std::string &name,
-                              std::vector<UbseMemShareBorrowExportObj> &exportObjs,
-                              std::vector<UbseMemShareBorrowImportObj> &importObjs)
+void FindShareBorrowObjByName(IShareStore& store, const std::string& name,
+                              std::vector<UbseMemShareBorrowExportObj>& exportObjs,
+                              std::vector<UbseMemShareBorrowImportObj>& importObjs)
 {
     auto [exportObjTmp, importObjTmps] = GetMaxRefCountExportObj(store, name);
     if (exportObjTmp) {
@@ -152,7 +162,7 @@ void FindShareBorrowObjByName(IShareStore &store, const std::string &name,
             exportObjs.push_back(*exportObjTmp);
         }
     }
-    for (const auto &importObjTmp : importObjTmps) {
+    for (const auto& importObjTmp : importObjTmps) {
         UBSE_LOG_INFO << "obj_state=" << static_cast<uint32_t>(importObjTmp.status.state);
         if (importObjTmp.status.state != UBSE_MEM_IMPORT_DESTROYED) {
             importObjs.push_back(importObjTmp);
@@ -163,8 +173,8 @@ void FindShareBorrowObjByName(IShareStore &store, const std::string &name,
     }
 }
 
-uint32_t ExistImportObjHandler(const UbseMemShareAttachReq &req, UbseMemShareBorrowImportObj importObj,
-                               UbseMemOperationResp &resp, const std::string &name, const std::string &requestNodeId)
+uint32_t ExistImportObjHandler(const UbseMemShareAttachReq& req, UbseMemShareBorrowImportObj importObj,
+                               UbseMemOperationResp& resp, const std::string& name, const std::string& requestNodeId)
 {
     for (const auto importResult : importObj.status.importResults) {
         resp.memIdList.push_back(importResult.memId);
@@ -176,7 +186,7 @@ uint32_t ExistImportObjHandler(const UbseMemShareAttachReq &req, UbseMemShareBor
     resp.requestNodeId = requestNodeId;
     resp.requestId = req.requestId;
     uint64_t realSize{};
-    for (const auto &numaInfo : importObj.algoResult.exportNumaInfos) {
+    for (const auto& numaInfo : importObj.algoResult.exportNumaInfos) {
         SafeAdd(realSize, numaInfo.size, realSize);
     }
     resp.realSize = std::to_string(realSize);
@@ -184,17 +194,17 @@ uint32_t ExistImportObjHandler(const UbseMemShareAttachReq &req, UbseMemShareBor
                                       MemOperationType::SHARED_ATTACH);
 }
 
-void ShareImportUpdateState(UbseMemShareBorrowImportObj &importObj, const UbseMemState &state)
+void ShareImportUpdateState(UbseMemShareBorrowImportObj& importObj, const UbseMemState& state)
 {
     importObj.status.state = state;
     UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>().PutResource(
         importObj.importNodeId, importObj.req.name, importObj);
 }
 
-static uint32_t PrepareAttachPreconditions(const UbseMemShareAttachReq &req,
-                                           const std::vector<UbseMemShareBorrowExportObj> &exportObjs,
-                                           const std::vector<UbseMemShareBorrowImportObj> &importObjs,
-                                           UbseMemShareBorrowImportObj &importObj, UbseMemOperationResp &resp)
+static uint32_t PrepareAttachPreconditions(const UbseMemShareAttachReq& req,
+                                           const std::vector<UbseMemShareBorrowExportObj>& exportObjs,
+                                           const std::vector<UbseMemShareBorrowImportObj>& importObjs,
+                                           UbseMemShareBorrowImportObj& importObj, UbseMemOperationResp& resp)
 {
     if (exportObjs.size() != 1 || exportObjs[0].algoResult.exportNumaInfos.empty() ||
         exportObjs[0].status.exportObmmInfo.empty()) {
@@ -232,15 +242,15 @@ static uint32_t PrepareAttachPreconditions(const UbseMemShareAttachReq &req,
         BorrowFailedAdvice({MemFault::BORROW_IMPORT_IN_MAINTENANCE, req.name, MemType::SHM, req.size, "",
                             req.importNodeId, req.requestNodeId});
         BuildOperationRespWhenFail(resp, req.name, req.importNodeId, "importNode is not working.",
-                                          UBSE_ENGINE_ERR_IMPORT_LEDGERING, MemOperationType::SHARED_ATTACH);
+                                   UBSE_ENGINE_ERR_IMPORT_LEDGERING, MemOperationType::SHARED_ATTACH);
         return UBSE_ENGINE_ERR_IMPORT_LEDGERING;
     }
     return UBSE_OK;
 }
 
-static uint32_t PrepareAttachImport(const UbseMemShareAttachReq &req, IShareStore &store,
-                                    const UbseMemShareBorrowExportObj &exportObj, UbseMemOperationResp &resp,
-                                    UbseMemShareBorrowImportObj &importObj)
+static uint32_t PrepareAttachImport(const UbseMemShareAttachReq& req, IShareStore& store,
+                                    const UbseMemShareBorrowExportObj& exportObj, UbseMemOperationResp& resp,
+                                    UbseMemShareBorrowImportObj& importObj)
 {
     importObj.exportObmmInfo = exportObj.status.exportObmmInfo;
     importObj.algoResult = exportObj.algoResult;
@@ -262,13 +272,13 @@ static uint32_t PrepareAttachImport(const UbseMemShareAttachReq &req, IShareStor
     return UBSE_OK;
 }
 
-uint32_t UbseMemShareAttach(const UbseMemShareAttachReq &req, UbseMemOperationResp &resp)
+uint32_t UbseMemShareAttach(const UbseMemShareAttachReq& req, UbseMemOperationResp& resp)
 {
     UBSE_LOG_INFO << "Share attach begins, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", requestId=" << req.requestId;
     auto lock = LoggingLockGuard(req.name + "_" + req.requestNodeId);
     // deleteAndBorrowLock 避免attach时获取到export对象后, delete紧跟着对export进行删除,导致单边导入账本
-    auto deleteAndBorrowLock = LoggingLockGuard(req.name, LoggingLockGuard::LockType::READ);    
+    auto deleteAndBorrowLock = LoggingLockGuard(req.name, LoggingLockGuard::LockType::READ);
     resp.requestId = req.requestId;
     resp.name = req.name;
     if (!IsMemShareFeatureSupported()) {
@@ -293,7 +303,7 @@ uint32_t UbseMemShareAttach(const UbseMemShareAttachReq &req, UbseMemOperationRe
     if (auto ret = PrepareAttachImport(req, store, exportObjs[0], resp, importObj); ret != UBSE_OK) {
         UbseNodeControllerLockMgr::WriteUnLock(ClusterHandlerKey);
         BorrowFailedAdvice({MemFault::SHARED_FAULT_ATTACH_INTERNAL, req.name, MemType::SHM, req.size,
-                        importObj.algoResult.exportNumaInfos[0].nodeId, req.importNodeId, req.requestNodeId});
+                            importObj.algoResult.exportNumaInfos[0].nodeId, req.importNodeId, req.requestNodeId});
         return BuildOperationRespWhenFail(resp, req.name, req.importNodeId, "Failed to get cna info when import", ret,
                                           MemOperationType::SHARED_ATTACH);
     }
@@ -308,14 +318,14 @@ uint32_t UbseMemShareAttach(const UbseMemShareAttachReq &req, UbseMemOperationRe
     return UBSE_OK;
 }
 
-static uint32_t ShareDetachFailed(const UbseMemShareDetachReq &req, UbseMemOperationResp &resp, const std::string &msg,
+static uint32_t ShareDetachFailed(const UbseMemShareDetachReq& req, UbseMemOperationResp& resp, const std::string& msg,
                                   uint32_t errCode, MemFault faultCode)
 {
     BorrowFailedAdvice({faultCode, req.name, MemType::SHM, 0, "", req.unImportNodeId, req.requestNodeId});
     return BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, msg, errCode, MemOperationType::SHARED_DETACH);
 }
-static uint32_t ShareDetachRollback(UbseMemShareBorrowImportObj &importObj, const UbseMemShareDetachReq &req,
-                                    UbseMemOperationResp &resp, uint32_t ret)
+static uint32_t ShareDetachRollback(UbseMemShareBorrowImportObj& importObj, const UbseMemShareDetachReq& req,
+                                    UbseMemOperationResp& resp, uint32_t ret)
 {
     importObj.status.expectState = UBSE_MEM_IMPORT_SUCCESS;
     ShareImportUpdateState(importObj, UBSE_MEM_IMPORT_SUCCESS);
@@ -323,9 +333,9 @@ static uint32_t ShareDetachRollback(UbseMemShareBorrowImportObj &importObj, cons
                                       MemOperationType::SHARED_DETACH);
 }
 
-static uint32_t PrepareDetachPreconditions(const UbseMemShareDetachReq &req, const std::string &realRequestNodeId,
-                                           IShareStore &store, UbseMemOperationResp &resp,
-                                           UbseMemShareBorrowImportObj &importObj)
+static uint32_t PrepareDetachPreconditions(const UbseMemShareDetachReq& req, const std::string& realRequestNodeId,
+                                           IShareStore& store, UbseMemOperationResp& resp,
+                                           UbseMemShareBorrowImportObj& importObj)
 {
     std::vector<UbseMemShareBorrowExportObj> exportObjs;
     std::vector<UbseMemShareBorrowImportObj> importObjs;
@@ -358,8 +368,8 @@ static uint32_t PrepareDetachPreconditions(const UbseMemShareDetachReq &req, con
     return UBSE_OK;
 }
 
-uint32_t UbseMemShareDetach(const UbseMemShareDetachReq &req, UbseMemOperationResp &resp,
-                            const std::string &realRequestNodeId)
+uint32_t UbseMemShareDetach(const UbseMemShareDetachReq& req, UbseMemOperationResp& resp,
+                            const std::string& realRequestNodeId)
 {
     UBSE_LOG_INFO << "Share detach begins, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", requestId=" << req.requestId << ", realRequestNodeId=" << realRequestNodeId;
@@ -377,7 +387,8 @@ uint32_t UbseMemShareDetach(const UbseMemShareDetachReq &req, UbseMemOperationRe
     }
     auto waitResult = WaitInitLedgerSuccess(req.unImportNodeId);
     if (waitResult != UBSE_OK) {
-        return ShareDetachFailed(req, resp, "importNode is not working.", UBSE_ENGINE_ERR_IMPORT_LEDGERING, MemFault::RETURN_IMPORT_IN_MAINTENANCE);
+        return ShareDetachFailed(req, resp, "importNode is not working.", UBSE_ENGINE_ERR_IMPORT_LEDGERING,
+                                 MemFault::RETURN_IMPORT_IN_MAINTENANCE);
     }
     CascadeMasterStore store;
     UbseMemShareBorrowImportObj importObj{};
@@ -392,15 +403,16 @@ uint32_t UbseMemShareDetach(const UbseMemShareDetachReq &req, UbseMemOperationRe
     ShareImportUpdateState(importObj, UBSE_MEM_IMPORT_DESTROYING);
     //  下发importObj;
     if (auto ret = ForwardImportObjToExecutor(importObj, req.unImportNodeId); ret != UBSE_OK) {
-        BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_IM_SEND_FAILED, req.name, MemType::SHM, 0,
-                            importObj.algoResult.exportNumaInfos.empty() ? "" : importObj.algoResult.exportNumaInfos[0].nodeId,
-                            req.unImportNodeId, req.requestNodeId});
+        BorrowFailedAdvice(
+            {MemFault::RETURN_MASTER_TO_IM_SEND_FAILED, req.name, MemType::SHM, 0,
+             importObj.algoResult.exportNumaInfos.empty() ? "" : importObj.algoResult.exportNumaInfos[0].nodeId,
+             req.unImportNodeId, req.requestNodeId});
         return ShareDetachRollback(importObj, req, resp, ret);
     }
     return UBSE_OK;
 }
 
-void ShareExportUpdateState(UbseMemShareBorrowExportObj &exportObj, const UbseMemState &state)
+void ShareExportUpdateState(UbseMemShareBorrowExportObj& exportObj, const UbseMemState& state)
 {
     if (exportObj.algoResult.exportNumaInfos.empty()) {
         return;
@@ -408,12 +420,12 @@ void ShareExportUpdateState(UbseMemShareBorrowExportObj &exportObj, const UbseMe
     exportObj.status.state = state;
     UBSE_LOG_INFO << "Update share export state, name=" << exportObj.req.name << ", state=" << state
                   << ", requestId=" << exportObj.req.requestId;
-    auto &ledger = UbseMemDebtLedger::GetInstance();
+    auto& ledger = UbseMemDebtLedger::GetInstance();
     ledger.GetDebtMap<UbseMemShareBorrowExportObj>().PutResource(exportObj.algoResult.exportNumaInfos[0].nodeId,
                                                                  exportObj.req.name, exportObj);
 }
 
-void EraseShareExport(const UbseMemShareBorrowExportObj &exportObj)
+void EraseShareExport(const UbseMemShareBorrowExportObj& exportObj)
 {
     if (exportObj.algoResult.exportNumaInfos.empty()) {
         return;
@@ -424,7 +436,7 @@ void EraseShareExport(const UbseMemShareBorrowExportObj &exportObj)
     UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().RemoveResource(exportNodeId, name);
 }
 
-void EraseShareImport(const UbseMemShareBorrowImportObj &importObj)
+void EraseShareImport(const UbseMemShareBorrowImportObj& importObj)
 {
     auto name = importObj.req.name;
     auto importNodeId = importObj.importNodeId;
@@ -432,15 +444,15 @@ void EraseShareImport(const UbseMemShareBorrowImportObj &importObj)
     UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>().RemoveResource(importNodeId, name);
 }
 
-void ShareExportFillResp(UbseMemOperationResp &resp, const UbseMemShareBorrowExportObj &exportObj)
+void ShareExportFillResp(UbseMemOperationResp& resp, const UbseMemShareBorrowExportObj& exportObj)
 {
     for (const auto obmmInfo : exportObj.status.exportObmmInfo) {
         resp.memIdList.push_back(obmmInfo.memId);
     }
 }
 
-uint32_t SendShareExport(const UbseMemShareBorrowExportObj &exportObj, const std::string &name,
-                         const std::string &exportNodeId, bool isMaster)
+uint32_t SendShareExport(const UbseMemShareBorrowExportObj& exportObj, const std::string& name,
+                         const std::string& exportNodeId, bool isMaster)
 {
     auto res = isMaster ? ForwardExportObjToExecutor(exportObj, exportNodeId) : ReportExportObjToLocalMaster(exportObj);
     if (res != UBSE_OK) {
@@ -450,12 +462,12 @@ uint32_t SendShareExport(const UbseMemShareBorrowExportObj &exportObj, const std
     return res;
 }
 
-uint32_t ShareExportRunningAgentCallback(UbseMemOperationResp &resp, UbseMemShareBorrowExportObj &exportObj,
-                                         const std::string &name, const std::string &requestNodeId,
-                                         const std::string &exportNodeId)
+uint32_t ShareExportRunningAgentCallback(UbseMemOperationResp& resp, UbseMemShareBorrowExportObj& exportObj,
+                                         const std::string& name, const std::string& requestNodeId,
+                                         const std::string& exportNodeId)
 {
     UBSE_LOG_INFO << "Share export running agent callback. name=" << name << ", requestId=" << exportObj.req.requestId;
-    auto &ledger = UbseMemDebtLedger::GetInstance();
+    auto& ledger = UbseMemDebtLedger::GetInstance();
     auto existingObj = ledger.GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(exportNodeId, exportObj.req.name);
     if (existingObj && existingObj->status.state == ubse::adapter_plugins::mmi::UBSE_MEM_EXPORT_SUCCESS) {
         return UBSE_OK;
@@ -493,9 +505,9 @@ uint32_t ShareExportRunningAgentCallback(UbseMemOperationResp &resp, UbseMemShar
     return SendShareExport(exportObj, name, exportNodeId, false);
 }
 
-uint32_t ShareExportDestroyingAgentCallback(UbseMemOperationResp &resp, UbseMemShareBorrowExportObj &exportObj,
-                                            const std::string &name, const std::string &requestNodeId,
-                                            const std::string &exportNodeId)
+uint32_t ShareExportDestroyingAgentCallback(UbseMemOperationResp& resp, UbseMemShareBorrowExportObj& exportObj,
+                                            const std::string& name, const std::string& requestNodeId,
+                                            const std::string& exportNodeId)
 {
     UBSE_LOG_INFO << "Share export Destroying agent callback. name=" << name
                   << ", requestId=" << exportObj.req.requestId;
@@ -539,8 +551,8 @@ uint32_t ShareExportDestroyingAgentCallback(UbseMemOperationResp &resp, UbseMemS
     return UBSE_OK;
 }
 
-uint32_t ShareExportAgentCallback(const std::string &exportNodeId, UbseMemShareBorrowExportObj &exportObj,
-                                  const std::string &name)
+uint32_t ShareExportAgentCallback(const std::string& exportNodeId, UbseMemShareBorrowExportObj& exportObj,
+                                  const std::string& name)
 {
     UBSE_LOG_INFO << "Share export agent callback name=" << name << ", state=" << exportObj.status.state
                   << ", requestId=" << exportObj.req.requestId;
@@ -554,8 +566,8 @@ uint32_t ShareExportAgentCallback(const std::string &exportNodeId, UbseMemShareB
     return ShareExportDestroyingAgentCallback(resp, exportObj, name, requestNodeId, exportNodeId);
 }
 
-static uint32_t ShareExportReturnCallback(const std::string &exportNodeId, UbseMemShareBorrowExportObj &exportObj,
-                                          UbseMemOperationResp &resp)
+static uint32_t ShareExportReturnCallback(const std::string& exportNodeId, UbseMemShareBorrowExportObj& exportObj,
+                                          UbseMemOperationResp& resp)
 {
     if (!HasAgentAlreadyReported<UbseMemShareBorrowExportObj>(
             exportObj.req.name, exportNodeId, &UbseMemShareBorrowExportObj::isDestroyedReportReceived)) {
@@ -601,7 +613,7 @@ static uint32_t ShareExportReturnCallback(const std::string &exportNodeId, UbseM
     return UBSE_OK;
 }
 
-uint32_t ShareExportMasterCallback(const std::string &exportNodeId, UbseMemShareBorrowExportObj &exportObj)
+uint32_t ShareExportMasterCallback(const std::string& exportNodeId, UbseMemShareBorrowExportObj& exportObj)
 {
     UBSE_LOG_INFO << "Share export master callback name=" << exportObj.req.name << ", state=" << exportObj.status.state
                   << ", requestId=" << exportObj.req.requestId;
@@ -644,41 +656,43 @@ uint32_t ShareExportMasterCallback(const std::string &exportNodeId, UbseMemShare
     return UBSE_OK;
 }
 
-uint32_t UbseMemShareBorrowExportObjCallback(const UbseMemShareBorrowExportObj &exportObj)
+uint32_t UbseMemShareBorrowExportObjCallback(const UbseMemShareBorrowExportObj& exportObj)
 {
-    UbseRoleInfo currentNodeInfo{};
-    UbseGetCurrentNodeInfo(currentNodeInfo);
     if (exportObj.algoResult.exportNumaInfos.empty()) {
         UBSE_LOG_WARN << "The exportObj with no export numa info will be ignored.";
         return UBSE_ERROR;
     }
-    auto exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
-    auto name = exportObj.req.name;
-    auto copy = exportObj;
-
-    if (exportNodeId == currentNodeInfo.nodeId &&
-        (exportObj.status.state == UBSE_MEM_EXPORT_RUNNING || exportObj.status.state == UBSE_MEM_EXPORT_DESTROYING)) {
-        return ShareExportAgentCallback(exportNodeId, copy, name);
-    }
-    return ShareExportMasterCallback(exportNodeId, copy);
+    return ObjCallBack(exportObj);
 }
-void ShareImportFillResp(UbseMemOperationResp &resp, const UbseMemShareBorrowImportObj &importObj)
+
+uint32_t ExecuteAgentObj(const UbseMemShareBorrowExportObj& obj)
+{
+    auto copy = obj;
+    return ShareExportAgentCallback(traits::ObjTraits<UbseMemShareBorrowExportObj>::GetNodeId(obj), copy, obj.req.name);
+}
+
+uint32_t LocalMasterHandleObjResult(const UbseMemShareBorrowExportObj& obj)
+{
+    auto copy = obj;
+    return ShareExportMasterCallback(traits::ObjTraits<UbseMemShareBorrowExportObj>::GetNodeId(obj), copy);
+}
+void ShareImportFillResp(UbseMemOperationResp& resp, const UbseMemShareBorrowImportObj& importObj)
 {
     std::stringstream ss;
-    for (const auto &importResult : importObj.status.importResults) {
+    for (const auto& importResult : importObj.status.importResults) {
         resp.memIdList.push_back(importResult.memId);
         ss << importResult.memId << ", ";
     }
     UBSE_LOG_INFO << "importObj.status.importResults size=" << importObj.status.importResults.size()
                   << "memIds=" << ss.str();
     uint64_t realSize{};
-    for (const auto &numaInfo : importObj.algoResult.exportNumaInfos) {
+    for (const auto& numaInfo : importObj.algoResult.exportNumaInfos) {
         realSize += numaInfo.size;
     }
     resp.realSize = std::to_string(realSize);
 }
 
-uint32_t RealImportDecoder(const std::pair<uint32_t, uint32_t> &chipDiePair, UbseMemShareBorrowImportObj &importObj)
+uint32_t RealImportDecoder(const std::pair<uint32_t, uint32_t>& chipDiePair, UbseMemShareBorrowImportObj& importObj)
 {
     std::pair<uint32_t, uint32_t> remoteChipDiePair{};
     auto res = decoder::utils::MemDecoderUtils::GetChipAndDieId(importObj.algoResult.exportNumaInfos[0].socketId,
@@ -699,8 +713,8 @@ uint32_t RealImportDecoder(const std::pair<uint32_t, uint32_t> &chipDiePair, Ubs
     if (res != UBSE_OK) {
         UBSE_LOG_ERROR << "ImportToAddDecoderEntry failed, res=" << res;
         BorrowFailedAdvice({MemFault::BORROW_DECODE_FAILED, importObj.req.name, MemType::SHM, importObj.req.size,
-                    importObj.algoResult.exportNumaInfos[0].nodeId, importObj.importNodeId,
-                    importObj.importNodeId});
+                            importObj.algoResult.exportNumaInfos[0].nodeId, importObj.importNodeId,
+                            importObj.importNodeId});
         uint8_t decoderId = decoder::utils::MemDecoderUtils::GetDecoderIdByPrivData(importObj.req.ubseMemPrivData);
         UnimportToDelDecoderEntry(chipDiePair, importObj.status, decoderId);
         return UBSE_ERR_INTERNAL;
@@ -709,8 +723,8 @@ uint32_t RealImportDecoder(const std::pair<uint32_t, uint32_t> &chipDiePair, Ubs
     return UBSE_OK;
 }
 
-uint32_t ShareImportRunningHandler(UbseMemOperationResp &resp, UbseMemShareBorrowImportObj &importObj,
-                                   const std::string &name, const std::string &requestNodeId)
+uint32_t ShareImportRunningHandler(UbseMemOperationResp& resp, UbseMemShareBorrowImportObj& importObj,
+                                   const std::string& name, const std::string& requestNodeId)
 {
     UBSE_LOG_INFO << "ShareImportRunningAgent callback. name=" << name << ", requestId=" << importObj.req.requestId;
     auto oldImportObjPtr = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>().GetResource(
@@ -757,8 +771,8 @@ uint32_t ShareImportRunningHandler(UbseMemOperationResp &resp, UbseMemShareBorro
     return UBSE_OK;
 }
 
-uint32_t ShareImportRunningAgentCallBack(UbseMemOperationResp &resp, UbseMemShareBorrowImportObj &importObj,
-                                         const std::string &name, const std::string &requestNodeId)
+uint32_t ShareImportRunningAgentCallBack(UbseMemOperationResp& resp, UbseMemShareBorrowImportObj& importObj,
+                                         const std::string& name, const std::string& requestNodeId)
 {
     auto nowObjPtr = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowImportObj>().GetResource(
         importObj.importNodeId, importObj.req.name);
@@ -779,8 +793,8 @@ uint32_t ShareImportRunningAgentCallBack(UbseMemOperationResp &resp, UbseMemShar
     return res;
 }
 
-uint32_t ShareImportDestroyingHandler(UbseMemOperationResp &resp, UbseMemShareBorrowImportObj &importObj,
-                                      const std::string &name, const std::string &requestNodeId)
+uint32_t ShareImportDestroyingHandler(UbseMemOperationResp& resp, UbseMemShareBorrowImportObj& importObj,
+                                      const std::string& name, const std::string& requestNodeId)
 {
     UBSE_LOG_INFO << "Share import destroying agent callback. name=" << name
                   << ", requestId=" << importObj.req.requestId;
@@ -818,8 +832,8 @@ uint32_t ShareImportDestroyingHandler(UbseMemOperationResp &resp, UbseMemShareBo
     return UBSE_OK;
 }
 
-uint32_t ShareImportDestroyingAgentCallBack(UbseMemOperationResp &resp, UbseMemShareBorrowImportObj &importObj,
-                                            const std::string &name, const std::string &requestNodeId)
+uint32_t ShareImportDestroyingAgentCallBack(UbseMemOperationResp& resp, UbseMemShareBorrowImportObj& importObj,
+                                            const std::string& name, const std::string& requestNodeId)
 {
     auto res = ShareImportDestroyingHandler(resp, importObj, name, requestNodeId);
     if (res != UBSE_OK) {
@@ -840,8 +854,8 @@ uint32_t ShareImportDestroyingAgentCallBack(UbseMemOperationResp &resp, UbseMemS
     return UBSE_OK;
 }
 
-uint32_t ShareImportAgentCallBack(UbseMemShareBorrowImportObj &importObj, const std::string &name,
-                                  const std::string &requestNodeId)
+uint32_t ShareImportAgentCallBack(UbseMemShareBorrowImportObj& importObj, const std::string& name,
+                                  const std::string& requestNodeId)
 {
     UBSE_LOG_INFO << "Share import agent callback. name=" << name << ", state=" << importObj.status.state
                   << ", requestId=" << importObj.req.requestId;
@@ -855,7 +869,7 @@ uint32_t ShareImportAgentCallBack(UbseMemShareBorrowImportObj &importObj, const 
     return ShareImportDestroyingAgentCallBack(resp, importObj, name, requestNodeId);
 }
 
-static uint32_t ShareImportMasterCreateCallback(UbseMemShareBorrowImportObj &importObj, UbseMemOperationResp &resp)
+static uint32_t ShareImportMasterCreateCallback(UbseMemShareBorrowImportObj& importObj, UbseMemOperationResp& resp)
 {
     if (!HasAgentAlreadyReported<UbseMemShareBorrowImportObj>(importObj.req.name, importObj.importNodeId,
                                                               &UbseMemShareBorrowImportObj::isCreateReportReceived)) {
@@ -889,7 +903,7 @@ static uint32_t ShareImportMasterCreateCallback(UbseMemShareBorrowImportObj &imp
     return ret;
 }
 
-static uint32_t ShareImportMasterDestroyCallback(UbseMemShareBorrowImportObj &importObj, UbseMemOperationResp &resp)
+static uint32_t ShareImportMasterDestroyCallback(UbseMemShareBorrowImportObj& importObj, UbseMemOperationResp& resp)
 {
     if (!HasAgentAlreadyReported<UbseMemShareBorrowImportObj>(
             importObj.req.name, importObj.importNodeId, &UbseMemShareBorrowImportObj::isDestroyedReportReceived)) {
@@ -924,7 +938,7 @@ static uint32_t ShareImportMasterDestroyCallback(UbseMemShareBorrowImportObj &im
     return ret;
 }
 
-uint32_t ShareImportMasterCallBack(UbseMemShareBorrowImportObj &importObj)
+uint32_t ShareImportMasterCallBack(UbseMemShareBorrowImportObj& importObj)
 {
     UBSE_LOG_INFO << "Share import master callback. name=" << importObj.req.name << ", state=" << importObj.status.state
                   << ", requestId=" << importObj.req.requestId;
@@ -941,23 +955,24 @@ uint32_t ShareImportMasterCallBack(UbseMemShareBorrowImportObj &importObj)
     return UBSE_OK;
 }
 
-uint32_t UbseMemShareBorrowImportObjCallback(const UbseMemShareBorrowImportObj &importObj)
+uint32_t UbseMemShareBorrowImportObjCallback(const UbseMemShareBorrowImportObj& importObj)
 {
-    UbseRoleInfo currentNodeInfo{};
-    UbseGetCurrentNodeInfo(currentNodeInfo);
+    return ObjCallBack(importObj);
+}
 
-    auto importNodeId = importObj.importNodeId;
-    auto name = importObj.req.name;
-    auto copy = importObj;
-    if (importNodeId == currentNodeInfo.nodeId &&
-        (importObj.status.state == UBSE_MEM_IMPORT_RUNNING || importObj.status.state == UBSE_MEM_IMPORT_DESTROYING)) {
-        return ShareImportAgentCallBack(copy, name, importNodeId);
-    }
+uint32_t ExecuteAgentObj(const UbseMemShareBorrowImportObj& obj)
+{
+    auto copy = obj;
+    return ShareImportAgentCallBack(copy, obj.req.name, obj.importNodeId);
+}
 
+uint32_t LocalMasterHandleObjResult(const UbseMemShareBorrowImportObj& obj)
+{
+    auto copy = obj;
     return ShareImportMasterCallBack(copy);
 }
-uint32_t DealSendShareUnExportObjFailed(UbseMemShareBorrowExportObj &exportObj, const UbseMemReturnReq &req,
-                                        UbseMemOperationResp &resp, const std::string &name)
+uint32_t DealSendShareUnExportObjFailed(UbseMemShareBorrowExportObj& exportObj, const UbseMemReturnReq& req,
+                                        UbseMemOperationResp& resp, const std::string& name)
 {
     resp.name = name;
     resp.requestNodeId = req.requestNodeId;
@@ -967,10 +982,11 @@ uint32_t DealSendShareUnExportObjFailed(UbseMemShareBorrowExportObj &exportObj, 
                                       UBSE_ERR_UNIMPORT_SUCCESS, MemOperationType::SHARED_RETURN);
 }
 
-static uint32_t ShareReturnFail(const UbseMemReturnReq &req, UbseMemOperationResp &resp, const std::string &msg,
+static uint32_t ShareReturnFail(const UbseMemReturnReq& req, UbseMemOperationResp& resp, const std::string& msg,
                                 uint32_t errCode)
 {
-    auto ret = BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, msg, errCode, MemOperationType::SHARED_RETURN);
+    auto ret =
+        BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, msg, errCode, MemOperationType::SHARED_RETURN);
     if (ret != UBSE_OK) {
         BorrowFailedAdvice(
             {MemFault::RETURN_MASTER_TO_REQ_SEND_FAILED, req.name, MemType::SHM, 0, "", "", req.requestNodeId});
@@ -978,14 +994,14 @@ static uint32_t ShareReturnFail(const UbseMemReturnReq &req, UbseMemOperationRes
     return ret;
 }
 
-static uint32_t CheckReturnExportOperableState(const UbseMemShareBorrowExportObj &exportObj,
-                                               const UbseMemReturnReq &req, UbseMemOperationResp &resp)
+static uint32_t CheckReturnExportOperableState(const UbseMemShareBorrowExportObj& exportObj,
+                                               const UbseMemReturnReq& req, UbseMemOperationResp& resp)
 {
     auto memStage = GetMemStageByExportObjState(exportObj, true);
     if (memStage == UbseMemStage::UBSE_CREATING || memStage == UbseMemStage::UBSE_DELETING) {
         UBSE_LOG_INFO << "resource is being borrowed or returned, name=" << req.name;
-        std::string enode = exportObj.algoResult.exportNumaInfos.empty() ? "" :
-                                                                   exportObj.algoResult.exportNumaInfos[0].nodeId;
+        std::string enode =
+            exportObj.algoResult.exportNumaInfos.empty() ? "" : exportObj.algoResult.exportNumaInfos[0].nodeId;
         auto errCode = (memStage == UbseMemStage::UBSE_CREATING) ? UBSE_ERR_CREATING : UBSE_ERR_DELETING;
         BorrowFailedAdvice({MemFault::RETURN_REQ_CONFLICT, req.name, MemType::SHM, 0, enode, "", req.requestNodeId});
         BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, "resource being borrowed or returned", errCode,
@@ -995,13 +1011,13 @@ static uint32_t CheckReturnExportOperableState(const UbseMemShareBorrowExportObj
     return UBSE_OK;
 }
 
-static uint32_t ValidateReturnNoActiveImports(IShareStore &store, const UbseMemReturnReq &req,
-                                              UbseMemOperationResp &resp)
+static uint32_t ValidateReturnNoActiveImports(IShareStore& store, const UbseMemReturnReq& req,
+                                              UbseMemOperationResp& resp)
 {
     std::vector<UbseMemShareBorrowImportObj> importItems;
     store.LoadAllImports(req.name, importItems);
     bool hasActiveImports = false;
-    for (const auto &item : importItems) {
+    for (const auto& item : importItems) {
         if (item.status.state != UBSE_MEM_IMPORT_DESTROYED && item.status.state != UBSE_MEM_IMPORT_DESTROYING) {
             hasActiveImports = true;
             break;
@@ -1016,12 +1032,12 @@ static uint32_t ValidateReturnNoActiveImports(IShareStore &store, const UbseMemR
     return UBSE_OK;
 }
 
-static uint32_t ValidateReqPermission(const UbseMemReturnReq &req, const std::string &realRequestNodeId,
-                                      UbseMemShareBorrowExportObj &exportObj, UbseMemOperationResp &resp)
+static uint32_t ValidateReqPermission(const UbseMemReturnReq& req, const std::string& realRequestNodeId,
+                                      UbseMemShareBorrowExportObj& exportObj, UbseMemOperationResp& resp)
 {
     if (!CheckShareReturnPermission(exportObj.req.udsInfo, req.udsInfo, realRequestNodeId, exportObj.req.shmRegion)) {
         std::string shmRegionIds;
-        for (const auto &node : exportObj.req.shmRegion.nodelist) {
+        for (const auto& node : exportObj.req.shmRegion.nodelist) {
             shmRegionIds += node.nodeId + ", ";
         }
         UBSE_LOG_ERROR << "name=" << req.name << " auth failed, reqUid=" << req.udsInfo.uid
@@ -1036,9 +1052,9 @@ static uint32_t ValidateReqPermission(const UbseMemReturnReq &req, const std::st
     return UBSE_OK;
 }
 
-static uint32_t PrepareReturnPreconditions(const UbseMemReturnReq &req, const std::string &realRequestNodeId,
-                                           IShareStore &store, UbseMemShareBorrowExportObj &exportObj,
-                                           UbseMemOperationResp &resp)
+static uint32_t PrepareReturnPreconditions(const UbseMemReturnReq& req, const std::string& realRequestNodeId,
+                                           IShareStore& store, UbseMemShareBorrowExportObj& exportObj,
+                                           UbseMemOperationResp& resp)
 {
     std::vector<UbseMemShareBorrowExportObj> exportObjs;
     std::vector<UbseMemShareBorrowImportObj> importObjs;
@@ -1063,7 +1079,7 @@ static uint32_t PrepareReturnPreconditions(const UbseMemReturnReq &req, const st
     return UBSE_OK;
 }
 
-static void PrepareReturnExport(const UbseMemReturnReq &req, IShareStore &store, UbseMemShareBorrowExportObj &exportObj)
+static void PrepareReturnExport(const UbseMemReturnReq& req, IShareStore& store, UbseMemShareBorrowExportObj& exportObj)
 {
     exportObj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
     exportObj.returnReq = req;
@@ -1072,8 +1088,8 @@ static void PrepareReturnExport(const UbseMemReturnReq &req, IShareStore &store,
     store.UpdateExportState(exportObj, UBSE_MEM_EXPORT_DESTROYING);
 }
 
-uint32_t UbseMemShareReturn(const UbseMemReturnReq &req, UbseMemOperationResp &resp,
-                            const std::string &realRequestNodeId)
+uint32_t UbseMemShareReturn(const UbseMemReturnReq& req, UbseMemOperationResp& resp,
+                            const std::string& realRequestNodeId)
 {
     UBSE_LOG_INFO << "Start to share return, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", requestId=" << req.requestId << ", realRequestNodeId=" << realRequestNodeId;
@@ -1099,11 +1115,11 @@ uint32_t UbseMemShareReturn(const UbseMemReturnReq &req, UbseMemOperationResp &r
     return UBSE_OK;
 }
 
-uint32_t UpdateFaultShareExportObj(const std::string &nodeId, uint64_t memId, const std::string &memName,
+uint32_t UpdateFaultShareExportObj(const std::string& nodeId, uint64_t memId, const std::string& memName,
                                    UbMemFaultType type)
 {
     UBSE_LOG_INFO << "[MEM_CONTROLLER] Started to update shared memory debt due to fault.";
-    auto &exportMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>();
+    auto& exportMap = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>();
     auto objPtr = exportMap.GetResource(nodeId, memName);
     if (!objPtr) {
         UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to find fault memory by name=" << memName << ".";
@@ -1112,7 +1128,7 @@ uint32_t UpdateFaultShareExportObj(const std::string &nodeId, uint64_t memId, co
 
     auto obj = *objPtr;
     auto obmmItor = std::find_if(obj.status.exportObmmInfo.begin(), obj.status.exportObmmInfo.end(),
-                                 [&](const UbseMemObmmInfo &info) -> bool { return info.memId == memId; });
+                                 [&](const UbseMemObmmInfo& info) -> bool { return info.memId == memId; });
     if (obmmItor == obj.status.exportObmmInfo.end()) {
         UBSE_LOG_ERROR << "[MEM_CONTROLLER] Failed to find fault memory by memId=" << memId << ".";
         return UBSE_ERROR;
@@ -1124,7 +1140,7 @@ uint32_t UpdateFaultShareExportObj(const std::string &nodeId, uint64_t memId, co
     return UBSE_OK;
 }
 
-uint32_t AddShareImport(const UbseMemShareBorrowImportObj &importObj)
+uint32_t AddShareImport(const UbseMemShareBorrowImportObj& importObj)
 {
     auto copy = importObj;
     if (copy.status.state == UBSE_MEM_IMPORT_DESTROYED) {
@@ -1136,7 +1152,7 @@ uint32_t AddShareImport(const UbseMemShareBorrowImportObj &importObj)
     return SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
 }
 
-uint32_t AddShareExport(const UbseMemShareBorrowExportObj &exportObj)
+uint32_t AddShareExport(const UbseMemShareBorrowExportObj& exportObj)
 {
     auto copy = exportObj;
     if (copy.status.state == UBSE_MEM_EXPORT_DESTROYED) {
@@ -1148,7 +1164,7 @@ uint32_t AddShareExport(const UbseMemShareBorrowExportObj &exportObj)
     return SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
 }
 
-uint32_t DeleteShareExport(const UbseMemShareBorrowExportObj &exportObj)
+uint32_t DeleteShareExport(const UbseMemShareBorrowExportObj& exportObj)
 {
     auto copy = exportObj;
     copy.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
@@ -1162,42 +1178,37 @@ uint32_t DeleteShareExport(const UbseMemShareBorrowExportObj &exportObj)
     return ForwardExportObjToExecutor(copy, exportObj.algoResult.exportNumaInfos[0].nodeId);
 }
 
-uint32_t UbseMemShareBorrowClos(UbseMemShareBorrowReq &req, UbseMemOperationResp &resp)
+uint32_t UbseMemShareBorrowClos(UbseMemShareBorrowReq& req, UbseMemOperationResp& resp)
 {
     UBSE_LOG_INFO << "clos share borrow begins, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", requestId=" << req.requestId;
     if (!IsMemShareFeatureSupported()) {
         resp.name = req.name;
-        resp.requestId = req.requestId;        
+        resp.requestId = req.requestId;
         BorrowFailedAdvice(
             {MemFault::SHARED_CHIP_NOT_SUPPORTED, req.name, MemType::SHM, req.size, "", "", req.requestNodeId});
         return BuildMemFeatureNotSupportedResp(resp, req.name, req.requestNodeId, MemOperationType::SHARED_BORROW);
     }
     auto lock = LoggingLockGuard(req.name);
     GlobalMasterStore store;
-    UbseMemShareBorrowExportObj exportObj;
-    if (auto ret = PrepareBorrowExport(req, resp, store, exportObj); ret != UBSE_OK) {
+    return BorrowShareExport(req, resp, store, [](const UbseMemShareBorrowExportObj& obj, const std::string&) {
+        auto ret = ForwardExportObjToCascade(obj);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "Failed to send ExportObj to Cascade Master, name=" << obj.req.name << ", "
+                           << FormatRetCode(ret);
+        }
         return ret;
-    }
-    auto exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
-    auto ret = ForwardExportObjToCascade(exportObj);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Failed to send ExportObj to Cascade Master, name=" << req.name << ", " << FormatRetCode(ret);
-        BorrowFailedAdvice({MemFault::BORROW_MASTER_TO_EX_SEND_FAILED, req.name, MemType::SHM, req.size,
-                            exportObj.algoResult.exportNumaInfos[0].nodeId, "", req.requestNodeId});
-        return HandleBorrowExportError(store, exportObj, req, resp);
-    }
-    return UBSE_OK;
+    });
 }
 
-uint32_t CascadeMasterHandlerGlobalBorrowExportCallback(const UbseMemShareBorrowExportObj &exportObj)
+uint32_t CascadeMasterHandlerGlobalBorrowExportCallback(const UbseMemShareBorrowExportObj& exportObj)
 {
     auto lock = LoggingLockGuard(exportObj.req.name);
     UBSE_LOG_INFO << "CascadeMasterHandlerGlobalBorrowExportCallback, name=" << exportObj.req.name
                   << ", requestNodeId=" << exportObj.req.requestNodeId << ", requestId=" << exportObj.req.requestId;
     auto name = exportObj.req.name;
     auto exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
-    auto &ledger = UbseMemDebtLedger::GetInstance();
+    auto& ledger = UbseMemDebtLedger::GetInstance();
 
     auto existingObj = ledger.GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(exportNodeId, name);
     if (existingObj && existingObj->status.state == UBSE_MEM_EXPORT_SUCCESS) {
@@ -1228,14 +1239,14 @@ uint32_t CascadeMasterHandlerGlobalBorrowExportCallback(const UbseMemShareBorrow
     return UBSE_OK;
 }
 
-uint32_t CascadeMasterHandlerAgentBorrowExportCallback(const UbseMemShareBorrowExportObj &exportObj)
+uint32_t CascadeMasterHandlerAgentBorrowExportCallback(const UbseMemShareBorrowExportObj& exportObj)
 {
     auto lock = LoggingLockGuard(exportObj.req.name);
-    UBSE_LOG_INFO << "name=" << exportObj.req.name
-                  << ", state=" << exportObj.status.state << ", requestId=" << exportObj.returnReq.requestId;
+    UBSE_LOG_INFO << "name=" << exportObj.req.name << ", state=" << exportObj.status.state
+                  << ", requestId=" << exportObj.returnReq.requestId;
     auto name = exportObj.req.name;
     auto exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
-    auto &ledger = UbseMemDebtLedger::GetInstance();
+    auto& ledger = UbseMemDebtLedger::GetInstance();
 
     if (exportObj.status.state == UBSE_MEM_EXPORT_SUCCESS) {
         UbseMemShareBorrowExportObj successObj = exportObj;
@@ -1254,7 +1265,7 @@ uint32_t CascadeMasterHandlerAgentBorrowExportCallback(const UbseMemShareBorrowE
     return ForwardExportCallbackToGlobal(failObj);
 }
 
-uint32_t GlobalMasterHandlerBorrowExportCallback(const UbseMemShareBorrowExportObj &exportObj)
+uint32_t GlobalMasterHandlerBorrowExportCallback(const UbseMemShareBorrowExportObj& exportObj)
 {
     auto lock = LoggingLockGuard(exportObj.req.name);
     UBSE_LOG_INFO << "name=" << exportObj.req.name << ", state=" << exportObj.status.state
@@ -1283,7 +1294,7 @@ uint32_t GlobalMasterHandlerBorrowExportCallback(const UbseMemShareBorrowExportO
                                       exportObj.errorCode, MemOperationType::SHARED_BORROW);
 }
 
-uint32_t GlobalMasterHandlerDeleteExportCallback(const UbseMemShareBorrowExportObj &exportObj)
+uint32_t GlobalMasterHandlerDeleteExportCallback(const UbseMemShareBorrowExportObj& exportObj)
 {
     UBSE_LOG_INFO << "name=" << exportObj.req.name << ", state=" << exportObj.status.state
                   << ", requestNodeId=" << exportObj.req.requestNodeId << ", requestId=" << exportObj.req.requestId;
@@ -1300,8 +1311,8 @@ uint32_t GlobalMasterHandlerDeleteExportCallback(const UbseMemShareBorrowExportO
         auto copy = exportObj;
         SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
         if (auto ret = BuildOperationRespWhenSuccess(resp, UBSE_OK, MemOperationType::SHARED_RETURN); ret != UBSE_OK) {
-            BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_REQ_SEND_FAILED, name, MemType::SHM, 0, exportNodeId,
-                    "", exportObj.req.requestNodeId});
+            BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_REQ_SEND_FAILED, name, MemType::SHM, 0, exportNodeId, "",
+                                exportObj.req.requestNodeId});
             return ret;
         }
         return UBSE_OK;
@@ -1319,16 +1330,16 @@ uint32_t GlobalMasterHandlerDeleteExportCallback(const UbseMemShareBorrowExportO
     if (auto ret = BuildOperationRespWhenFail(resp, name, requestNodeId, "Failed to unexport", exportObj.errorCode,
                                               MemOperationType::SHARED_RETURN);
         ret != UBSE_OK) {
-        BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_REQ_SEND_FAILED, name, MemType::SHM, 0, exportNodeId,
-                "", exportObj.req.requestNodeId});
+        BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_REQ_SEND_FAILED, name, MemType::SHM, 0, exportNodeId, "",
+                            exportObj.req.requestNodeId});
         return ret;
     }
     return UBSE_ERR_INTERNAL;
 }
 
-static uint32_t QueryFullExportForAttach(const UbseMemShareAttachReq &req,
-                                         const UbseMemShareBorrowExportObj &summExport, UbseMemOperationResp &resp,
-                                         UbseMemShareBorrowExportObj &fullExportObj)
+static uint32_t QueryFullExportForAttach(const UbseMemShareAttachReq& req,
+                                         const UbseMemShareBorrowExportObj& summExport, UbseMemOperationResp& resp,
+                                         UbseMemShareBorrowExportObj& fullExportObj)
 {
     UbseMemDebtQueryRequest queryReq;
     queryReq.name = req.name;
@@ -1362,13 +1373,13 @@ static uint32_t QueryFullExportForAttach(const UbseMemShareAttachReq &req,
     return UBSE_OK;
 }
 
-uint32_t UbseMemShareAttachClos(const UbseMemShareAttachReq &req, UbseMemOperationResp &resp)
+uint32_t UbseMemShareAttachClos(const UbseMemShareAttachReq& req, UbseMemOperationResp& resp)
 {
     UBSE_LOG_INFO << "UbseMemShareAttachClos, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", importNodeId=" << req.importNodeId << ", requestId=" << req.requestId;
     auto lock = LoggingLockGuard(req.name + "_" + req.requestNodeId);
     // deleteAndBorrowLock 避免attach时获取到export对象后, delete紧跟着对export进行删除,导致单边导入账本
-    auto deleteAndBorrowLock = LoggingLockGuard(req.name, LoggingLockGuard::LockType::READ);     
+    auto deleteAndBorrowLock = LoggingLockGuard(req.name, LoggingLockGuard::LockType::READ);
     resp.requestId = req.requestId;
     resp.name = req.name;
     if (!IsMemShareFeatureSupported()) {
@@ -1429,14 +1440,14 @@ uint32_t UbseMemShareAttachClos(const UbseMemShareAttachReq &req, UbseMemOperati
     return UBSE_OK;
 }
 
-uint32_t CascadeMasterHandleGlobalAttachImportCallback(const UbseMemShareBorrowImportObj &importObj)
+uint32_t CascadeMasterHandleGlobalAttachImportCallback(const UbseMemShareBorrowImportObj& importObj)
 {
     UBSE_LOG_INFO << "CascadeMasterHandleGlobalAttachImportCallback, name=" << importObj.req.name
                   << ", importNodeId=" << importObj.importNodeId;
     auto lock = LoggingLockGuard(importObj.req.name + "_" + importObj.importNodeId);
     auto name = importObj.req.name;
     auto importNodeId = importObj.importNodeId;
-    auto &ledger = UbseMemDebtLedger::GetInstance();
+    auto& ledger = UbseMemDebtLedger::GetInstance();
 
     auto existingObj = ledger.GetDebtMap<UbseMemShareBorrowImportObj>().GetResource(importNodeId, name);
     if (existingObj && existingObj->status.state == UBSE_MEM_IMPORT_SUCCESS) {
@@ -1465,14 +1476,14 @@ uint32_t CascadeMasterHandleGlobalAttachImportCallback(const UbseMemShareBorrowI
     return UBSE_OK;
 }
 
-uint32_t CascadeMasterHandlerAgentAttachImportCallback(const UbseMemShareBorrowImportObj &importObj)
+uint32_t CascadeMasterHandlerAgentAttachImportCallback(const UbseMemShareBorrowImportObj& importObj)
 {
     UBSE_LOG_INFO << "CascadeMasterHandlerAgentAttachImportCallback, name=" << importObj.req.name
                   << ", state=" << importObj.status.state;
     auto lock = LoggingLockGuard(importObj.req.name + "_" + importObj.importNodeId);
     auto name = importObj.req.name;
     auto importNodeId = importObj.importNodeId;
-    auto &ledger = UbseMemDebtLedger::GetInstance();
+    auto& ledger = UbseMemDebtLedger::GetInstance();
 
     if (importObj.status.state == UBSE_MEM_IMPORT_SUCCESS) {
         UbseMemShareBorrowImportObj successObj = importObj;
@@ -1489,14 +1500,14 @@ uint32_t CascadeMasterHandlerAgentAttachImportCallback(const UbseMemShareBorrowI
     return ForwardImportCallbackToGlobal(failObj);
 }
 
-uint32_t CascadeMasterHandlerAgentDetachImportCallback(const UbseMemShareBorrowImportObj &importObj)
+uint32_t CascadeMasterHandlerAgentDetachImportCallback(const UbseMemShareBorrowImportObj& importObj)
 {
     UBSE_LOG_INFO << "CascadeMasterHandlerAgentDetachImportCallback, name=" << importObj.req.name
                   << ", state=" << importObj.status.state;
-    auto lock = LoggingLockGuard(importObj.req.name + "_" + importObj.importNodeId);                  
+    auto lock = LoggingLockGuard(importObj.req.name + "_" + importObj.importNodeId);
     auto name = importObj.req.name;
     auto importNodeId = importObj.importNodeId;
-    auto &ledger = UbseMemDebtLedger::GetInstance();
+    auto& ledger = UbseMemDebtLedger::GetInstance();
 
     if (importObj.status.state == UBSE_MEM_IMPORT_DESTROYED) {
         EraseShareImport(importObj);
@@ -1522,11 +1533,11 @@ uint32_t CascadeMasterHandlerAgentDetachImportCallback(const UbseMemShareBorrowI
     return ForwardDetachCallbackToGlobal(failObj);
 }
 
-uint32_t GlobalMasterHandlerAttachImportObjCallback(const UbseMemShareBorrowImportObj &importObj)
+uint32_t GlobalMasterHandlerAttachImportObjCallback(const UbseMemShareBorrowImportObj& importObj)
 {
     UBSE_LOG_INFO << "GlobalMasterHandlerAttachImportObjCallback, name=" << importObj.req.name
                   << ", state=" << importObj.status.state;
-    auto lock = LoggingLockGuard(importObj.req.name + "_" + importObj.importNodeId);                   
+    auto lock = LoggingLockGuard(importObj.req.name + "_" + importObj.importNodeId);
     auto name = importObj.req.name;
     UbseMemOperationResp resp{
         .name = importObj.req.name, .requestNodeId = importObj.req.requestNodeId, .requestId = importObj.req.requestId};
@@ -1551,11 +1562,11 @@ uint32_t GlobalMasterHandlerAttachImportObjCallback(const UbseMemShareBorrowImpo
                                       importObj.errorCode, MemOperationType::SHARED_ATTACH);
 }
 
-uint32_t GlobalMasterHandlerDetachImportCallback(const UbseMemShareBorrowImportObj &importObj)
+uint32_t GlobalMasterHandlerDetachImportCallback(const UbseMemShareBorrowImportObj& importObj)
 {
     UBSE_LOG_INFO << "GlobalMasterHandlerDetachImportCallback, name=" << importObj.req.name
                   << ", state=" << importObj.status.state;
-    auto lock = LoggingLockGuard(importObj.req.name + "_" + importObj.importNodeId);                  
+    auto lock = LoggingLockGuard(importObj.req.name + "_" + importObj.importNodeId);
     auto name = importObj.req.name;
     UbseMemOperationResp resp{
         .name = importObj.req.name, .requestNodeId = importObj.req.requestNodeId, .requestId = importObj.req.requestId};
@@ -1575,8 +1586,8 @@ uint32_t GlobalMasterHandlerDetachImportCallback(const UbseMemShareBorrowImportO
                                       MemOperationType::SHARED_DETACH);
 }
 
-uint32_t UbseMemShareCascadeDetach(const UbseMemShareDetachReq &req, UbseMemOperationResp &resp,
-                                   const std::string &realRequestNodeId)
+uint32_t UbseMemShareCascadeDetach(const UbseMemShareDetachReq& req, UbseMemOperationResp& resp,
+                                   const std::string& realRequestNodeId)
 {
     UBSE_LOG_INFO << "UbseMemShareCascadeDetach, name=" << req.name << ", requestNodeId=" << req.requestNodeId;
     auto lock = LoggingLockGuard(req.name + "_" + req.unImportNodeId);
@@ -1603,8 +1614,8 @@ uint32_t UbseMemShareCascadeDetach(const UbseMemShareDetachReq &req, UbseMemOper
     return UBSE_OK;
 }
 
-uint32_t UbseMemShareManageDetach(const UbseMemShareDetachReq &req, UbseMemOperationResp &resp,
-                                  const std::string &realRequestNodeId)
+uint32_t UbseMemShareManageDetach(const UbseMemShareDetachReq& req, UbseMemOperationResp& resp,
+                                  const std::string& realRequestNodeId)
 {
     UBSE_LOG_INFO << "name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", cascadeMasterNodeId=" << realRequestNodeId << ", unImportNodeId=" << req.unImportNodeId
@@ -1627,8 +1638,8 @@ uint32_t UbseMemShareManageDetach(const UbseMemShareDetachReq &req, UbseMemOpera
     return UBSE_OK;
 }
 
-uint32_t UbseMemShareGlobalDetach(const UbseMemShareDetachReq &req, UbseMemOperationResp &resp,
-                                  const std::string &realRequestNodeId)
+uint32_t UbseMemShareGlobalDetach(const UbseMemShareDetachReq& req, UbseMemOperationResp& resp,
+                                  const std::string& realRequestNodeId)
 {
     UBSE_LOG_INFO << "name=" << req.name << ", unImportNodeId=" << req.unImportNodeId
                   << ", realRequestNodeId=" << realRequestNodeId << ", requestId=" << req.requestId;
@@ -1639,33 +1650,34 @@ uint32_t UbseMemShareGlobalDetach(const UbseMemShareDetachReq &req, UbseMemOpera
         BorrowFailedAdvice(
             {MemFault::SHARED_RETURN_CHIP_NOT_SUPPORTED, req.name, MemType::SHM, 0, "", "", req.requestNodeId});
         return BuildMemFeatureNotSupportedResp(resp, req.name, req.requestNodeId, MemOperationType::SHARED_DETACH);
-    }    
+    }
     if (!UbseCheckDetachNodeIdInManageDomain(req.unImportNodeId, realRequestNodeId)) {
-        UBSE_LOG_ERROR << "detach nodeId validation failed, realRequestNodeId="
-                       << realRequestNodeId << ", unImportNodeId=" << req.unImportNodeId;
+        UBSE_LOG_ERROR << "detach nodeId validation failed, realRequestNodeId=" << realRequestNodeId
+                       << ", unImportNodeId=" << req.unImportNodeId;
         return ShareDetachFailed(req, resp, "Detach auth failed, nodeId not in global domain.", UBSE_ERR_AUTH_FAILED,
                                  MemFault::SHARED_DETACH_AUTH_FAILED);
     }
     auto waitResult = WaitInitLedgerSuccess(req.unImportNodeId);
     if (waitResult != UBSE_OK) {
-        return ShareDetachFailed(req, resp, "importNode is not working.", UBSE_ENGINE_ERR_IMPORT_LEDGERING, MemFault::RETURN_IMPORT_IN_MAINTENANCE);
-    }    
+        return ShareDetachFailed(req, resp, "importNode is not working.", UBSE_ENGINE_ERR_IMPORT_LEDGERING,
+                                 MemFault::RETURN_IMPORT_IN_MAINTENANCE);
+    }
     UbseMemShareBorrowImportObj importObj;
     GlobalMasterStore store;
     UbseResult getRet = store.LoadImport(req.unImportNodeId, req.name, importObj);
     if (getRet != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to get import item from global ledger, name=" << req.name;
-        return ShareDetachFailed(req, resp, "Import resource not found.",
-                                          UBSE_ERR_SHM_NO_ATTACH, MemFault::SHARED_DETACH_NOT_EXIST);
+        return ShareDetachFailed(req, resp, "Import resource not found.", UBSE_ERR_SHM_NO_ATTACH,
+                                 MemFault::SHARED_DETACH_NOT_EXIST);
     }
     UbseMemStage memStage = GetMemStageByShareImportObjState(importObj, true);
     if (memStage == UbseMemStage::UBSE_CREATING) {
         return ShareDetachFailed(req, resp, "Import obj is in creating.", UBSE_ERR_CREATING,
-                          MemFault::SHARED_DETACH_REQ_CONFLICT);
+                                 MemFault::SHARED_DETACH_REQ_CONFLICT);
     }
     if (memStage == UbseMemStage::UBSE_DELETING) {
         return ShareDetachFailed(req, resp, "Import obj is in deleting.", UBSE_ERR_DELETING,
-                          MemFault::SHARED_DETACH_REQ_CONFLICT);
+                                 MemFault::SHARED_DETACH_REQ_CONFLICT);
     }
     if (!importObj.req.udsInfo.CheckPermission(req.udsInfo)) {
         UBSE_LOG_ERROR << "name=" << req.name << " auth failed,req username=" << req.udsInfo.username
@@ -1684,19 +1696,20 @@ uint32_t UbseMemShareGlobalDetach(const UbseMemShareDetachReq &req, UbseMemOpera
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to send Detach to import Cascade Master , name=" << req.name;
         store.UpdateImportState(importObj, UBSE_MEM_IMPORT_SUCCESS);
-        return ShareDetachFailed(req, resp, "Failed to send detach to import Cascade Master.", UBSE_ERR_COM_FAILED, MemFault::RETURN_IMPORT_SEND_FAILED);
+        return ShareDetachFailed(req, resp, "Failed to send detach to import Cascade Master.", UBSE_ERR_COM_FAILED,
+                                 MemFault::RETURN_IMPORT_SEND_FAILED);
     }
     return UBSE_OK;
 }
 
-uint32_t CascadeMasterHandleGlobalDetachImportCallback(const UbseMemShareDetachReq &req)
+uint32_t CascadeMasterHandleGlobalDetachImportCallback(const UbseMemShareDetachReq& req)
 {
     UBSE_LOG_INFO << "name=" << req.name << ", unImportNodeId=" << req.unImportNodeId
                   << ", requestId=" << req.requestId;
     auto lock = LoggingLockGuard(req.name + "_" + req.unImportNodeId);
     auto name = req.name;
     auto importNodeId = req.unImportNodeId;
-    auto &ledger = UbseMemDebtLedger::GetInstance();
+    auto& ledger = UbseMemDebtLedger::GetInstance();
 
     auto existingObj = ledger.GetDebtMap<UbseMemShareBorrowImportObj>().GetResource(importNodeId, name);
     if (existingObj == nullptr) {
@@ -1743,9 +1756,9 @@ uint32_t CascadeMasterHandleGlobalDetachImportCallback(const UbseMemShareDetachR
     return UBSE_OK;
 }
 
-static uint32_t LoadAndValidateClosReturnExportSummary(GlobalMasterStore &store, const UbseMemReturnReq &req,
-                                                       UbseMemShareBorrowExportObj &summaryExportObj,
-                                                       UbseMemOperationResp &resp)
+static uint32_t LoadAndValidateClosReturnExportSummary(GlobalMasterStore& store, const UbseMemReturnReq& req,
+                                                       UbseMemShareBorrowExportObj& summaryExportObj,
+                                                       UbseMemOperationResp& resp)
 {
     if (store.LoadExport(req.name, summaryExportObj) != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to find export summary, name=" << req.name << ", requestId=" << req.requestId;
@@ -1763,9 +1776,9 @@ static uint32_t LoadAndValidateClosReturnExportSummary(GlobalMasterStore &store,
     return UBSE_OK;
 }
 
-static uint32_t QueryClosReturnFullExport(const UbseMemReturnReq &req,
-                                          const UbseMemShareBorrowExportObj &summaryExportObj,
-                                          UbseMemShareBorrowExportObj &fullExportObj, UbseMemOperationResp &resp)
+static uint32_t QueryClosReturnFullExport(const UbseMemReturnReq& req,
+                                          const UbseMemShareBorrowExportObj& summaryExportObj,
+                                          UbseMemShareBorrowExportObj& fullExportObj, UbseMemOperationResp& resp)
 {
     UbseMemDebtQueryRequest queryReq;
     queryReq.name = req.name;
@@ -1780,15 +1793,15 @@ static uint32_t QueryClosReturnFullExport(const UbseMemReturnReq &req,
     return UBSE_OK;
 }
 
-static uint32_t ExecuteClosReturnForwardDelete(GlobalMasterStore &store, const UbseMemReturnReq &req,
-                                               UbseMemShareBorrowExportObj &fullExportObj, UbseMemOperationResp &resp)
+static uint32_t ExecuteClosReturnForwardDelete(GlobalMasterStore& store, const UbseMemReturnReq& req,
+                                               UbseMemShareBorrowExportObj& fullExportObj, UbseMemOperationResp& resp)
 {
     PrepareReturnExport(req, store, fullExportObj);
     if (auto ret = ForwardDeleteToCascade(fullExportObj); ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to send Delete to export Cascade Master, name=" << req.name;
         store.UpdateExportState(fullExportObj, UBSE_MEM_EXPORT_SUCCESS);
-        BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_REQ_SEND_FAILED, req.name, MemType::SHM, 0, "", "",
-                            req.requestNodeId});
+        BorrowFailedAdvice(
+            {MemFault::RETURN_MASTER_TO_REQ_SEND_FAILED, req.name, MemType::SHM, 0, "", "", req.requestNodeId});
         BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, "Failed to send delete to export Group master.",
                                    ret, MemOperationType::SHARED_RETURN);
         return ret;
@@ -1796,7 +1809,7 @@ static uint32_t ExecuteClosReturnForwardDelete(GlobalMasterStore &store, const U
     return UBSE_OK;
 }
 
-uint32_t UbseMemShareReturnClos(const UbseMemReturnReq &req, UbseMemOperationResp &resp)
+uint32_t UbseMemShareReturnClos(const UbseMemReturnReq& req, UbseMemOperationResp& resp)
 {
     UBSE_LOG_INFO << "UbseMemShareReturnClos, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", requestId=" << req.requestId;
@@ -1828,14 +1841,14 @@ uint32_t UbseMemShareReturnClos(const UbseMemReturnReq &req, UbseMemOperationRes
     return ExecuteClosReturnForwardDelete(store, req, fullExportObj, resp);
 }
 
-uint32_t CascadeMasterHandlerGlobalDeleteCallback(const UbseMemShareBorrowExportObj &exportObj)
+uint32_t CascadeMasterHandlerGlobalDeleteCallback(const UbseMemShareBorrowExportObj& exportObj)
 {
     UBSE_LOG_INFO << "CascadeMasterHandlerGlobalDeleteCallback, name=" << exportObj.req.name
                   << ", state=" << exportObj.status.state << ", requestId=" << exportObj.returnReq.requestId;
     auto lock = LoggingLockGuard(exportObj.req.name);
     auto name = exportObj.req.name;
     auto exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
-    auto &ledger = UbseMemDebtLedger::GetInstance();
+    auto& ledger = UbseMemDebtLedger::GetInstance();
 
     auto existingObj = ledger.GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(exportNodeId, name);
     if (existingObj && existingObj->status.state == UBSE_MEM_EXPORT_DESTROYED) {
@@ -1868,13 +1881,14 @@ uint32_t CascadeMasterHandlerGlobalDeleteCallback(const UbseMemShareBorrowExport
     return UBSE_OK;
 }
 
-uint32_t CascadeMasterHandlerAgentDeleteExportCallback(const UbseMemShareBorrowExportObj &exportObj)
+uint32_t CascadeMasterHandlerAgentDeleteExportCallback(const UbseMemShareBorrowExportObj& exportObj)
 {
-    UBSE_LOG_INFO << "name=" << exportObj.req.name << ", state=" << exportObj.status.state << ", requestId=" << exportObj.returnReq.requestId;
+    UBSE_LOG_INFO << "name=" << exportObj.req.name << ", state=" << exportObj.status.state
+                  << ", requestId=" << exportObj.returnReq.requestId;
     auto lock = LoggingLockGuard(exportObj.req.name);
     auto name = exportObj.req.name;
     auto exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
-    auto &ledger = UbseMemDebtLedger::GetInstance();
+    auto& ledger = UbseMemDebtLedger::GetInstance();
 
     auto storedObjPtr = ledger.GetDebtMap<UbseMemShareBorrowExportObj>().GetResource(exportNodeId, name);
     UbseMemShareBorrowExportObj callbackObj = exportObj;
@@ -1901,7 +1915,7 @@ uint32_t CascadeMasterHandlerAgentDeleteExportCallback(const UbseMemShareBorrowE
 
 // ==================== 分层转发编排（解析目标节点 + 调转发原子 + 失败响应） ====================
 
-void CascadeMasterSendBorrowReqToGlobalMaster(const UbseMemShareBorrowReq &req, UbseMemOperationResp &resp)
+void CascadeMasterSendBorrowReqToGlobalMaster(const UbseMemShareBorrowReq& req, UbseMemOperationResp& resp)
 {
     resp.requestId = req.requestId;
     resp.name = req.name;
@@ -1911,7 +1925,7 @@ void CascadeMasterSendBorrowReqToGlobalMaster(const UbseMemShareBorrowReq &req, 
     }
 }
 
-void CascadeMasterSendAttachReqToGlobalMaster(const UbseMemShareAttachReq &req, UbseMemOperationResp &resp)
+void CascadeMasterSendAttachReqToGlobalMaster(const UbseMemShareAttachReq& req, UbseMemOperationResp& resp)
 {
     resp.requestId = req.requestId;
     resp.name = req.name;
@@ -1921,7 +1935,7 @@ void CascadeMasterSendAttachReqToGlobalMaster(const UbseMemShareAttachReq &req, 
     }
 }
 
-void CascadeMasterSendReturnReqToGlobalMaster(const UbseMemReturnReq &req, UbseMemOperationResp &resp)
+void CascadeMasterSendReturnReqToGlobalMaster(const UbseMemReturnReq& req, UbseMemOperationResp& resp)
 {
     resp.requestId = req.requestId;
     resp.name = req.name;
@@ -1931,7 +1945,7 @@ void CascadeMasterSendReturnReqToGlobalMaster(const UbseMemReturnReq &req, UbseM
     }
 }
 
-uint32_t DeleteShareImportDebtInfoByNodeId(const std::string &faultNodeId)
+uint32_t DeleteShareImportDebtInfoByNodeId(const std::string& faultNodeId)
 {
     bool isWithoutGlobalMaster = UbseCheckWithoutGlobalMasterNodeId();
     if (isWithoutGlobalMaster) {
@@ -1941,8 +1955,7 @@ uint32_t DeleteShareImportDebtInfoByNodeId(const std::string &faultNodeId)
     std::string cascadeMasterNodeId;
     auto ret = UbseGetCascadeMasterNodeIdByAgentNodeId(faultNodeId, cascadeMasterNodeId);
     if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Failed to get cascade master for faultNodeId=" << faultNodeId
-                       << ", " << FormatRetCode(ret);
+        UBSE_LOG_ERROR << "Failed to get cascade master for faultNodeId=" << faultNodeId << ", " << FormatRetCode(ret);
         return ret;
     }
 
@@ -1952,8 +1965,7 @@ uint32_t DeleteShareImportDebtInfoByNodeId(const std::string &faultNodeId)
         ret = ForwardDeleteImportLedgerToCascade(faultNodeId, cascadeMasterNodeId);
     }
     if (ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Failed to forward delete import debt to cascade master"
-                       << FormatRetCode(ret);
+        UBSE_LOG_ERROR << "Failed to forward delete import debt to cascade master" << FormatRetCode(ret);
         return ret;
     }
     UbseGlobalLedgerSummaryStore::GetInstance().RemoveAllNodeImportItems(faultNodeId);
@@ -1961,9 +1973,9 @@ uint32_t DeleteShareImportDebtInfoByNodeId(const std::string &faultNodeId)
     return UBSE_OK;
 }
 
-uint32_t CascadeHandlerDeleteFaultImportDebt(const std::string &faultNodeId)
+uint32_t CascadeHandlerDeleteFaultImportDebt(const std::string& faultNodeId)
 {
-    auto &ledger = debt::UbseMemDebtLedger::GetInstance();
+    auto& ledger = debt::UbseMemDebtLedger::GetInstance();
     bool removed = ledger.GetDebtMap<UbseMemShareBorrowImportObj>().RemoveNodeMap(faultNodeId);
     if (removed) {
         UBSE_LOG_INFO << "Share import debts deleted by cascade master, faultNodeId=" << faultNodeId;

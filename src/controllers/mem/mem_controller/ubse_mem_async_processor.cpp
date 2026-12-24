@@ -1,6 +1,5 @@
 // Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
 #include "ubse_mem_async_processor.h"
-#include "message/ubse_mem_borrow_simpo.h"
 #include "ubse_context.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
@@ -143,21 +142,6 @@ message::UbseResult AsyncMemCommonReturnRespProcessor(message::UbseMemOperationR
     return UBSE_OK;
 }
 
-UbseResult DoNumaBorrowAsync(const UbseMemNumaBorrowReq& request)
-{
-    auto resourceExecutor = GetExecutor("ubseMemController");
-    if (resourceExecutor == nullptr) {
-        UBSE_LOG_ERROR << "Get ubseMemController fail";
-        return UBSE_ERROR;
-    }
-    // 使用线程池异步执行
-    resourceExecutor->Execute([request]() {
-        UbseMemOperationResp resp{};
-        UbseMemNumaBorrow(request, resp);
-    });
-    return UBSE_OK;
-}
-
 UbseResult DoNumaBorrowRespAsync(const UbseMemOperationResp& resp)
 {
     auto resourceExecutor = GetExecutor("ubseMemController");
@@ -167,21 +151,6 @@ UbseResult DoNumaBorrowRespAsync(const UbseMemOperationResp& resp)
     }
     // 使用线程池异步执行
     resourceExecutor->Execute([resp]() { UbseMemControllerDispatcher::UbseMemNumaBorrowRespHandler(resp); });
-    return UBSE_OK;
-}
-
-UbseResult DoReturnAsync(const UbseMemReturnReq& request, const std::string& realRequestNodeId)
-{
-    auto resourceExecutor = GetExecutor("ubseMemController");
-    if (resourceExecutor == nullptr) {
-        UBSE_LOG_ERROR << "Get ubseMemController fail";
-        return UBSE_ERROR;
-    }
-    // 使用线程池异步执行
-    resourceExecutor->Execute([request, realRequestNodeId]() {
-        UbseMemOperationResp resp{};
-        UbseMemNumaReturn(request, resp, realRequestNodeId);
-    });
     return UBSE_OK;
 }
 

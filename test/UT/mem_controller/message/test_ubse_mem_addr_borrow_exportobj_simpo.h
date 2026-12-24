@@ -16,7 +16,7 @@
 #include <gtest/gtest.h>
 #include <mockcpp/mockcpp.hpp>
 
-#include "message/ubse_mem_borrow_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 
 namespace ubse::mem::controller::message::ut {
 
@@ -25,7 +25,7 @@ public:
     void SetUp() override;
     void TearDown() override;
 
-    ubse::simpo::util::UbseAutoSimpo<UbseMemAddrBorrowExportObj> obj;
+    ubse::simpo::util::UbseAutoSimpo<ubse::adapter_plugins::mmi::UbseMemAddrBorrowExportObj> obj;
 };
 
 } // namespace ubse::mem::controller::message::ut

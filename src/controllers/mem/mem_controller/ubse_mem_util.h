@@ -13,6 +13,7 @@
 #ifndef UBSE_MEM_UTILS_H
 #define UBSE_MEM_UTILS_H
 
+#include <cstdint>
 #include <optional>
 #include <vector>
 #include "ubse_api_server_def.h"
@@ -25,6 +26,7 @@
 namespace ubse::mem::util {
 using ubse::adapter_plugins::mmi::NodeMemDebtInfo;
 using ubse::adapter_plugins::mmi::NodeMemDebtInfoMap;
+using ubse::adapter_plugins::mmi::UbseMemAddrBorrowReq;
 using ubse::adapter_plugins::mmi::UbseMemShareBorrowExportObj;
 using ubse::adapter_plugins::mmi::UbseUdsInfo;
 using ubse::common::def::UbseResult;
@@ -38,6 +40,18 @@ void FilterAddrAndShareObjs(NodeMemDebtInfoMap& filterData, const NodeMemDebtInf
 bool CheckName(const std::string& name);
 
 bool isNumericString(const std::string& str);
+
+inline size_t GetAddrSize(const UbseMemAddrBorrowReq& req)
+{
+    size_t size = 0;
+    for (const auto& addr : req.exportAddrList) {
+        if (addr.size > SIZE_MAX - size) {
+            return SIZE_MAX;
+        }
+        size += addr.size;
+    }
+    return size;
+}
 
 template <typename Obj>
 UbseResult MemoryBorrowRpcObjCheck(const Obj& obj)

@@ -15,8 +15,8 @@
 #include "ubse_context.h"
 #include "ubse_logger.h"
 #include "ubse_math_util.h"
-#include "adapter_plugins/mti/ubse_smbios.h"
 #include "ubse_mem_scheduler_sub_health_mode.h"
+#include "adapter_plugins/mti/ubse_smbios.h"
 
 namespace ubse::mem::scheduler {
 UBSE_DEFINE_THIS_MODULE("ubse_mem_scheduler");
@@ -35,6 +35,18 @@ bool IsLenderBalanceEnabled()
     bool lenderBalance = false;
     confModule->GetConf<bool>(CONF_MEM_SECTION, CONF_LENDER_BALANCE, lenderBalance);
     return lenderBalance;
+}
+
+// FD/NUMA 借用均需检查分组，按组网类型选择链路过滤器。
+void SetBorrowFilters(SchedulerRequest& req, bool isClosType)
+{
+    req.params_["isClosType"] = isClosType;
+    auto& filters = req.filterNames_;
+    filters = {"ConfigConsistencyFilter", "RoleConflictFilter", "LenderRoleFilter",   "GroupFilter",
+               "ProviderFilter",          "NodeStateFilter",    "RadiusBorrowFilter", "RadiusLenderFilter",
+               "LendCountFilter"};
+    filters.emplace_back(isClosType ? "LocalPortDownFilter" : "TopoReachabilityFilter");
+    filters.insert(filters.end(), {"MaxLentSizeFilter", "FreeMemoryFilter"});
 }
 
 // 根据派生模式注入亚健康插件：EXCLUDE 追加 SubHealthFilter；WEIGHT 追加 SubHealthScore
@@ -66,10 +78,8 @@ SchedulerRequest SchedulerRequest::FromFdBorrowReq(const adapter_plugins::mmi::U
     schedulerReq.importNodeId_ = req.importNodeId;
     schedulerReq.requestSize_ = req.size;
 
-    schedulerReq.filterNames_ = {
-        "ConfigConsistencyFilter", "RoleConflictFilter",     "LenderRoleFilter",   "GroupFilter",
-        "ProviderFilter",          "NodeStateFilter",        "RadiusBorrowFilter", "RadiusLenderFilter",
-        "LendCountFilter",         "TopoReachabilityFilter", "MaxLentSizeFilter",  "FreeMemoryFilter"};
+    const bool isClosType = ubse::adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType();
+    SetBorrowFilters(schedulerReq, isClosType);
     if (!req.candidateNodeList.empty()) {
         schedulerReq.provideNodes_ = req.candidateNodeList;
         schedulerReq.filterNames_.emplace_back("RequestedProvidersFilter");
@@ -117,9 +127,8 @@ SchedulerRequest SchedulerRequest::FromNumaBorrowReq(const adapter_plugins::mmi:
     schedulerReq.requestNodeId_ = req.requestNodeId;
     schedulerReq.requestSize_ = req.size;
     // srcSocket=-1 表示无效，转成 SocketId 类型的无效值（与 SchedulerRequest 默认值一致）
-    schedulerReq.importSocketId_ = req.srcSocket >= 0
-        ? static_cast<SocketId>(req.srcSocket)
-        : static_cast<SocketId>(-1);
+    schedulerReq.importSocketId_ = req.srcSocket >= 0 ? static_cast<SocketId>(req.srcSocket) :
+                                                        static_cast<SocketId>(-1);
     size_t highWatermark = req.highWatermark;
     if (highWatermark > MAX_PERCENT) {
         UBSE_LOG_WARN << "highWatermark=" << highWatermark << " exceeds MAX_PERCENT, capping to " << MAX_PERCENT;
@@ -127,10 +136,8 @@ SchedulerRequest SchedulerRequest::FromNumaBorrowReq(const adapter_plugins::mmi:
     }
     schedulerReq.params_["highWatermark"] = highWatermark;
 
-    schedulerReq.filterNames_ = {
-        "ConfigConsistencyFilter", "RoleConflictFilter",     "LenderRoleFilter",   "GroupFilter",
-        "ProviderFilter",          "NodeStateFilter",        "RadiusBorrowFilter", "RadiusLenderFilter",
-        "LendCountFilter",         "TopoReachabilityFilter", "MaxLentSizeFilter",  "FreeMemoryFilter"};
+    const bool isClosType = ubse::adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType();
+    SetBorrowFilters(schedulerReq, isClosType);
 
     if (req.linkInfo.lenderSocketId != -1) {
         schedulerReq.params_["linkInfo"] = req.linkInfo;
@@ -193,6 +200,15 @@ SchedulerRequest SchedulerRequest::FromAddrBorrowReq(const adapter_plugins::mmi:
     }
 
     schedulerReq.filterNames_ = {"LenderRoleFilter", "NodeStateFilter", "RoleConflictFilter"};
+    const bool isClosType = ubse::adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType();
+    schedulerReq.params_["isClosType"] = isClosType;
+    if (isClosType) {
+        schedulerReq.filterNames_.emplace_back("LocalPortDownFilter");
+        if (req.srcSocket >= 0) {
+            schedulerReq.params_["affinitySocketId"] = req.srcSocket;
+            schedulerReq.filterNames_.emplace_back("SocketAffinityFilter");
+        }
+    }
 
     if (req.dstSocket != -1 && req.dstNuma != -1 && !req.exportAddrList.empty()) {
         std::vector<adapter_plugins::mmi::UbseMemLenderInfo> lenderInfos;
@@ -235,24 +251,24 @@ SchedulerRequest SchedulerRequest::FromShareBorrowReq(const adapter_plugins::mmi
         schedulerReq.params_["affinitySocketId"] = static_cast<int>(req.withAffinity.affinitySocketId);
     }
 
-    bool isClosType = ubse::adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType();
-    const char* linkFilter = isClosType ? "LocalPortDownFilter" : "TopoReachabilityFilter";
+    const bool isClosType = ubse::adapter_plugins::smbios::UbseSmbios::GetInstance().IsClosType();
     schedulerReq.params_["isClosType"] = isClosType;
-
-    schedulerReq.filterNames_ = {
-        "ConfigConsistencyFilter", "LenderRoleFilter", "ProviderFilter",    "NodeStateFilter", "RegionFilter",
-        "LendCountFilter",         linkFilter,         "MaxLentSizeFilter", "FreeMemoryFilter"};
+    auto& filters = schedulerReq.filterNames_;
+    filters = {"ConfigConsistencyFilter", "LenderRoleFilter", "ProviderFilter",
+               "NodeStateFilter",         "RegionFilter",     "LendCountFilter"};
+    filters.emplace_back(isClosType ? "LocalPortDownFilter" : "TopoReachabilityFilter");
+    filters.insert(filters.end(), {"MaxLentSizeFilter", "FreeMemoryFilter"});
     if (!req.providerList.empty()) {
-        schedulerReq.filterNames_.emplace_back("RequestedProvidersFilter");
+        filters.emplace_back("RequestedProvidersFilter");
     }
     if (req.withAffinity.enableCreateWithAffinity) {
-        schedulerReq.filterNames_.emplace_back("SocketAffinityFilter");
+        filters.emplace_back("SocketAffinityFilter");
     }
     if (req.lenderInfo.lender_size != 0) {
         std::vector<adapter_plugins::mmi::UbseMemLenderInfo> lenderInfos;
         lenderInfos.push_back(req.lenderInfo);
         schedulerReq.params_["lenderInfos"] = lenderInfos;
-        schedulerReq.filterNames_.emplace_back("SpecifiedLenderFilter");
+        filters.emplace_back("SpecifiedLenderFilter");
     }
 
     schedulerReq.scoreNames_ = {

@@ -16,7 +16,6 @@
 #include "ubse_mem_async_processor.h"
 #include "ubse_mem_util.h"
 #include "ubse_thread_pool_module.h"
-#include "message/ubse_mem_borrow_simpo.h"
 
 namespace ubse::mem_controller::ut {
 using namespace ubse::mem::controller;
@@ -34,18 +33,6 @@ void TestUbseMemRpcToController::TearDown()
     GlobalMockObject::verify();
 }
 
-TEST_F(TestUbseMemRpcToController, DoNumaBorrowAsync)
-{
-    std::string name = "name";
-    auto nullPtr = UbseTaskExecutor::Create("ubseMemController", 0, 1000);
-    auto ubseTaskExecutorPtr = UbseTaskExecutor::Create("ubseMemController", 1, 1000);
-    MOCKER_CPP(&GetExecutor).stubs().will(returnValue(nullPtr)).then(returnValue(ubseTaskExecutorPtr));
-    UbseMemNumaBorrowReq ubseMemNumaBorrowReq{};
-    bool (UbseTaskExecutor::*func)(const std::function<void()>& task) = &UbseTaskExecutor::Execute;
-    MOCKER(func).stubs().will(returnValue(true));
-    EXPECT_EQ(DoNumaBorrowAsync(ubseMemNumaBorrowReq), UBSE_ERROR);
-}
-
 TEST_F(TestUbseMemRpcToController, DoNumaBorrowRespAsync)
 {
     std::string name = "name";
@@ -56,18 +43,6 @@ TEST_F(TestUbseMemRpcToController, DoNumaBorrowRespAsync)
     bool (UbseTaskExecutor::*func)(const std::function<void()>& task) = &UbseTaskExecutor::Execute;
     MOCKER(func).stubs().will(returnValue(true));
     EXPECT_EQ(DoNumaBorrowRespAsync(ubseMemOperationResp), UBSE_ERROR);
-}
-
-TEST_F(TestUbseMemRpcToController, DoReturnAsync)
-{
-    std::string name = "name";
-    auto nullPtr = UbseTaskExecutor::Create("ubseMemController", 0, 1000);
-    auto ubseTaskExecutorPtr = UbseTaskExecutor::Create("ubseMemController", 1, 1000);
-    MOCKER_CPP(&GetExecutor).stubs().will(returnValue(nullPtr)).then(returnValue(ubseTaskExecutorPtr));
-    UbseMemReturnReq ubseMemReturnReq{};
-    bool (UbseTaskExecutor::*func)(const std::function<void()>& task) = &UbseTaskExecutor::Execute;
-    MOCKER(func).stubs().will(returnValue(true));
-    EXPECT_EQ(DoReturnAsync(ubseMemReturnReq, "1"), UBSE_ERROR);
 }
 
 TEST_F(TestUbseMemRpcToController, DoReturnRespAsync)

@@ -27,8 +27,8 @@ using ubse::adapter_plugins::mmi::UbseMemReturnReq;
  * @param resp [IN/OUT] 操作结果
  * @return 0: 成功; 非0: 失败
  */
-uint32_t UbseMemAddrBorrow(const UbseMemAddrBorrowReq &req, UbseMemOperationResp &resp,
-                           const std::string &realRequestNodeId);
+uint32_t UbseMemAddrBorrow(const UbseMemAddrBorrowReq& req, UbseMemOperationResp& resp,
+                           const std::string& realRequestNodeId);
 
 /* *
  * Addr类型内存的Export对象回调
@@ -39,7 +39,7 @@ uint32_t UbseMemAddrBorrowExportObjCallback(const UbseMemAddrBorrowExportObj& ex
 
 /* *
  * Addr类型内存的Import对象回调
- * @param exportObj [IN] Addr类型内存的Import对象
+ * @param importObj [IN] Addr类型内存的Import对象
  * @return 0: 成功; 非0: 失败
  */
 uint32_t UbseMemAddrBorrowImportObjCallback(const UbseMemAddrBorrowImportObj& importObj);
@@ -54,6 +54,26 @@ uint32_t DeleteAddrExport(const UbseMemAddrBorrowExportObj& exportObj);
 uint32_t AddAddrImport(const UbseMemAddrBorrowImportObj& importObj);
 
 uint32_t AddAddrExport(const UbseMemAddrBorrowExportObj& exportObj);
+
+size_t GetAddrReqSize(const UbseMemAddrBorrowReq& req);
+
+// --- CLOS 组网 ADDR 流程（全局主 <-> 级联主） ---
+uint32_t UbseMemAddrBorrowClos(const UbseMemAddrBorrowReq& req, UbseMemOperationResp& resp);
+
+uint32_t UbseMemAddrReturnClos(const UbseMemReturnReq& req, UbseMemOperationResp& resp,
+                               const std::string& realRequestNodeId);
+
+uint32_t CascadeMasterHandlerGlobalAddrExportObj(const UbseMemAddrBorrowExportObj& exportObj);
+
+uint32_t CascadeMasterHandlerGlobalAddrImportObj(const UbseMemAddrBorrowImportObj& importObj);
+
+uint32_t CascadeMasterForwardAddrExportCallback(const UbseMemAddrBorrowExportObj& exportObj);
+
+uint32_t CascadeMasterForwardAddrImportCallback(const UbseMemAddrBorrowImportObj& importObj);
+
+uint32_t GlobalMasterHandlerAddrBorrowExportCallback(const UbseMemAddrBorrowExportObj& exportObj);
+
+uint32_t GlobalMasterHandlerAddrBorrowImportCallback(const UbseMemAddrBorrowImportObj& importObj);
 } // namespace ubse::mem::controller
 
 #endif // UBS_ENGINE_UBSE_MEM_CONTROLLER_ADDR_API_H

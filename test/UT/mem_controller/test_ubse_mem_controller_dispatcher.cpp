@@ -11,6 +11,7 @@
  */
 
 #include "test_ubse_mem_controller_dispatcher.h"
+#include <limits>
 #include "ubse_api_server_module.h"
 #include "ubse_com_module.h"
 #include "ubse_context.h"
@@ -22,6 +23,12 @@
 #include "ubse_mem_controller_dispatcher.h"
 #include "ubse_mem_controller_query_api.h"
 #include "ubse_node_api_convert.h"
+#include "ubse_smbios.h"
+
+namespace ubse::mem::controller {
+uint32_t GetSrcSocketId(adapter_plugins::mmi::UbseMemNumaBorrowReq& req);
+uint32_t GetSrcNuma(adapter_plugins::mmi::UbseMemNumaBorrowReq& req);
+} // namespace ubse::mem::controller
 
 namespace ubse::mem_controller::ut {
 using namespace ubse::mem::controller;
@@ -274,8 +281,6 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmCreateDispatcherWithAffinity)
         .with(any(), outBound(ptr), any(), any(), any())
         .will(returnValue(UBSE_ERROR))
         .then(returnValue(UBSE_OK));
-    election::UbseRoleInfo masterInfoWithAffinity{"1", election::ELECTION_ROLE_MASTER, 1};
-    MOCKER(ubse::election::UbseGetMasterInfo).stubs().with(outBound(masterInfoWithAffinity)).will(returnValue(UBSE_OK));
     EXPECT_EQ(dispatcher.MemShmCreateDispatcherWithAffinity(buffer, context), UBSE_ERROR);
     EXPECT_EQ(dispatcher.MemShmCreateDispatcherWithAffinity(buffer, context), UBSE_ERROR_NULLPTR);
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
@@ -286,14 +291,11 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmCreateDispatcherWithAffinity)
     MOCKER(funcSameAffinity).reset();
     MOCKER(&UbseContext::GetModule<UbseComModule>).reset();
     MOCKER(&UbseMemControllerDispatcher::GetMasterAndLocalNodeId).reset();
-    MOCKER(ubse::election::UbseGetMasterInfo).reset();
     masterNodeId = "2";
     MOCKER(&UbseMemControllerDispatcher::GetMasterAndLocalNodeId)
         .stubs()
         .with(outBound(localNodeId), outBound(masterNodeId))
         .will(returnValue(UBSE_OK));
-    masterInfoWithAffinity = {"2", election::ELECTION_ROLE_MASTER, 1};
-    MOCKER(ubse::election::UbseGetMasterInfo).stubs().with(outBound(masterInfoWithAffinity)).will(returnValue(UBSE_OK));
     EXPECT_EQ(dispatcher.MemShmCreateDispatcherWithAffinity(buffer, context), UBSE_ERROR_NULLPTR);
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
     EXPECT_NE(dispatcher.MemShmCreateDispatcherWithAffinity(buffer, context), UBSE_OK);
@@ -318,8 +320,6 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmAttachDispatcher)
         .stubs()
         .will(returnValue(UBSE_ERROR))
         .then(returnValue(UBSE_OK));
-    election::UbseRoleInfo masterInfoAttach{"1", election::ELECTION_ROLE_MASTER, 1};
-    MOCKER(ubse::election::UbseGetMasterInfo).stubs().with(outBound(masterInfoAttach)).will(returnValue(UBSE_OK));
     EXPECT_EQ(dispatcher.MemShmAttachDispatcher(buffer, context), UBSE_ERROR);
     EXPECT_EQ(dispatcher.MemShmAttachDispatcher(buffer, context), UBSE_ERROR_NULLPTR);
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
@@ -330,14 +330,11 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmAttachDispatcher)
     MOCKER(funcSameAttach).reset();
     MOCKER(&UbseContext::GetModule<UbseComModule>).reset();
     MOCKER(&UbseMemControllerDispatcher::GetMasterAndLocalNodeId).reset();
-    MOCKER(ubse::election::UbseGetMasterInfo).reset();
     masterNodeId = "2";
     MOCKER(&UbseMemControllerDispatcher::GetMasterAndLocalNodeId)
         .stubs()
         .with(outBound(localNodeId), outBound(masterNodeId))
         .will(returnValue(UBSE_OK));
-    masterInfoAttach = {"2", election::ELECTION_ROLE_MASTER, 1};
-    MOCKER(ubse::election::UbseGetMasterInfo).stubs().with(outBound(masterInfoAttach)).will(returnValue(UBSE_OK));
     EXPECT_EQ(dispatcher.MemShmAttachDispatcher(buffer, context), UBSE_ERROR_NULLPTR);
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
     EXPECT_NE(dispatcher.MemShmAttachDispatcher(buffer, context), UBSE_OK);
@@ -502,6 +499,7 @@ TEST_F(TestUbseMemControllerDispatcher, MemShmReturnDispatcher)
 
 TEST_F(TestUbseMemControllerDispatcher, UbseMemFdPermissionDispatch)
 {
+    MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(false));
     UbseIpcMessage buffer{};
     UbseRequestContext context;
     UbseMemControllerDispatcher dispatcher;
@@ -525,6 +523,53 @@ TEST_F(TestUbseMemControllerDispatcher, UbseMemFdPermissionDispatch)
         .will(returnValue(std::make_shared<UbseApiServerModule>()));
     MOCKER(&UbseApiServerModule::SendResponse).stubs().will(returnValue(UBSE_OK));
     EXPECT_EQ(dispatcher.UbseMemFdPermissionDispatch(buffer, context), UBSE_OK);
+}
+
+TEST_F(TestUbseMemControllerDispatcher, UbseMemFdPermissionDispatchUsesLocalMasterInClos)
+{
+    UbseIpcMessage buffer{};
+    UbseRequestContext context{};
+    MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
+    MOCKER(ubse::election::UbseGetMasterInfo).expects(never());
+    MOCKER(&UbseMemControllerDispatcher::GetMasterAndLocalNodeId).expects(never());
+    election::UbseRoleInfo currentInfo{};
+    currentInfo.nodeId = "requester";
+    MOCKER(election::UbseGetCurrentNodeInfo).stubs().with(outBound(currentInfo)).will(returnValue(UBSE_OK));
+    auto electionModule = std::make_shared<election::UbseElectionModule>();
+    MOCKER(&UbseContext::GetModule<election::UbseElectionModule>).stubs().will(returnValue(electionModule));
+    election::Node localMaster{};
+    localMaster.id = "cascade-master";
+    MOCKER(&election::UbseElectionModule::GetLocalMasterNode)
+        .stubs()
+        .with(outBound(localMaster))
+        .will(returnValue(UBSE_OK));
+    MOCKER(UbseMemFdPermissionReqUnpack).stubs().will(returnValue(UBSE_OK));
+    auto comModule = std::make_shared<UbseComModule>();
+    MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(comModule));
+    static std::string capturedTarget;
+    capturedTarget.clear();
+    const auto rpcSend = &UbseComModule::RpcSend<UbseBaseMessagePtr, UbseBaseMessagePtr>;
+    MOCKER(rpcSend).expects(once()).will(invoke(+[](UbseComModule*, const SendParam& sendParam, UbseBaseMessagePtr&,
+                                                    UbseBaseMessagePtr&, const bool) -> UbseResult {
+        capturedTarget = sendParam.GetRemoteId();
+        return UBSE_OK;
+    }));
+    auto apiServer = std::make_shared<UbseApiServerModule>();
+    MOCKER(&UbseContext::GetModule<UbseApiServerModule>).stubs().will(returnValue(apiServer));
+    MOCKER(&UbseApiServerModule::SendResponse).stubs().will(returnValue(UBSE_OK));
+
+    EXPECT_EQ(UBSE_OK, UbseMemControllerDispatcher::UbseMemFdPermissionDispatch(buffer, context));
+    EXPECT_EQ("cascade-master", capturedTarget);
+
+    MOCKER(&election::UbseElectionModule::GetLocalMasterNode).reset();
+    election::Node emptyMaster{};
+    MOCKER(&election::UbseElectionModule::GetLocalMasterNode)
+        .stubs()
+        .with(outBound(emptyMaster))
+        .will(returnValue(UBSE_OK));
+    capturedTarget.clear();
+    EXPECT_EQ(UBSE_ERR_NODE_NOT_EXIST, UbseMemControllerDispatcher::UbseMemFdPermissionDispatch(buffer, context));
+    EXPECT_TRUE(capturedTarget.empty());
 }
 
 TEST_F(TestUbseMemControllerDispatcher, UbseMemFdGetDispatch)
@@ -722,5 +767,79 @@ TEST_F(TestUbseMemControllerDispatcher, UbseMemShmGetMemIdByImportDispatch_Unpac
     uint32_t ret = UbseMemControllerDispatcher::UbseMemShmGetMemIdByImportDispatch(buffer, context);
     EXPECT_EQ(ret, UBSE_ERROR_DESERIALIZE_FAILED);
     free(buffer.buffer);
+}
+
+namespace {
+UbseMemNumaBorrowReq MakeNumaReq(const std::string& lender = "1", int socket = 0, int port = 2)
+{
+    UbseMemNumaBorrowReq req{};
+    req.importNodeId = "2";
+    req.linkInfo.lenderNode = lender;
+    req.linkInfo.lenderSocketId = socket;
+    req.linkInfo.lenderPort = port;
+    return req;
+}
+} // namespace
+
+TEST_F(TestUbseMemControllerDispatcher, NumaDispatcherGetSrcSocketIdRejectsInvalidLenderLink)
+{
+    MOCKER(&UbseNodeController::GetAllNodes).expects(never());
+
+    auto negSocketReq = MakeNumaReq("1", -1);
+    EXPECT_EQ(GetSrcSocketId(negSocketReq), UBSE_ERROR);
+
+    auto emptyNodeReq = MakeNumaReq("");
+    EXPECT_EQ(GetSrcSocketId(emptyNodeReq), UBSE_ERROR);
+
+    auto negPortReq = MakeNumaReq("1", 0, -2);
+    EXPECT_EQ(GetSrcSocketId(negPortReq), UBSE_ERROR);
+}
+
+TEST_F(TestUbseMemControllerDispatcher, NumaDispatcherGetSrcSocketIdRejectsSocketOverflow)
+{
+    ubse::nodeController::UbseNodeInfo exportNode{};
+    exportNode.nodeId = "1";
+    UbseCpuInfo exportCpu{};
+    exportCpu.socketId = 0;
+    UbsePortInfo exportPort{};
+    exportPort.portId = "2";
+    exportPort.portStatus = PortStatus::UP;
+    exportPort.remoteSlotId = "2";
+    exportPort.remoteChipId = "1";
+    exportCpu.portInfos["2"] = exportPort;
+    exportNode.cpuInfos[UbseCpuLocation{.nodeId = "1", .chipId = 0}] = exportCpu;
+
+    ubse::nodeController::UbseNodeInfo importNode{};
+    importNode.nodeId = "2";
+    UbseCpuInfo importCpu{};
+    importCpu.socketId = static_cast<uint32_t>(std::numeric_limits<int>::max()) + 1U;
+    importNode.cpuInfos[UbseCpuLocation{.nodeId = "2", .chipId = 1}] = importCpu;
+
+    std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> allNodes{{"1", exportNode}, {"2", importNode}};
+    MOCKER(&UbseNodeController::GetAllNodes).stubs().will(returnValue(allNodes));
+
+    auto req = MakeNumaReq();
+    req.srcSocket = INVALID_SOCKET_ID;
+
+    EXPECT_EQ(GetSrcSocketId(req), UBSE_ERROR);
+    EXPECT_EQ(req.srcSocket, INVALID_SOCKET_ID);
+}
+
+TEST_F(TestUbseMemControllerDispatcher, NumaDispatcherClosSkipsTopologyLookupForValidLenderLink)
+{
+    MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
+    MOCKER(&UbseNodeController::GetAllNodes).expects(never());
+    MOCKER(&UbseNodeController::GetNodeById).expects(never());
+
+    auto validReq = MakeNumaReq();
+    validReq.srcSocket = INVALID_SOCKET_ID;
+    EXPECT_EQ(GetSrcSocketId(validReq), UBSE_OK);
+    EXPECT_EQ(validReq.srcSocket, INVALID_SOCKET_ID);
+    EXPECT_EQ(GetSrcNuma(validReq), UBSE_OK);
+
+    auto invalidNodeReq = MakeNumaReq("");
+    EXPECT_EQ(GetSrcSocketId(invalidNodeReq), UBSE_ERROR);
+    auto invalidSocketReq = MakeNumaReq("1", -1);
+    EXPECT_EQ(GetSrcSocketId(invalidSocketReq), UBSE_ERROR);
 }
 } // namespace ubse::mem_controller::ut

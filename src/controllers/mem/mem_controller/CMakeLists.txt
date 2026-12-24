@@ -13,11 +13,18 @@ add_library(mem_plugin SHARED
         ubse_mem_controller_api.cpp
         ubse_mem_controller_fault_handle.cpp
         ubse_mem_controller_dispatcher.cpp
+        dispatcher/ubse_mem_dispatcher_fd.cpp
+        dispatcher/ubse_mem_dispatcher_numa.cpp
+        dispatcher/ubse_mem_dispatcher_shm.cpp
         ubse_mem_controller_api_agent.cpp
         ubse_mem_util.cpp
         ubse_mem_task_executor.cpp
         ubse_mem_sign_verifier.cpp
         ubse_mem_rpc_processor.cpp
+        rpc/ubse_mem_obj_cb_handler.cpp
+        rpc/ubse_mem_req_cb_handler.cpp
+        rpc/ubse_mem_resp_handler.cpp
+        rpc/ubse_mem_share_clos_handler.cpp
         ubse_mem_controller_pre_online.cpp
         ubse_mem_controller_msg.cpp
         ubse_mem_cabinet_ledger_util.cpp
@@ -62,6 +69,7 @@ foreach(dep IN LISTS MEM_PLUGIN_DEP_TARGETS)
 endforeach()
 
 target_include_directories(mem_plugin PRIVATE ${MEM_PLUGIN_INCLUDES})
+target_include_directories(mem_plugin PRIVATE $<TARGET_PROPERTY:ubse_com,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(mem_plugin PUBLIC  ubse_controller_rpc ubse_controller_message ubse_controller_api
         ubse_mem_controller_debt ubse_mem_scheduler ubse_mem_decoder_utils)
 target_link_options(mem_plugin PRIVATE -Wl,--allow-shlib-undefined)

@@ -15,7 +15,7 @@
 #include <gtest/gtest.h>
 
 #include <mockcpp/mockcpp.hpp>
-#include "ubse_mem_share_capabilities.h"
+#include "flow/ubse_mem_share_capabilities.h"
 
 namespace ubse::mem::controller::ut {
 class TestShareCapabilities : public testing::Test {

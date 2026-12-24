@@ -34,6 +34,7 @@ enum class UbseRequestType : uint8_t
     SDK_REQUEST = 1,
     INNER_REQUEST = 2,
     CLI_REQUEST = 3,
+    INTERNAL_RECLAIM = 0x40,
 };
 
 class UbseRequestIdUtil {

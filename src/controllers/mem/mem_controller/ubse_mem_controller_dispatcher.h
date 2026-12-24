@@ -2,6 +2,8 @@
 
 #ifndef UBSE_MANAGER_UBSE_MEM_CONTROLLER_DISPATCHER_H
 #define UBSE_MANAGER_UBSE_MEM_CONTROLLER_DISPATCHER_H
+#include <string>
+
 #include "ubse_ipc_server.h"
 
 #include "ubse_api_server_module.h"
@@ -23,6 +25,16 @@ using ubse::adapter_plugins::mmi::UbseMemFdBorrowReq;
 using ubse::adapter_plugins::mmi::UbseMemNumaBorrowReq;
 using ubse::adapter_plugins::mmi::UbseMemOperationResp;
 using ubse::adapter_plugins::mmi::UbseMemShareBorrowReq;
+
+// 定义在 ubse_mem_controller_dispatcher.cpp，由该文件及 dispatcher/ubse_mem_dispatcher_{fd,numa,shm}.cpp 共用。
+void SetBaseReqInfo(adapter_plugins::mmi::UbseMemBaseBorrowReq& req, const UbseRequestContext& context);
+uint32_t UbseMemGetMemIdByImportDispatch(const UbseIpcMessage& buffer, const UbseRequestContext& context,
+                                         const uint32_t& borrowType);
+
+extern const std::string MEM_SHM_PERMISSION;
+extern const std::string MEM_FD_PERMISSION;
+extern const std::string MEM_NUMA_PERMISSION;
+
 class UbseMemControllerDispatcher {
 public:
     static UbseMemControllerDispatcher& GetInstance()

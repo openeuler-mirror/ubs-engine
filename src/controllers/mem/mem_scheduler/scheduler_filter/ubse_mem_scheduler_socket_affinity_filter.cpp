@@ -13,6 +13,9 @@
 #include "ubse_mem_scheduler_socket_affinity_filter.h"
 #include "../ubse_mem_types.h"
 
+#include <set>
+#include <utility>
+
 namespace ubse::mem::scheduler {
 
 UbseResult SocketAffinityFilter::FilterNodes(std::vector<NodeInfo>& nodes, const SchedulerNodeManager& nodeInfo,
@@ -23,19 +26,42 @@ UbseResult SocketAffinityFilter::FilterNodes(std::vector<NodeInfo>& nodes, const
         return UBSE_OK;
     }
     SocketId affinitySocketId = affinitySocketIdOpt.value();
-    auto importNodeId = request.requestNodeId_;
-
-    // 同平面：节点自身的 affinity socket + 远端 peer 的同一 socket
-    auto peerSockets = nodeInfo.GetReachablePeers(importNodeId, affinitySocketId);
-    peerSockets.insert({importNodeId, affinitySocketId});
+    const auto& importNodeId = request.importNodeId_.empty() ? request.requestNodeId_ : request.importNodeId_;
+    const bool isClosType = request.GetParamOpt<bool>("isClosType").value_or(false);
+    std::set<std::pair<NodeId, SocketId>> peerSockets;
+    std::set<PortId> borrowerPorts;
+    if (isClosType) {
+        auto* borrowerSocket = nodeInfo.GetSocketInfo(importNodeId, affinitySocketId);
+        if (borrowerSocket != nullptr) {
+            borrowerPorts = borrowerSocket->GetPorts();
+        }
+        if (borrowerPorts.empty()) {
+            RecordReject(importNodeId,
+                         std::string("No UP port on borrower affinity socket=") + std::to_string(affinitySocketId));
+            nodes.clear();
+            return UBSE_OK;
+        }
+    } else {
+        peerSockets = nodeInfo.GetReachablePeers(importNodeId, affinitySocketId);
+        peerSockets.insert({importNodeId, affinitySocketId});
+    }
 
     for (auto& node : nodes) {
         EraseSocketsIf(node.socketInfos, [&](const SocketInfo& socket) {
-            if (peerSockets.find({node.nodeId, socket.socketId}) == peerSockets.end()) {
+            if (isClosType ? socket.socketId != affinitySocketId :
+                             peerSockets.find({node.nodeId, socket.socketId}) == peerSockets.end()) {
                 RecordReject(node.nodeId, std::string("socket=") + std::to_string(socket.socketId) +
                                               " not in same NUMA plane as importNode=" + importNodeId +
                                               ", affinitySocketId=" + std::to_string(affinitySocketId));
                 return true;
+            }
+            if (isClosType && node.nodeId != importNodeId) {
+                auto* remoteSocket = nodeInfo.GetSocketInfo(node.nodeId, socket.socketId);
+                if (remoteSocket == nullptr || !HasCommonUpPort(borrowerPorts, remoteSocket->GetPorts())) {
+                    RecordReject(node.nodeId, std::string("socket=") + std::to_string(socket.socketId) +
+                                                  " has no common UP port with importNode=" + importNodeId);
+                    return true;
+                }
             }
             return false;
         });

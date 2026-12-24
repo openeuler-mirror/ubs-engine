@@ -13,9 +13,10 @@
 #include "test_ubse_mem_numa_borrow_exportobj_simpo.h"
 
 #include "ubse_error.h"
-#include "message/ubse_mem_borrow_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 
 namespace ubse::mem::controller::message::ut {
+using namespace ubse::adapter_plugins::mmi;
 void TestUbseMemNumaBorrowExportObjSimpo::SetUp()
 {
     Test::SetUp();
@@ -32,8 +33,8 @@ TEST_F(TestUbseMemNumaBorrowExportObjSimpo, SerializeDeserialize)
     UbseMemNumaBorrowExportObj value{};
     value.req.name = "numa_export";
     value.req.requestId = 0x1234;
-obj->SetUbseMesgInfo(value);
-obj->SetErrCode(23);
+    obj->SetUbseMesgInfo(value);
+    obj->SetErrCode(23);
 
     ASSERT_EQ(UBSE_OK, obj->Serialize());
     ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj> decoded;

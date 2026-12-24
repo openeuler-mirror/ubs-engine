@@ -12,6 +12,8 @@
 
 #include "ubse_mem_buffer_convert.h"
 
+#include <limits>
+
 #include "ubse_error.h"
 #include "ubse_logger.h"
 #include "ubse_mem_configuration.h"
@@ -851,9 +853,23 @@ uint32_t UbseMemNumaCreateLenderReqUnpack(const UbseIpcMessage& buffer, UbseMemN
             return UBSE_ERROR_DESERIALIZE_FAILED;
         }
         if (portId != SDK_DEFAULT_VALUE) {
+            constexpr auto MAX_LINK_ID = static_cast<uint32_t>(std::numeric_limits<int>::max());
+            if (socketId == SDK_DEFAULT_VALUE || socketId > MAX_LINK_ID || portId > MAX_LINK_ID) {
+                UBSE_LOG_ERROR << "Invalid lender link, socketId=" << socketId << ", portId=" << portId;
+                return UBSE_ERROR_DESERIALIZE_FAILED;
+            }
+            const int lenderSocketId = static_cast<int>(socketId);
+            const int lenderPort = static_cast<int>(portId);
+            if (linkInfo.lenderPort != INVALID_PORT_ID &&
+                (linkInfo.lenderNode != numaLocation.nodeId || linkInfo.lenderSocketId != lenderSocketId ||
+                 linkInfo.lenderPort != lenderPort)) {
+                UBSE_LOG_ERROR << "Conflicting lender link, nodeId=" << numaLocation.nodeId << ", socketId=" << socketId
+                               << ", portId=" << portId;
+                return UBSE_ERROR_DESERIALIZE_FAILED;
+            }
             linkInfo.lenderNode = numaLocation.nodeId;
-            linkInfo.lenderPort = portId;
-            linkInfo.lenderSocketId = static_cast<int>(socketId);
+            linkInfo.lenderPort = lenderPort;
+            linkInfo.lenderSocketId = lenderSocketId;
             memNumaBorrowReq.lowWatermark = 0;
             memNumaBorrowReq.highWatermark = HIGH_WATER_MARK;
         }

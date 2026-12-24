@@ -13,9 +13,10 @@
 #include "test_ubse_mem_addr_borrow_exportobj_simpo.h"
 
 #include "ubse_error.h"
-#include "message/ubse_mem_borrow_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 
 namespace ubse::mem::controller::message::ut {
+using namespace ubse::adapter_plugins::mmi;
 void TestUbseMemAddrBorrowExportobjSimpo::SetUp()
 {
     Test::SetUp();

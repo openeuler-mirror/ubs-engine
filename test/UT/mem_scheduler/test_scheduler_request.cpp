@@ -19,6 +19,7 @@
 #include "ubse_error.h"
 #include "ubse_mem_scheduler_request.h"
 #include "ubse_mem_scheduler_sub_health_mode.h"
+#include "ubse_smbios.h"
 #include "adapter_plugins/mmi/ubse_mmi_def.h"
 
 namespace ubse::mem::scheduler::ut {
@@ -67,6 +68,16 @@ void SetupNullConfigMock()
 bool Contains(const std::vector<std::string>& names, const std::string& target)
 {
     return std::find(names.begin(), names.end(), target) != names.end();
+}
+
+std::vector<std::string> ExpectedBorrowFilters(bool clos)
+{
+    return {"ConfigConsistencyFilter", "RoleConflictFilter",
+            "LenderRoleFilter",        "GroupFilter",
+            "ProviderFilter",          "NodeStateFilter",
+            "RadiusBorrowFilter",      "RadiusLenderFilter",
+            "LendCountFilter",         clos ? "LocalPortDownFilter" : "TopoReachabilityFilter",
+            "MaxLentSizeFilter",       "FreeMemoryFilter"};
 }
 
 } // namespace
@@ -221,6 +232,75 @@ TEST_F(TestSchedulerRequest, FromNumaBorrowReqNoSrcSocket)
               result.filterNames_.end());
 }
 
+TEST_F(TestSchedulerRequest, FromBorrowReqsFilterByTopologyAndClosNumaSocketAffinity)
+{
+    for (bool clos : {true, false}) {
+        GlobalMockObject::verify();
+        SCOPED_TRACE(clos ? "clos" : "non_clos");
+        MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(clos));
+
+        UbseMemFdBorrowReq fdReq{};
+        fdReq.requestNodeId = "1";
+        fdReq.importNodeId = "2";
+        fdReq.size = 128 * MB;
+        auto fdResult = SchedulerRequest::FromFdBorrowReq(fdReq);
+        EXPECT_EQ(fdResult.filterNames_, ExpectedBorrowFilters(clos));
+        EXPECT_EQ(fdResult.GetParamOpt<bool>("isClosType"), clos);
+
+        for (int srcSocket : {0, -1}) {
+            UbseMemNumaBorrowReq numaReq{};
+            numaReq.requestNodeId = "1";
+            numaReq.importNodeId = "2";
+            numaReq.size = 256 * MB;
+            numaReq.srcSocket = srcSocket;
+            auto expected = ExpectedBorrowFilters(clos);
+            if (srcSocket != -1) {
+                expected.emplace_back("SocketAffinityFilter");
+            }
+            auto numaResult = SchedulerRequest::FromNumaBorrowReq(numaReq);
+            EXPECT_EQ(numaResult.filterNames_, expected);
+            EXPECT_EQ(numaResult.GetParamOpt<bool>("isClosType"), clos);
+            EXPECT_EQ(numaResult.GetParamOpt<int>("affinitySocketId"),
+                      srcSocket != -1 ? std::optional<int>(srcSocket) : std::nullopt);
+        }
+    }
+}
+
+TEST_F(TestSchedulerRequest, FromAddrBorrowReqFiltersByTopologyAndClosSocketAffinity)
+{
+    for (bool clos : {true, false}) {
+        GlobalMockObject::verify();
+        SCOPED_TRACE(clos ? "clos" : "non_clos");
+        MOCKER(&ubse::adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(clos));
+
+        for (int srcSocket : {0, -1}) {
+            UbseMemAddrBorrowReq req{};
+            req.requestNodeId = "1";
+            req.importNodeId = "2";
+            req.srcSocket = srcSocket;
+            req.dstSocket = -1;
+            req.dstNuma = -1;
+            UbseMemAddrInfo addr{};
+            addr.size = 128 * MB;
+            req.exportAddrList = {addr};
+
+            std::vector<std::string> expected{"LenderRoleFilter", "NodeStateFilter", "RoleConflictFilter"};
+            if (clos) {
+                expected.emplace_back("LocalPortDownFilter");
+                if (srcSocket >= 0) {
+                    expected.emplace_back("SocketAffinityFilter");
+                }
+            }
+
+            auto result = SchedulerRequest::FromAddrBorrowReq(req);
+            EXPECT_EQ(result.filterNames_, expected);
+            EXPECT_EQ(result.GetParamOpt<bool>("isClosType"), clos);
+            EXPECT_EQ(result.GetParamOpt<int>("affinitySocketId"),
+                      (clos && srcSocket >= 0) ? std::optional<int>(srcSocket) : std::nullopt);
+        }
+    }
+}
+
 // ==================== FromShareBorrowReq ====================
 
 TEST_F(TestSchedulerRequest, FromShareBorrowReqMapsFields)
@@ -335,7 +415,7 @@ TEST_F(TestSchedulerRequest, SubHealthWeightInjectsScoreAndSwitchesWeights)
     EXPECT_FALSE(Contains(result.filterNames_, "SubHealthFilter"));
     EXPECT_TRUE(Contains(result.scoreNames_, "SubHealthScore"));
     EXPECT_NEAR(result.weights_.wSubHealth, 0.10, 1e-9);
-    EXPECT_NEAR(result.weights_.wBalance, 0.43, 1e-9);   // 从 0.53 扣减
+    EXPECT_NEAR(result.weights_.wBalance, 0.43, 1e-9); // 从 0.53 扣减
 }
 
 // WEIGHT 模式 + lenderBalance → 追加 SubHealthScore，保留 ForLenderBalance 权重

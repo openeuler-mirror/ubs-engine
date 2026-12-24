@@ -13,9 +13,10 @@
 #include "test_ubse_mem_fd_borrow_req_simpo.h"
 
 #include "ubse_error.h"
-#include "message/ubse_mem_borrow_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 
 namespace ubse::mem::controller::message::ut {
+using namespace ubse::adapter_plugins::mmi;
 namespace {
 template <class Request, class Owner, class Item>
 void CheckVectorDecodeLimit(std::vector<Item> Owner::*member, size_t limit)

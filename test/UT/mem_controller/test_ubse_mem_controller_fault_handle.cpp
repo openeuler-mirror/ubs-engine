@@ -14,6 +14,7 @@
 
 #include <mockcpp/mockcpp.hpp>
 #include "ubse_api_server_module.h"
+#include "ubse_com_module.h"
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
 #include "ubse_election.h"
@@ -21,18 +22,21 @@
 #include "ubse_event.h"
 #include "ubse_mem_controller_api.h"
 #include "ubse_mem_controller_fault_handle.h"
+#include "ubse_mem_controller_fd_api.h"
+#include "ubse_mem_controller_helper.h"
 #include "ubse_mem_debt_info_query.h"
 #include "ubse_mem_debt_ledger.h"
+#include "ubse_mem_global_ledger_summary_store.h"
+#include "ubse_mem_share_store.h"
 #include "ubse_mem_single_import_message.h"
+#include "ubse_node_static_info_mgr.h"
 #include "ubse_ras.h"
 #include "ubse_serial_util.h"
 #include "ubse_thread_pool_module.h"
 #include "ubse_timer.h"
+#include "message/ubse_mem_controller_def_simpo.h"
+#include "ubse_mem_controller_common_api.hpp"
 #include "ubse_mem_controller_fault_handle.cpp"
-#include "ubse_mem_share_store.h"
-#include "ubse_mem_global_ledger_summary_store.h"
-#include "ubse_mem_controller_helper.h"
-#include "ubse_node_static_info_mgr.h"
 
 namespace ubse::mem_controller::ut {
 using namespace ubse::ras;
@@ -58,8 +62,12 @@ static void MockHierarchicalMode(bool hierarchical)
         std::vector<std::string> emptyRoots;
         MOCKER_CPP(ubse::nodeMgr::GetRootIpList).stubs().will(returnValue(emptyRoots));
         std::vector<UbseNodeStaticInfo> nodes;
-        UbseNodeStaticInfo n1; n1.nodeId = "ut_hier_node1"; n1.groupId = 1;
-        UbseNodeStaticInfo n2; n2.nodeId = "ut_hier_node2"; n2.groupId = 2;
+        UbseNodeStaticInfo n1;
+        n1.nodeId = "ut_hier_node1";
+        n1.groupId = 1;
+        UbseNodeStaticInfo n2;
+        n2.nodeId = "ut_hier_node2";
+        n2.groupId = 2;
         nodes.push_back(n1);
         nodes.push_back(n2);
         UbseNodeStaticInfoMgr::GetInstance().SetNodes(nodes);
@@ -72,10 +80,14 @@ static void MockHierarchicalMode(bool hierarchical)
 void TestUbseMemControllerFaultHandle::SetUp()
 {
     Test::SetUp();
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    store.Clear();
 }
 void TestUbseMemControllerFaultHandle::TearDown()
 {
     UbseMemFaultManager::executorPtr = nullptr;
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    store.Clear();
     UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
     g_pendingFaultEvents.clear();
     g_portDownRecords.clear();
@@ -1085,6 +1097,79 @@ TEST_F(TestUbseMemControllerFaultHandle, DeleteShareImportDebtInfoByNodeId_Mixed
     EXPECT_EQ(UBSE_OK, store.LoadImport("6", "other_shm", out));
 }
 
+TEST_F(TestUbseMemControllerFaultHandle, CascadeHandlerDeleteFaultImportDebt_RemovesOnlyFaultNodeShareImports)
+{
+    auto& ledger = UbseMemDebtLedger::GetInstance();
+    UbseMemShareBorrowImportObj shareImport{};
+    shareImport.req.name = "shared_mem";
+    auto& shareImports = ledger.GetDebtMap<UbseMemShareBorrowImportObj>();
+    shareImports.PutResource("fault-node", shareImport.req.name, shareImport);
+    shareImports.PutResource("other-node", shareImport.req.name, shareImport);
+    UbseMemShareBorrowExportObj shareExport{};
+    shareExport.req.name = shareImport.req.name;
+    auto& shareExports = ledger.GetDebtMap<UbseMemShareBorrowExportObj>();
+    shareExports.PutResource("fault-node", shareExport.req.name, shareExport);
+
+    UbseMemFdBorrowImportObj faultImport{};
+    faultImport.req.name = "fault_fd_import";
+    ledger.GetDebtMap<UbseMemFdBorrowImportObj>().PutResource("fault-node", faultImport.req.name, faultImport);
+    UbseMemFdBorrowExportObj faultExport{};
+    faultExport.req.name = "fault_fd_export";
+    auto faultExportKey = GenerateExportObjKey(faultExport.req.name, "fault-node");
+    ledger.GetDebtMap<UbseMemFdBorrowExportObj>().PutResource("fault-node", faultExportKey, faultExport);
+
+    UbseMemFdBorrowImportObj otherImport{};
+    otherImport.req.name = "other_fd_import";
+    ledger.GetDebtMap<UbseMemFdBorrowImportObj>().PutResource("other-node", otherImport.req.name, otherImport);
+    UbseMemFdBorrowExportObj otherExport{};
+    otherExport.req.name = "other_fd_export";
+    auto otherExportKey = GenerateExportObjKey(otherExport.req.name, "other-node");
+    ledger.GetDebtMap<UbseMemFdBorrowExportObj>().PutResource("other-node", otherExportKey, otherExport);
+
+    MOCKER_CPP(UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(true));
+    EXPECT_EQ(UBSE_OK, UbseMemFaultManager::ClosImportMemFaultHandler(ALARM_PANIC_EVENT, "fault-node"));
+    EXPECT_EQ(nullptr, shareImports.GetResource("fault-node", shareImport.req.name));
+    EXPECT_NE(nullptr, shareImports.GetResource("other-node", shareImport.req.name));
+    EXPECT_NE(nullptr, shareExports.GetResource("fault-node", shareExport.req.name));
+    EXPECT_NE(nullptr, ledger.GetDebtMap<UbseMemFdBorrowImportObj>().GetResource("fault-node", faultImport.req.name));
+    EXPECT_NE(nullptr, ledger.GetDebtMap<UbseMemFdBorrowExportObj>().GetResource("fault-node", faultExportKey));
+    EXPECT_NE(nullptr, ledger.GetDebtMap<UbseMemFdBorrowExportObj>().GetExportResourceByResId(faultExportKey));
+    EXPECT_NE(nullptr, ledger.GetDebtMap<UbseMemFdBorrowImportObj>().GetResource("other-node", otherImport.req.name));
+    EXPECT_NE(nullptr, ledger.GetDebtMap<UbseMemFdBorrowExportObj>().GetResource("other-node", otherExportKey));
+}
+
+TEST_F(TestUbseMemControllerFaultHandle, ClosImportMemFaultHandler_ReturnsCascadeLookupError)
+{
+    MOCKER_CPP(UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(false));
+    MOCKER_CPP(UbseGetCascadeMasterNodeIdByAgentNodeId).expects(once()).will(returnValue(UBSE_ERR_NOT_EXIST));
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, UbseMemFaultManager::ClosImportMemFaultHandler(ALARM_PANIC_EVENT, "dead"));
+}
+
+TEST_F(TestUbseMemControllerFaultHandle, ClosImportMemFaultHandler_ClearsOnlyFaultMasterShareImports)
+{
+    MOCKER_CPP(UbseCheckWithoutGlobalMasterNodeId).stubs().will(returnValue(false));
+    std::string master = "dead";
+    MOCKER_CPP(UbseGetCascadeMasterNodeIdByAgentNodeId)
+        .stubs()
+        .with(any(), outBound(master))
+        .will(returnValue(UBSE_OK));
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    UbseGlobalLedgerSummaryItem item{};
+    item.name = "shm";
+    item.importNodeId = master;
+    item.state = UBSE_MEM_IMPORT_SUCCESS;
+    store.PutNodeImportItem(master, item);
+    store.PutNodeFdImportItem(master, item);
+    item.importNodeId = "peer";
+    store.PutNodeImportItem("peer", item);
+
+    ASSERT_EQ(UBSE_OK, UbseMemFaultManager::ClosImportMemFaultHandler(ALARM_KERNEL_REBOOT_EVENT, master));
+    UbseMemShareBorrowImportObj share{};
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, store.GetImportItem("shm", master, share));
+    EXPECT_EQ(UBSE_OK, store.GetImportItem("shm", "peer", share));
+    EXPECT_EQ(UBSE_OK, store.GetFdImportItem("shm", master, item));
+}
+
 // === 新增 UT：覆盖三种场景(Clos单层/Clos双层/非Clos) × ②③ 故障 ===
 
 // 辅助函数：Clos双层全局主拓扑（currentNode为全局主，包含两个组主）
@@ -1167,9 +1252,7 @@ TEST_F(TestUbseMemControllerFaultHandle, BmcFaultHandler_ClosDoubleLayer_GlobalM
 
     auto electionModule = std::make_shared<UbseElectionModule>();
     MOCKER_CPP(&UbseContext::GetModule<UbseElectionModule>).stubs().will(returnValue(electionModule));
-    MOCKER(&UbseElectionModule::GetCurNodeGlobalTopoInfo)
-        .stubs()
-        .will(invoke(MockTopoInfoClosDoubleLayerGlobalMaster));
+    MOCKER(&UbseElectionModule::GetCurNodeGlobalTopoInfo).stubs().will(invoke(MockTopoInfoClosDoubleLayerGlobalMaster));
 
     UbseRoleInfo curNodeInfo("globalMaster", ELECTION_ROLE_MASTER);
     MOCKER_CPP(UbseGetCurrentNodeInfo).stubs().with(outBound(curNodeInfo)).will(returnValue(UBSE_OK));
@@ -1193,15 +1276,14 @@ TEST_F(TestUbseMemControllerFaultHandle, PanicRebootFaultEventHandler_ClosDouble
 }
 
 // Clos双层 ③Panic/Reboot：全局主只转发给各组主，不清理本节点债务（由组长/agent 通过 FaultAgentsNotifyHandler 清理）
-TEST_F(TestUbseMemControllerFaultHandle, PanicRebootFaultEventHandler_ClosDoubleLayer_GlobalMaster_ForwardsOnlyNoLocalCleanup)
+TEST_F(TestUbseMemControllerFaultHandle,
+       PanicRebootFaultEventHandler_ClosDoubleLayer_GlobalMaster_ForwardsOnlyNoLocalCleanup)
 {
     MockHierarchicalMode(true);
 
     auto electionModule = std::make_shared<UbseElectionModule>();
     MOCKER_CPP(&UbseContext::GetModule<UbseElectionModule>).stubs().will(returnValue(electionModule));
-    MOCKER(&UbseElectionModule::GetCurNodeGlobalTopoInfo)
-        .stubs()
-        .will(invoke(MockTopoInfoClosDoubleLayerGlobalMaster));
+    MOCKER(&UbseElectionModule::GetCurNodeGlobalTopoInfo).stubs().will(invoke(MockTopoInfoClosDoubleLayerGlobalMaster));
 
     // ShouldHandlePanicLocal=false：全局主不调用本地清理
     MOCKER(&UbseMemFaultManager::MemReportWhenExportNodeOnFault).expects(never());
@@ -1262,9 +1344,7 @@ TEST_F(TestUbseMemControllerFaultHandle, PanicRebootFaultEventHandler_NonClos_Ag
     MOCKER_CPP(UbseGetCurrentNodeInfo).stubs().with(outBound(curNodeInfo)).will(returnValue(UBSE_OK));
 
     // 期望：agent 节点也调用本节点清理
-    MOCKER(&UbseMemFaultManager::MemReportWhenExportNodeOnFault)
-        .expects(once())
-        .will(returnValue(UBSE_OK));
+    MOCKER(&UbseMemFaultManager::MemReportWhenExportNodeOnFault).expects(once()).will(returnValue(UBSE_OK));
 
     std::string eventId = "UbsePanicAndRebootFaultLocalEvent";
     std::string eventMessage = "faultNode1_1007";
@@ -1316,9 +1396,7 @@ TEST_F(TestUbseMemControllerFaultHandle, ClosDoubleLayerStrategy_ShouldHandle_Gl
     MockHierarchicalMode(true);
     auto electionModule = std::make_shared<UbseElectionModule>();
     MOCKER_CPP(&UbseContext::GetModule<UbseElectionModule>).stubs().will(returnValue(electionModule));
-    MOCKER(&UbseElectionModule::GetCurNodeGlobalTopoInfo)
-        .stubs()
-        .will(invoke(MockTopoInfoClosDoubleLayerGlobalMaster));
+    MOCKER(&UbseElectionModule::GetCurNodeGlobalTopoInfo).stubs().will(invoke(MockTopoInfoClosDoubleLayerGlobalMaster));
     auto& s = GetStrategy();
     EXPECT_TRUE(s.ShouldHandleBmc());
     EXPECT_TRUE(s.ShouldProcessFaultQueue());
@@ -1410,9 +1488,7 @@ TEST_F(TestUbseMemControllerFaultHandle, ClosDoubleLayerStrategy_GetTargetNodeId
     MockHierarchicalMode(true);
     auto electionModule = std::make_shared<UbseElectionModule>();
     MOCKER_CPP(&UbseContext::GetModule<UbseElectionModule>).stubs().will(returnValue(electionModule));
-    MOCKER(&UbseElectionModule::GetCurNodeGlobalTopoInfo)
-        .stubs()
-        .will(invoke(MockTopoInfoClosDoubleLayerGlobalMaster));
+    MOCKER(&UbseElectionModule::GetCurNodeGlobalTopoInfo).stubs().will(invoke(MockTopoInfoClosDoubleLayerGlobalMaster));
     std::set<std::string> ids;
     EXPECT_TRUE(GetStrategy().GetTargetNodeIds(ids));
     EXPECT_EQ(ids.size(), 2u); // groupMaster1 + groupMaster2

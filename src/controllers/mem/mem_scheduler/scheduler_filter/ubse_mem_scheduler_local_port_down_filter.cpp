@@ -11,11 +11,29 @@
  */
 #include "ubse_mem_scheduler_local_port_down_filter.h"
 
+#include <algorithm>
+
 namespace ubse::mem::scheduler {
 
 UbseResult LocalPortDownFilter::FilterNodes(std::vector<NodeInfo>& nodes, const SchedulerNodeManager& nodeInfo,
                                             const SchedulerAccountManager& account, const SchedulerRequest& request)
 {
+    const SchedulerNodeInfo* importNode = nullptr;
+    if (request.requestMode_ == RequestMode::BORROW) {
+        importNode = nodeInfo.GetNodeInfo(request.importNodeId_);
+        if (importNode == nullptr) {
+            RecordError(std::string("GetNodeInfo failed, node=") + request.importNodeId_);
+            return UBSE_SCHEDULER_ERROR_INVAL;
+        }
+        const auto& sockets = importNode->GetAllSocketInfo();
+        if (std::all_of(sockets.begin(), sockets.end(),
+                        [](const auto& entry) { return entry.second->GetPorts().empty(); })) {
+            RecordReject(request.importNodeId_, "all local ports are DOWN in CLOS topology");
+            nodes.clear();
+            return UBSE_OK;
+        }
+    }
+
     for (auto& node : nodes) {
         auto nodePtr = nodeInfo.GetNodeInfo(node.nodeId);
         if (!nodePtr) {
@@ -30,10 +48,19 @@ UbseResult LocalPortDownFilter::FilterNodes(std::vector<NodeInfo>& nodes, const 
                                               " socket info not found in cache");
                 return true;
             }
-            if (socket->GetPorts().empty()) {
-                RecordReject(node.nodeId, std::string("socket=") + std::to_string(socketInfo.socketId) +
-                                              " all ports are DOWN");
+            const auto ports = socket->GetPorts();
+            if (ports.empty()) {
+                RecordReject(node.nodeId,
+                             std::string("socket=") + std::to_string(socketInfo.socketId) + " all ports are DOWN");
                 return true;
+            }
+            if (importNode != nullptr) {
+                auto* importSocket = importNode->GetSocketInfo(socketInfo.socketId);
+                if (importSocket == nullptr || !HasCommonUpPort(importSocket->GetPorts(), ports)) {
+                    RecordReject(node.nodeId, std::string("socket=") + std::to_string(socketInfo.socketId) +
+                                                  " has no common UP port with importNode=" + request.importNodeId_);
+                    return true;
+                }
             }
             return false;
         });

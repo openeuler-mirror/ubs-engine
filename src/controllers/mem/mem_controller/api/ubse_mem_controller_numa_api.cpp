@@ -12,12 +12,13 @@
 
 #include "ubse_mem_controller_numa_api.h"
 
+#include <optional>
+
 #include "ubse_com_module.h"
 #include "ubse_context.h"
 #include "ubse_election.h"
 #include "ubse_error.h"
 #include "ubse_logger.h"
-#include "ubse_logger_audit.h"
 #include "ubse_mem_advice.h"
 #include "ubse_mem_common_utils.h"
 #include "ubse_mem_configuration.h"
@@ -25,19 +26,33 @@
 #include "ubse_mem_controller_pre_online.h"
 #include "ubse_mem_debt_info_query.h"
 #include "ubse_mem_debt_ledger.h"
-#include "src/controllers/mem/mem_decoder_utils/ubse_mem_decoder_utils.h"
+#include "ubse_mem_global_ledger_summary_store.h"
 #include "ubse_mem_scheduler_impl.h"
-#include "ubse_mem_sign_verifier.h"
 #include "ubse_node_controller.h"
 #include "ubse_node_controller_util.h"
 #include "ubse_smbios.h"
 #include "ubse_topo_util.h"
 #include "../logging_lock_guard.h"
-#include "../message/ubse_mem_borrow_simpo.h"
 #include "../ubse_mem_account.h"
 #include "../ubse_mem_controller_api.h"
 #include "../ubse_mem_controller_ledger.h"
+#include "../ubse_mem_controller_msg.h"
 #include "../ubse_mem_rpc_processor.h"
+#include "agent_executor/ubse_mem_obj_call_back.hpp"
+#include "flow/ubse_mem_allocate_retry.hpp"
+#include "flow/ubse_mem_borrow_admission.hpp"
+#include "flow/ubse_mem_clos_borrow_flow.h"
+#include "flow/ubse_mem_clos_callback_flow.hpp"
+#include "flow/ubse_mem_clos_global_callback.hpp"
+#include "flow/ubse_mem_clos_obj_build.hpp"
+#include "flow/ubse_mem_clos_object_flow.hpp"
+#include "flow/ubse_mem_clos_result.hpp"
+#include "flow/ubse_mem_clos_return_flow.hpp"
+#include "flow/ubse_mem_local_borrow_flow.hpp"
+#include "flow/ubse_mem_local_return_flow.hpp"
+#include "rpc/forward/ubse_mem_numa_forward.h"
+#include "ubse_mem_controller_common_api.hpp"
+#include "ubse_mem_controller_resource_api.hpp"
 
 namespace ubse::mem::controller {
 UBSE_DEFINE_THIS_MODULE("ubse");
@@ -70,20 +85,12 @@ bool CheckSpecifyLink(const UbseMemNumaBorrowReq& req)
 
 static UbseResult NumaAllocate(const UbseMemNumaBorrowReq& req, UbseMemNumaBorrowImportObj& importObj)
 {
-    uint8_t retryTimes = ALLOCATE_RETRY_TIME;
-    auto ret = UBSE_OK;
-    while (retryTimes--) {
+    return AllocateWithRetry([&] {
         UbseNodeControllerLockMgr::ReadLock(req.importNodeId);
-        ret = SchedulerImpl::GetInstance().MemoryObjChangeHandler(importObj);
+        auto ret = SchedulerImpl::GetInstance().MemoryObjChangeHandler(importObj);
         UbseNodeControllerLockMgr::ReadUnLock(req.importNodeId);
-        if (ret == UBSE_SCHEDULER_ERROR_NODE_RECONCILE) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(SLEEP_TIME));
-            UBSE_LOG_WARN << "retry time is " << ALLOCATE_RETRY_TIME - retryTimes << ", no node can be lend";
-            continue;
-        }
-        break;
-    }
-    return ret;
+        return ret;
+    });
 }
 
 uint32_t GetPortId(const UbseCpuInfo& cpuInfo, UbseMemDebtNumaInfo& numaInfo, const std::string& nodeId)
@@ -149,122 +156,8 @@ uint32_t FillChipIdAndPortIdForImport(const ubse::nodeController::UbseNodeInfo& 
 uint32_t ConstructNumaObjs(UbseMemNumaBorrowImportObj& importObj, UbseMemNumaBorrowExportObj& exportObj,
                            const UbseMemNumaBorrowReq& req)
 {
-    exportObj.algoResult = importObj.algoResult;
-    exportObj.req = req;
-    exportObj.status.state = UBSE_MEM_EXPORT_RUNNING;
-    exportObj.status.expectState = UBSE_MEM_EXPORT_SUCCESS;
-    importObj.status.state = UBSE_MEM_EXPORT_RUNNING;
-    importObj.status.expectState = UBSE_MEM_EXPORT_SUCCESS;
+    ConstructBorrowObjs(importObj, exportObj, req);
     return UBSE_OK;
-}
-
-void UpdateNumaMemDebtInfoMap(const UbseMemNumaBorrowImportObj& importObj, const UbseMemNumaBorrowExportObj& exportObj,
-                              const std::string& name)
-{
-    auto exportKey = GenerateExportObjKey(name, importObj.req.importNodeId);
-    auto exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
-    UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowExportObj>().PutResource(exportNodeId, exportKey,
-                                                                                          exportObj);
-    UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowImportObj>().PutResource(importObj.req.importNodeId,
-                                                                                          name, importObj);
-}
-
-UbseResult AgentSendNumaExportObj(const std::shared_ptr<UbseComModule>& comModule, SendParam& sendParam,
-                                  UbseMemNumaBorrowExportobjSimpoPtr& ptr, UbseBaseMessagePtr& ubseResponsePtr,
-                                  const UbseMemNumaBorrowExportObj& exportObj)
-{
-    const uint32_t maxRetryTimes = GetWaitTimeOut() / SEND_RETRY_DURATION;
-    auto ret = UBSE_ERROR;
-    uint32_t retryCount = 0;
-    while (ret != UBSE_OK && retryCount < maxRetryTimes) {
-        std::string masterId{};
-        ret = UbseGetMasterNodeId(masterId);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "Get master nodeId failed, " << FormatRetCode(ret);
-            retryCount++;
-            sleep(SEND_RETRY_DURATION);
-            continue;
-        }
-        sendParam.SetRemoteId(masterId);
-        ret = comModule->RpcSend(sendParam, ptr, ubseResponsePtr);
-        if (ret == UBSE_OK) {
-            break;
-        }
-        UBSE_LOG_ERROR << "Send to exportObj, name=" << exportObj.req.name
-                       << ", requestNodeId=" << exportObj.req.requestNodeId << ", requestId=" << exportObj.req.requestId
-                       << ", masterNodeId=" << sendParam.GetRemoteId() << " failed, " << FormatRetCode(ret);
-        retryCount++;
-        sleep(SEND_RETRY_DURATION);
-    }
-    return ret;
-}
-
-UbseResult SendNumaExportObj(const UbseMemNumaBorrowExportObj& exportObj, const bool isMaster,
-                             const std::string& nodeId = "")
-{
-    auto comModule = UbseContext::GetInstance().GetModule<UbseComModule>();
-    if (comModule == nullptr) {
-        UBSE_LOG_ERROR << "Failed to get comModule."
-                       << ", requestId=" << exportObj.req.requestId;
-        return UBSE_ERROR_NULLPTR;
-    }
-    SendParam sendParam(nodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_BORROW),
-                        static_cast<uint16_t>(UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_EXPORT_OBJ_CALLBACK));
-    UbseMemNumaBorrowExportobjSimpoPtr ptr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowExportObj>();
-    if (ptr == nullptr) {
-        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << exportObj.req.requestId;
-        return UBSE_ERROR_NULLPTR;
-    }
-    ptr->SetUbseMesgInfo(exportObj);
-    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) UbseMemCallbackMessage();
-    if (ubseResponsePtr == nullptr) {
-        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << exportObj.req.requestId;
-        return UBSE_ERROR_NULLPTR;
-    }
-    // 主节点向从履行侧发送
-    UbseResult ret = UBSE_OK;
-    if (isMaster) {
-        for (int i = 0; i < SEND_RETRY_TIMES; i++) {
-            ret = comModule->RpcSend(sendParam, ptr, ubseResponsePtr);
-            if (ret == UBSE_OK) {
-                UBSE_LOG_INFO << "Success to send exportObj, name=" << exportObj.req.name
-                              << ", requestNodeId=" << exportObj.req.requestNodeId
-                              << ", requestId=" << exportObj.req.requestId;
-                return UBSE_OK;
-            }
-            UBSE_LOG_ERROR << "Failed to Send to exportObj, name=" << exportObj.req.name
-                           << ", requestNodeId=" << exportObj.req.requestNodeId << ", wait to retry"
-                           << ", requestId=" << exportObj.req.requestId;
-            sleep(SEND_RETRY_DURATION);
-        }
-        UBSE_LOG_ERROR << "Failed to Send to exportObj, name=" << exportObj.req.name
-                       << ", requestNodeId=" << exportObj.req.requestNodeId
-                       << ", requestId=" << exportObj.req.requestId;
-        return ret;
-    }
-
-    // 履行侧发回
-    return AgentSendNumaExportObj(comModule, sendParam, ptr, ubseResponsePtr, exportObj);
-}
-
-uint32_t HandleSendNumaExportError(UbseMemOperationResp& resp, const UbseMemNumaBorrowReq& req,
-                                   const UbseMemNumaBorrowImportObj& importObj,
-                                   const UbseMemNumaBorrowExportObj& exportObj)
-{
-    auto exportKey = GenerateExportObjKey(importObj.req.name, importObj.req.importNodeId);
-    UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowExportObj>().RemoveResource(
-        exportObj.algoResult.exportNumaInfos[0].nodeId, exportKey);
-    UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowImportObj>().RemoveResource(importObj.req.importNodeId,
-                                                                                             req.name);
-
-    auto copy = exportObj;
-    copy.status.state = UBSE_MEM_STATE_FAILED;
-    SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
-
-    return BuildOperationRespWhenFail(
-        resp, req.name, req.requestNodeId,
-        "Failed to Send export, exportNodeId is " + exportObj.algoResult.exportNumaInfos[0].nodeId, UBSE_ERR_INTERNAL,
-        ubse::adapter_plugins::mmi::MemOperationType::NUMA_BORROW);
 }
 
 bool ValidSocketAndNumaIdParams(const UbseMemNumaBorrowReq& req)
@@ -293,23 +186,81 @@ bool ValidSocketAndNumaIdParams(const UbseMemNumaBorrowReq& req)
     return true;
 }
 
-uint32_t CheckReqValid(const UbseMemNumaBorrowReq& req, UbseMemOperationResp& resp)
+namespace {
+// 指定链路借用的出借端口；未指定与 FD 一致传 UINT32_MAX
+uint32_t NumaLenderPortOf(const UbseMemNumaBorrowReq& req)
+{
+    return req.linkInfo.lenderPort >= 0 ? static_cast<uint32_t>(req.linkInfo.lenderPort) : UINT32_MAX;
+}
+} // namespace
+
+static bool ValidClosSpecifiedLink(const UbseMemNumaBorrowReq& req, int* resolvedAttachSocketId = nullptr)
+{
+    if (!UbseSmbios::GetInstance().IsClosType()) {
+        return true;
+    }
+    const bool hasSocket = req.linkInfo.lenderSocketId != INVALID_SOCKET_ID;
+    const bool hasPort = req.linkInfo.lenderPort != INVALID_PORT_ID;
+    if (!hasSocket && !hasPort) {
+        return true;
+    }
+    if (req.linkInfo.lenderNode.empty() || !hasSocket || !hasPort || req.linkInfo.lenderSocketId < 0 ||
+        req.linkInfo.lenderPort < 0) {
+        UBSE_LOG_ERROR << "Invalid specified CLOS link, lenderNode=" << req.linkInfo.lenderNode
+                       << ", lenderSocketId=" << req.linkInfo.lenderSocketId
+                       << ", lenderPort=" << req.linkInfo.lenderPort;
+        return false;
+    }
+
+    // 调度/导出前复用 share attach 的权威 CLOS 端口对查询。
+    UbseMemNumaBorrowImportObj linkCheckObj{};
+    linkCheckObj.algoResult.exportNumaInfos.push_back(
+        {.nodeId = req.linkInfo.lenderNode, .socketId = req.linkInfo.lenderSocketId});
+    const auto ret =
+        GetCnaInfoWhenImportClos(req.linkInfo.lenderNode, req.importNodeId, linkCheckObj, NumaLenderPortOf(req));
+    if (ret != UBSE_OK) {
+        UBSE_LOG_ERROR << "Specified CLOS link is not available, lenderNode=" << req.linkInfo.lenderNode
+                       << ", lenderSocketId=" << req.linkInfo.lenderSocketId
+                       << ", lenderPort=" << req.linkInfo.lenderPort << ", importNode=" << req.importNodeId;
+        return false;
+    }
+    if (req.srcSocket >= 0 && static_cast<uint32_t>(req.srcSocket) != linkCheckObj.algoResult.attachSocketId) {
+        UBSE_LOG_ERROR << "Specified CLOS link peer socket does not match srcSocket, peerSocketId="
+                       << linkCheckObj.algoResult.attachSocketId << ", srcSocket=" << req.srcSocket;
+        return false;
+    }
+    if (resolvedAttachSocketId != nullptr) {
+        *resolvedAttachSocketId = static_cast<int>(linkCheckObj.algoResult.attachSocketId);
+    }
+    return true;
+}
+
+uint32_t CheckReqValid(const UbseMemNumaBorrowReq& req, UbseMemOperationResp& resp, int* resolvedAttachSocketId)
 {
     auto requestNodeId = req.requestNodeId;
     auto name = req.name;
     if (!CheckSpecifyLink(req)) {
         BorrowFailedAdvice(
             {MemFault::BORROW_CHECK_FAILED, name, MemType::NUMA, req.size, "", requestNodeId, requestNodeId});
-        return BuildOperationRespWhenFail(resp, name, requestNodeId,
-                                          "The current networking only support "
-                                          "borrowing memory via a specific link.",
-                                          UBSE_ERR_LINK_NOT_ALLOWED, MemOperationType::NUMA_BORROW);
+        BuildOperationRespWhenFail(resp, name, requestNodeId,
+                                   "The current networking only support "
+                                   "borrowing memory via a specific link.",
+                                   UBSE_ERR_LINK_NOT_ALLOWED, MemOperationType::NUMA_BORROW);
+        return UBSE_ERR_LINK_NOT_ALLOWED;
     }
     if (!ValidSocketAndNumaIdParams(req)) {
         BorrowFailedAdvice(
             {MemFault::BORROW_CHECK_FAILED, name, MemType::NUMA, req.size, "", requestNodeId, requestNodeId});
-        return BuildOperationRespWhenFail(resp, name, requestNodeId, "Invalid NumaId",
-                                          UBSE_ERR_NUMA_ID_IS_NOT_IN_SOCKET, MemOperationType::NUMA_BORROW);
+        BuildOperationRespWhenFail(resp, name, requestNodeId, "Invalid NumaId", UBSE_ERR_NUMA_ID_IS_NOT_IN_SOCKET,
+                                   MemOperationType::NUMA_BORROW);
+        return UBSE_ERR_NUMA_ID_IS_NOT_IN_SOCKET;
+    }
+    if (!ValidClosSpecifiedLink(req, resolvedAttachSocketId)) {
+        BorrowFailedAdvice(
+            {MemFault::BORROW_CHECK_FAILED, name, MemType::NUMA, req.size, "", requestNodeId, requestNodeId});
+        BuildOperationRespWhenFail(resp, name, requestNodeId, "Invalid specified CLOS link", UBSE_ERR_LINK_NOT_ALLOWED,
+                                   MemOperationType::NUMA_BORROW);
+        return UBSE_ERR_LINK_NOT_ALLOWED;
     }
     return UBSE_OK;
 }
@@ -323,422 +274,145 @@ uint32_t UbseMemNumaBorrow(const UbseMemNumaBorrowReq& req, UbseMemOperationResp
     auto requestNodeId = req.requestNodeId;
     auto importNodeId = req.importNodeId;
     auto name = req.name;
-    resp.requestId = req.requestId;
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return BuildOperationRespWhenFail(resp, name, requestNodeId, "not supported in clos mode.",
-                                          UBSE_ERR_NOT_SUPPORTED);
+    int resolvedAttachSocketId = INVALID_SOCKET_ID;
+    auto validate = [&resolvedAttachSocketId](const auto& request, auto& response) {
+        return CheckReqValid(request, response, &resolvedAttachSocketId);
+    };
+    auto admission = CheckBorrowAdmission<false>(req, resp, MemType::NUMA, MemOperationType::NUMA_BORROW, req.size, "",
+                                                 validate, CheckNumaResourceState);
+    if (!admission.ready) {
+        return admission.result;
     }
-    if (!IsMemBorrowFeatureSupported()) {
-        BorrowFailedAdvice(
-            {MemFault::BORROW_CHIP_NOT_SUPPORTED, name, MemType::NUMA, req.size, "", importNodeId, requestNodeId});
-        return BuildMemFeatureNotSupportedResp(resp, name, requestNodeId, MemOperationType::NUMA_BORROW);
+    std::optional<UbseMemNumaBorrowReq> patchedReq;
+    if (req.srcSocket < 0 && resolvedAttachSocketId >= 0) {
+        patchedReq.emplace(req);
+        patchedReq->srcSocket = resolvedAttachSocketId;
     }
-    if (auto ret = CheckReqValid(req, resp); ret != UBSE_OK) {
-        return ret;
-    }
-    if (WaitInitLedgerSuccess(importNodeId) != UBSE_OK) {
-        BorrowFailedAdvice(
-            {MemFault::BORROW_IMPORT_IN_MAINTENANCE, name, MemType::NUMA, req.size, "", importNodeId, requestNodeId});
-        return BuildOperationRespWhenFail(resp, name, requestNodeId, "importNode is not working.",
-                                          UBSE_ENGINE_ERR_IMPORT_LEDGERING, MemOperationType::NUMA_BORROW);
-    }
-    auto errCode = CheckNumaResourceState(name, importNodeId);
-    if (errCode != UBSE_ERR_NOT_EXIST) {
-        BorrowFailedAdvice(
-            {MemFault::BORROW_NAME_EXIST, name, MemType::NUMA, req.size, "", importNodeId, requestNodeId});
-        return BuildOperationRespWhenFail(resp, name, requestNodeId, "Resource Exist.", errCode,
-                                          MemOperationType::NUMA_BORROW);
-    }
+    const auto& effectiveReq = patchedReq ? *patchedReq : req;
 
     UbseMemNumaBorrowImportObj importObj{};
-    importObj.req = req;
-    importObj.req.trustRingData.ClearReqSignedDataMemory();
-    importObj.status.state = UBSE_MEM_SCHEDULING;
-
-    // 调用算法
-    auto ret = NumaAllocate(req, importObj);
-    if (ret != UBSE_OK || importObj.algoResult.exportNumaInfos.empty()) {
-        UBSE_LOG_ERROR << "[MMC] Failed to allocate, name=" << importObj.req.name
-                       << ", requestNodeId=" << importObj.req.requestNodeId << ", " << FormatRetCode(ret)
-                       << ", requestId=" << req.requestId;
-        BorrowFailedAdvice(
-            {MemFault::BORROW_SCHEDULE_FAILED, name, MemType::NUMA, req.size, "", importNodeId, requestNodeId});
-        return BuildOperationRespWhenFail(resp, name, requestNodeId, "Failed to allocate", UBSE_ERR_ALLOCATE,
-                                          ubse::adapter_plugins::mmi::MemOperationType::NUMA_BORROW);
+    auto schedule = ScheduleBorrowImport(
+        effectiveReq, importObj, resp, MemType::NUMA, MemOperationType::NUMA_BORROW, effectiveReq.size, "",
+        [&](auto& obj) { return NumaAllocate(effectiveReq, obj); },
+        [&](const auto& obj, auto ret) {
+            UBSE_LOG_ERROR << "[MMC] Failed to allocate, name=" << obj.req.name
+                           << ", requestNodeId=" << obj.req.requestNodeId << ", " << FormatRetCode(ret)
+                           << ", requestId=" << effectiveReq.requestId;
+        });
+    if (!schedule.ready) {
+        return schedule.result;
     }
     // 填充importNumaInfos的portId和chipId
     FillImportNumaPortAndChipId(importObj.algoResult.exportNumaInfos[0].nodeId,
-                                importObj.algoResult.exportNumaInfos[0].socketId, req.importNodeId,
-                                importObj.algoResult.importNumaInfos, static_cast<uint32_t>(req.linkInfo.lenderPort));
+                                importObj.algoResult.exportNumaInfos[0].socketId, effectiveReq.importNodeId,
+                                importObj.algoResult.importNumaInfos, NumaLenderPortOf(effectiveReq));
     // 更改状态 存储并下发
     UbseMemNumaBorrowExportObj exportObj{};
-    if (const auto res = ConstructNumaObjs(importObj, exportObj, req); res != UBSE_OK) {
+    if (const auto res = ConstructNumaObjs(importObj, exportObj, effectiveReq); res != UBSE_OK) {
         BorrowFailedAdvice(
-            {MemFault::BORROW_FAULT_INTERNAL, name, MemType::NUMA, req.size, "", importNodeId, requestNodeId});
+            {MemFault::BORROW_FAULT_INTERNAL, name, MemType::NUMA, effectiveReq.size, "", importNodeId, requestNodeId});
         return BuildOperationRespWhenFail(resp, name, requestNodeId, "Failed to Construct numa objs", UBSE_ERR_INTERNAL,
                                           ubse::adapter_plugins::mmi::MemOperationType::NUMA_BORROW);
     }
-    // 下发exportObj
-    UpdateNumaMemDebtInfoMap(importObj, exportObj, name);
-    if (const auto res = SendNumaExportObj(exportObj, true, exportObj.algoResult.exportNumaInfos[0].nodeId);
-        res != UBSE_OK) {
-        BorrowFailedAdvice({MemFault::BORROW_MASTER_TO_EX_SEND_FAILED, name, MemType::NUMA, req.size,
-                            importObj.algoResult.exportNumaInfos[0].nodeId, importNodeId, requestNodeId});
-        return HandleSendNumaExportError(resp, req, importObj, exportObj);
-    }
-    return UBSE_OK;
+    const auto& exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
+    return LocalMasterStartBorrowExport(
+        importObj, exportObj, exportNodeId, GenerateExportObjKey(name, importNodeId), MemType::NUMA, effectiveReq.size,
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
+        [&](uint32_t, const auto& nodeId) {
+            return BuildOperationRespWhenFail(resp, name, requestNodeId,
+                                              "Failed to Send export, exportNodeId is " + nodeId, UBSE_ERR_INTERNAL,
+                                              MemOperationType::NUMA_BORROW);
+        });
 }
 
 void NumaExportUpdateState(UbseMemNumaBorrowExportObj& exportObj, const UbseMemState& state)
 {
-    exportObj.status.state = state;
-    if (exportObj.algoResult.exportNumaInfos.empty()) {
-        return;
-    }
-    auto exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
-    auto name = exportObj.req.name;
-    auto importNodeId = exportObj.req.importNodeId;
-    auto exportKey = GenerateExportObjKey(name, importNodeId);
-    UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowExportObj>().PutResource(exportNodeId, exportKey,
-                                                                                          exportObj);
+    UpdateResourceObjState(exportObj, state);
 }
 
 void EraseNumaExport(const UbseMemNumaBorrowExportObj& exportObj)
 {
-    auto name = exportObj.req.name;
-    if (exportObj.algoResult.exportNumaInfos.empty()) {
-        return;
-    }
-    auto exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
-    auto importNodeId = exportObj.req.importNodeId;
-    auto exportKey = GenerateExportObjKey(name, importNodeId);
-    UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowExportObj>().RemoveResource(exportNodeId, exportKey);
+    EraseResourceObj(exportObj);
 }
 
 void NumaImportUpdateState(UbseMemNumaBorrowImportObj& importObj, const UbseMemState& state)
 {
-    importObj.status.state = state;
-    UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowImportObj>().PutResource(
-        importObj.req.importNodeId, importObj.req.name, importObj);
+    UpdateResourceObjState(importObj, state);
 }
 
 void EraseNumaImport(const UbseMemNumaBorrowImportObj& importObj)
 {
-    auto name = importObj.req.name;
-    auto importNodeId = importObj.req.importNodeId;
-    UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowImportObj>().RemoveResource(importNodeId, name);
+    EraseResourceObj(importObj);
 }
 
-uint32_t SendNumaExport(const UbseMemNumaBorrowExportObj& exportObj, const std::string& name,
-                        const std::string& exportNodeId, bool unexport)
-{
-    auto res = SendNumaExportObj(exportObj, false);
-    if (res != UBSE_OK) {
-        auto importNodeId = exportObj.req.importNodeId;
-        auto faultCode = unexport ? MemFault::RETURN_EXPORT_SEND_FAILED : MemFault::BORROW_EXPORT_SEND_FAILED;
-        auto size = unexport ? 0 : exportObj.req.size;
-        BorrowFailedAdvice({faultCode, name, MemType::NUMA, size, exportNodeId, importNodeId, importNodeId});
-    }
-    return res;
-}
+namespace {
+struct LocalMasterNumaBorrowOps : LocalMasterBorrowOps {
+    static constexpr auto MEM_TYPE = MemType::NUMA;
+    static constexpr auto OPERATION = MemOperationType::NUMA_BORROW;
+    static constexpr auto UpdateExport = NumaExportUpdateState;
+    static constexpr auto UpdateImport = NumaImportUpdateState;
+    static constexpr auto EraseExport = EraseNumaExport;
+    static constexpr auto EraseImport = EraseNumaImport;
 
-uint32_t NumaExportRunningCallback(UbseMemOperationResp& resp, UbseMemNumaBorrowExportObj& exportObj,
-                                   const std::string& name, const std::string& exportNodeId,
-                                   const std::string& requestNodeId)
-{
-    UBSE_LOG_INFO << "Numa export running callback. name=" << name << ", requestId=" << exportObj.req.requestId;
-    auto exportKey = GenerateExportObjKey(exportObj.req.name, exportObj.req.importNodeId);
-    auto existingObjPtr =
-        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowExportObj>().GetResource(exportNodeId, exportKey);
-    if (existingObjPtr != nullptr &&
-        existingObjPtr->status.state == ubse::adapter_plugins::mmi::UBSE_MEM_EXPORT_SUCCESS) {
-        return UBSE_OK;
-    }
-    NumaExportUpdateState(exportObj, UBSE_MEM_EXPORT_RUNNING);
-    if (auto ret = UbseMmiInterface::GetInstance().NumaExportExecutor(exportObj); ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Failed to export, name=" << name << ", requestNodeId=" << requestNodeId
-                       << ", requestId=" << exportObj.req.requestId;
-        BorrowFailedAdvice({MemFault::BORROW_OBMM_EXPORT_FAILED, name, MemType::NUMA, exportObj.req.size, exportNodeId,
-                            exportObj.req.importNodeId, exportObj.req.importNodeId});
-        exportObj.errorCode = ret;
-        // 导出失败，从节点不做存储操作，返回通知主节点。
-        exportObj.status.state = UBSE_MEM_EXPORT_DESTROYED;
-        EraseNumaExport(exportObj);
-        // 返回主节点 更新
-        return SendNumaExport(exportObj, name, exportNodeId, false);
-    }
-    UBSE_LOG_INFO << "Success to export numa, name=" << name << ", requestId=" << exportObj.req.requestId;
-    UBSE_AUDIT_RUNTIME_ALLOC << name << " on Node: " << exportNodeId << " NumaMemory Export "
-                             << std::to_string(exportObj.req.size) << "Bytes Success";
-    // 高安配置下签名并验签
-    if (IsHighSafety()) {
-        UbseExportSignReq trustReq{exportObj.req.trustRingData.reqSignedData, "numa"};
-        trustReq.exportObmmInfo = exportObj.status.exportObmmInfo;
-        trustReq.trustRingId = exportObj.req.trustRingData.trustRingId;
-        if (const auto ret = UbseMemSignVerifier::SignAndVerify(trustReq, exportObj.req.trustRingData.lendSignedDatas);
-            ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "Failed to sign for lend information, " << FormatRetCode(ret);
-            BorrowFailedAdvice({MemFault::BORROW_FAULT_EXPORT_INTERNAL, name, MemType::NUMA, exportObj.req.size,
-                                exportNodeId, exportObj.req.importNodeId, exportObj.req.importNodeId});
-            EraseNumaExport(exportObj);
-            exportObj.errorCode = ret;
-            exportObj.status.state = UBSE_MEM_EXPORT_DESTROYED;
-            return SendNumaExport(exportObj, name, exportNodeId, false);
+    static uint32_t PrepareImport(const UbseMemNumaBorrowExportObj& exportObj, UbseMemNumaBorrowImportObj& importObj,
+                                  const std::string& exportNodeId, const std::string& importNodeId)
+    {
+        importObj.exportObmmInfo = exportObj.status.exportObmmInfo;
+        if (UbseSmbios::GetInstance().IsClosType()) {
+            return GetCnaInfoWhenImportClos(exportNodeId, importNodeId, importObj, NumaLenderPortOf(importObj.req));
         }
+        return GetCnaInfoForNumaBorrow(exportNodeId, importNodeId, importObj);
     }
-    exportObj.req.trustRingData.ClearReqSignedDataMemory();
-    NumaExportUpdateState(exportObj, UBSE_MEM_EXPORT_SUCCESS);
-    return SendNumaExport(exportObj, name, exportNodeId, false);
-}
-
-uint32_t NumaExportDestroyingCallback(UbseMemOperationResp& resp, UbseMemNumaBorrowExportObj& exportObj,
-                                      const std::string& name, const std::string& exportNodeId,
-                                      const std::string& requestNodeId)
-{
-    UBSE_LOG_INFO << "Numa export destroying callback. name=" << name << ", requestId=" << exportObj.req.requestId;
-    auto exportKey = GenerateExportObjKey(name, exportObj.req.importNodeId);
-    // 如果Agent侧不存在或DESTROYED，则直接返回已销毁.
-    auto existingObj =
-        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowExportObj>().GetResource(exportNodeId, exportKey);
-    bool directReply = existingObj == nullptr || existingObj->status.state == UBSE_MEM_EXPORT_DESTROYED;
-    if (directReply) {
-        EraseNumaExport(exportObj);
-        exportObj.status.state = UBSE_MEM_EXPORT_DESTROYED;
-        return SendNumaExport(exportObj, name, exportNodeId, true);
-    }
-    NumaExportUpdateState(exportObj, UBSE_MEM_EXPORT_DESTROYING);
-    if (auto ret = UbseMmiInterface::GetInstance().NumaUnExportExecutor(exportObj); ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Failed to unexport name=" << name << ", requestId=" << exportObj.req.requestId;
-        BorrowFailedAdvice(
-            {MemFault::RETURN_OBMM_EXPORT_FAILED, name, MemType::NUMA, 0, exportNodeId, requestNodeId, requestNodeId});
-        exportObj.errorCode = ret;
-        NumaExportUpdateState(exportObj, UBSE_MEM_EXPORT_SUCCESS);
-        // 返回主节点 更新
-        return SendNumaExport(exportObj, name, exportNodeId, true);
-    }
-    // 归还成功,履行节点直接擦除导出对象
-    UBSE_LOG_INFO << "Success to unexport numa, name=" << name << ", requestId=" << exportObj.req.requestId;
-    UBSE_AUDIT_RUNTIME_DEALLOC << name << " on Node: " << exportNodeId << " NumaMemory UnExport "
-                               << std::to_string(exportObj.req.size) << " Bytes Success";
-    EraseNumaExport(exportObj);
-    exportObj.status.state = UBSE_MEM_EXPORT_DESTROYED;
-    return SendNumaExport(exportObj, name, exportNodeId, true);
-}
-
-uint32_t NumaExportAgentCallback(const std::string& exportNodeId, UbseMemNumaBorrowExportObj& exportObj,
-                                 const std::string& name)
-{
-    UBSE_LOG_INFO << "Numa export agent callback. name=" << name << ", state=" << exportObj.status.state
-                  << ", requestId=" << exportObj.req.requestId;
-    auto exportKey = GenerateExportObjKey(name, exportObj.req.importNodeId);
-    auto lock = LoggingLockGuard(exportKey);
-    UbseMemOperationResp resp{
-        .name = exportObj.req.name, .requestNodeId = exportObj.req.requestNodeId, .requestId = exportObj.req.requestId};
-    auto requestNodeId = exportObj.req.requestNodeId;
-    // 创建
-    if (exportObj.status.state == UBSE_MEM_EXPORT_RUNNING) {
-        return NumaExportRunningCallback(resp, exportObj, name, exportNodeId, requestNodeId);
-    }
-    // 归还
-    if (exportObj.status.state == UBSE_MEM_EXPORT_DESTROYING) {
-        return NumaExportDestroyingCallback(resp, exportObj, name, exportNodeId, requestNodeId);
-    }
-    return UBSE_OK;
-}
-
-uint32_t NumaExportRollback(UbseMemNumaBorrowExportObj& exportObj, UbseMemNumaBorrowImportObj& importObj,
-                            UbseMemOperationResp& resp, const std::string& name, const std::string& exportNodeId)
-{
-    exportObj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
-    NumaExportUpdateState(exportObj, UBSE_MEM_EXPORT_DESTROYING);
-    EraseNumaImport(importObj);
-    importObj.status.state = UBSE_MEM_STATE_FAILED;
-    SchedulerImpl::GetInstance().MemoryObjChangeHandler(importObj); // 通知算法
-    BuildOperationRespWhenFail(resp, name, exportObj.req.requestNodeId, "Failed to import", UBSE_ERR_INTERNAL,
-                               MemOperationType::NUMA_BORROW);
-    return SendNumaExportObj(exportObj, true, exportNodeId);
-}
-
-UbseResult AgentSendNumaImportObj(const std::shared_ptr<UbseComModule>& comModule, SendParam& sendParam,
-                                  UbseMemNumaBorrowImportobjSimpoPtr& ptr, UbseBaseMessagePtr& ubseResponsePtr,
-                                  const UbseMemNumaBorrowImportObj& importObj)
-{
-    const uint32_t maxRetryTimes = GetWaitTimeOut() / SEND_RETRY_DURATION;
-    auto ret = UBSE_ERROR;
-    uint32_t retryCount = 0;
-    while (ret != UBSE_OK && retryCount < maxRetryTimes) {
-        std::string masterId{};
-        ret = UbseGetMasterNodeId(masterId);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "Get master nodeId failed, " << FormatRetCode(ret);
-            retryCount++;
-            sleep(SEND_RETRY_DURATION);
-            continue;
-        }
-        sendParam.SetRemoteId(masterId);
-        ret = comModule->RpcSend(sendParam, ptr, ubseResponsePtr);
-        if (ret == UBSE_OK) {
-            break;
-        }
-        UBSE_LOG_ERROR << "Send to importObj, name=" << importObj.req.name
-                       << ", requestNodeId=" << importObj.req.requestNodeId << ", requestId=" << importObj.req.requestId
-                       << ", masterNodeId=" << sendParam.GetRemoteId() << " failed, " << FormatRetCode(ret);
-        retryCount++;
-        sleep(SEND_RETRY_DURATION);
-    }
-    return ret;
-}
-
-UbseResult SendNumaImportObj(const UbseMemNumaBorrowImportObj& importObj, const bool isMaster,
-                             const std::string& nodeId = "")
-{
-    auto comModule = UbseContext::GetInstance().GetModule<UbseComModule>();
-    if (comModule == nullptr) {
-        UBSE_LOG_ERROR << "Failed to get comModule, requestId=" << importObj.req.requestId;
-        return UBSE_ERROR_NULLPTR;
-    }
-    SendParam sendParam(nodeId, static_cast<uint16_t>(UbseModuleCode::UBSE_MEM_BORROW),
-                        static_cast<uint16_t>(UbseMemBorrowCallbackOpCode::UBSE_MEM_NUMA_BORROW_IMPORT_OBJ_CALLBACK));
-    UbseMemNumaBorrowImportobjSimpoPtr ptr = new (std::nothrow) ubse::simpo::util::UbseAutoSimpo<UbseMemNumaBorrowImportObj>();
-    if (ptr == nullptr) {
-        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << importObj.req.requestId;
-        return UBSE_ERROR_NULLPTR;
-    }
-    ptr->SetUbseMesgInfo(importObj);
-    UbseBaseMessagePtr ubseResponsePtr = new (std::nothrow) UbseMemCallbackMessage();
-    if (ubseResponsePtr == nullptr) {
-        UBSE_LOG_ERROR << "Failed to new ptr, requestId=" << importObj.req.requestId;
-        return UBSE_ERROR_NULLPTR;
-    }
-    // 主节点向从履行侧发送
-    UbseResult ret = UBSE_OK;
-    if (isMaster) {
-        for (int i = 0; i < SEND_RETRY_TIMES; i++) {
-            ret = comModule->RpcSend(sendParam, ptr, ubseResponsePtr);
-            if (ret == UBSE_OK) {
-                UBSE_LOG_INFO << "Success to send importObj, name=" << importObj.req.name
-                              << ", requestNodeId=" << importObj.req.requestNodeId
-                              << ", requestId=" << importObj.req.requestId;
-                return UBSE_OK;
-            }
-            UBSE_LOG_ERROR << "Failed to Send to importObj, name=" << importObj.req.name
-                           << ", requestNodeId=" << importObj.req.requestNodeId << ", wait to retry"
-                           << ", requestId=" << importObj.req.requestId;
-            sleep(SEND_RETRY_DURATION);
-        }
-        UBSE_LOG_ERROR << "Failed to Send to importObj, name=" << importObj.req.name
-                       << ", requestNodeId=" << importObj.req.requestNodeId
-                       << ", requestId=" << importObj.req.requestId;
-        return ret;
-    }
-
-    // 履行侧发回
-    return AgentSendNumaImportObj(comModule, sendParam, ptr, ubseResponsePtr, importObj);
-}
+};
+} // namespace
 
 uint32_t NumaExportExpectSuccessMasterCallback(UbseMemOperationResp& resp, UbseMemNumaBorrowExportObj& exportObj,
-                                               UbseMemNumaBorrowImportObj& importObj, const std::string& name,
-                                               const std::string& importNodeId, const std::string& exportNodeId)
+                                               UbseMemNumaBorrowImportObj& importObj)
 {
-    UBSE_LOG_INFO << "Numa export expect success callback. name=" << name << ", requestId=" << exportObj.req.requestId;
-    if (!HasAgentAlreadyReported<UbseMemNumaBorrowExportObj>(
-            GenerateExportObjKey(exportObj.req.name, exportObj.req.importNodeId), exportNodeId,
-            &UbseMemNumaBorrowExportObj::isCreateReportReceived)) {
-        UBSE_LOG_INFO << "No need to callback for export created, name=" << name
-                      << ", requestId=" << exportObj.req.requestId;
-        return UBSE_OK;
-    }
-    exportObj.isCreateReportReceived = true;
-    if (exportObj.status.state == UBSE_MEM_EXPORT_SUCCESS) { // 导出成功 开始导入
-        UBSE_LOG_INFO << "start to import, requestId=" << exportObj.req.requestId;
-        importObj.exportObmmInfo = exportObj.status.exportObmmInfo;
-        UBSE_LOG_INFO << "socketId=" << importObj.algoResult.exportNumaInfos[0].socketId;
-        auto ret = GetCnaInfoForNumaBorrow(exportNodeId, importNodeId, importObj);
-        if (ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "Failed to get cna info when import, " << FormatRetCode(ret)
-                           << ", requestId=" << exportObj.req.requestId;
-            BorrowFailedAdvice({MemFault::BORROW_FAULT_IMPORT_INTERNAL, name, MemType::NUMA, importObj.req.size,
-                                exportNodeId, importNodeId, importNodeId});
-            return NumaExportRollback(exportObj, importObj, resp, name, exportNodeId);
-        }
-        NumaExportUpdateState(exportObj, exportObj.status.state);
-        importObj.status.expectState = UBSE_MEM_IMPORT_SUCCESS;
-        importObj.status.state = UBSE_MEM_EXPORT_SUCCESS;
-        importObj.req.trustRingData.lendSignedDatas = exportObj.req.trustRingData.lendSignedDatas;
-        importObj.isCreateReportReceived = false;
-        SchedulerImpl::GetInstance().MemoryObjChangeHandler(exportObj);
-        NumaImportUpdateState(importObj, UBSE_MEM_IMPORT_RUNNING);
-        if (ret = SendNumaImportObj(importObj, true, importNodeId); ret != UBSE_OK) {
-            BorrowFailedAdvice({MemFault::BORROW_MASTER_TO_IM_SEND_FAILED, name, MemType::NUMA, importObj.req.size,
-                                exportNodeId, importNodeId, importNodeId});
-            UBSE_LOG_ERROR << "Failed to send numa import, name=" << name << ", requestId=" << exportObj.req.requestId;
-            return NumaExportRollback(exportObj, importObj, resp, name, exportNodeId);
-        }
-        return UBSE_OK;
-    }
-    // 导出失败，删除导入/导出记录
-    UBSE_LOG_ERROR << "Failed to export numa. name=" << name << ", requestId=" << exportObj.req.requestId;
-    EraseNumaExport(exportObj);
-    EraseNumaImport(importObj);
-    auto copy = exportObj;
-    copy.status.state = UbseMemState::UBSE_MEM_STATE_FAILED; // 通知算法
-    SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
-    return BuildOperationRespWhenFail(resp, name, exportObj.req.requestNodeId, "Failed to export.", exportObj.errorCode,
-                                      ubse::adapter_plugins::mmi::MemOperationType::NUMA_BORROW);
+    return LocalMasterCompleteBorrowExport<LocalMasterNumaBorrowOps>(exportObj, importObj, resp);
 }
 
 uint32_t NumaExportExpectDestroyMasterCallback(UbseMemOperationResp& resp, UbseMemNumaBorrowExportObj& exportObj,
                                                const std::string& exportNodeId, const std::string& name)
 {
-    if (!HasAgentAlreadyReported<UbseMemNumaBorrowExportObj>(
-            GenerateExportObjKey(exportObj.req.name, exportObj.req.importNodeId), exportNodeId,
-            &UbseMemNumaBorrowExportObj::isDestroyedReportReceived)) {
-        UBSE_LOG_INFO << "No need to callback for export destroyed, name=" << name
-                      << ", requestId=" << exportObj.req.requestId;
-        return UBSE_OK;
-    }
-    exportObj.isDestroyedReportReceived = true;
-    auto req = exportObj.returnReq;
-    std::string requestNodeId = req.requestNodeId;
-    resp.requestNodeId = requestNodeId;
-    resp.requestId = req.requestId;
-    UBSE_LOG_INFO << "Numa export expect destroy callback. name=" << name << ", requestId=" << exportObj.req.requestId;
-    if (exportObj.status.state == UBSE_MEM_EXPORT_SUCCESS) {
-        // 归还失败,后续由对账处理
-        NumaExportUpdateState(exportObj, UBSE_MEM_EXPORT_SUCCESS);
-        // requestNodeId为空则当前场景为对账删除导出账本或者借用失败回滚
-        return requestNodeId.empty() ? UBSE_OK :
-                                       BuildOperationRespWhenFail(resp, name, requestNodeId, "Failed to unexport",
-                                                                  exportObj.errorCode, MemOperationType::NUMA_RETURN);
-    }
-    UbseMemNumaBorrowImportObj importObj{};
-    auto importNodeId = exportObj.req.importNodeId;
-    // 归还成功,删除导出对象/导入对象
-    // 导入对象在unimport时，已经删掉。如还存在，就是删除单导出时，对账将导入账本重新加入主节点
-    UBSE_LOG_INFO << "Success to unexport, name=" << name << ", exportNodeId=" << exportNodeId
-                  << ", requestId=" << exportObj.req.requestId;
-    EraseNumaExport(exportObj);
-    auto copy = exportObj;
-    SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
-    // requestNodeId为空则当前场景为对账删除导出账本或者借用失败回滚
-    if (requestNodeId.empty()) {
-        return UBSE_OK;
-    }
-    if (auto ret = BuildOperationRespWhenSuccess(resp, UBSE_OK, MemOperationType::NUMA_RETURN); ret != UBSE_OK) {
-        BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_REQ_SEND_FAILED, name, MemType::NUMA, 0, exportNodeId,
-                            importNodeId, requestNodeId});
-        return ret;
-    }
-    return UBSE_OK;
+    auto logEvent = [&](LocalMasterExportDestroyEvent event) {
+        switch (event) {
+            case LocalMasterExportDestroyEvent::DUPLICATE:
+                UBSE_LOG_INFO << "No need to callback for export destroyed, name=" << name
+                              << ", requestId=" << exportObj.req.requestId;
+                break;
+            case LocalMasterExportDestroyEvent::FAILED:
+                UBSE_LOG_INFO << "Numa export expect destroy callback. name=" << name
+                              << ", requestId=" << exportObj.req.requestId;
+                break;
+            case LocalMasterExportDestroyEvent::SUCCEEDED:
+                UBSE_LOG_INFO << "Success to unexport, name=" << name << ", exportNodeId=" << exportNodeId
+                              << ", requestId=" << exportObj.req.requestId;
+                break;
+        }
+    };
+    return LocalMasterCompleteExportDestroy(
+        exportObj, exportNodeId, resp, NumaExportUpdateState, EraseNumaExport, logEvent,
+        [&](const std::string& requestNodeId) {
+            return BuildOperationRespWhenFail(resp, name, requestNodeId, "Failed to unexport", exportObj.errorCode,
+                                              MemOperationType::NUMA_RETURN);
+        },
+        [&](const std::string& requestNodeId) {
+            auto ret = BuildOperationRespWhenSuccess(resp, UBSE_OK, MemOperationType::NUMA_RETURN);
+            if (ret != UBSE_OK) {
+                BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_REQ_SEND_FAILED, name, MemType::NUMA, 0, exportNodeId,
+                                    exportObj.req.importNodeId, requestNodeId});
+            }
+            return ret;
+        });
 }
 
-uint32_t NumaExportMasterCallback(const std::string& exportNodeId, UbseMemNumaBorrowExportObj& exportObj,
-                                  const std::string& importNodeId, const std::string& name)
+static uint32_t DispatchNumaExportMasterCallback(const std::string& exportNodeId, UbseMemNumaBorrowExportObj& exportObj,
+                                                 const std::string& importNodeId, const std::string& name)
 {
+    // LocalMasterHandleObjResult 已持有资源锁。
     UBSE_LOG_INFO << "Numa export master callback. name=" << name << ", state=" << exportObj.status.state
                   << ", requestId=" << exportObj.req.requestId;
-    auto exportKey = GenerateExportObjKey(name, exportObj.req.importNodeId);
-    auto lock = LoggingLockGuard(exportKey);
     UbseMemOperationResp resp{
         .name = exportObj.req.name, .requestNodeId = exportObj.req.requestNodeId, .requestId = exportObj.req.requestId};
     UbseMemNumaBorrowImportObj importObj{};
@@ -749,190 +423,22 @@ uint32_t NumaExportMasterCallback(const std::string& exportNodeId, UbseMemNumaBo
     auto importObjPtr =
         UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowImportObj>().GetResource(importNodeId, name);
     if (importObjPtr == nullptr) {
+        if (exportObj.status.expectState == UBSE_MEM_EXPORT_SUCCESS) {
+            return LocalMasterRollbackOrphanExport(exportObj, exportNodeId);
+        }
         UBSE_LOG_ERROR << "Failed to find import obj, name=" << name << ", requestId=" << exportObj.req.requestId;
         return UBSE_ERROR;
     }
     importObj = *importObjPtr;
     if (exportObj.status.expectState == UBSE_MEM_EXPORT_SUCCESS) {
-        return NumaExportExpectSuccessMasterCallback(resp, exportObj, importObj, name, importNodeId, exportNodeId);
+        return NumaExportExpectSuccessMasterCallback(resp, exportObj, importObj);
     }
     return UBSE_OK;
 }
 
 uint32_t UbseMemNumaBorrowExportObjCallback(const UbseMemNumaBorrowExportObj& exportObj)
 {
-    UbseRoleInfo currentNodeInfo{};
-    UbseGetCurrentNodeInfo(currentNodeInfo);
-    auto copy = exportObj;
-
-    auto exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
-    auto importNodeId = exportObj.req.importNodeId;
-    auto name = exportObj.req.name;
-
-    // 履行侧履行
-    if (exportNodeId == currentNodeInfo.nodeId &&
-        (exportObj.status.state == UBSE_MEM_EXPORT_RUNNING || exportObj.status.state == UBSE_MEM_EXPORT_DESTROYING)) {
-        return NumaExportAgentCallback(exportNodeId, copy, name);
-    }
-    // 中心侧处理
-    return NumaExportMasterCallback(exportNodeId, copy, importNodeId, name);
-}
-
-uint32_t NumaImportRunningHandler(UbseMemOperationResp& resp, UbseMemNumaBorrowImportObj& importObj,
-                                  const std::string& name, const std::string& requestNodeId)
-{
-    UBSE_LOG_INFO << "Numa import running agent callback. name=" << name << ", requestId=" << importObj.req.requestId;
-    std::pair<uint32_t, uint32_t> chipDiePair{};
-    std::pair<uint32_t, uint32_t> remoteChipDiePair{};
-    auto res = decoder::utils::MemDecoderUtils::GetChipAndDieId(importObj.algoResult.attachSocketId, chipDiePair);
-    res |= decoder::utils::MemDecoderUtils::GetChipAndDieId(importObj.algoResult.exportNumaInfos[0].socketId,
-                                                            remoteChipDiePair);
-    if (res != UBSE_OK) {
-        UBSE_LOG_ERROR << "GetChipAndDieId by socketId failed";
-        BorrowFailedAdvice({MemFault::BORROW_FAULT_IMPORT_INTERNAL, name, MemType::NUMA, importObj.req.size,
-                            importObj.algoResult.exportNumaInfos[0].nodeId, requestNodeId, requestNodeId});
-        return UBSE_ERR_INTERNAL;
-    }
-
-    decoder::utils::ImportDecoderParam importParam{};
-    const uint8_t decoderId = decoder::utils::MemDecoderUtils::GetDecoderIdByPrivData(importObj.req.ubseMemPrivData);
-    decoder::utils::MemDecoderUtils::SetImportDecoderParam(importParam);
-    importParam.decoderIdx = decoderId;
-    importParam.isHighSafety = IsHighSafety();
-    importParam.trustRingData = importObj.req.trustRingData;
-    importParam.type = decoder::utils::DecoderBorrowType::NUMA;
-    {
-        std::shared_lock lock(GetDecoderImportMutex());
-        res = ImportToAddDecoderEntry(chipDiePair, importObj.exportObmmInfo, importParam, importObj.status);
-        if (res != UBSE_OK) {
-            UBSE_LOG_ERROR << "ImportToAddDecoderEntry failed, res=" << res;
-            BorrowFailedAdvice({MemFault::BORROW_DECODE_FAILED, name, MemType::NUMA, importObj.req.size,
-                                importObj.algoResult.exportNumaInfos[0].nodeId, requestNodeId, requestNodeId});
-            UnimportToDelDecoderEntry(chipDiePair, importObj.status, decoderId);
-            return UBSE_ERR_INTERNAL;
-        }
-        importObj.req.trustRingData.ClearLendSignedDataMemory();
-        NumaImportUpdateState(importObj, UBSE_MEM_IMPORT_RUNNING);
-    }
-    if (auto ret = UbseMmiInterface::GetInstance().NumaImportExecutor(importObj); ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Failed to import, name=" << name << ", requestNodeId=" << requestNodeId
-                       << ", requestId=" << importObj.req.requestId;
-        BorrowFailedAdvice({MemFault::BORROW_OBMM_IMPORT_FAILED, name, MemType::NUMA, importObj.req.size,
-                            importObj.algoResult.exportNumaInfos[0].nodeId, requestNodeId, requestNodeId});
-        UnimportToDelDecoderEntry(chipDiePair, importObj.status, decoderId);
-        EraseNumaImport(importObj);
-        return ret;
-    }
-    UBSE_LOG_INFO << "Success to import numa, name=" << name << ", requestId=" << importObj.req.requestId;
-    UBSE_AUDIT_RUNTIME_ALLOC << name << " on Node: " << importObj.req.importNodeId << " NumaMemory Import "
-                             << std::to_string(importObj.req.size) << " Bytes Success";
-    return UBSE_OK;
-}
-
-uint32_t NumaImportRunningAgentCallback(UbseMemOperationResp& resp, UbseMemNumaBorrowImportObj& importObj,
-                                        const std::string& name, const std::string& requestNodeId)
-{
-    auto existingObjPtr = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowImportObj>().GetResource(
-        importObj.req.importNodeId, importObj.req.name);
-    if (existingObjPtr != nullptr &&
-        existingObjPtr->status.state == ubse::adapter_plugins::mmi::UBSE_MEM_IMPORT_SUCCESS) {
-        return UBSE_OK;
-    }
-    auto res = NumaImportRunningHandler(resp, importObj, name, requestNodeId);
-    if (res != UBSE_OK) {
-        importObj.errorCode = res;
-        importObj.status.state = ubse::adapter_plugins::mmi::UBSE_MEM_IMPORT_DESTROYED;
-    } else {
-        NumaImportUpdateState(importObj, UBSE_MEM_IMPORT_SUCCESS);
-    }
-    auto ret = SendNumaImportObj(importObj, false);
-    if (ret != UBSE_OK) {
-        BorrowFailedAdvice(
-            {MemFault::BORROW_IMPORT_SEND_FAILED, name, MemType::NUMA, importObj.req.size,
-             importObj.algoResult.exportNumaInfos.empty() ? "" : importObj.algoResult.exportNumaInfos[0].nodeId,
-             requestNodeId, requestNodeId});
-    }
-    return ret;
-}
-
-uint32_t NumaImportDestroyingHandler(UbseMemOperationResp& resp, UbseMemNumaBorrowImportObj& importObj,
-                                     const std::string& name, const std::string& requestNodeId)
-{
-    UBSE_LOG_INFO << "Numa import destroying agent callback. name=" << name
-                  << ", requestId=" << importObj.req.requestId;
-    auto existingObj = UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowImportObj>().GetResource(
-        importObj.req.importNodeId, name);
-    bool directReply = existingObj == nullptr || existingObj->status.state == UBSE_MEM_IMPORT_DESTROYED;
-    if (directReply) {
-        return UBSE_OK;
-    }
-    std::string exportNodeId =
-        importObj.algoResult.exportNumaInfos.empty() ? "" : importObj.algoResult.exportNumaInfos[0].nodeId;
-    std::pair<uint32_t, uint32_t> chipDiePair{};
-    auto res = decoder::utils::MemDecoderUtils::GetChipAndDieId(importObj.algoResult.attachSocketId, chipDiePair);
-    if (res != UBSE_OK) {
-        UBSE_LOG_ERROR << "GetChipAndDieId by socketId failed";
-        BorrowFailedAdvice({MemFault::RETURN_FAULT_IMPORT_INTERNAL, name, MemType::NUMA, 0, exportNodeId, requestNodeId,
-                            requestNodeId});
-        return UBSE_MEMCONTROLLER_ERROR_UNIMPORT_FAILED;
-    }
-    NumaImportUpdateState(importObj, UBSE_MEM_EXPORT_DESTROYING);
-    if (auto ret = UbseMmiInterface::GetInstance().NumaUnImportExecutor(importObj); ret != UBSE_OK) {
-        UBSE_LOG_ERROR << "Failed to unimport, name=" << name << ", requestId=" << resp.requestId;
-        BorrowFailedAdvice(
-            {MemFault::RETURN_OBMM_IMPORT_FAILED, name, MemType::NUMA, 0, exportNodeId, requestNodeId, requestNodeId});
-        return ret;
-    }
-    UBSE_LOG_INFO << "Success to unimport numa, name=" << name << ", requestId=" << resp.requestId;
-    UBSE_AUDIT_RUNTIME_DEALLOC << name << " on Node: " << importObj.req.importNodeId << " NumaMemory UnImport "
-                               << std::to_string(importObj.req.size) << " Bytes Success";
-    const uint8_t decoderId = decoder::utils::MemDecoderUtils::GetDecoderIdByPrivData(importObj.req.ubseMemPrivData);
-    UnimportToDelDecoderEntry(chipDiePair, importObj.status, decoderId);
-    if (!importObj.status.decoderResult.empty()) {
-        UBSE_LOG_ERROR << "UnimportToDelDecoderEntry failed";
-    }
-    return UBSE_OK;
-}
-
-uint32_t NumaImportDestroyingAgentCallback(UbseMemOperationResp& resp, UbseMemNumaBorrowImportObj& importObj,
-                                           const std::string& name, const std::string& requestNodeId)
-{
-    auto res = NumaImportDestroyingHandler(resp, importObj, name, requestNodeId);
-    if (res != UBSE_OK) {
-        importObj.errorCode = res;
-        NumaImportUpdateState(importObj, UBSE_MEM_IMPORT_SUCCESS);
-        UBSE_LOG_ERROR << "NumaUnImport Failed, Failed count:" << ++g_numaUnimportFailedCount
-                       << ". advice: Caller should clear memory and retry. "
-                       << "If failures persist, migrate the workload and restart the host.";
-    } else {
-        importObj.status.state = UBSE_MEM_IMPORT_DESTROYED;
-        EraseNumaImport(importObj);
-    }
-    auto ret = SendNumaImportObj(importObj, false);
-    if (ret != UBSE_OK) {
-        BorrowFailedAdvice(
-            {MemFault::RETURN_IMPORT_SEND_FAILED, name, MemType::NUMA, 0,
-             importObj.algoResult.exportNumaInfos.empty() ? "" : importObj.algoResult.exportNumaInfos[0].nodeId,
-             requestNodeId, requestNodeId});
-    }
-    return ret;
-}
-
-uint32_t NumaImportAgentCallback(const std::string& requestNodeId, UbseMemNumaBorrowImportObj& importObj,
-                                 const std::string& name)
-{
-    UBSE_LOG_INFO << "numa import agent callback. name=" << name << ", state=" << importObj.status.state;
-    auto exportKey = GenerateExportObjKey(name, importObj.req.importNodeId);
-    auto lock = LoggingLockGuard(exportKey);
-    UbseMemOperationResp resp{
-        .name = importObj.req.name, .requestNodeId = importObj.req.requestNodeId, .requestId = importObj.req.requestId};
-    if (importObj.status.state == UBSE_MEM_IMPORT_RUNNING) {
-        return NumaImportRunningAgentCallback(resp, importObj, name, requestNodeId);
-    }
-    if (importObj.status.state == UBSE_MEM_IMPORT_DESTROYING) {
-        return NumaImportDestroyingAgentCallback(resp, importObj, name, requestNodeId);
-    }
-    return UBSE_OK;
+    return ObjCallBack(exportObj);
 }
 
 uint32_t NumaImportExpectSuccessMasterCallBack(UbseMemOperationResp& resp, const std::string& exportNodeId,
@@ -940,53 +446,41 @@ uint32_t NumaImportExpectSuccessMasterCallBack(UbseMemOperationResp& resp, const
                                                UbseMemNumaBorrowImportObj& importObj)
 {
     UBSE_LOG_INFO << "Numa import expect success callback. name=" << name << ", requestId=" << resp.requestId;
-    if (!HasAgentAlreadyReported<UbseMemNumaBorrowImportObj>(name, importNodeId,
-                                                             &UbseMemNumaBorrowImportObj::isCreateReportReceived)) {
+    if (!LocalMasterAcceptAgentReport<AgentReport::CREATED>(importObj)) {
         UBSE_LOG_INFO << "No need to callback for import created, name=" << name
                       << ", requestId=" << importObj.req.requestId;
         return UBSE_OK;
     }
-    importObj.isCreateReportReceived = true;
     if (importObj.status.state == UBSE_MEM_IMPORT_SUCCESS) { // 导入成功
-        NumaImportUpdateState(importObj, importObj.status.state);
-        for (const auto importResult : importObj.status.importResults) {
-            resp.memIdList.push_back(importResult.memId);
-        }
-        if (importObj.status.importResults.empty()) {
-            UBSE_LOG_WARN << "The importObj with no import result will be ignored.";
-            return UBSE_ERROR;
-        }
-        resp.remoteNumaId = importObj.status.importResults[0].numaId;
-        SchedulerImpl::GetInstance().MemoryObjChangeHandler(importObj);
-        auto ret = BuildOperationRespWhenSuccess(resp, UBSE_OK, MemOperationType::NUMA_BORROW);
-        if (ret != UBSE_OK) {
-            BorrowFailedAdvice({MemFault::BORROW_MASTER_TO_REQ_SEND_FAILED, name, MemType::NUMA, importObj.req.size,
-                                exportNodeId, importNodeId, importNodeId});
-        }
-        return ret;
+        return LocalMasterCompleteImportSuccess<false>(
+            importObj, [&] { return FillImportResponse(resp, importObj); }, NumaImportUpdateState,
+            [&] { return BuildOperationRespWhenSuccess(resp, UBSE_OK, MemOperationType::NUMA_BORROW); },
+            [&] {
+                UBSE_LOG_WARN << "The importObj with no import result will be ignored.";
+                return UBSE_ERROR;
+            },
+            [&](uint32_t) {
+                BorrowFailedAdvice({MemFault::BORROW_MASTER_TO_REQ_SEND_FAILED, name, MemType::NUMA, importObj.req.size,
+                                    exportNodeId, importNodeId, importNodeId});
+            });
     }
     // 导入失败 开始回滚
     UBSE_LOG_ERROR << "Failed to import, name=" << name << ", importNodeId=" << importNodeId
                    << ", requestId=" << importObj.req.requestId;
     EraseNumaImport(importObj);
-    auto exportKey = GenerateExportObjKey(name, importNodeId);
-    auto exportObjPtr =
-        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowExportObj>().GetResource(exportNodeId, exportKey);
-    if (exportObjPtr != nullptr) {
-        auto exportObj = *exportObjPtr;
-        exportObj.status.state = UBSE_MEM_EXPORT_DESTROYING;
-        exportObj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
-        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowExportObj>().PutResource(exportNodeId, exportKey,
-                                                                                              exportObj);
-        auto copy = importObj;
-        copy.status.state = UBSE_MEM_STATE_FAILED;
-        SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy); // 通知算法
-        if (auto ret = SendNumaExportObj(exportObj, true, exportNodeId); ret != UBSE_OK) {
-            UBSE_LOG_ERROR << "Failed to send rollback export. name=" << name << ", requestId="
+    LocalMasterRollbackExportAfterImportFailure<UbseMemNumaBorrowExportObj>(
+        exportNodeId, GenerateExportObjKey(name, importNodeId), [](auto&) {},
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
+        [&](auto& obj) {
+            UBSE_LOG_ERROR << "Failed to send rollback export. name=" << name
                            << ", requestId=" << importObj.req.requestId;
-            NumaExportUpdateState(exportObj, UBSE_MEM_EXPORT_SUCCESS);
-        }
-    }
+            NumaExportUpdateState(obj, UBSE_MEM_EXPORT_SUCCESS);
+        },
+        [&](const auto&) {
+            auto copy = importObj;
+            copy.status.state = UBSE_MEM_STATE_FAILED;
+            SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
+        });
     return BuildOperationRespWhenFail(resp, name, importObj.req.requestNodeId, "Failed to import", importObj.errorCode,
                                       MemOperationType::NUMA_BORROW);
 }
@@ -994,13 +488,9 @@ uint32_t NumaImportExpectSuccessMasterCallBack(UbseMemOperationResp& resp, const
 uint32_t DealSendNumaUnExportObjFailed(UbseMemOperationResp& resp, const std::string& name,
                                        UbseMemNumaBorrowExportObj& exportObj)
 {
-    resp.requestNodeId = exportObj.returnReq.requestNodeId;
-    resp.name = name;
-    resp.requestId = exportObj.returnReq.requestId;
-    NumaExportUpdateState(exportObj, UBSE_MEM_EXPORT_SUCCESS);
-    return BuildOperationRespWhenFail(resp, name, resp.requestNodeId, "Failed to send unexport.",
-                                      UBSE_ERR_UNIMPORT_SUCCESS,
-                                      ubse::adapter_plugins::mmi::MemOperationType::NUMA_RETURN);
+    return LocalMasterRestoreReturnAfterSendFailure<true>(
+        exportObj, exportObj.returnReq, resp, name, UBSE_MEM_EXPORT_SUCCESS, NumaExportUpdateState,
+        "Failed to send unexport.", UBSE_ERR_UNIMPORT_SUCCESS, MemOperationType::NUMA_RETURN);
 }
 
 static uint32_t HandleSingleImportDeletion(UbseMemOperationResp& resp, const std::string& name,
@@ -1042,27 +532,19 @@ static uint32_t HandleImportDestroyedSuccess(UbseMemOperationResp& resp, const s
                                           UBSE_ERR_UNIMPORT_SUCCESS, MemOperationType::NUMA_RETURN);
     }
 
-    auto exportKey = GenerateExportObjKey(name, importNodeId);
-    auto exportObjPtr =
-        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowExportObj>().GetResource(exportNodeId, exportKey);
-    if (exportObjPtr != nullptr) {
-        auto exportObj = *exportObjPtr;
-        exportObj.req.requestId = importObj.req.requestId;
-        exportObj.status.state = UBSE_MEM_EXPORT_DESTROYING;
-        exportObj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
-        exportObj.returnReq = importObj.returnReq;
-        exportObj.isDestroyedReportReceived = false;
-        UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemNumaBorrowExportObj>().PutResource(exportNodeId, exportKey,
-                                                                                              exportObj);
-        if (auto ret = SendNumaExportObj(exportObj, true, exportNodeId); ret != UBSE_OK) {
+    auto result = LocalMasterSendExportDestroyAfterImport<UbseMemNumaBorrowExportObj>(
+        exportNodeId, GenerateExportObjKey(name, importNodeId), importObj.returnReq,
+        [&](auto& obj) { obj.req.requestId = importObj.req.requestId; },
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
+        [&](auto& obj) {
             BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_EX_SEND_FAILED, name, MemType::NUMA, 0, exportNodeId,
                                 importNodeId, importNodeId});
-            return DealSendNumaUnExportObjFailed(resp, name, exportObj);
-        }
-        return UBSE_OK;
-    } else {
-        return HandleSingleImportDeletion(resp, name, importObj.returnReq);
+            return DealSendNumaUnExportObjFailed(resp, name, obj);
+        });
+    if (result) {
+        return *result;
     }
+    return HandleSingleImportDeletion(resp, name, importObj.returnReq);
 }
 
 uint32_t NumaImportExpectDestroyedMasterCallBack(UbseMemOperationResp& resp, const std::string& exportNodeId,
@@ -1070,13 +552,11 @@ uint32_t NumaImportExpectDestroyedMasterCallBack(UbseMemOperationResp& resp, con
                                                  UbseMemNumaBorrowImportObj& importObj)
 {
     UBSE_LOG_INFO << "Numa import expect destroy callback. name=" << name << ", requestId=" << importObj.req.requestId;
-    if (!HasAgentAlreadyReported<UbseMemNumaBorrowImportObj>(importObj.req.name, importObj.req.importNodeId,
-                                                             &UbseMemNumaBorrowImportObj::isDestroyedReportReceived)) {
+    if (!LocalMasterAcceptAgentReport<AgentReport::DESTROYED>(importObj)) {
         UBSE_LOG_INFO << "No need to callback for import destoryed, name=" << name
                       << ", requestId=" << importObj.req.requestId;
         return UBSE_OK;
     }
-    importObj.isDestroyedReportReceived = true;
     if (importObj.status.state == UBSE_MEM_IMPORT_DESTROYED) {
         return HandleImportDestroyedSuccess(resp, exportNodeId, name, importNodeId, importObj);
     }
@@ -1084,13 +564,11 @@ uint32_t NumaImportExpectDestroyedMasterCallBack(UbseMemOperationResp& resp, con
     return HandleImportDestroyedFailure(resp, name, importNodeId, importObj);
 }
 
-uint32_t NumaImportMasterCallback(const std::string& requestNodeId, UbseMemNumaBorrowImportObj& importObj,
-                                  const std::string& name)
+static uint32_t DispatchNumaImportMasterCallback(UbseMemNumaBorrowImportObj& importObj, const std::string& name)
 {
+    // LocalMasterHandleObjResult 已持有资源锁。
     UBSE_LOG_INFO << "Numa import master callback. name=" << name << ", state=" << importObj.status.state
                   << ", requestId=" << importObj.req.requestId;
-    auto exportKey = GenerateExportObjKey(name, importObj.req.importNodeId);
-    auto lock = LoggingLockGuard(exportKey);
     UbseMemOperationResp resp{
         .name = importObj.req.name, .requestNodeId = importObj.req.requestNodeId, .requestId = importObj.req.requestId};
     auto importNodeId = importObj.req.importNodeId;
@@ -1111,33 +589,15 @@ uint32_t NumaImportMasterCallback(const std::string& requestNodeId, UbseMemNumaB
 
 uint32_t UbseMemNumaBorrowImportObjCallback(const UbseMemNumaBorrowImportObj& importObj)
 {
-    UbseRoleInfo currentNodeInfo{};
-    auto ret = UbseGetCurrentNodeInfo(currentNodeInfo);
-    if (ret != UBSE_OK) {
-        UBSE_LOG_INFO << "Failed to get local node's info, " << FormatRetCode(ret);
-        return ret;
-    }
-    auto requestNodeId = importObj.req.requestNodeId;
-    auto name = importObj.req.name;
-
-    auto copy = importObj;
-    // 履行侧履行
-    if (importObj.req.importNodeId == currentNodeInfo.nodeId &&
-        (importObj.status.state == UBSE_MEM_IMPORT_RUNNING || importObj.status.state == UBSE_MEM_IMPORT_DESTROYING)) {
-        return NumaImportAgentCallback(requestNodeId, copy, name);
-    }
-    // 中心侧处理
-    return NumaImportMasterCallback(requestNodeId, copy, name);
+    return ObjCallBack(importObj);
 }
 
 uint32_t DealSendNumaUnImportObjFailed(UbseMemNumaBorrowImportObj& importObj, const UbseMemReturnReq& req,
                                        UbseMemOperationResp& resp, const std::string& name)
 {
-    resp.name = name;
-    resp.requestNodeId = req.requestNodeId;
-    NumaImportUpdateState(importObj, UBSE_MEM_IMPORT_SUCCESS);
-    return BuildOperationRespWhenFail(resp, name, req.requestNodeId, "Failed to send importObj.",
-                                      UBSE_MEMCONTROLLER_ERROR_UNIMPORT_FAILED, MemOperationType::NUMA_RETURN);
+    return LocalMasterRestoreReturnAfterSendFailure(
+        importObj, req, resp, name, UBSE_MEM_IMPORT_SUCCESS, NumaImportUpdateState, "Failed to send importObj.",
+        UBSE_MEMCONTROLLER_ERROR_UNIMPORT_FAILED, MemOperationType::NUMA_RETURN);
 }
 
 uint32_t NumaReturnExistImport(UbseMemNumaBorrowImportObj& importObj, bool hasExport,
@@ -1165,8 +625,7 @@ uint32_t NumaReturnExistImport(UbseMemNumaBorrowImportObj& importObj, bool hasEx
         exportObj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
         exportObj.status.state = UBSE_MEM_EXPORT_DESTROYING;
         exportObj.req.requestId = req.requestId;
-        if (auto ret = SendNumaExportObj(exportObj, true, exportObj.algoResult.exportNumaInfos[0].nodeId);
-            ret != UBSE_OK) {
+        if (auto ret = SendObjToExecutor(exportObj.algoResult.exportNumaInfos[0].nodeId, exportObj); ret != UBSE_OK) {
             BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_EX_SEND_FAILED, name, MemType::NUMA, 0, exportNodeId,
                                 requestNodeId, requestNodeId});
             DealSendNumaUnExportObjFailed(resp, name, exportObj);
@@ -1174,44 +633,39 @@ uint32_t NumaReturnExistImport(UbseMemNumaBorrowImportObj& importObj, bool hasEx
         }
         return UBSE_OK;
     }
-    importObj.status.expectState = UBSE_MEM_IMPORT_DESTROYED;
-    importObj.status.state = UBSE_MEM_IMPORT_DESTROYING;
-    importObj.req.requestId = req.requestId;
-    importObj.isDestroyedReportReceived = false;
-    NumaImportUpdateState(importObj, UBSE_MEM_IMPORT_DESTROYING);
-    if (SendNumaImportObj(importObj, true, importObj.req.importNodeId) != UBSE_OK) {
-        BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_IM_SEND_FAILED, name, MemType::NUMA, 0, exportNodeId,
-                            requestNodeId, requestNodeId});
-        return DealSendNumaUnImportObjFailed(importObj, req, resp, name);
-    }
-    return UBSE_OK;
+    return LocalMasterSendUnimport(
+        importObj, req, NumaImportUpdateState,
+        [](const auto& obj) { return SendObjToExecutor(obj.req.importNodeId, obj); },
+        [&] {
+            BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_IM_SEND_FAILED, name, MemType::NUMA, 0, exportNodeId,
+                                requestNodeId, requestNodeId});
+            return DealSendNumaUnImportObjFailed(importObj, req, resp, name);
+        });
 }
 
 // 处理只有导出对象的情况
 uint32_t HandleSingleExportReturn(const UbseMemReturnReq& req, UbseMemOperationResp& resp,
                                   UbseMemNumaBorrowExportObj& exportObj)
 {
-    if (exportObj.status.state == UBSE_MEM_EXPORT_DESTROYED) {
-        return BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, "Single export has destroyed.",
-                                          UBSE_ERR_NOT_EXIST, MemOperationType::NUMA_RETURN);
-    }
-    exportObj.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
-    exportObj.status.state = UBSE_MEM_EXPORT_DESTROYING;
-    exportObj.req.requestId = req.requestId;
-    exportObj.isDestroyedReportReceived = false;
-    if (exportObj.algoResult.exportNumaInfos.empty()) {
-        BorrowFailedAdvice(
-            {MemFault::RETURN_FAULT_INTERNAL, req.name, MemType::NUMA, 0, "", req.requestNodeId, req.requestNodeId});
-        return BuildOperationRespWhenFail(resp, req.name, req.requestNodeId,
-                                          "Single export failed get exportNumaInfos.", UBSE_ERR_INTERNAL,
-                                          MemOperationType::NUMA_RETURN);
-    }
-    if (auto ret = SendNumaExportObj(exportObj, true, exportObj.algoResult.exportNumaInfos[0].nodeId); ret != UBSE_OK) {
-        BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_EX_SEND_FAILED, req.name, MemType::NUMA, 0,
-                            exportObj.algoResult.exportNumaInfos[0].nodeId, req.requestNodeId, req.requestNodeId});
-        return DealSendNumaUnExportObjFailed(resp, req.name, exportObj);
-    }
-    return UBSE_OK;
+    return LocalMasterStartSingleExportReturn<ExportInfoCheck::AFTER_STATE, false>(
+        req, exportObj, NumaExportUpdateState,
+        [](const auto& nodeId, const auto& obj) { return SendObjToExecutor(nodeId, obj); },
+        [&] {
+            return BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, "Single export has destroyed.",
+                                              UBSE_ERR_NOT_EXIST, MemOperationType::NUMA_RETURN);
+        },
+        [&](const std::string& exportNodeId) {
+            BorrowFailedAdvice({MemFault::RETURN_MASTER_TO_EX_SEND_FAILED, req.name, MemType::NUMA, 0, exportNodeId,
+                                req.requestNodeId, req.requestNodeId});
+            return DealSendNumaUnExportObjFailed(resp, req.name, exportObj);
+        },
+        [&] {
+            BorrowFailedAdvice({MemFault::RETURN_FAULT_INTERNAL, req.name, MemType::NUMA, 0, "", req.requestNodeId,
+                                req.requestNodeId});
+            return BuildOperationRespWhenFail(resp, req.name, req.requestNodeId,
+                                              "Single export failed get exportNumaInfos.", UBSE_ERR_INTERNAL,
+                                              MemOperationType::NUMA_RETURN);
+        });
 }
 
 static uint32_t ReturnFailed(const UbseMemReturnReq& req, UbseMemOperationResp& resp, uint32_t errCode,
@@ -1229,37 +683,27 @@ static uint32_t ReturnFailed(const UbseMemReturnReq& req, UbseMemOperationResp& 
 uint32_t CheckNumaReturn(const UbseMemReturnReq& req, UbseMemBorrowStatus& status, std::string& errMsg,
                          UbseMemNumaBorrowExportObj& exportObj, UbseMemNumaBorrowImportObj& importObj)
 {
-    if (auto waitResult = WaitInitLedgerSuccess(req.importNodeId); waitResult != UBSE_OK) {
-        BorrowFailedAdvice({MemFault::RETURN_IMPORT_IN_MAINTENANCE, req.name, MemType::NUMA, 0, "", req.importNodeId,
-                            req.requestNodeId});
-        errMsg = "importNode is not ok";
-        return waitResult;
-    }
-    auto [importObjPtr, exportObjPtr] =
-        FindBorrowObjPair<UbseMemNumaBorrowImportObj, UbseMemNumaBorrowExportObj>(req.name, req.importNodeId);
-    if (!importObjPtr && !exportObjPtr) {
-        BorrowFailedAdvice(
-            {MemFault::RETURN_NAME_NOT_EXIST, req.name, MemType::NUMA, 0, "", req.importNodeId, req.requestNodeId});
-        errMsg = "Memory does not exist";
-        return UBSE_ERR_NOT_EXIST;
-    }
-    status.hasImport = importObjPtr != nullptr;
-    status.hasExport = exportObjPtr != nullptr;
-    UbseMemStage memStage = GetMemStageByImportObjState(importObjPtr);
-    if (memStage != UbseMemStage::UBSE_CREATING && memStage != UbseMemStage::UBSE_DELETING) {
-        memStage = GetMemStageByExportObjState(exportObjPtr);
-    }
-    if (memStage == UbseMemStage::UBSE_CREATING || memStage == UbseMemStage::UBSE_DELETING) {
-        UBSE_LOG_INFO << "resource is being borrowed or returned, name=" << req.name;
-        auto ret = (memStage == UbseMemStage::UBSE_CREATING) ? UBSE_ERR_CREATING : UBSE_ERR_DELETING;
-        BorrowFailedAdvice(
-            {MemFault::RETURN_REQ_CONFLICT, req.name, MemType::NUMA, 0, "", req.importNodeId, req.requestNodeId});
-        errMsg = "resource being borrowed or returned";
-        return ret;
-    }
-    exportObj = status.hasExport ? *exportObjPtr : UbseMemNumaBorrowExportObj{};
-    importObj = status.hasImport ? *importObjPtr : UbseMemNumaBorrowImportObj{};
-    return UBSE_OK;
+    return LocalMasterLoadReturnObjects<true>(
+        req, status, importObj, exportObj,
+        [&](uint32_t ret) {
+            BorrowFailedAdvice({MemFault::RETURN_IMPORT_IN_MAINTENANCE, req.name, MemType::NUMA, 0, "",
+                                req.importNodeId, req.requestNodeId});
+            errMsg = "importNode is not ok";
+            return ret;
+        },
+        [&] {
+            BorrowFailedAdvice(
+                {MemFault::RETURN_NAME_NOT_EXIST, req.name, MemType::NUMA, 0, "", req.importNodeId, req.requestNodeId});
+            errMsg = "Memory does not exist";
+            return UBSE_ERR_NOT_EXIST;
+        },
+        [&](uint32_t ret) {
+            UBSE_LOG_INFO << "resource is being borrowed or returned, name=" << req.name;
+            BorrowFailedAdvice(
+                {MemFault::RETURN_REQ_CONFLICT, req.name, MemType::NUMA, 0, "", req.importNodeId, req.requestNodeId});
+            errMsg = "resource being borrowed or returned";
+            return ret;
+        });
 }
 
 uint32_t UbseMemNumaReturn(const UbseMemReturnReq& req, UbseMemOperationResp& resp,
@@ -1267,10 +711,6 @@ uint32_t UbseMemNumaReturn(const UbseMemReturnReq& req, UbseMemOperationResp& re
 {
     UBSE_LOG_INFO << "Start to numa return, name=" << req.name << ", requestNodeId=" << req.requestNodeId
                   << ", requestId=" << req.requestId << ", realRequestNodeId=" << realRequestNodeId;
-    if (UbseSmbios::GetInstance().IsClosType()) {
-        return BuildOperationRespWhenFail(resp, req.name, req.requestNodeId, "not supported in clos mode.",
-                                          UBSE_ERR_NOT_SUPPORTED);
-    }
     auto exportKey = GenerateExportObjKey(req.name, req.requestNodeId);
     auto lock = LoggingLockGuard(exportKey);
     InitializeResponse(req, resp);
@@ -1308,66 +748,470 @@ uint32_t UbseMemNumaReturn(const UbseMemReturnReq& req, UbseMemOperationResp& re
 
 uint32_t CheckNumaResourceState(const std::string& name, const std::string& importNodeId)
 {
-    auto [importObjPtr, exportObjPtr] =
-        FindBorrowObjPair<UbseMemNumaBorrowImportObj, UbseMemNumaBorrowExportObj>(name, importNodeId);
-
-    bool importObjExist = false;
-    bool exportObjExist = false;
-
-    if (importObjPtr) {
-        importObjExist = true;
-    }
-
-    if (exportObjPtr) {
-        exportObjExist = exportObjPtr->status.state != UBSE_MEM_EXPORT_DESTROYED;
-    }
-
-    if (!importObjExist && !exportObjExist) {
-        return UBSE_ERR_NOT_EXIST;
-    }
-
-    if (!importObjExist && exportObjExist) {
-        return UBSE_ERR_UNIMPORT_SUCCESS;
-    }
-
-    return GetErrorCodeByObjState(*importObjPtr, exportObjExist);
+    return CheckResourceState<UbseMemNumaBorrowImportObj, UbseMemNumaBorrowExportObj>(name, importNodeId);
 }
+
+namespace {
+template <class Obj>
+struct NumaResourceOps;
+
+template <>
+struct NumaResourceOps<UbseMemNumaBorrowImportObj> {
+    static constexpr UbseMemState DESTROYED_STATE = UBSE_MEM_IMPORT_DESTROYED;
+    static constexpr const char* OBJ_NAME = "numa import";
+
+    static void Erase(const UbseMemNumaBorrowImportObj& obj)
+    {
+        EraseNumaImport(obj);
+    }
+    static void UpdateState(UbseMemNumaBorrowImportObj& obj, UbseMemState state)
+    {
+        NumaImportUpdateState(obj, state);
+    }
+    static void LogAdd(const UbseMemNumaBorrowImportObj& obj)
+    {
+        UBSE_LOG_INFO << "Add " << OBJ_NAME << ", name=" << obj.req.name << ", importNodeId=" << obj.req.importNodeId;
+    }
+    static uint32_t NotifyChange(UbseMemNumaBorrowImportObj& obj)
+    {
+        return SchedulerImpl::GetInstance().MemoryObjChangeHandler(obj);
+    }
+};
+
+template <>
+struct NumaResourceOps<UbseMemNumaBorrowExportObj> {
+    static constexpr UbseMemState DESTROYED_STATE = UBSE_MEM_EXPORT_DESTROYED;
+    static constexpr UbseMemState DESTROYING_STATE = UBSE_MEM_EXPORT_DESTROYING;
+    static constexpr const char* OBJ_NAME = "numa export";
+
+    static void Erase(const UbseMemNumaBorrowExportObj& obj)
+    {
+        EraseNumaExport(obj);
+    }
+    static void UpdateState(UbseMemNumaBorrowExportObj& obj, UbseMemState state)
+    {
+        NumaExportUpdateState(obj, state);
+    }
+    static void LogAdd(const UbseMemNumaBorrowExportObj& obj)
+    {
+        UBSE_LOG_INFO << "Add " << OBJ_NAME << ", name=" << obj.req.name << ", importNodeId=" << obj.req.importNodeId;
+    }
+    static uint32_t NotifyChange(UbseMemNumaBorrowExportObj& obj)
+    {
+        return SchedulerImpl::GetInstance().MemoryObjChangeHandler(obj);
+    }
+    static void LogDelete(const UbseMemNumaBorrowExportObj& obj)
+    {
+        UBSE_LOG_INFO << "Force delete. name=" << obj.req.name << ", importNodeId=" << obj.req.importNodeId;
+    }
+    static uint32_t SendDelete(const UbseMemNumaBorrowExportObj& obj)
+    {
+        if (obj.algoResult.exportNumaInfos.empty()) {
+            UBSE_LOG_WARN << "The exportObj with no export numa info will be ignored.";
+            return UBSE_ERROR;
+        }
+        return SendObjToExecutor(obj.algoResult.exportNumaInfos[0].nodeId, obj);
+    }
+};
+} // namespace
 
 uint32_t DeleteNumaExport(const UbseMemNumaBorrowExportObj& exportObj)
 {
-    auto copy = exportObj;
-    copy.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
-    copy.status.state = UBSE_MEM_EXPORT_DESTROYING;
-    NumaExportUpdateState(copy, UBSE_MEM_EXPORT_DESTROYING);
-    UBSE_LOG_INFO << "Force delete. name=" << copy.req.name << ", importNodeId=" << copy.req.importNodeId;
-    if (exportObj.algoResult.exportNumaInfos.empty()) {
-        UBSE_LOG_WARN << "The exportObj with no export numa info will be ignored.";
-        return UBSE_ERROR;
-    }
-    return SendNumaExportObj(copy, true, exportObj.algoResult.exportNumaInfos[0].nodeId);
+    return DeleteExportObj<UbseMemNumaBorrowExportObj, NumaResourceOps<UbseMemNumaBorrowExportObj>>(exportObj);
 }
 
 uint32_t AddNumaImport(const UbseMemNumaBorrowImportObj& importObj)
 {
-    auto copy = importObj;
-    if (copy.status.state == UBSE_MEM_IMPORT_DESTROYED) {
-        EraseNumaImport(copy);
-        return SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
-    }
-    UBSE_LOG_INFO << "Add numa import, name=" << copy.req.name << ", importNodeId=" << copy.req.importNodeId;
-    NumaImportUpdateState(copy, copy.status.state);
-    return SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
+    return AddResourceObj<UbseMemNumaBorrowImportObj, NumaResourceOps<UbseMemNumaBorrowImportObj>>(importObj);
 }
 
 uint32_t AddNumaExport(const UbseMemNumaBorrowExportObj& exportObj)
 {
-    auto copy = exportObj;
-    if (copy.status.state == UBSE_MEM_EXPORT_DESTROYED) {
-        EraseNumaExport(copy);
-        return SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
+    return AddResourceObj<UbseMemNumaBorrowExportObj, NumaResourceOps<UbseMemNumaBorrowExportObj>>(exportObj);
+}
+
+// ==================== CLOS 组网适配（全局主摘要账本 + 级联主落全量账） ====================
+
+namespace {
+// 按 (name, importNodeId) 做借用前状态检查，语义与非 CLOS 本地账本一致
+// （NOT_EXIST 表示可借用）。
+static uint32_t GlobalMasterCheckNumaBorrowState(const std::string& name, const std::string& importNodeId)
+{
+    return GlobalMasterCheckBorrowState<&UbseGlobalLedgerSummaryStore::GetNumaExportItem,
+                                        &UbseGlobalLedgerSummaryStore::GetNumaImportItem>(name, importNodeId);
+}
+
+// 借用路径回滚：导入失败/导出发送失败后，通知全局主账本并触发导出卸载
+uint32_t GlobalMasterNumaRollbackExport(const UbseMemNumaBorrowImportObj& importObj, const std::string& exportNodeId)
+{
+    return GlobalMasterRollbackExport<UbseMemNumaBorrowExportObj,
+                                      &UbseGlobalLedgerSummaryStore::RemoveNodeNumaImportItem>(
+        importObj, exportNodeId, GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeNumaExportItem>,
+        [&](const auto& exportObj) {
+            auto ret = ForwardNumaExportObjToCascade(exportObj);
+            if (ret != UBSE_OK) {
+                UBSE_LOG_ERROR << "Failed to send rollback export, name=" << importObj.req.name << ", "
+                               << FormatRetCode(ret);
+            }
+            return ret;
+        },
+        [](auto& failedObj) { SchedulerImpl::GetInstance().MemoryObjChangeHandler(failedObj); });
+}
+
+// 借用失败：先响应请求端，再回滚导出
+static uint32_t GlobalMasterRespondAndRollbackNumaBorrow(const UbseMemNumaBorrowImportObj& importObj,
+                                                         const std::string& exportNodeId)
+{
+    return GlobalMasterRespondAndRollbackBorrow(importObj, exportNodeId, MemOperationType::NUMA_BORROW,
+                                                GlobalMasterNumaRollbackExport);
+}
+} // namespace
+
+uint32_t UbseMemNumaBorrowClos(const UbseMemNumaBorrowReq& req, UbseMemOperationResp& resp)
+{
+    UBSE_LOG_INFO << "Clos numa borrow begins, name=" << req.name << ", requestNodeId=" << req.requestNodeId
+                  << ", requestId=" << req.requestId;
+    // 在 WaitInitLedgerSuccess 之后加锁，并在调度与摘要更新期间保持持有。
+    std::optional<LoggingLockGuard> lock;
+    int resolvedAttachSocketId = INVALID_SOCKET_ID;
+    auto validate = [&resolvedAttachSocketId](const auto& request, auto& response) {
+        return CheckReqValid(request, response, &resolvedAttachSocketId);
+    };
+    auto checkResource = [&lock](const auto& name, const auto& importNodeId) {
+        lock.emplace(GenerateExportObjKey(name, importNodeId));
+        return GlobalMasterCheckNumaBorrowState(name, importNodeId);
+    };
+    auto admission = CheckBorrowAdmission(req, resp, MemType::NUMA, MemOperationType::NUMA_BORROW, req.size, "",
+                                          validate, checkResource);
+    if (!admission.ready) {
+        return admission.result;
     }
-    UBSE_LOG_INFO << "Add numa export, name=" << copy.req.name << ", importNodeId=" << copy.req.importNodeId;
-    NumaExportUpdateState(copy, copy.status.state);
-    return SchedulerImpl::GetInstance().MemoryObjChangeHandler(copy);
+    std::optional<UbseMemNumaBorrowReq> patchedReq;
+    if (req.srcSocket < 0 && resolvedAttachSocketId >= 0) {
+        patchedReq.emplace(req);
+        patchedReq->srcSocket = resolvedAttachSocketId;
+    }
+    const auto& effectiveReq = patchedReq ? *patchedReq : req;
+    // 创建父对象并调度（全局主拥有全局拓扑）
+    UbseMemNumaBorrowImportObj importObj{};
+    auto schedule = ScheduleBorrowImport(
+        effectiveReq, importObj, resp, MemType::NUMA, MemOperationType::NUMA_BORROW, effectiveReq.size, "",
+        [&](auto& obj) { return NumaAllocate(effectiveReq, obj); },
+        [&](const auto& obj, auto ret) {
+            UBSE_LOG_ERROR << "[MMC] Failed to allocate, name=" << obj.req.name
+                           << ", requestNodeId=" << obj.req.requestNodeId << ", " << FormatRetCode(ret)
+                           << ", requestId=" << effectiveReq.requestId;
+        });
+    if (!schedule.ready) {
+        return schedule.result;
+    }
+    // 填充importNumaInfos的portId和chipId
+    FillImportNumaPortAndChipId(importObj.algoResult.exportNumaInfos[0].nodeId,
+                                importObj.algoResult.exportNumaInfos[0].socketId, effectiveReq.importNodeId,
+                                importObj.algoResult.importNumaInfos, NumaLenderPortOf(effectiveReq));
+    UbseMemNumaBorrowExportObj exportObj{};
+    if (const auto res = ConstructNumaObjs(importObj, exportObj, effectiveReq); res != UBSE_OK) {
+        BorrowFailedAdvice({MemFault::BORROW_FAULT_INTERNAL, effectiveReq.name, MemType::NUMA, effectiveReq.size, "",
+                            effectiveReq.importNodeId, effectiveReq.requestNodeId});
+        return BuildOperationRespWhenFail(resp, effectiveReq.name, effectiveReq.requestNodeId,
+                                          "Failed to Construct numa objs", UBSE_ERR_INTERNAL,
+                                          MemOperationType::NUMA_BORROW);
+    }
+    const auto& exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
+    constexpr GlobalMasterBorrowOps<UbseMemNumaBorrowExportObj> mode{
+        &UbseGlobalLedgerSummaryStore::PutNodeNumaExportItem,
+        &UbseGlobalLedgerSummaryStore::PutNodeNumaImportItem,
+        &UbseGlobalLedgerSummaryStore::RemoveNodeNumaExportItem,
+        &UbseGlobalLedgerSummaryStore::RemoveNodeNumaImportItem,
+        ForwardNumaExportObjToCascade,
+        MemType::NUMA,
+        MemOperationType::NUMA_BORROW};
+    return GlobalMasterStartBorrowExport(mode, effectiveReq, exportNodeId, effectiveReq.size, exportObj, importObj,
+                                         resp);
+}
+
+// 全局主处理导出结果（借用路径）：成功后构造导入对象下发导入级联主
+static uint32_t GlobalMasterNumaExportSuccessHandle(const UbseMemNumaBorrowExportObj& exportObj,
+                                                    const std::string& exportNodeId)
+{
+    // 端口选择由 NUMA 链路参数决定，传给公共流程的 prepareImport 回调。
+    auto prepareImport = [](const auto& obj, auto& importObj, const auto& nodeId, const auto&) {
+        auto ret = GetCnaInfoWhenImportClos(nodeId, obj.req.importNodeId, importObj, NumaLenderPortOf(obj.req));
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "Failed to get cna info when import, " << FormatRetCode(ret)
+                           << ", requestId=" << obj.req.requestId;
+        }
+        return ret;
+    };
+    auto forwardImport = [&](const auto& importObj) {
+        auto ret = ForwardNumaImportObjToCascade(importObj);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "Failed to send import to cascade master, name=" << exportObj.req.name
+                           << ", requestId=" << exportObj.req.requestId;
+        }
+        return ret;
+    };
+    return GlobalMasterStartImportAfterExport<UbseMemNumaBorrowImportObj>(
+        exportObj, exportNodeId, prepareImport, forwardImport, GlobalMasterRespondAndRollbackNumaBorrow,
+        GlobalMasterNumaRollbackExport);
+}
+
+// 全局主处理导出卸载结果（归还/回滚路径）
+static uint32_t GlobalMasterNumaExportDestroyHandle(const UbseMemNumaBorrowExportObj& exportObj,
+                                                    const std::string& exportNodeId)
+{
+    return GlobalMasterHandleExportDestroy<&UbseGlobalLedgerSummaryStore::RemoveNodeNumaExportItem>(
+        exportObj, exportNodeId, MemType::NUMA, MemOperationType::NUMA_RETURN, "Numa",
+        GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeNumaExportItem>);
+}
+
+static uint32_t GlobalMasterNumaExportFailureHandle(const UbseMemNumaBorrowExportObj& exportObj,
+                                                    const std::string& exportNodeId)
+{
+    return GlobalMasterHandleExportFailure<&UbseGlobalLedgerSummaryStore::RemoveNodeNumaExportItem,
+                                           &UbseGlobalLedgerSummaryStore::RemoveNodeNumaImportItem>(
+        exportObj, exportNodeId, MemOperationType::NUMA_BORROW,
+        [](auto& failedObj) { SchedulerImpl::GetInstance().MemoryObjChangeHandler(failedObj); });
+}
+
+uint32_t GlobalMasterHandlerNumaBorrowExportCallback(const UbseMemNumaBorrowExportObj& exportObj)
+{
+    UBSE_LOG_INFO << "Global master numa export callback, name=" << exportObj.req.name
+                  << ", state=" << exportObj.status.state << ", requestId=" << exportObj.req.requestId;
+    if (exportObj.algoResult.exportNumaInfos.empty()) {
+        UBSE_LOG_ERROR << "The exportObj with no export numa info will be ignored, name=" << exportObj.req.name;
+        return UBSE_ERROR;
+    }
+    const auto& exportNodeId = exportObj.algoResult.exportNumaInfos[0].nodeId;
+    if (exportNodeId.empty() || exportObj.req.importNodeId.empty()) {
+        UBSE_LOG_ERROR << "Empty nodeId in numa export callback, requestId=" << exportObj.req.requestId;
+        return UBSE_ERR_INVALID_ARG;
+    }
+    return GlobalMasterDispatchCallback<UbseMemNumaBorrowExportObj, &UbseGlobalLedgerSummaryStore::GetNumaExportItem>(
+        exportObj, [&] { return GlobalMasterNumaExportDestroyHandle(exportObj, exportNodeId); },
+        [&] { return GlobalMasterNumaExportSuccessHandle(exportObj, exportNodeId); },
+        [&] { return GlobalMasterNumaExportFailureHandle(exportObj, exportNodeId); });
+}
+
+// 导入卸载完成后，从全量导入对象构造包含完整导出信息的导出卸载对象。
+// agent 直接按收到的对象执行导出卸载。
+static uint32_t GlobalMasterForwardNumaExportDestroyAfterImport(const UbseMemNumaBorrowImportObj& importObj,
+                                                                const std::string& exportNodeId,
+                                                                const std::string& importNodeId,
+                                                                UbseMemOperationResp& resp)
+{
+    auto forward = [&](const auto& exportObj) {
+        auto ret = ForwardNumaExportObjToCascade(exportObj);
+        if (ret != UBSE_OK) {
+            UBSE_LOG_ERROR << "Failed to send unexport to cascade master, name=" << importObj.req.name
+                           << ", requestId=" << importObj.returnReq.requestId;
+        }
+        return ret;
+    };
+    return GlobalMasterForwardExportDestroyAfterImport<UbseMemNumaBorrowExportObj>(
+        importObj, exportNodeId, importNodeId, resp, MemType::NUMA, MemOperationType::NUMA_RETURN,
+        "Failed to send unexport.", forward);
+}
+
+// 全局主处理导入卸载结果（归还路径）：成功后触发导出卸载
+static uint32_t GlobalMasterNumaImportDestroyedHandle(const UbseMemNumaBorrowImportObj& importObj,
+                                                      const std::string& importNodeId, const std::string& exportNodeId)
+{
+    return GlobalMasterHandleImportDestroyed<&UbseGlobalLedgerSummaryStore::GetNumaExportItem,
+                                             &UbseGlobalLedgerSummaryStore::RemoveNodeNumaImportItem>(
+        importObj, importNodeId, exportNodeId, MemType::NUMA, MemOperationType::NUMA_RETURN, "numa",
+        GlobalMasterUpdateSummary<&UbseGlobalLedgerSummaryStore::UpdateNodeNumaImportItem, -1>,
+        GlobalMasterForwardNumaExportDestroyAfterImport);
+}
+
+static uint32_t GlobalMasterNumaImportSuccessHandle(const UbseMemNumaBorrowImportObj& importObj,
+                                                    const std::string& importNodeId, const std::string& exportNodeId)
+{
+    auto prepareResponse = [](auto& resp, const auto& obj) -> ClosImportSuccessPreparation {
+        if (!FillImportResponse(resp, obj)) {
+            return {false,
+                    BuildOperationRespWhenFail(resp, obj.req.name, obj.req.requestNodeId, "Invalid numa import result.",
+                                               UBSE_ERR_INTERNAL, MemOperationType::NUMA_BORROW)};
+        }
+        UBSE_LOG_INFO << "Numa import is successful, name=" << obj.req.name << ", requestId=" << obj.req.requestId;
+        return {true, UBSE_OK};
+    };
+    auto updateSummary = [](auto& store, const auto& obj, const auto& nodeId) {
+        // NUMA 在摘要中保留远端 numaId，供 borrow_detail 使用。
+        store.UpdateNodeNumaImportSuccess(nodeId, obj.req.name, nodeId, obj.status.importResults[0].numaId,
+                                          ClosMemIdsOf(obj.status.importResults));
+    };
+    return GlobalMasterCompleteImportSuccess(
+        importObj, importNodeId, exportNodeId, MemType::NUMA, importObj.req.size, prepareResponse, updateSummary,
+        [](auto& resp) { return BuildOperationRespWhenSuccess(resp, UBSE_OK, MemOperationType::NUMA_BORROW); });
+}
+
+static uint32_t GlobalMasterNumaImportFailureHandle(const UbseMemNumaBorrowImportObj& importObj,
+                                                    const std::string& exportNodeId)
+{
+    return GlobalMasterHandleImportFailure(importObj, exportNodeId, MemOperationType::NUMA_BORROW,
+                                           GlobalMasterNumaRollbackExport);
+}
+
+uint32_t GlobalMasterHandlerNumaBorrowImportCallback(const UbseMemNumaBorrowImportObj& importObj)
+{
+    UBSE_LOG_INFO << "Global master numa import callback, name=" << importObj.req.name
+                  << ", state=" << importObj.status.state << ", requestId=" << importObj.req.requestId;
+    const auto& importNodeId = importObj.req.importNodeId;
+    if (importNodeId.empty()) {
+        UBSE_LOG_ERROR << "Empty nodeId in numa import callback, requestId=" << importObj.req.requestId;
+        return UBSE_ERR_INVALID_ARG;
+    }
+    static const std::string EMPTY_NODE_ID;
+    const auto& exportNodeId =
+        importObj.algoResult.exportNumaInfos.empty() ? EMPTY_NODE_ID : importObj.algoResult.exportNumaInfos[0].nodeId;
+    return GlobalMasterDispatchCallback<UbseMemNumaBorrowImportObj, &UbseGlobalLedgerSummaryStore::GetNumaImportItem>(
+        importObj, [&] { return GlobalMasterNumaImportDestroyedHandle(importObj, importNodeId, exportNodeId); },
+        [&] { return GlobalMasterNumaImportSuccessHandle(importObj, importNodeId, exportNodeId); },
+        [&] { return GlobalMasterNumaImportFailureHandle(importObj, exportNodeId); });
+}
+
+// 从导入级联主拉取全量导入对象：级联主持有全量副本，最小对象缺 importNumaInfos 会被接收侧校验拒绝
+static uint32_t GlobalMasterQueryNumaReturnFullImport(const UbseMemReturnReq& req, const std::string& importNodeId,
+                                                      UbseMemNumaBorrowImportObj& fullImportObj,
+                                                      UbseMemOperationResp& resp)
+{
+    return GlobalMasterQueryReturnFullObjOrRespond<false>(req, importNodeId, fullImportObj, resp,
+                                                          MemOperationType::NUMA_RETURN, QueryNumaImport) ?
+               UBSE_OK :
+               UBSE_ERR_NOT_EXIST;
+}
+
+// 从导出级联主拉取全量导出对象：摘要缺 importNumaInfos，无法直接构造卸载载荷
+static bool GlobalMasterQueryNumaReturnFullExport(const UbseMemReturnReq& req, const std::string& exportNodeId,
+                                                  UbseMemNumaBorrowExportObj& fullExportObj, UbseMemOperationResp& resp)
+{
+    return GlobalMasterQueryReturnFullObjOrRespond<true>(req, exportNodeId, fullExportObj, resp,
+                                                         MemOperationType::NUMA_RETURN, QueryNumaExport);
+}
+
+// 有导入账本：先卸载导入，由导入卸载回调再触发导出卸载
+static uint32_t GlobalMasterStartNumaReturnExistImport(const UbseMemReturnReq& req,
+                                                       const GlobalMasterReturnContext& ctx, UbseMemOperationResp& resp)
+{
+    return GlobalMasterStartReturnExistImport<UbseMemNumaBorrowImportObj>(
+        req, ctx, resp, MemType::NUMA, MemOperationType::NUMA_RETURN, GlobalMasterQueryNumaReturnFullImport,
+        ForwardNumaImportObjToCascade);
+}
+
+// 只有导出账本：直接下发导出卸载
+static uint32_t GlobalMasterStartNumaReturnSingleExport(const UbseMemReturnReq& req,
+                                                        const GlobalMasterReturnContext& ctx,
+                                                        UbseMemOperationResp& resp)
+{
+    return GlobalMasterStartReturnSingleExport<UbseMemNumaBorrowExportObj>(
+        req, ctx, resp, MemType::NUMA, MemOperationType::NUMA_RETURN, req.importNodeId,
+        GlobalMasterQueryNumaReturnFullExport, ForwardNumaExportObjToCascade);
+}
+
+uint32_t UbseMemNumaReturnClos(const UbseMemReturnReq& req, UbseMemOperationResp& resp,
+                               const std::string& realRequestNodeId)
+{
+    UBSE_LOG_INFO << "Start to clos numa return, name=" << req.name << ", requestNodeId=" << req.requestNodeId
+                  << ", requestId=" << req.requestId << ", realRequestNodeId=" << realRequestNodeId;
+    auto lock = LoggingLockGuard(GenerateExportObjKey(req.name, req.importNodeId));
+    GlobalMasterReturnContext ctx{};
+    auto admission = GlobalMasterCheckReturnAdmission(
+        req, realRequestNodeId, ctx, resp, MemType::NUMA, MemOperationType::NUMA_RETURN,
+        &UbseGlobalLedgerSummaryStore::GetNumaExportItem, &UbseGlobalLedgerSummaryStore::GetNumaImportItem,
+        [&](const auto& udsInfo) {
+            UBSE_LOG_ERROR << "Error auth, object username=" << udsInfo.username << ", uid=" << udsInfo.uid
+                           << ", current req username=" << req.udsInfo.username << ", uid=" << req.udsInfo.uid
+                           << ", realRequestNodeId=" << realRequestNodeId << ", importNodeId=" << req.importNodeId
+                           << ", exportNodeId=" << ctx.exportNodeId;
+        });
+    if (!admission.ready) {
+        return admission.result;
+    }
+    if (!ctx.hasImport) {
+        return GlobalMasterStartNumaReturnSingleExport(req, ctx, resp);
+    }
+    return GlobalMasterStartNumaReturnExistImport(req, ctx, resp);
+}
+
+// ==================== 级联主：请求上转与对象下发 ====================
+
+namespace {
+template <class Req>
+struct CascadeMasterNumaForwardTraits;
+
+template <>
+struct CascadeMasterNumaForwardTraits<UbseMemNumaBorrowReq> {
+    static constexpr MemOperationType OPERATION_TYPE = MemOperationType::NUMA_BORROW;
+    static constexpr const char* FAIL_MSG = "Failed to send numa borrow req to Global Master";
+    static UbseResult Forward(const UbseMemNumaBorrowReq& req)
+    {
+        return ForwardNumaBorrowReqToGlobal(req);
+    }
+};
+
+template <>
+struct CascadeMasterNumaForwardTraits<UbseMemReturnReq> {
+    static constexpr MemOperationType OPERATION_TYPE = MemOperationType::NUMA_RETURN;
+    static constexpr const char* FAIL_MSG = "Failed to send numa return req to Global Master";
+    static UbseResult Forward(const UbseMemReturnReq& req)
+    {
+        return ForwardNumaReturnReqToGlobal(req);
+    }
+};
+} // namespace
+
+void CascadeMasterSendNumaBorrowReqToGlobalMaster(const UbseMemNumaBorrowReq& req, UbseMemOperationResp& resp)
+{
+    CascadeMasterSendReqToGlobalMaster<UbseMemNumaBorrowReq, CascadeMasterNumaForwardTraits<UbseMemNumaBorrowReq>>(
+        req, resp);
+}
+
+void CascadeMasterSendNumaReturnReqToGlobalMaster(const UbseMemReturnReq& req, UbseMemOperationResp& resp)
+{
+    CascadeMasterSendReqToGlobalMaster<UbseMemReturnReq, CascadeMasterNumaForwardTraits<UbseMemReturnReq>>(req, resp);
+}
+
+uint32_t CascadeMasterHandlerGlobalNumaExportObj(const UbseMemNumaBorrowExportObj& exportObj)
+{
+    return CascadeMasterHandlerGlobalObj<UbseMemNumaBorrowExportObj, ForwardNumaExportCallbackToGlobal>(exportObj);
+}
+
+uint32_t CascadeMasterHandlerGlobalNumaImportObj(const UbseMemNumaBorrowImportObj& importObj)
+{
+    return CascadeMasterHandlerGlobalObj<UbseMemNumaBorrowImportObj, ForwardNumaImportCallbackToGlobal>(importObj);
+}
+
+uint32_t CascadeMasterForwardNumaExportCallback(const UbseMemNumaBorrowExportObj& exportObj)
+{
+    UBSE_LOG_INFO << "Cascade master forward numa export callback to global, name=" << exportObj.req.name
+                  << ", state=" << exportObj.status.state << ", requestId=" << exportObj.req.requestId;
+    if (exportObj.algoResult.exportNumaInfos.empty()) {
+        UBSE_LOG_ERROR << "The exportObj with no export numa info, name=" << exportObj.req.name;
+        return UBSE_ERROR;
+    }
+    return CascadeMasterForwardCallback<UbseMemNumaBorrowExportObj, ForwardNumaExportCallbackToGlobal>(exportObj);
+}
+
+uint32_t CascadeMasterForwardNumaImportCallback(const UbseMemNumaBorrowImportObj& importObj)
+{
+    UBSE_LOG_INFO << "Cascade master forward numa import callback to global, name=" << importObj.req.name
+                  << ", state=" << importObj.status.state << ", requestId=" << importObj.req.requestId;
+    return CascadeMasterForwardCallback<UbseMemNumaBorrowImportObj, ForwardNumaImportCallbackToGlobal>(importObj);
 }
 } // namespace ubse::mem::controller
+
+namespace ubse::mem::traits {
+common::def::UbseResult CallbackPolicy<UbseMemNumaBorrowImportObj>::MasterCallback(UbseMemNumaBorrowImportObj& obj,
+                                                                                   const std::string&)
+{
+    return controller::DispatchNumaImportMasterCallback(obj, obj.req.name);
+}
+
+common::def::UbseResult CallbackPolicy<UbseMemNumaBorrowExportObj>::MasterCallback(UbseMemNumaBorrowExportObj& obj,
+                                                                                   const std::string& execNodeId)
+{
+    return controller::DispatchNumaExportMasterCallback(execNodeId, obj, obj.req.importNodeId, obj.req.name);
+}
+
+} // namespace ubse::mem::traits

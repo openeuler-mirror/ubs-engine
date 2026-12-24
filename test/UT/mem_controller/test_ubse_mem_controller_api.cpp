@@ -24,10 +24,15 @@
 #include "ubse_mem_buffer_convert.h"
 #include "ubse_mem_controller_api_common.h"
 #include "ubse_mem_controller_dispatcher.h"
+#include "ubse_mem_controller_msg.h"
 #include "ubse_mem_controller_query_api.h"
 #include "ubse_mem_debt_info.h"
 #include "ubse_mem_def.h"
+#include "ubse_mem_global_ledger_summary_store.h"
 #include "ubse_mem_scheduler_impl.h"
+#include "ubse_mem_sign_verifier.h"
+#include "debt/ubse_mem_debt_ledger.h"
+#include "rpc/forward/ubse_mem_fd_forward.h"
 
 using ubse::mem::scheduler::SchedulerImpl;
 #include "ubse_mem_util.h"
@@ -39,7 +44,7 @@ using ubse::mem::scheduler::SchedulerImpl;
 #include "ubse_timer.h"
 #include "ubse_topo_util.h"
 #include "message/ubse_mem_debt_info_query_req_simpo.h"
-#include "message/ubse_mem_borrow_simpo.h"
+#include "message/ubse_mem_simpo_types.h"
 #include "src/adapter_plugins/mmi/ubse_mmi_module.h"
 
 namespace ubse::mem_controller::ut {
@@ -68,6 +73,8 @@ void TestUbseMemControllerApi::SetUp()
 }
 void TestUbseMemControllerApi::TearDown()
 {
+    UbseGlobalLedgerSummaryStore::GetInstance().Clear();
+    ubse::mem::controller::debt::UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
     Test::TearDown();
     GlobalMockObject::verify();
 }
@@ -402,7 +409,9 @@ TEST_F(TestUbseMemControllerApi, FdExportMasterCallbackSuccess)
     currentInfo.nodeId = "1";
     exportObj.status.expectState = UBSE_MEM_EXPORT_SUCCESS;
     exportObj.status.state = UBSE_MEM_EXPORT_SUCCESS;
-    MOCKER(UbseNodeMemGetTopologyCnaInfo).stubs().will(returnValue(UBSE_OK));
+    MOCKER(UbseGetCurrentNodeInfo).stubs().with(outBound(currentInfo)).will(returnValue(UBSE_OK));
+    MOCKER(&adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(false));
+    MOCKER(&GetCnaInfoWhenImport).stubs().will(returnValue(UBSE_OK));
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
     const auto func1 = &UbseComModule::RpcSend<UbseMemFdBorrowImportobjSimpoPtr, UbseBaseMessagePtr>;
     MOCKER(func1).stubs().will(returnValue(UBSE_OK));
@@ -1097,6 +1106,108 @@ TEST_F(TestUbseMemControllerApi, FdImportExpectSuccessMasterCallback)
     EXPECT_EQ(UBSE_OK, ret);
 }
 
+TEST_F(TestUbseMemControllerApi, GlobalMasterFdExportCallbackImportFailuresRespond)
+{
+    struct Row {
+        const char* name;
+        uint64_t requestId;
+        uint32_t getCnaRet;
+        uint32_t forwardImportRet;
+    };
+    const Row rows[] = {
+        {"fd_get_cna_failed", 42, UBSE_ERROR, UBSE_OK},
+        {"fd_forward_import_failed", 43, UBSE_OK, UBSE_ERROR},
+    };
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    for (const auto& row : rows) {
+        GlobalMockObject::verify();
+        SCOPED_TRACE(row.name);
+        store.Clear();
+        MOCKER(UbseGetMasterInfo).stubs().will(returnValue(UBSE_OK));
+
+        UbseMemFdBorrowExportObj exportObj{};
+        exportObj.req.name = row.name;
+        exportObj.req.importNodeId = "1";
+        exportObj.req.requestNodeId = "3";
+        exportObj.req.requestId = row.requestId;
+        exportObj.algoResult.exportNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "2"});
+        exportObj.status.state = UBSE_MEM_EXPORT_SUCCESS;
+        exportObj.status.expectState = UBSE_MEM_EXPORT_SUCCESS;
+
+        UbseGlobalLedgerSummaryItem item{};
+        item.name = exportObj.req.name;
+        item.importNodeId = exportObj.req.importNodeId;
+        item.requestId = exportObj.req.requestId;
+        item.state = UBSE_MEM_EXPORT_RUNNING;
+        store.PutNodeFdExportItem("2", item);
+        store.PutNodeFdImportItem("1", item);
+
+        MOCKER(GetCnaInfoWhenImportClos).expects(once()).will(returnValue(row.getCnaRet));
+        if (row.getCnaRet == UBSE_OK) {
+            MOCKER(ForwardFdImportObjToCascade).expects(once()).will(returnValue(row.forwardImportRet));
+            MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemFdBorrowExportObj>)
+                .stubs()
+                .will(returnValue(UBSE_OK));
+        }
+        MOCKER(ForwardFdExportObjToCascade).expects(once()).will(returnValue(UBSE_OK));
+        MOCKER_CPP(&SchedulerImpl::MemoryObjChangeHandler<UbseMemFdBorrowImportObj>).stubs().will(returnValue(UBSE_OK));
+        static uint64_t capturedRequestId = 0;
+        capturedRequestId = 0;
+        MOCKER(&BuildOperationRespWhenFail)
+            .expects(once())
+            .with(any(), eq(exportObj.req.name), eq(exportObj.req.requestNodeId), eq(std::string("Failed to import")),
+                  eq(UBSE_ERR_INTERNAL), eq(MemOperationType::FD_BORROW))
+            .will(invoke(+[](UbseMemOperationResp& resp, const std::string&, const std::string&, std::string, uint32_t,
+                             MemOperationType) -> uint32_t {
+                capturedRequestId = resp.requestId;
+                return UBSE_OK;
+            }));
+
+        EXPECT_EQ(UBSE_OK, GlobalMasterHandlerFdBorrowExportCallback(exportObj));
+        EXPECT_EQ(row.requestId, capturedRequestId);
+    }
+    store.Clear();
+}
+
+TEST_F(TestUbseMemControllerApi, ClosFdReturnWithExportSummaryOnly)
+{
+    auto& store = UbseGlobalLedgerSummaryStore::GetInstance();
+    store.Clear();
+    UbseGlobalLedgerSummaryItem exportItem{};
+    exportItem.name = "test_export_summary_only";
+    exportItem.importNodeId = "1";
+    exportItem.state = UBSE_MEM_EXPORT_SUCCESS;
+    UbseMemDebtNumaInfo exportNumaInfo;
+    exportNumaInfo.nodeId = "2";
+    exportItem.exportNumaInfos.emplace_back(exportNumaInfo);
+    store.PutNodeFdExportItem("2", exportItem);
+
+    MOCKER(IsMemBorrowFeatureSupported).stubs().will(returnValue(true));
+    MOCKER(CheckCommonReturnPermission).stubs().will(returnValue(true));
+    MOCKER(ForwardFdExportObjToCascade).stubs().will(returnValue(UBSE_OK));
+    UbseMemFdBorrowExportObj fullExportObj{};
+    fullExportObj.req.name = exportItem.name;
+    fullExportObj.req.importNodeId = exportItem.importNodeId;
+    fullExportObj.algoResult.exportNumaInfos.push_back(exportNumaInfo);
+    fullExportObj.algoResult.importNumaInfos.push_back(UbseMemDebtNumaInfo{.nodeId = "1"});
+    MOCKER(QueryFdExport).stubs().with(any(), outBound(fullExportObj), eq(true)).will(returnValue(UBSE_OK));
+
+    UbseMemReturnReq req{};
+    req.name = exportItem.name;
+    req.importNodeId = "1";
+    req.requestNodeId = "1";
+    req.requestId = 1;
+    UbseMemOperationResp resp{};
+
+    EXPECT_EQ(UBSE_OK, UbseMemFdReturnClos(req, resp, req.requestNodeId));
+    UbseGlobalLedgerSummaryItem updatedExportItem{};
+    EXPECT_EQ(UBSE_OK, store.GetFdExportItem(req.name, req.importNodeId, updatedExportItem));
+    EXPECT_EQ(UBSE_MEM_EXPORT_DESTROYING, updatedExportItem.state);
+    UbseGlobalLedgerSummaryItem absentImportItem{};
+    EXPECT_EQ(UBSE_ERR_NOT_EXIST, store.GetFdImportItem(req.name, req.importNodeId, absentImportItem));
+    store.Clear();
+}
+
 TEST_F(TestUbseMemControllerApi, FdImportExpectSuccessMasterCallbackSendFail)
 {
     UbseMemDebtNumaInfo numaInfo;
@@ -1773,27 +1884,33 @@ TEST_F(TestUbseMemControllerApi, UbseMemNumaCreateHandlerAsync)
     ret = UbseMemControllerDispatcher::UbseMemNumaCreateHandler(buffer, context);
     EXPECT_NE(ret, UBSE_OK);
     UbseMemNumaBorrowReq req{};
+    UbseRoleInfo currentRole{};
+    currentRole.nodeId = "1";
+    UbseRoleInfo masterRole{};
+    masterRole.nodeId = "1";
+    MOCKER(UbseGetMasterInfo).reset();
+    MOCKER(UbseGetMasterInfo).stubs().with(outBound(masterRole)).will(returnValue(UBSE_OK));
+    MOCKER(UbseGetCurrentNodeInfo).reset();
+    MOCKER(UbseGetCurrentNodeInfo).stubs().with(outBound(currentRole)).will(returnValue(UBSE_OK));
+    MOCKER(SetDefaultMemBorrowPrivData).stubs().will(returnValue(UBSE_OK));
+    MOCKER(IsHighSafety).stubs().will(returnValue(false));
+    req.linkInfo.lenderPort = -1;
     MOCKER(UbseMemNumaCreateReqUnpack).stubs().with(any(), outBound(req)).will(returnValue(UBSE_OK));
     ret = UbseMemControllerDispatcher::UbseMemNumaCreateHandler(buffer, context);
-    EXPECT_EQ(ret, UBSE_ERROR);
+    EXPECT_EQ(ret, UBSE_ERROR_NULLPTR);
     MOCKER(UbseMemNumaCreateReqUnpack).reset();
     req.name = "test";
     req.size = 128 * 1024; // 128*1024为测试数据
     MOCKER(UbseMemNumaCreateReqUnpack).stubs().with(any(), outBound(req)).will(returnValue(UBSE_OK));
     ret = UbseMemControllerDispatcher::UbseMemNumaCreateHandler(buffer, context);
-    EXPECT_EQ(ret, UBSE_ERROR);
-    UbseRoleInfo currentRole{};
-    currentRole.nodeId = "1";
-    MOCKER(UbseGetCurrentNodeInfo).reset();
-    MOCKER(UbseGetCurrentNodeInfo).stubs().with(outBound(currentRole)).will(returnValue(UBSE_OK));
-    ret = UbseMemControllerDispatcher::UbseMemNumaCreateHandler(buffer, context);
+    EXPECT_EQ(ret, UBSE_ERROR_NULLPTR);
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
     ret = UbseMemControllerDispatcher::UbseMemNumaCreateHandler(buffer, context);
     EXPECT_NE(ret, UBSE_OK);
     const auto func1 = &UbseComModule::RpcSend<UbseMemNumaBorrowReqSimpoPtr, UbseBaseMessagePtr>;
-    MOCKER(func1).stubs().will(returnValue(UBSE_OK));
-    UbseMemControllerDispatcher::UbseMemNumaCreateHandler(buffer, context);
-    EXPECT_NE(ret, UBSE_OK);
+    MOCKER(func1).expects(once()).will(returnValue(UBSE_OK));
+    ret = UbseMemControllerDispatcher::UbseMemNumaCreateHandler(buffer, context);
+    EXPECT_EQ(ret, UBSE_OK);
 }
 
 TEST_F(TestUbseMemControllerApi, UbseMemNumaCreateWithLender)
@@ -1808,13 +1925,22 @@ TEST_F(TestUbseMemControllerApi, UbseMemNumaCreateWithLender)
     ret = UbseMemControllerDispatcher::UbseMemNumaCreateWithLender(buffer, context);
     EXPECT_NE(ret, UBSE_OK);
     UbseMemNumaBorrowReq req{};
-    MOCKER(UbseMemNumaCreateLenderReqUnpack).stubs().with(any(), outBound(req)).will(returnValue(UBSE_OK));
-    ret = UbseMemControllerDispatcher::UbseMemNumaCreateWithLender(buffer, context);
-    EXPECT_EQ(ret, UBSE_ERROR);
-    req.name = "test";
-    req.size = 128 * 1024; // 128*1024为测试数据
+    UbseRoleInfo masterRole{};
+    masterRole.nodeId = "1";
     UbseRoleInfo currentRole{};
     currentRole.nodeId = "1";
+    MOCKER(UbseGetMasterInfo).reset();
+    MOCKER(UbseGetMasterInfo).stubs().with(outBound(masterRole)).will(returnValue(UBSE_OK));
+    MOCKER(UbseGetCurrentNodeInfo).reset();
+    MOCKER(UbseGetCurrentNodeInfo).stubs().with(outBound(currentRole)).will(returnValue(UBSE_OK));
+    MOCKER(SetDefaultMemBorrowPrivData).stubs().will(returnValue(UBSE_OK));
+    MOCKER(IsHighSafety).stubs().will(returnValue(false));
+    req.linkInfo.lenderPort = -1;
+    MOCKER(UbseMemNumaCreateLenderReqUnpack).stubs().with(any(), outBound(req)).will(returnValue(UBSE_OK));
+    ret = UbseMemControllerDispatcher::UbseMemNumaCreateWithLender(buffer, context);
+    EXPECT_EQ(ret, UBSE_ERROR_NULLPTR);
+    req.name = "test";
+    req.size = 128 * 1024; // 128*1024为测试数据
     MOCKER(UbseMemNumaCreateLenderReqUnpack).reset();
     MOCKER(UbseMemNumaCreateLenderReqUnpack).stubs().with(any(), outBound(req)).will(returnValue(UBSE_OK));
     MOCKER(UbseGetCurrentNodeInfo).reset();
@@ -1835,27 +1961,39 @@ TEST_F(TestUbseMemControllerApi, UbseMemNumaDelete)
     UbseRequestContext context{};
     auto ret = UbseMemControllerDispatcher::UbseMemNumaDelete(buffer, context);
     EXPECT_NE(ret, UBSE_OK);
+    UbseRoleInfo masterRole{};
+    masterRole.nodeId = "master-node";
+    MOCKER(UbseGetMasterInfo).reset();
+    MOCKER(UbseGetMasterInfo).stubs().with(outBound(masterRole)).will(returnValue(UBSE_OK));
     ret = UbseMemControllerDispatcher::UbseMemNumaDelete(buffer, context);
     EXPECT_NE(ret, UBSE_OK);
-    MOCKER(UbseGetCurrentNodeInfo).stubs().will(returnValue(UBSE_OK));
-    UbseMemControllerDispatcher::UbseMemNumaDelete(buffer, context);
-    EXPECT_NE(ret, UBSE_OK);
+
+    // Master-local (localNodeId == masterNodeId) goes through comModule->RpcSend.
+    UbseRoleInfo masterLocalRole{};
+    masterLocalRole.nodeId = "master-node";
+    MOCKER(UbseGetCurrentNodeInfo).stubs().with(outBound(masterLocalRole)).will(returnValue(UBSE_OK));
     UbseMemReturnReq req{};
     req.name = "test";
     MOCKER(UbseMemNumaDeleteUnpack).stubs().with(any(), outBound(req)).will(returnValue(UBSE_OK));
     ret = UbseMemControllerDispatcher::UbseMemNumaDelete(buffer, context);
-    EXPECT_EQ(ret, UBSE_OK);
-    UbseRoleInfo currentRole{};
-    currentRole.nodeId = "1";
-    MOCKER(UbseGetCurrentNodeInfo).reset();
-    MOCKER(UbseGetCurrentNodeInfo).stubs().with(outBound(currentRole)).will(returnValue(UBSE_OK));
-    ret = UbseMemControllerDispatcher::UbseMemNumaDelete(buffer, context);
+    EXPECT_EQ(ret, UBSE_ERROR_NULLPTR);
+
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
     ret = UbseMemControllerDispatcher::UbseMemNumaDelete(buffer, context);
     EXPECT_NE(ret, UBSE_OK);
+
     const auto func1 = &UbseComModule::RpcSend<UbseMemReturnReqSimpoPtr, UbseBaseMessagePtr>;
     MOCKER(func1).stubs().will(returnValue(UBSE_OK));
-    EXPECT_NE(ret, UBSE_OK);
+    ret = UbseMemControllerDispatcher::UbseMemNumaDelete(buffer, context);
+    EXPECT_EQ(ret, UBSE_OK);
+
+    // Non-master agent also routes via comModule->RpcSend.
+    UbseRoleInfo agentRole{};
+    agentRole.nodeId = "agent-1";
+    MOCKER(UbseGetCurrentNodeInfo).reset();
+    MOCKER(UbseGetCurrentNodeInfo).stubs().with(outBound(agentRole)).will(returnValue(UBSE_OK));
+    ret = UbseMemControllerDispatcher::UbseMemNumaDelete(buffer, context);
+    EXPECT_EQ(ret, UBSE_OK);
 }
 
 TEST_F(TestUbseMemControllerApi, UbseMemNumaBorrowRespHandler)
@@ -1950,9 +2088,8 @@ TEST_F(TestUbseMemControllerApi, GetCnaInfoWhenImport)
 namespace {
 constexpr int CLOS_TEST_SOCKET_ID = 36;
 
-ubse::nodeController::UbseNodeInfo MakeClosNode(
-    const std::string& nodeId, uint32_t busNodeCna,
-    const std::map<uint32_t, std::pair<PortStatus, uint32_t>>& ports)
+ubse::nodeController::UbseNodeInfo MakeClosNode(const std::string& nodeId, uint32_t busNodeCna,
+                                                const std::map<uint32_t, std::pair<PortStatus, uint32_t>>& ports)
 {
     ubse::nodeController::UbseNodeInfo node{};
     node.nodeId = nodeId;
@@ -1983,7 +2120,7 @@ UbseMemFdBorrowImportObj MakeClosImportObj(const std::string& exportNodeId)
     importObj.exportObmmInfo.emplace_back(UbseMemObmmInfo{});
     return importObj;
 }
-}
+} // namespace
 
 TEST_F(TestUbseMemControllerApi, GetCnaInfoWhenImportClosSpecifiedPortUpOnBothSides)
 {
@@ -1992,10 +2129,7 @@ TEST_F(TestUbseMemControllerApi, GetCnaInfoWhenImportClosSpecifiedPortUpOnBothSi
     // GetCnaInfoWhenImportClos内部先查导入节点再查导出节点
     auto importNode = MakeClosNode(importNodeId, 0x21, {{2, {PortStatus::UP, 0x11}}});
     auto exportNode = MakeClosNode(exportNodeId, 0x99, {{2, {PortStatus::UP, 0x22}}});
-    MOCKER(&UbseNodeController::GetNodeById)
-        .stubs()
-        .will(returnValue(importNode))
-        .then(returnValue(exportNode));
+    MOCKER(&UbseNodeController::GetNodeById).stubs().will(returnValue(importNode)).then(returnValue(exportNode));
     MOCKER(&UbseNodeController::GetEid).stubs().will(returnValue(UBSE_OK));
 
     auto importObj = MakeClosImportObj(exportNodeId);
@@ -2015,10 +2149,7 @@ TEST_F(TestUbseMemControllerApi, GetCnaInfoWhenImportClosSpecifiedPortDownOnImpo
     // 导入侧端口DOWN：指定端口两侧非均UP必须显式拒绝，删除该校验时本用例失败
     auto importNode = MakeClosNode(importNodeId, 0x21, {{2, {PortStatus::DOWN, 0x11}}});
     auto exportNode = MakeClosNode(exportNodeId, 0x22, {{2, {PortStatus::UP, 0x22}}});
-    MOCKER(&UbseNodeController::GetNodeById)
-        .stubs()
-        .will(returnValue(importNode))
-        .then(returnValue(exportNode));
+    MOCKER(&UbseNodeController::GetNodeById).stubs().will(returnValue(importNode)).then(returnValue(exportNode));
 
     auto importObj = MakeClosImportObj(exportNodeId);
     auto ret = GetCnaInfoWhenImportClos(exportNodeId, importNodeId, importObj, 2);
@@ -2070,8 +2201,8 @@ TEST_F(TestUbseMemControllerApi, FillImportNumaPortAndChipIdClosSpecifiedPortDow
 TEST_F(TestUbseMemControllerApi, FillImportNumaPortAndChipIdClosUnspecifiedPortUsesMinCommonUpPort)
 {
     MOCKER(&adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(true));
-    auto node = MakeClosNode("1", 0x21, {{1, {PortStatus::UP, 0xA1}}, {3, {PortStatus::DOWN, 0xA3}},
-                                         {7, {PortStatus::UP, 0xA7}}});
+    auto node = MakeClosNode("1", 0x21,
+                             {{1, {PortStatus::UP, 0xA1}}, {3, {PortStatus::DOWN, 0xA3}}, {7, {PortStatus::UP, 0xA7}}});
     MOCKER(&UbseNodeController::GetNodeById).stubs().will(returnValue(node));
 
     std::vector<UbseMemDebtNumaInfo> importNumaInfos{{"2", CLOS_TEST_SOCKET_ID, 0, 128}};

@@ -41,7 +41,7 @@ constexpr BorrowLedger BORROW_LEDGERS[] = {{MemType::FD, &UbseGlobalNodeLedgerSu
 
 bool IsFaultImport(const UbseGlobalLedgerSummaryItem& item, const std::string& faultNodeId)
 {
-    // Only the pre-import placeholder is safe to remove on a surviving borrower.
+    // 在存活的借用方上，只有导入前的占位可以安全删除。
     return item.state == UBSE_MEM_EXPORT_RUNNING && !item.exportNumaInfos.empty() &&
            item.exportNumaInfos.front().nodeId == faultNodeId;
 }
@@ -215,7 +215,7 @@ UbseResult UbseGlobalLedgerSummaryStore::PutNodeSummary(const UbseGlobalNodeLedg
     restoreLocalOnlyFields(oldAddrExportItems, storedSummary.addrSummary.exportItems);
     restoreLocalOnlyFields(oldAddrImportItems, storedSummary.addrSummary.importItems);
     const auto now = std::chrono::steady_clock::now();
-    // Keep local mutations over stale reports; release acknowledged keys and expire old tombstones.
+    // 本地修改优先于过期上报；释放已确认的键，并让旧的墓碑记录过期。
     auto mergeFdItems = [now](const auto& oldItems, const auto& reportedItems, auto& mergedItems, auto& keys) {
         for (auto it = keys.begin(); it != keys.end();) {
             const auto old = oldItems.find(it->first);
@@ -734,7 +734,7 @@ void UbseGlobalLedgerSummaryStore::Clear()
     }
 }
 
-// ==================== FD summary (global master writes, cascade masters report) ====================
+// ==================== FD 摘要（全局主写入，级联主上报） ====================
 
 void UbseGlobalLedgerSummaryStore::PutNodeFdExportItem(const std::string& targetNodeId,
                                                        const UbseGlobalLedgerSummaryItem& item)
@@ -849,7 +849,7 @@ bool UbseGlobalLedgerSummaryStore::HasClosExportItem(const std::string& name, co
 {
     const auto hasItem = [&](const UbseGlobalNodeLedgerSummary& summary) {
         const auto& items = (summary.*ledger).exportItems;
-        // Match name_importNodeId in the ordered map without allocating a composite key.
+        // 在有序 map 中匹配 name_importNodeId，无需分配组合键。
         for (auto it = items.lower_bound(name); it != items.end(); ++it) {
             const auto& key = it->first;
             if (key.compare(0, name.size(), name) != 0) {
@@ -897,7 +897,7 @@ UbseResult UbseGlobalLedgerSummaryStore::GetFdImportItem(const std::string& name
     return UBSE_OK;
 }
 
-// ==================== NUMA summary (global master writes, cascade masters report) ====================
+// ==================== NUMA 摘要（全局主写入，级联主上报） ====================
 
 void UbseGlobalLedgerSummaryStore::PutNodeNumaExportItem(const std::string& targetNodeId,
                                                          const UbseGlobalLedgerSummaryItem& item)
@@ -1032,7 +1032,7 @@ UbseResult UbseGlobalLedgerSummaryStore::GetNumaImportItem(const std::string& na
     return UBSE_OK;
 }
 
-// ==================== ADDR summary (global master writes, cascade masters report) ====================
+// ==================== ADDR 摘要（全局主写入，级联主上报） ====================
 
 void UbseGlobalLedgerSummaryStore::PutNodeAddrExportItem(const std::string& targetNodeId,
                                                          const UbseGlobalLedgerSummaryItem& item)

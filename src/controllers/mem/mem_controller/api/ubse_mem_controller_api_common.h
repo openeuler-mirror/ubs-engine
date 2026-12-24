@@ -97,34 +97,42 @@ uint32_t BuildMemFeatureNotSupportedResp(UbseMemOperationResp& resp, const std::
                                          const std::string& requestNodeId,
                                          MemOperationType type = MemOperationType::FD_BORROW);
 
-template <class importType>
-UbseResult GetErrorCodeByObjState(const importType& importObj, const bool& exportObjExist)
+// 返回公共导入/导出状态机的重复借用结果。
+// 本地路径与 CLOS 路径使用不同的存储，但两者的状态语义
+// 完全一致。状态迁移策略统一放在这里，存储查找则交给
+// 各借用模式适配器。
+inline UbseResult GetErrorCodeByObjState(const UbseMemState state, const bool exportObjExist)
 {
-    if (importObj.status.state == UBSE_MEM_IMPORT_RUNNING || importObj.status.state == UBSE_MEM_EXPORT_RUNNING ||
-        importObj.status.state == UBSE_MEM_EXPORT_SUCCESS) {
+    if (state == UBSE_MEM_IMPORT_RUNNING || state == UBSE_MEM_EXPORT_RUNNING || state == UBSE_MEM_EXPORT_SUCCESS) {
         return UBSE_ERR_CREATING;
     }
 
-    if (importObj.status.state == UBSE_MEM_IMPORT_DESTROYING || importObj.status.state == UBSE_MEM_EXPORT_DESTROYING) {
+    if (state == UBSE_MEM_IMPORT_DESTROYING || state == UBSE_MEM_EXPORT_DESTROYING) {
         return UBSE_ERR_DELETING;
     }
 
-    if (importObj.status.state == UBSE_MEM_IMPORT_DESTROYED) {
+    if (state == UBSE_MEM_IMPORT_DESTROYED) {
         if (exportObjExist) {
             return UBSE_ERR_UNIMPORT_SUCCESS;
         }
         return UBSE_ERR_NOT_EXIST;
     }
 
-    if (importObj.status.state == UBSE_MEM_IMPORT_SUCCESS) {
+    if (state == UBSE_MEM_IMPORT_SUCCESS) {
         return UBSE_ERR_EXISTED;
     }
 
-    if (importObj.status.state == UBSE_MEM_EXPORT_DESTROYED) {
+    if (state == UBSE_MEM_EXPORT_DESTROYED) {
         return UBSE_ERR_NOT_EXIST;
     }
 
     return UBSE_ERR_EXISTED;
+}
+
+template <class importType>
+UbseResult GetErrorCodeByObjState(const importType& importObj, const bool& exportObjExist)
+{
+    return GetErrorCodeByObjState(importObj.status.state, exportObjExist);
 }
 
 template <class importType>

@@ -29,13 +29,13 @@ uint32_t UbseMemControllerMasterOnlineHandler::MasterOnlineHandler(UbseElectionE
     return UBSE_OK;
 }
 
-uint32_t UbseMemControllerMasterOnlineHandler::GlobalMasterOnlineEventHandler(std::string &eventId,
-                                                                              std::string &eventMessage)
+uint32_t UbseMemControllerMasterOnlineHandler::GlobalMasterOnlineEventHandler(std::string& eventId,
+                                                                              std::string& eventMessage)
 {
     return HandleGlobalMasterOnline(eventMessage);
 }
 
-uint32_t UbseMemControllerMasterOnlineHandler::HandleGlobalMasterOnline(const std::string &nodeId)
+uint32_t UbseMemControllerMasterOnlineHandler::HandleGlobalMasterOnline(const std::string& nodeId)
 {
     UbseGlobalLedgerSummaryStore::GetInstance().Clear();
     UBSE_LOG_INFO << "[CLOS_STATE] cleared global ledger summaries on global master online";
@@ -53,7 +53,7 @@ uint32_t UbseMemControllerMasterOnlineHandler::HandleGlobalMasterOnline(const st
         return UBSE_OK;
     }
 
-    for (const auto &[nodeIdStr, nodeInfo] : allNodes) {
+    for (const auto& [nodeIdStr, nodeInfo] : allNodes) {
         if (nodeInfo.clusterState != UbseNodeClusterState::UBSE_NODE_WORKING) {
             continue;
         }
