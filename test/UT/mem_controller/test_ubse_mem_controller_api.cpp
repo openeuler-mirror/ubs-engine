@@ -409,7 +409,9 @@ TEST_F(TestUbseMemControllerApi, FdExportMasterCallbackSuccess)
     currentInfo.nodeId = "1";
     exportObj.status.expectState = UBSE_MEM_EXPORT_SUCCESS;
     exportObj.status.state = UBSE_MEM_EXPORT_SUCCESS;
-    MOCKER(UbseNodeMemGetTopologyCnaInfo).stubs().will(returnValue(UBSE_OK));
+    MOCKER(UbseGetCurrentNodeInfo).stubs().with(outBound(currentInfo)).will(returnValue(UBSE_OK));
+    MOCKER(&adapter_plugins::smbios::UbseSmbios::IsClosType).stubs().will(returnValue(false));
+    MOCKER(&GetCnaInfoWhenImport).stubs().will(returnValue(UBSE_OK));
     MOCKER(&UbseContext::GetModule<UbseComModule>).stubs().will(returnValue(std::make_shared<UbseComModule>()));
     const auto func1 = &UbseComModule::RpcSend<UbseMemFdBorrowImportobjSimpoPtr, UbseBaseMessagePtr>;
     MOCKER(func1).stubs().will(returnValue(UBSE_OK));
