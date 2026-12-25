@@ -94,12 +94,16 @@ set_target_properties(${UT_BINARY} PROPERTIES LINK_FLAGS "-Wl,--as-needed")
 # 仅 UT 使用 gold 链接器（bfd 下 1.2GB 单体链接约 1~2 分钟，gold 约 11.5s），生产构建不受影响
 target_link_options(${UT_BINARY} PRIVATE -rdynamic -fuse-ld=gold)
 
-# 预编译 gtest/gmock/mockcpp 头文件，消除每个测试翻译单元重复解析头文件的开销
-target_precompile_headers(${UT_BINARY} PRIVATE
-        <gtest/gtest.h>
-        <gmock/gmock.h>
-        <mockcpp/mockcpp.hpp>
-)
+# 预编译 gtest/gmock/mockcpp 头文件，消除每个测试翻译单元重复解析头文件的开销。
+# 与 ccache 冲突时以 ccache 为准（默认值见 scripts/cmake/ccache.cmake），冷编译需要 PCH 时可 -DUBSE_UT_PCH=ON 强制开启。
+option(UBSE_UT_PCH "Precompile gtest/gmock/mockcpp for UT target (incompatible with ccache)" ${UBSE_UT_PCH_DEFAULT})
+if(UBSE_UT_PCH)
+    target_precompile_headers(${UT_BINARY} PRIVATE
+            <gtest/gtest.h>
+            <gmock/gmock.h>
+            <mockcpp/mockcpp.hpp>
+    )
+endif()
 
 add_subdirectory(exclusive_executable)
 add_subdirectory(cert)
