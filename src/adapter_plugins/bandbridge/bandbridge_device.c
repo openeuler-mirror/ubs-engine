@@ -73,10 +73,7 @@ static int bandbridge_check_permission(void)
      * take a file ref under rcu to avoid UAF on concurrent execve/prctl */
     struct file* exe_file;
     rcu_read_lock();
-    exe_file = rcu_dereference(mm->exe_file);
-    if (exe_file != NULL && !get_file_rcu(exe_file)) {
-        exe_file = NULL;
-    }
+    exe_file = get_file_rcu(&mm->exe_file);
     rcu_read_unlock();
     mmput(mm);
     if (exe_file == NULL) {
