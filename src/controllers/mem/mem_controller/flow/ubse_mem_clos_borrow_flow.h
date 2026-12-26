@@ -21,6 +21,9 @@
 #include "ubse_mem_scheduler_impl.h"
 #include "ubse_mmi_def.h"
 #include "ubse_mmi_interface.h"
+#include "rpc/forward/ubse_mem_addr_forward.h"
+#include "rpc/forward/ubse_mem_fd_forward.h"
+#include "rpc/forward/ubse_mem_numa_forward.h"
 #include "traits/ubse_obj_traits.hpp"
 #include "ubse_mem_clos_obj_build.hpp"
 #include "ubse_mem_clos_result.hpp"
@@ -44,6 +47,47 @@ struct GlobalMasterBorrowOps {
     MemType type;
     MemOperationType operation;
 };
+
+// 三种模式的账本访问与转发入口集中在此：putExport/putImport、removeExport/removeImport 类型相同，
+// 调用点按位置手写容易写错且编译器不报错，因此统一改为具名字段构造。
+constexpr GlobalMasterBorrowOps<UbseMemFdBorrowExportObj> MakeFdBorrowOps()
+{
+    GlobalMasterBorrowOps<UbseMemFdBorrowExportObj> ops{};
+    ops.putExport = &UbseGlobalLedgerSummaryStore::PutNodeFdExportItem;
+    ops.putImport = &UbseGlobalLedgerSummaryStore::PutNodeFdImportItem;
+    ops.removeExport = &UbseGlobalLedgerSummaryStore::RemoveNodeFdExportItem;
+    ops.removeImport = &UbseGlobalLedgerSummaryStore::RemoveNodeFdImportItem;
+    ops.forwardExport = ForwardFdExportObjToCascade;
+    ops.type = MemType::FD;
+    ops.operation = MemOperationType::FD_BORROW;
+    return ops;
+}
+
+constexpr GlobalMasterBorrowOps<UbseMemNumaBorrowExportObj> MakeNumaBorrowOps()
+{
+    GlobalMasterBorrowOps<UbseMemNumaBorrowExportObj> ops{};
+    ops.putExport = &UbseGlobalLedgerSummaryStore::PutNodeNumaExportItem;
+    ops.putImport = &UbseGlobalLedgerSummaryStore::PutNodeNumaImportItem;
+    ops.removeExport = &UbseGlobalLedgerSummaryStore::RemoveNodeNumaExportItem;
+    ops.removeImport = &UbseGlobalLedgerSummaryStore::RemoveNodeNumaImportItem;
+    ops.forwardExport = ForwardNumaExportObjToCascade;
+    ops.type = MemType::NUMA;
+    ops.operation = MemOperationType::NUMA_BORROW;
+    return ops;
+}
+
+constexpr GlobalMasterBorrowOps<UbseMemAddrBorrowExportObj> MakeAddrBorrowOps()
+{
+    GlobalMasterBorrowOps<UbseMemAddrBorrowExportObj> ops{};
+    ops.putExport = &UbseGlobalLedgerSummaryStore::PutNodeAddrExportItem;
+    ops.putImport = &UbseGlobalLedgerSummaryStore::PutNodeAddrImportItem;
+    ops.removeExport = &UbseGlobalLedgerSummaryStore::RemoveNodeAddrExportItem;
+    ops.removeImport = &UbseGlobalLedgerSummaryStore::RemoveNodeAddrImportItem;
+    ops.forwardExport = ForwardAddrExportObjToCascade;
+    ops.type = MemType::ADDR;
+    ops.operation = MemOperationType::ADDR_BORROW;
+    return ops;
+}
 
 template <class Req>
 UbseGlobalLedgerSummaryItem GlobalMasterBuildBorrowSummary(const Req& req, const UbseMemAlgoResult& algo,

@@ -101,11 +101,11 @@ enum class LocalMasterExportDestroyEvent
     SUCCEEDED,
 };
 
-template <class ExportObj, class UpdateExport, class EraseExport, class LogEvent, class OnFailure, class OnSuccess>
+// onResult 统一承接失败与成功两种结果，由 event 区分分支，避免同签名的 onFailure/onSuccess 被写反。
+template <class ExportObj, class UpdateExport, class EraseExport, class LogEvent, class OnResult>
 uint32_t LocalMasterCompleteExportDestroy(ExportObj& exportObj, const std::string& exportNodeId,
                                           UbseMemOperationResp& resp, UpdateExport updateExport,
-                                          EraseExport eraseExport, LogEvent logEvent, OnFailure onFailure,
-                                          OnSuccess onSuccess)
+                                          EraseExport eraseExport, LogEvent logEvent, OnResult onResult)
 {
     const auto& name = exportObj.req.name;
     if (!HasAgentAlreadyReported<ExportObj>(GenerateExportObjKey(name, exportObj.req.importNodeId), exportNodeId,
@@ -120,30 +120,45 @@ uint32_t LocalMasterCompleteExportDestroy(ExportObj& exportObj, const std::strin
     if (exportObj.status.state == adapter_plugins::mmi::UBSE_MEM_EXPORT_SUCCESS) {
         logEvent(LocalMasterExportDestroyEvent::FAILED);
         updateExport(exportObj, adapter_plugins::mmi::UBSE_MEM_EXPORT_SUCCESS);
-        return requestNodeId.empty() ? UBSE_OK : onFailure(requestNodeId);
+        return requestNodeId.empty() ? UBSE_OK : onResult(LocalMasterExportDestroyEvent::FAILED, requestNodeId);
     }
     logEvent(LocalMasterExportDestroyEvent::SUCCEEDED);
     eraseExport(exportObj);
     scheduler::SchedulerImpl::GetInstance().MemoryObjChangeHandler(exportObj);
-    return requestNodeId.empty() ? UBSE_OK : onSuccess(requestNodeId);
+    return requestNodeId.empty() ? UBSE_OK : onResult(LocalMasterExportDestroyEvent::SUCCEEDED, requestNodeId);
 }
+
+// 显式表达是否把 requestId 拷贝到响应中，避免调用点出现裸 bool 模板实参。
+struct WithResponseRequestId {
+    static constexpr bool setResponseRequestId = true;
+};
+
+struct WithoutResponseRequestId {
+    static constexpr bool setResponseRequestId = false;
+};
+
+// 一次归还下发失败的响应上下文：name/message/errorCode/operation 仅用于构造失败响应，成组传入避免平铺 4 个参数。
+struct ReturnFailCtx {
+    std::string name;
+    std::string message;
+    uint32_t errorCode;
+    adapter_plugins::mmi::MemOperationType operation;
+};
 
 // 下发失败时先恢复为之前的成功状态，再上报该失败。
 // NUMA 还会把 requestId 拷贝到响应中；FD 和 ADDR 保持不变。
-template <bool SetResponseRequestId = false, class Obj, class Req, class Update>
+template <class RequestIdPolicy = WithoutResponseRequestId, class Obj, class Req, class Update>
 uint32_t LocalMasterRestoreReturnAfterSendFailure(Obj& obj, const Req& req, UbseMemOperationResp& resp,
-                                                  const std::string& name,
-                                                  adapter_plugins::mmi::UbseMemState successState, Update update,
-                                                  const std::string& message, uint32_t errorCode,
-                                                  adapter_plugins::mmi::MemOperationType operation)
+                                                  const ReturnFailCtx& ctx,
+                                                  adapter_plugins::mmi::UbseMemState successState, Update update)
 {
-    resp.name = name;
+    resp.name = ctx.name;
     resp.requestNodeId = req.requestNodeId;
-    if constexpr (SetResponseRequestId) {
+    if constexpr (RequestIdPolicy::setResponseRequestId) {
         resp.requestId = req.requestId;
     }
     update(obj, successState);
-    return BuildOperationRespWhenFail(resp, name, req.requestNodeId, message, errorCode, operation);
+    return BuildOperationRespWhenFail(resp, ctx.name, req.requestNodeId, ctx.message, ctx.errorCode, ctx.operation);
 }
 
 } // namespace ubse::mem::controller
