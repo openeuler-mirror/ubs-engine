@@ -11,6 +11,8 @@
  */
 
 #include <gtest/gtest.h>
+#include <filesystem>
+#include <fstream>
 #include "ubse_error.h"
 #include "ubse_net_util.h"
 namespace ubse::ut::utils {
@@ -302,6 +304,62 @@ TEST(UbseNetUtilTest, IsSpecialIP)
     EXPECT_FALSE(UbseNetUtil::IsSpecialIP(""));
     EXPECT_FALSE(UbseNetUtil::IsSpecialIP("invalid"));
     EXPECT_FALSE(UbseNetUtil::IsSpecialIP("256.256.256.256"));
+}
+
+// 测试虚拟网卡接口名识别（仅覆盖标准命名的桥与隧道设备，veth等由IsPeerVirtualInterface按类型识别）
+TEST(UbseNetUtilTest, IsVirtualInterface)
+{
+    // 容器/虚拟网卡应被识别并过滤
+    EXPECT_TRUE(UbseNetUtil::IsVirtualInterface("docker0"));
+    EXPECT_TRUE(UbseNetUtil::IsVirtualInterface("br-1a2b3c4d5e6f"));
+    EXPECT_TRUE(UbseNetUtil::IsVirtualInterface("virbr0"));
+    EXPECT_TRUE(UbseNetUtil::IsVirtualInterface("cni0"));
+    EXPECT_TRUE(UbseNetUtil::IsVirtualInterface("cilium_host"));
+    EXPECT_TRUE(UbseNetUtil::IsVirtualInterface("flannel.1"));
+    EXPECT_TRUE(UbseNetUtil::IsVirtualInterface("kube-ipvs0"));
+    EXPECT_TRUE(UbseNetUtil::IsVirtualInterface("tun0"));
+    EXPECT_TRUE(UbseNetUtil::IsVirtualInterface("tap0"));
+    EXPECT_TRUE(UbseNetUtil::IsVirtualInterface("vxlan.calico"));
+    EXPECT_TRUE(UbseNetUtil::IsVirtualInterface("lxcbr0"));
+    EXPECT_TRUE(UbseNetUtil::IsVirtualInterface("podman0"));
+
+    // 物理/业务网卡不应被误杀
+    EXPECT_FALSE(UbseNetUtil::IsVirtualInterface("eth0"));
+    EXPECT_FALSE(UbseNetUtil::IsVirtualInterface("enp3s0"));
+    EXPECT_FALSE(UbseNetUtil::IsVirtualInterface("bond0"));
+    EXPECT_FALSE(UbseNetUtil::IsVirtualInterface("br0"));
+    EXPECT_FALSE(UbseNetUtil::IsVirtualInterface("eth0.100"));
+    EXPECT_FALSE(UbseNetUtil::IsVirtualInterface(""));
+
+    // veth类接口不再按名字判断，交由IsPeerVirtualInterface按类型识别
+    EXPECT_FALSE(UbseNetUtil::IsVirtualInterface("veth0"));
+    EXPECT_FALSE(UbseNetUtil::IsVirtualInterface("cali1234abcd"));
+    EXPECT_FALSE(UbseNetUtil::IsVirtualInterface("aenv-999"));
+}
+
+// 测试按接口类型识别veth/macvlan：真实sysfs只能覆盖本机必然存在的非虚拟接口与异常路径，
+// veth与vlan用临时目录模拟sysfs覆盖（创建真实接口需要root权限）
+TEST(UbseNetUtilTest, IsPeerVirtualInterface)
+{
+    EXPECT_FALSE(UbseNetUtil::IsPeerVirtualInterface("lo"));             // iflink == ifindex
+    EXPECT_FALSE(UbseNetUtil::IsPeerVirtualInterface("no_such_if_123")); // sysfs读取失败按非虚拟处理
+    EXPECT_FALSE(UbseNetUtil::IsPeerVirtualInterface("eth0:1"));         // 别名接口没有sysfs节点
+
+    const std::string dir = "ut_sysfs_net/";
+    std::filesystem::create_directories(dir + "veth0");
+    std::filesystem::create_directories(dir + "eth0.100");
+    ASSERT_TRUE(std::filesystem::exists(dir + "veth0"));
+    {
+        std::ofstream(dir + "veth0/ifindex") << 5;
+        std::ofstream(dir + "veth0/iflink") << 4;
+        std::ofstream(dir + "eth0.100/ifindex") << 6;
+        std::ofstream(dir + "eth0.100/iflink") << 2;
+        std::ofstream(dir + "eth0.100/uevent") << "DEVTYPE=vlan\nINTERFACE=eth0.100\n";
+    }
+    EXPECT_TRUE(UbseNetUtil::IsPeerVirtualInterfaceByPath(dir, "veth0"));       // veth：iflink指向对端
+    EXPECT_FALSE(UbseNetUtil::IsPeerVirtualInterfaceByPath(dir, "eth0.100"));   // vlan：指向父设备但需保留
+    EXPECT_FALSE(UbseNetUtil::IsPeerVirtualInterfaceByPath(dir, "no_such_if")); // 读取失败
+    std::filesystem::remove_all(dir);
 }
 
 // 测试获取地址

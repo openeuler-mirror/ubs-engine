@@ -40,6 +40,16 @@ public:
 
     static bool IsSpecialIP(const std::string& ip);
 
+    // 判断是否为容器/虚拟网卡接口（docker网桥、cni、kube-ipvs0、tun等标准命名的桥与隧道设备），这类接口上的IP不代表节点自身
+    static bool IsVirtualInterface(const std::string& ifName);
+
+    // 按接口类型判断是否为veth/macvlan等有对端或父设备的虚拟接口（sysfs中iflink != ifindex），不依赖接口命名；
+    // vlan子接口的iflink同样指向父设备，按uevent中的DEVTYPE排除；读取sysfs失败时返回false，避免误杀真实业务网卡
+    static bool IsPeerVirtualInterface(const std::string& ifName);
+
+    // IsPeerVirtualInterface的实现，sysNetDir为以'/'结尾的sysfs网卡目录，供UT注入临时目录使用
+    static bool IsPeerVirtualInterfaceByPath(const std::string& sysNetDir, const std::string& ifName);
+
     static uint32_t GetIpInfo(std::vector<std::string>& ipInfos);
 
     // 日志脱敏：隐藏网段，仅保留 IP 末端（主机段），避免日志泄露私有 IP 网段信息
