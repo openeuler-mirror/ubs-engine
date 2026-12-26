@@ -210,6 +210,30 @@ public:
      */
     void SetOpDelay(ObmmStubControl::OpBit op, uint32_t ms = 0);
 
+    /**
+     * @brief Set UMMU TID (export) table capacity for a chip on this node.
+     *
+     * Mirrors ummu_core tdev table: each export consumes one TID; table full
+     * → export fails -EPERM until an entry is released. capacity 0 = unlimited
+     * (default; compatible with existing tests).
+     *
+     * @param chipIndex  Chip within this node (0/1).
+     * @param capacity   Max concurrent exports; 0 = unlimited.
+     */
+    UbseResult SetUmmuTidCapacity(uint32_t chipIndex, uint32_t capacity);
+
+    /**
+     * @brief Set UMMU AID (import) table capacity for a chip on this node.
+     *
+     * Mirrors ummu grant: each import establishes an AID on the importing chip;
+     * table full → import fails -ENOSPC until an entry is released.
+     * capacity 0 = unlimited (default).
+     *
+     * @param chipIndex  Chip within this node (0/1).
+     * @param capacity   Max concurrent imports; 0 = unlimited.
+     */
+    UbseResult SetUmmuAidCapacity(uint32_t chipIndex, uint32_t capacity);
+
     // --- Com (RpcSend) fault injection via shared memory ---
     // Mirrors the OBMM stub pattern: per-node shm "/com_stub_<nodeId>",
     // runtime injectable, no daemon restart needed. Default failMask=0

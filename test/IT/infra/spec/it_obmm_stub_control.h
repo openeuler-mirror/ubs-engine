@@ -16,6 +16,8 @@
 #include <atomic>
 #include <cstdint>
 
+#include "it_chip_model.h"
+
 namespace ubse::it::infra {
 
 /**
@@ -58,6 +60,16 @@ struct ObmmStubControl {
     std::atomic<int32_t> errnoVal{0};
     std::atomic<uint32_t> count[OP_COUNT]{};
     std::atomic<uint32_t> delayMs[OP_COUNT]{};
+
+    // UMMU 模型：TID 表（导出次数上限）与 AID 表（导入次数上限），每 chip 一张。
+    // 硬件语义：每次 export 经 ummu_core_alloc_tdev 分配一个 TID（tdev 表项），表满返回 NULL →
+    // export -EPERM；导入侧经 ummu grant 在远端芯片建立地址空间/权限表项（AID），表满 → import -ENOSPC。
+    // capacity 0 表示不限（默认，兼容既有用例）；表满为结构性持续失败，须释放表项后恢复，
+    // 与 failMask/count 的瞬态注入相互独立。
+    std::atomic<uint32_t> tidCapacity[IT_CHIPS_PER_NODE]{};
+    std::atomic<uint32_t> tidUsed[IT_CHIPS_PER_NODE]{};
+    std::atomic<uint32_t> aidCapacity[IT_CHIPS_PER_NODE]{};
+    std::atomic<uint32_t> aidUsed[IT_CHIPS_PER_NODE]{};
 
     /** Bit positions for failMask. */
     enum OpBit : uint32_t

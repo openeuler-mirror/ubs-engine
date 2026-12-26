@@ -552,6 +552,13 @@ void ItNode::InitObmmShm()
         obmmCtrl_->count[i].store(0, std::memory_order_relaxed);
         obmmCtrl_->delayMs[i].store(0, std::memory_order_relaxed);
     }
+    // UMMU 表默认不限（capacity 0），与既有用例兼容
+    for (uint32_t i = 0; i < IT_CHIPS_PER_NODE; ++i) {
+        obmmCtrl_->tidCapacity[i].store(0, std::memory_order_relaxed);
+        obmmCtrl_->tidUsed[i].store(0, std::memory_order_relaxed);
+        obmmCtrl_->aidCapacity[i].store(0, std::memory_order_relaxed);
+        obmmCtrl_->aidUsed[i].store(0, std::memory_order_relaxed);
+    }
 }
 
 void ItNode::DestroyObmmShm()
@@ -620,6 +627,36 @@ void ItNode::SetOpDelay(ObmmStubControl::OpBit op, uint32_t ms)
     }
     obmmCtrl_->delayMs[op].store(ms, std::memory_order_relaxed);
     IT_LOG_INFO << "OBMM delay set on node " << spec_.nodeId << ", op=" << op << ", ms=" << ms;
+}
+
+UbseResult ItNode::SetUmmuTidCapacity(uint32_t chipIndex, uint32_t capacity)
+{
+    if (obmmCtrl_ == nullptr || chipIndex >= IT_CHIPS_PER_NODE) {
+        IT_LOG_ERROR << "OBMM shm not initialized or invalid chip on node " << spec_.nodeId;
+        return UBSE_ERROR_DEF(1);
+    }
+    obmmCtrl_->tidCapacity[chipIndex].store(capacity, std::memory_order_release);
+    if (capacity == 0) {
+        obmmCtrl_->tidUsed[chipIndex].store(0, std::memory_order_release);
+    }
+    IT_LOG_INFO << "UMMU TID capacity set on node " << spec_.nodeId << ", chip=" << chipIndex
+                << ", capacity=" << capacity;
+    return UBSE_OK;
+}
+
+UbseResult ItNode::SetUmmuAidCapacity(uint32_t chipIndex, uint32_t capacity)
+{
+    if (obmmCtrl_ == nullptr || chipIndex >= IT_CHIPS_PER_NODE) {
+        IT_LOG_ERROR << "OBMM shm not initialized or invalid chip on node " << spec_.nodeId;
+        return UBSE_ERROR_DEF(1);
+    }
+    obmmCtrl_->aidCapacity[chipIndex].store(capacity, std::memory_order_release);
+    if (capacity == 0) {
+        obmmCtrl_->aidUsed[chipIndex].store(0, std::memory_order_release);
+    }
+    IT_LOG_INFO << "UMMU AID capacity set on node " << spec_.nodeId << ", chip=" << chipIndex
+                << ", capacity=" << capacity;
+    return UBSE_OK;
 }
 
 // --- Com (RpcSend) fault injection ---
