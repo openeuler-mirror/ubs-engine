@@ -2019,8 +2019,13 @@ struct LocalReturnRecorder {
     {
         return LocalMasterCompleteExportDestroy(
             obj, exportNodeId, resp, Update(), [this](const auto&) { calls.emplace_back("erase"); },
-            [this](LocalMasterExportDestroyEvent e) { events.push_back(e); }, OnNode("failure", failure),
-            OnNode("success", success));
+            [this](LocalMasterExportDestroyEvent e) { events.push_back(e); },
+            [this, failure, success](LocalMasterExportDestroyEvent e, const std::string& n) -> uint32_t {
+                const bool failed = e == LocalMasterExportDestroyEvent::FAILED;
+                calls.emplace_back(failed ? "failure" : "success");
+                node = n;
+                return failed ? failure : success;
+            });
     }
 };
 
