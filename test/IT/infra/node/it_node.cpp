@@ -81,18 +81,18 @@ void WriteFile(const std::string& path, const std::string& content)
 
 std::string BuildMeminfo(uint32_t numa)
 {
-    // 内存总量/可用/已用取自 ItChipSpec（通算 1D 实机），其余字段按 NUMA 给典型值
-    const ItChipSpec& chip = IT_CHIPS[numa];
-    const uint64_t fileHugePagesKb[] = {6144, 18432};
-    const uint64_t filePmdMappedKb[] = {6144, 4096};
-    const uint64_t slabKb[] = {218384, 307076};
-    const uint64_t sReclaimableKb[] = {56460, 136956};
-    const uint64_t sUnreclaimKb[] = {161924, 170120};
+    // 内存总量/可用/已用取自 ItNumaSpec（每 NUMA 512GiB），其余字段按 NUMA 给典型值
+    const ItNumaSpec& numaSpec = IT_NUMAS[numa];
+    const uint64_t fileHugePagesKb[] = {6144, 6144, 18432, 18432};
+    const uint64_t filePmdMappedKb[] = {6144, 6144, 4096, 4096};
+    const uint64_t slabKb[] = {218384, 218384, 307076, 307076};
+    const uint64_t sReclaimableKb[] = {56460, 56460, 136956, 136956};
+    const uint64_t sUnreclaimKb[] = {161924, 161924, 170120, 170120};
 
     std::ostringstream oss;
-    oss << "Node " << numa << " MemTotal:\t\t" << chip.memTotalKb << " kB\n"
-        << "Node " << numa << " MemFree:\t\t" << chip.memFreeKb << " kB\n"
-        << "Node " << numa << " MemUsed:\t\t" << chip.memUsedKb << " kB\n"
+    oss << "Node " << numa << " MemTotal:\t\t" << numaSpec.memTotalKb << " kB\n"
+        << "Node " << numa << " MemFree:\t\t" << numaSpec.memFreeKb << " kB\n"
+        << "Node " << numa << " MemUsed:\t\t" << numaSpec.memUsedKb << " kB\n"
         << "Node " << numa << " SwapCached:\t\t\t0 kB\n"
         << "Node " << numa << " Active:\t\t\t443144 kB\n"
         << "Node " << numa << " Inactive:\t\t\t2118908 kB\n"
@@ -160,12 +160,12 @@ void ItNode::CreateSysfsTree()
 {
     const std::string base = spec_.workDir + "/sysfs";
     // has_cpu 列出有 CPU 的 NUMA 节点号（非 CPU 号）：采集器按其内容枚举 NUMA
-    const uint32_t lastNumaId = IT_CHIPS[IT_CHIPS_PER_NODE - 1].numaId;
+    const uint32_t lastNumaId = IT_NUMAS[IT_NUMAS_PER_NODE - 1].numaId;
     WriteFile(base + "/sys/devices/system/node/has_cpu", "0-" + std::to_string(lastNumaId));
 
-    for (uint32_t numa = 0; numa < IT_CHIPS_PER_NODE; numa++) {
-        const ItChipSpec& chip = IT_CHIPS[numa];
-        const std::string nodeDir = base + "/sys/devices/system/node/node" + std::to_string(chip.numaId);
+    for (uint32_t numa = 0; numa < IT_NUMAS_PER_NODE; numa++) {
+        const ItNumaSpec& numaSpec = IT_NUMAS[numa];
+        const std::string nodeDir = base + "/sys/devices/system/node/node" + std::to_string(numaSpec.numaId);
 
         // cpulist
         uint32_t cpuStart = numa * IT_CPUS_PER_NUMA;
@@ -195,10 +195,10 @@ void ItNode::CreateSysfsTree()
         WriteFile(hp1g + "/nr_hugepages", "0");
         WriteFile(hp1g + "/free_hugepages", "0");
 
-        // OBMM mempool (hex, per-chip capacity)
+        // OBMM mempool (hex, per-NUMA capacity)
         std::ostringstream mempoolTotal;
-        mempoolTotal << "0x" << std::hex << chip.mempoolTotalBytes;
-        const std::string obmm = base + "/sys/kernel/obmm_mempool/obmm-" + std::to_string(chip.numaId);
+        mempoolTotal << "0x" << std::hex << numaSpec.mempoolTotalBytes;
+        const std::string obmm = base + "/sys/kernel/obmm_mempool/obmm-" + std::to_string(numaSpec.numaId);
         WriteFile(obmm + "/total", mempoolTotal.str());
         WriteFile(obmm + "/used", "0x0");
         WriteFile(obmm + "/available_cleared", mempoolTotal.str());
@@ -207,11 +207,11 @@ void ItNode::CreateSysfsTree()
 
     // CPU topology: physical_package_id = OS socket id (36/236), LCNE chipId 仍为 1/2，
     // 由 UbseNodeController::UbseSocketIdChange 排序配对映射。
-    for (uint32_t numa = 0; numa < IT_CHIPS_PER_NODE; numa++) {
+    for (uint32_t numa = 0; numa < IT_NUMAS_PER_NODE; numa++) {
         for (uint32_t c = 0; c < IT_CPUS_PER_NUMA; c++) {
             uint32_t cpuId = numa * IT_CPUS_PER_NUMA + c;
             const std::string topDir = base + "/sys/devices/system/cpu/cpu" + std::to_string(cpuId) + "/topology";
-            WriteFile(topDir + "/physical_package_id", std::to_string(IT_CHIPS[numa].osSocketId));
+            WriteFile(topDir + "/physical_package_id", std::to_string(IT_NUMAS[numa].osSocketId));
         }
     }
 

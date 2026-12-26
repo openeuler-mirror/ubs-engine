@@ -26,12 +26,18 @@ constexpr uint32_t IT_MAR_PER_CHIP = 2;
 struct ItChipSpec {
     uint32_t chipId;
     uint32_t dieId;
-    uint32_t numaId;
     uint32_t osSocketId;
     // 芯片 HPA 地址空间：本芯片拥有的 mar 窗口基址（IT_MAR_PER_CHIP 个），
     // 每个窗口大小为 IT_HPA_MAR_SPACE。decoder 分配与 obmm import 校验共用此属性。
     uint64_t hpaBase[IT_MAR_PER_CHIP];
-    // 以下取自通算 1D 实机
+};
+
+// 每芯片 2 个 NUMA，每 NUMA 512GiB：单节点 2 chip × 2 NUMA = 4 NUMA，共 2TiB 可借出内存。
+// MemFree 比 MemTotal 少 512MiB，与 obmm mempool 的 available_cleared(512MiB) 相加后
+// 恰好等于 MemTotal，scheduler 计算得 memUsed=0、每 NUMA 可借容量=512GiB。
+struct ItNumaSpec {
+    uint32_t numaId;
+    uint32_t osSocketId;
     uint64_t memTotalKb;
     uint64_t memFreeKb;
     uint64_t memUsedKb;
@@ -39,11 +45,20 @@ struct ItChipSpec {
 };
 
 constexpr uint32_t IT_CHIPS_PER_NODE = 2;
+constexpr uint32_t IT_NUMAS_PER_CHIP = 2;
+constexpr uint32_t IT_NUMAS_PER_NODE = IT_CHIPS_PER_NODE * IT_NUMAS_PER_CHIP;
 constexpr uint32_t IT_CPUS_PER_NUMA = 8;
 
 constexpr ItChipSpec IT_CHIPS[IT_CHIPS_PER_NODE] = {
-    {1, 1, 0, 36, {0x8000000000000000ULL, 0xA000000000000000ULL}, 65795532, 61381892, 4413640, 0x20000000},
-    {2, 1, 1, 236, {0xC000000000000000ULL, 0xE000000000000000ULL}, 65502204, 61743596, 3758608, 0x20000000},
+    {1, 1, 36, {0x8000000000000000ULL, 0xA000000000000000ULL}},
+    {2, 1, 236, {0xC000000000000000ULL, 0xE000000000000000ULL}},
+};
+
+constexpr ItNumaSpec IT_NUMAS[IT_NUMAS_PER_NODE] = {
+    {0, 36, 536870912, 536346624, 524288, 0x20000000},
+    {1, 36, 536870912, 536346624, 524288, 0x20000000},
+    {2, 236, 536870912, 536346624, 524288, 0x20000000},
+    {3, 236, 536870912, 536346624, 524288, 0x20000000},
 };
 
 // 每芯片 bus controller EID：LCNE mock 下发与 obmm stub 校验 deid 共用同一来源

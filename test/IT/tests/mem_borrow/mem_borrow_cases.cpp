@@ -3198,4 +3198,268 @@ void RunP0CliDetachMemNotReady01(ubse::it::infra::ItCluster& cluster)
     IT_LOG_INFO << "P0-CliDetachMem-NotReady-01 passed";
 }
 
+// ==================== CLOS FD/NUMA 借用 ====================
+
+namespace {
+
+// CLOS下所有mock节点slotId恒为1，lender按nodeId(std::to_string(slot_id))解析
+// 每节点2chip，chip由socket_id标识(非numa_id)：chip0=ubpu1→OS socketId 36，chip1=ubpu2→OS socketId 236
+// 每chip 2个NUMA，故chip0 对应 numa 0/1，chip1 对应 numa 2/3
+constexpr uint64_t CLOS_REAL_SIZE = 1ULL * 1024ULL * 1024ULL * 1024ULL; // 1GB
+constexpr uint32_t CLOS_SOCKET_CHIP0 = 36;                              // chip0 (ubpu1) 的 OS socketId
+constexpr uint32_t CLOS_SOCKET_CHIP1 = 236;                             // chip1 (ubpu2) 的 OS socketId
+constexpr uint32_t CLOS_PORT_UNSPECIFIED = 0xFFFFFFFF; // 与 SDK_DEFAULT_VALUE 一致：不指定链路，linkInfo 保持空
+constexpr uint32_t CLOS_NUMAS_PER_CHIP = 2;
+constexpr uint64_t CLOS_NUMA_SIZE = 512ULL * 1024ULL * 1024ULL * 1024ULL; // 512GiB，每 NUMA 可借容量
+constexpr uint64_t CLOS_BLOCK_SIZE = 1ULL * 1024ULL * 1024ULL * 1024ULL; // 与场景 obmm.memory.block.size=1024 一致
+
+void FillClosNumaLender(ubs_mem_lender_t& lender, uint32_t nodeId, uint32_t chip, uint32_t numaInChip, uint64_t size)
+{
+    lender.slot_id = nodeId;
+    lender.socket_id = (chip == 0) ? CLOS_SOCKET_CHIP0 : CLOS_SOCKET_CHIP1;
+    lender.numa_id = chip * CLOS_NUMAS_PER_CHIP + numaInChip;
+    lender.port_id = CLOS_PORT_UNSPECIFIED;
+    lender.lender_size = size;
+}
+
+void FillClosChipLender(ubs_mem_lender_t& lender, uint32_t nodeId, uint32_t chip, uint64_t size)
+{
+    FillClosNumaLender(lender, nodeId, chip, 0, size);
+}
+
+void ClosCheckFdDesc(const ubs_mem_fd_desc_t& fdDesc, uint64_t expectSize)
+{
+    EXPECT_TRUE(fdDesc.mem_stage == UBSE_EXIST) << "CLOS fd mem_stage invalid: " << fdDesc.mem_stage;
+    EXPECT_EQ(fdDesc.mem_size, expectSize) << "CLOS fd mem_size mismatch";
+    EXPECT_GT(fdDesc.unit_size, static_cast<size_t>(0)) << "CLOS fd unit_size should be > 0";
+    uint32_t expectedMemidCnt = static_cast<uint32_t>((fdDesc.mem_size + fdDesc.unit_size - 1) / fdDesc.unit_size);
+    EXPECT_EQ(fdDesc.memid_cnt, expectedMemidCnt) << "CLOS fd memid_cnt mismatch";
+    for (uint32_t i = 0; i < fdDesc.memid_cnt && i < UBS_MEM_MAX_MEMID_NUM; i++) {
+        EXPECT_GT(fdDesc.memids[i], 0ull) << "CLOS fd memid[" << i << "] should be > 0";
+    }
+    EXPECT_EQ(fdDesc.import_node.slot_id, 1u) << "CLOS fd import_node.slot_id should be 1";
+    EXPECT_GT(fdDesc.export_node.slot_id, 0u) << "CLOS fd export_node.slot_id should be > 0";
+}
+
+void ClosCheckNumaDesc(const ubs_mem_numa_desc_t& numaDesc, const char* name, uint64_t expectSize)
+{
+    EXPECT_STREQ(numaDesc.name, name) << "CLOS numa name mismatch";
+    EXPECT_TRUE(numaDesc.mem_stage == UBSE_EXIST) << "CLOS numa mem_stage invalid: " << numaDesc.mem_stage;
+    EXPECT_EQ(numaDesc.size, expectSize) << "CLOS numa size mismatch";
+    EXPECT_EQ(numaDesc.import_node.slot_id, 1u) << "CLOS numa import_node.slot_id should be 1";
+    EXPECT_GT(numaDesc.export_node.slot_id, 0u) << "CLOS numa export_node.slot_id should be > 0";
+}
+
+} // namespace
+
+// CLOS 01级用例：FD SDK入口 —— 节点1借入，显式指定借出节点2 chip0(ubpu1→socket36)，
+// 创建→校验desc→get复核→归还
+void RunP0ClosFdSdkBorrowOk01(ubse::it::infra::ItCluster& cluster)
+{
+    auto& sdk = cluster.GetSdkClient("1");
+    const char* name = "it_clos_fd_sdk_ok";
+
+    ubs_mem_lender_t lender{};
+    FillClosChipLender(lender, 2, 0, CLOS_REAL_SIZE);
+    ubs_mem_fd_desc_t fdDesc{};
+    IT_LOG_INFO << "CLOS fd sdk borrow: name=" << name << ", lenderNode=2 chip0 socket=" << lender.socket_id
+                << ", numa=" << lender.numa_id << ", size=" << lender.lender_size;
+    int32_t ret = sdk.MemFdCreateWithLender(name, nullptr, 0, &lender, 1, &fdDesc);
+    ASSERT_IT_OK(ret) << "CLOS fd sdk create failed";
+
+    ClosCheckFdDesc(fdDesc, lender.lender_size);
+
+    ubs_mem_fd_desc_t getDesc{};
+    ret = sdk.MemFdGet(name, &getDesc);
+    ASSERT_IT_OK(ret) << "CLOS fd sdk get failed";
+    EXPECT_STREQ(getDesc.name, name);
+    EXPECT_EQ(getDesc.mem_size, lender.lender_size);
+    EXPECT_EQ(getDesc.memid_cnt, fdDesc.memid_cnt);
+
+    ret = sdk.MemFdDelete(name);
+    ASSERT_IT_OK(ret) << "CLOS fd sdk delete failed";
+    IT_LOG_INFO << "P0-Clos-Fd-Sdk-Borrow-Ok-01 done";
+}
+
+// CLOS 01级用例：FD CLI入口 —— 节点1 CLI create memory -t fd(自动调度，走全局主转发)，
+// display borrow_detail 校验借用生效，delete 归还
+void RunP0ClosFdCliBorrowOk01(ubse::it::infra::ItCluster& cluster)
+{
+    auto& cliInvoker = cluster.GetCliInvoker("1");
+    using ubse::it::infra::util::ExtractNodeId;
+
+    ubse::it::infra::ItMemCreateInfo createInfo;
+    EXPECT_IT_OK(cliInvoker.CreateMemoryFd(createInfo, "it_clos_fd_cli_ok", "1G"));
+    EXPECT_EQ(createInfo.name, "it_clos_fd_cli_ok");
+    EXPECT_EQ(createInfo.size, "1024MB");
+    EXPECT_EQ(createInfo.importNode, "1");
+    EXPECT_FALSE(createInfo.exportNode.empty()) << "CLI create fd exportNode should be non-empty";
+    EXPECT_FALSE(createInfo.memIds.empty()) << "CLI create fd memIds should be non-empty";
+
+    std::vector<ubse::it::infra::ItMemBorrowDetail> borrowDetails;
+    EXPECT_IT_OK(cliInvoker.DisplayMemoryBorrowDetail(borrowDetails, "fd"));
+    bool found = false;
+    for (const auto& detail : borrowDetails) {
+        if (detail.name == "it_clos_fd_cli_ok") {
+            found = true;
+            EXPECT_EQ(detail.type, "fd");
+            EXPECT_EQ(ExtractNodeId(detail.borrowNode), "1");
+            EXPECT_FALSE(detail.lendNode.empty()) << "CLI borrow_detail lend_node should be non-empty";
+            break;
+        }
+    }
+    EXPECT_TRUE(found) << "CLI display borrow_detail -bt fd should contain it_clos_fd_cli_ok";
+
+    EXPECT_IT_OK(cliInvoker.DeleteMemory("it_clos_fd_cli_ok", "fd"));
+    IT_LOG_INFO << "P0-Clos-Fd-Cli-Borrow-Ok-01 done";
+}
+
+// CLOS 01级用例：NUMA SDK入口 —— 节点1借入，显式指定借出节点3 chip0(ubpu1→socket36)，
+// 创建→校验desc→get复核→归还
+void RunP0ClosNumaSdkBorrowOk01(ubse::it::infra::ItCluster& cluster)
+{
+    auto& sdk = cluster.GetSdkClient("1");
+    const char* name = "it_clos_numa_sdk_ok";
+
+    ubs_mem_lender_t lender{};
+    FillClosChipLender(lender, 3, 0, CLOS_REAL_SIZE);
+    ubs_mem_numa_desc_t numaDesc{};
+    IT_LOG_INFO << "CLOS numa sdk borrow: name=" << name << ", lenderNode=3 chip0 socket=" << lender.socket_id
+                << ", numa=" << lender.numa_id << ", size=" << lender.lender_size;
+    int32_t ret = sdk.MemNumaCreateWithLender(name, &lender, 1, &numaDesc);
+    ASSERT_IT_OK(ret) << "CLOS numa sdk create failed";
+
+    ClosCheckNumaDesc(numaDesc, name, lender.lender_size);
+
+    ubs_mem_numa_desc_t getDesc{};
+    ret = sdk.MemNumaGet(name, &getDesc);
+    ASSERT_IT_OK(ret) << "CLOS numa sdk get failed";
+    EXPECT_STREQ(getDesc.name, name);
+    EXPECT_EQ(getDesc.size, lender.lender_size);
+
+    ret = sdk.MemNumaDelete(name);
+    ASSERT_IT_OK(ret) << "CLOS numa sdk delete failed";
+    IT_LOG_INFO << "P0-Clos-Numa-Sdk-Borrow-Ok-01 done";
+}
+
+// CLOS 01级用例：NUMA CLI入口 —— 节点1 CLI create memory -t numa(自动调度，走全局主转发)，
+// display borrow_detail 校验借用生效，delete 归还
+void RunP0ClosNumaCliBorrowOk01(ubse::it::infra::ItCluster& cluster)
+{
+    auto& cliInvoker = cluster.GetCliInvoker("1");
+    using ubse::it::infra::util::ExtractNodeId;
+
+    ubse::it::infra::ItMemCreateInfo createInfo;
+    EXPECT_IT_OK(cliInvoker.CreateMemoryNuma(createInfo, "it_clos_numa_cli_ok", "1G"));
+    EXPECT_EQ(createInfo.name, "it_clos_numa_cli_ok");
+    EXPECT_EQ(createInfo.size, "1024MB");
+    EXPECT_EQ(createInfo.importNode, "1");
+    EXPECT_FALSE(createInfo.numaId.empty()) << "CLI create numa numaId should be non-empty";
+    EXPECT_FALSE(createInfo.exportNode.empty()) << "CLI create numa exportNode should be non-empty";
+
+    std::vector<ubse::it::infra::ItMemBorrowDetail> borrowDetails;
+    EXPECT_IT_OK(cliInvoker.DisplayMemoryBorrowDetail(borrowDetails, "numa"));
+    bool found = false;
+    for (const auto& detail : borrowDetails) {
+        if (detail.name == "it_clos_numa_cli_ok") {
+            found = true;
+            EXPECT_EQ(detail.type, "numa");
+            EXPECT_EQ(ExtractNodeId(detail.borrowNode), "1");
+            EXPECT_FALSE(detail.lendNode.empty()) << "CLI borrow_detail lend_node should be non-empty";
+            EXPECT_FALSE(detail.lendNuma.empty()) << "CLI borrow_detail lend_numa should be non-empty";
+            break;
+        }
+    }
+    EXPECT_TRUE(found) << "CLI display borrow_detail -bt numa should contain it_clos_numa_cli_ok";
+
+    EXPECT_IT_OK(cliInvoker.DeleteMemory("it_clos_numa_cli_ok", "numa"));
+    IT_LOG_INFO << "P0-Clos-Numa-Cli-Borrow-Ok-01 done";
+}
+
+// CLOS 填满 decoder 表项边界用例：
+// 借入端每 chip 一张 cc 表（ubpu1/ubpu2, mar1, decoder0），512 entry × 4 block × 1GiB = 2TiB。
+// 每借出节点每 chip 2 个 NUMA × 512GiB = 1TiB，4 个借出节点每 chip 共 4TiB 可借容量（全集群 8TiB），
+// 大于单张表容量 2TiB，因此可以填满表同时借出侧仍有剩余容量。
+// 每张表：依次从节点2/3 的 2 个 NUMA 各借 512GiB（4 次共 2TiB=2048 block）填满表项 →
+// 再从容量仍空闲的节点4 借 512GiB 必须失败（表满而非容量不足）→
+// 删除节点2 numa0 的借用释放 128 个表项后，改从节点4 numa0 借入成功（表项复用）→ 全部清理归还。
+void RunP0ClosDecoderTableFull01(ubse::it::infra::ItCluster& cluster)
+{
+    auto& sdk = cluster.GetSdkClient("1");
+    std::vector<std::string> activeNames;
+    auto makeName = [](uint32_t nodeId, uint32_t chip, uint32_t numaInChip) {
+        return "it_clos_fill_n" + std::to_string(nodeId) + "_c" + std::to_string(chip) + "_u" +
+               std::to_string(numaInChip);
+    };
+    auto removeActive = [&activeNames](const std::string& name) {
+        for (auto it = activeNames.begin(); it != activeNames.end(); ++it) {
+            if (*it == name) {
+                activeNames.erase(it);
+                return;
+            }
+        }
+    };
+    auto cleanup = [&sdk, &activeNames]() {
+        for (const auto& name : activeNames) {
+            int32_t ret = sdk.MemFdDelete(name.c_str());
+            EXPECT_EQ(ret, UBS_SUCCESS) << "CLOS decoder fill cleanup delete failed, name=" << name;
+        }
+        activeNames.clear();
+    };
+
+    constexpr uint32_t fillBorrowCnt = CLOS_NUMAS_PER_CHIP * 2; // 节点2/3 各2个NUMA
+    for (uint32_t chip = 0; chip < 2; ++chip) {
+        for (uint32_t idx = 0; idx < fillBorrowCnt; ++idx) {
+            uint32_t nodeId = (idx < CLOS_NUMAS_PER_CHIP) ? 2 : 3;
+            uint32_t numaInChip = idx % CLOS_NUMAS_PER_CHIP;
+            ubs_mem_lender_t lender{};
+            FillClosNumaLender(lender, nodeId, chip, numaInChip, CLOS_NUMA_SIZE);
+            std::string name = makeName(nodeId, chip, numaInChip);
+            ubs_mem_fd_desc_t fdDesc{};
+            IT_LOG_INFO << "CLOS decoder fill borrow: name=" << name << ", chip=" << chip
+                        << ", size=" << CLOS_NUMA_SIZE;
+            int32_t ret = sdk.MemFdCreateWithLender(name.c_str(), nullptr, 0, &lender, 1, &fdDesc);
+            if (ret != UBS_SUCCESS) {
+                cleanup();
+                FAIL() << "CLOS decoder fill borrow failed, name=" << name << ", ret=" << ret;
+            }
+            activeNames.push_back(name);
+            EXPECT_EQ(fdDesc.mem_size, CLOS_NUMA_SIZE) << "CLOS decoder fill mem_size mismatch, name=" << name;
+            EXPECT_EQ(fdDesc.unit_size, CLOS_BLOCK_SIZE) << "CLOS decoder fill unit_size mismatch, name=" << name;
+            EXPECT_EQ(fdDesc.memid_cnt, static_cast<uint32_t>(CLOS_NUMA_SIZE / CLOS_BLOCK_SIZE))
+                << "CLOS decoder fill memid_cnt mismatch, name=" << name;
+        }
+
+        // 本 chip 的 cc 表已满，节点4 同 chip 容量仍空闲，再借 512GiB 必须失败
+        {
+            ubs_mem_lender_t lender{};
+            FillClosNumaLender(lender, 4, chip, 0, CLOS_NUMA_SIZE);
+            std::string overflowName = "it_clos_fill_overflow_c" + std::to_string(chip);
+            ubs_mem_fd_desc_t fdDesc{};
+            int32_t ret = sdk.MemFdCreateWithLender(overflowName.c_str(), nullptr, 0, &lender, 1, &fdDesc);
+            EXPECT_NE(ret, UBS_SUCCESS) << "CLOS borrow after decoder table full should fail, name=" << overflowName;
+        }
+
+        // 删除节点2 numa0 的借用释放 128 个表项后，改从节点4 numa0 借入成功
+        {
+            std::string deletedName = makeName(2, chip, 0);
+            int32_t ret = sdk.MemFdDelete(deletedName.c_str());
+            ASSERT_IT_OK(ret) << "CLOS decoder fill delete for reuse failed, name=" << deletedName;
+            removeActive(deletedName);
+
+            ubs_mem_lender_t lender{};
+            FillClosNumaLender(lender, 4, chip, 0, CLOS_NUMA_SIZE);
+            std::string name = makeName(4, chip, 0);
+            ubs_mem_fd_desc_t fdDesc{};
+            ret = sdk.MemFdCreateWithLender(name.c_str(), nullptr, 0, &lender, 1, &fdDesc);
+            ASSERT_IT_OK(ret) << "CLOS decoder re-borrow after releasing table entries failed, name=" << name;
+            activeNames.push_back(name);
+            EXPECT_EQ(fdDesc.memid_cnt, static_cast<uint32_t>(CLOS_NUMA_SIZE / CLOS_BLOCK_SIZE));
+        }
+    }
+
+    cleanup();
+    IT_LOG_INFO << "P0-Clos-Decoder-Table-Full-01 done";
+}
+
 } // namespace ubse::it::tests::mem_borrow

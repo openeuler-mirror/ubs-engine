@@ -53,6 +53,8 @@ using ubse::it::infra::ChipCoversPa;
 using ubse::it::infra::IT_CHIPS;
 using ubse::it::infra::IT_CHIPS_PER_NODE;
 using ubse::it::infra::IT_DECODER_TOKEN_ID_MAX;
+using ubse::it::infra::IT_NUMAS;
+using ubse::it::infra::IT_NUMAS_PER_NODE;
 using ubse::it::infra::IT_UBA_BASE;
 using ubse::it::infra::IT_UBA_LIMIT;
 using ubse::it::infra::ItBusControllerCna;
@@ -342,10 +344,10 @@ static int CheckExportDeidAndNuma(const size_t length[OBMM_MAX_LOCAL_NUMA_NODES]
         }
         bool local = false;
         uint32_t pkg = 0;
-        for (uint32_t i = 0; i < IT_CHIPS_PER_NODE; ++i) {
-            if (IT_CHIPS[i].numaId == numa) {
+        for (uint32_t i = 0; i < IT_NUMAS_PER_NODE; ++i) {
+            if (IT_NUMAS[i].numaId == numa) {
                 local = true;
-                pkg = IT_CHIPS[i].osSocketId;
+                pkg = IT_NUMAS[i].osSocketId;
                 break;
             }
         }
@@ -516,7 +518,7 @@ void WriteExportInfoFiles(mem_id id, const size_t sizes[], uint64_t uba, uint32_
     // 内核格式为 "<seid>:<deid>"，恢复侧 ParsePreOnlineEidStr 只解析第二段
     WriteText(DevicePath(id, "/export_info/deid"), "0x0:0x" + HexText(deid));
     std::string nodeMemSize;
-    for (uint32_t i = 0; i < IT_CHIPS_PER_NODE; ++i) {
+    for (uint32_t i = 0; i < IT_NUMAS_PER_NODE; ++i) {
         nodeMemSize += (i == 0 ? "" : ",") + HexText(sizes[i]);
     }
     WriteText(DevicePath(id, "/export_info/node_mem_size"), nodeMemSize);
@@ -977,8 +979,8 @@ mem_id obmm_export(const size_t length[OBMM_MAX_LOCAL_NUMA_NODES], unsigned long
     g_export_uba[id] = block;
     g_export_records[id] = desc;
 
-    size_t numaSizes[IT_CHIPS_PER_NODE] = {0};
-    for (uint32_t i = 0; i < IT_CHIPS_PER_NODE && i < OBMM_MAX_LOCAL_NUMA_NODES; ++i) {
+    size_t numaSizes[IT_NUMAS_PER_NODE] = {0};
+    for (uint32_t i = 0; i < IT_NUMAS_PER_NODE && i < OBMM_MAX_LOCAL_NUMA_NODES; ++i) {
         numaSizes[i] = length[i];
     }
     uint32_t deid = 0;
@@ -1157,7 +1159,7 @@ mem_id obmm_export_useraddr(int pid, void* va, size_t size, unsigned long flags,
     g_export_uba[id] = block;
     g_export_records[id] = desc;
 
-    size_t numaSizes[IT_CHIPS_PER_NODE] = {0};
+    size_t numaSizes[IT_NUMAS_PER_NODE] = {0};
     numaSizes[0] = size;
     uint32_t deid = 0;
     memcpy(&deid, desc->deid, sizeof(deid));
@@ -1325,8 +1327,8 @@ int obmm_switch_begin_export(mem_id id, unsigned long flags, const struct obmm_s
         errno = EBUSY;
         return -1;
     }
-    size_t numaSizes[IT_CHIPS_PER_NODE] = {0};
-    for (uint32_t i = 0; i < IT_CHIPS_PER_NODE; ++i) {
+    size_t numaSizes[IT_NUMAS_PER_NODE] = {0};
+    for (uint32_t i = 0; i < IT_NUMAS_PER_NODE; ++i) {
         numaSizes[i] = target->size[i];
     }
     // 内核原地把旧导入设备转换成新导出设备，memId 不变（账本两侧引用同一 memId），

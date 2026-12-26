@@ -37,6 +37,9 @@ constexpr uint8_t HANDLE_TYPE_ALL = 4;
 constexpr uint8_t IMPORT_TYPE_NORMAL = 0;
 constexpr uint8_t IMPORT_TYPE_STATIC_PREIMPORT = 1;
 constexpr uint8_t IMPORT_TYPE_DYNAMIC_PREIMPORT = 2;
+// 生产侧 UB_MEMORY_IMPORT_SHARE_TYPE：fd/share 共享类带此位，仅需最小粒度对齐；
+// numa/addr 借用类不带，按 aligned 档位(128MiB<<aligned)对齐
+constexpr uint64_t IMPORT_FLAG_SHARE_TYPE = 0x40;
 
 constexpr uint64_t DECODER_PERMANENT_INVALID = 0;
 
@@ -401,6 +404,7 @@ std::string MockDecoderStore::Add(const std::string& body)
     const uint64_t tokenId = GetUint(*root, "token-id");
     const uint64_t uba = GetUint(*root, "uba");
     const uint8_t importType = static_cast<uint8_t>(GetUint(*root, "import-type"));
+    const uint64_t flag = GetUint(*root, "flag");
     const uint64_t aligned = GetUint(*root, "aligned");
     if (!CheckEntryLimits(tokenId, dstCna, uba, size, importType, aligned, DecoderMapGrain(entrySize_[window]),
                           DecoderTableSpace(window % IT_DECODERS_PER_MAR))) {
@@ -460,7 +464,9 @@ std::string MockDecoderStore::Add(const std::string& body)
     entry.type = HandleTypeForImport(importType);
     entry.fromStaticPool = entry.type == HANDLE_TYPE_STATIC_MEM_POOL;
     entry.hpaWindow = window;
-    if (!AllocHpa(window, size, DecoderAlignBytes(static_cast<uint32_t>(aligned)), entry.hpaOffset)) {
+    const uint64_t align = (flag & IMPORT_FLAG_SHARE_TYPE) != 0 ? DecoderMapGrain(entrySize_[window]) :
+                                                                  DecoderAlignBytes(static_cast<uint32_t>(aligned));
+    if (!AllocHpa(window, size, align, entry.hpaOffset)) {
         IT_LOG_WARN << "MockDecoderStore: no free decoder entry for " << FormatLocator(loc) << ", size=" << size
                     << ", aligned=" << aligned << ", entrySize=" << entrySize_[window];
         return BuildResultResp(KEY_ADD, "error");

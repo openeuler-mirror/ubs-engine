@@ -196,6 +196,24 @@ void RunP0ShmFaultRegNullPtr01(ubse::it::infra::ItCluster& cluster);
 void RunP0ShmMemidByImportNotExist01(ubse::it::infra::ItCluster& cluster);
 void RunP0ShmMemidByImportInvalidVal01(ubse::it::infra::ItCluster& cluster);
 
+// ==================== CLOS FD/NUMA 借用 ====================
+
+// CLOS 01级用例：FD SDK入口 —— 节点1借入，WithLender显式指定借出节点2 chip0，创建→校验→查询→归还
+void RunP0ClosFdSdkBorrowOk01(ubse::it::infra::ItCluster& cluster);
+
+// CLOS 01级用例：FD CLI入口 —— 节点1 create memory -t fd(自动调度)→display校验→delete归还
+void RunP0ClosFdCliBorrowOk01(ubse::it::infra::ItCluster& cluster);
+
+// CLOS 01级用例：NUMA SDK入口 —— 节点1借入，WithLender显式指定借出节点3 chip0，创建→校验→查询→归还
+void RunP0ClosNumaSdkBorrowOk01(ubse::it::infra::ItCluster& cluster);
+
+// CLOS 01级用例：NUMA CLI入口 —— 节点1 create memory -t numa(自动调度)→display校验→delete归还
+void RunP0ClosNumaCliBorrowOk01(ubse::it::infra::ItCluster& cluster);
+
+// CLOS 填满 decoder 表项边界用例：节点1每chip从节点2/3借入2个NUMA×512GiB填满cc表(2TiB/表)，
+// 验证表满但借出容量仍空闲时借入失败、删除释放表项后可改借节点4、最后全部清理归还
+void RunP0ClosDecoderTableFull01(ubse::it::infra::ItCluster& cluster);
+
 // ==================== CLI P0 用例 ====================
 
 // P0-CliCreateNuma-InvalidChar-01: CLI create numa with illegal name
