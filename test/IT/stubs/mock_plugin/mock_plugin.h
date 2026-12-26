@@ -55,4 +55,15 @@ uint32_t MockPluginFaultHandle(ubse::ras::ALARM_FAULT_TYPE alarmFaultEvent, std:
  */
 uint32_t MockPluginOomHandle(ubse::ras::ALARM_FAULT_TYPE alarmFaultEvent, std::string faultInfo);
 
+/**
+ * @brief 测试命令入口：经 ALARM_MEM_FAULT(1013) 载荷调用 addr 借用相关插件面接口
+ *
+ * 支持命令（仅用 RAS 白名单字符）:
+ *   ADDR_CREATE_{name:<n>,borrower:<nodeId>,slot:<slotId>,pid:<pid>,flag:<f>,mode:<m>,va0:<hexaddr>:<size>,...}
+ *   ADDR_DELETE_{name:<n>,borrower:<nodeId>}
+ *   ADDR_DEBT_{node:<nodeId>}
+ * 执行结果写入 <workDir>/mock_plugin_addr_result（daemon CWD/UBSE_IT_SYSFS_DIR 推得）。
+ */
+uint32_t MockPluginAddrHandle(ubse::ras::ALARM_FAULT_TYPE alarmFaultEvent, std::string faultInfo);
+
 #endif // UBS_ENGINE_MOCK_PLUGIN_H

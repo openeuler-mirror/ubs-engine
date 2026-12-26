@@ -494,6 +494,28 @@ void ItNode::RemoveUbFeatureMock()
     }
 }
 
+std::string ItNode::GetFakeNumaMapsPath(uint64_t pid) const
+{
+    return spec_.workDir + "/sysfs/proc/" + std::to_string(pid) + "/numa_maps";
+}
+
+void ItNode::SetFakeNumaMaps(uint64_t pid, uint32_t numaId)
+{
+    const std::string content = "7f0000000000-7f0008000000 rw-s 00000000 00:05 1234 /qemu-ram-node anon=1 N" +
+                                std::to_string(numaId) + "=1 kernelpagesize_kB=4\n";
+    WriteFile(GetFakeNumaMapsPath(pid), content);
+}
+
+void ItNode::RemoveFakeNumaMaps(uint64_t pid)
+{
+    const std::string path = GetFakeNumaMapsPath(pid);
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    if (ec) {
+        IT_LOG_WARN << "Failed to remove fake numa_maps file: " << path << ", ec=" << ec.message();
+    }
+}
+
 void ItNode::InitObmmShm()
 {
     if (obmmCtrl_ != nullptr) {

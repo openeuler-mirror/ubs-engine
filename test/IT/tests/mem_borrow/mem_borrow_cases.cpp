@@ -15,6 +15,14 @@
 #include <gtest/gtest.h>
 
 #include <unistd.h>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
 #include "ubse_common_def.h"
 #include "it_assertion.h"
 #include "it_console_log.h"
@@ -3460,6 +3468,251 @@ void RunP0ClosDecoderTableFull01(ubse::it::infra::ItCluster& cluster)
 
     cleanup();
     IT_LOG_INFO << "P0-Clos-Decoder-Table-Full-01 done";
+}
+
+// ==================== Addr 借用（插件面 + 伪造 numa_maps） ====================
+
+namespace {
+
+constexpr const char* ADDR_RESULT_FILE_NAME = "/mock_plugin_addr_result";
+constexpr uint64_t ADDR_TEST_VA = 0x7f0000000000ULL;
+constexpr uint64_t ADDR_TEST_SIZE = 128ULL * 1024ULL * 1024ULL; // 128MiB，满足导入对齐
+constexpr uint32_t ADDR_REMOTE_NUMA_MIN = 34;                   // obmm stub 远端假 numa 起始值
+constexpr uint32_t ADDR_REMOTE_NUMA_MAX = 256;
+constexpr uint32_t ADDR_SOCKET_CHIP0 = 36;
+constexpr uint32_t ADDR_SOCKET_CHIP1 = 236;
+
+using AddrResultMap = std::map<std::string, std::string>;
+
+std::string AddrResultPath(ubse::it::infra::ItNode& node)
+{
+    return node.GetSpec().workDir + ADDR_RESULT_FILE_NAME;
+}
+
+void ClearAddrResult(ubse::it::infra::ItNode& node)
+{
+    std::error_code ec;
+    std::filesystem::remove(AddrResultPath(node), ec);
+}
+
+bool TryReadAddrResult(ubse::it::infra::ItNode& node, AddrResultMap& kv)
+{
+    std::ifstream ifs(AddrResultPath(node));
+    if (!ifs.is_open()) {
+        return false;
+    }
+    std::string line;
+    while (std::getline(ifs, line)) {
+        const size_t pos = line.find('=');
+        if (pos == std::string::npos) {
+            continue;
+        }
+        kv[line.substr(0, pos)] = line.substr(pos + 1);
+    }
+    return !kv.empty();
+}
+
+AddrResultMap InjectAddrCommand(ubse::it::infra::ItNode& node, const std::string& command, uint32_t timeoutMs = 30000)
+{
+    ClearAddrResult(node);
+    auto ret = node.InjectAlarmEvent(1013, command);
+    EXPECT_EQ(ret, UBSE_OK) << "Inject addr command failed: " << command;
+    AddrResultMap kv;
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (std::chrono::steady_clock::now() < deadline) {
+        kv.clear();
+        if (TryReadAddrResult(node, kv)) {
+            return kv;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    ADD_FAILURE() << "Timeout waiting for mock_plugin addr result, cmd=" << command;
+    return kv;
+}
+
+std::string MakeAddrCreateCommand(const std::string& name, const std::string& borrowerNodeId, uint32_t slotId,
+                                  uint64_t pid)
+{
+    std::ostringstream oss;
+    oss << "ADDR_CREATE_{name:" << name << ",borrower:" << borrowerNodeId << ",slot:" << slotId << ",pid:" << pid
+        << ",flag:0,mode:0,va0:" << std::hex << ADDR_TEST_VA << ":" << std::dec << ADDR_TEST_SIZE << "}";
+    return oss.str();
+}
+
+std::string GetAddrResultStr(const AddrResultMap& kv, const std::string& key)
+{
+    auto it = kv.find(key);
+    if (it == kv.end()) {
+        ADD_FAILURE() << "Missing addr result field: " << key;
+        return "";
+    }
+    return it->second;
+}
+
+uint64_t GetAddrResultUint(const AddrResultMap& kv, const std::string& key)
+{
+    const std::string value = GetAddrResultStr(kv, key);
+    try {
+        return std::stoull(value);
+    } catch (const std::exception&) {
+        ADD_FAILURE() << "Invalid addr result field: " << key << "=" << value;
+        return 0;
+    }
+}
+
+void ExpectAddrResultRetOk(const AddrResultMap& kv)
+{
+    ASSERT_FALSE(kv.empty()) << "Addr result empty";
+    ASSERT_NE(kv.find("ret"), kv.end()) << "Missing ret field";
+    EXPECT_EQ(kv.at("ret"), "0") << "Addr command failed, ret=" << kv.at("ret");
+}
+
+void ExpectAddrBorrowDesc(const AddrResultMap& kv, const std::string& name, uint32_t slotId, uint64_t pid,
+                          int64_t expectedSocket)
+{
+    ExpectAddrResultRetOk(kv);
+    EXPECT_EQ(GetAddrResultStr(kv, "name"), name);
+    EXPECT_EQ(GetAddrResultUint(kv, "pid"), pid);
+    EXPECT_EQ(GetAddrResultUint(kv, "size"), ADDR_TEST_SIZE);
+    EXPECT_EQ(GetAddrResultUint(kv, "slotId"), slotId);
+    EXPECT_EQ(static_cast<int64_t>(GetAddrResultUint(kv, "socketId")), expectedSocket);
+    uint64_t numaId = GetAddrResultUint(kv, "numaId");
+    EXPECT_GE(numaId, ADDR_REMOTE_NUMA_MIN);
+    EXPECT_LT(numaId, ADDR_REMOTE_NUMA_MAX);
+    EXPECT_EQ(GetAddrResultStr(kv, "vaCount"), "1");
+    EXPECT_EQ(GetAddrResultStr(kv, "va0"), std::to_string(ADDR_TEST_VA) + ":" + std::to_string(ADDR_TEST_SIZE));
+}
+
+bool FindDebtItem(const AddrResultMap& kv, const std::string& name, std::string& item)
+{
+    for (size_t i = 0;; ++i) {
+        auto it = kv.find("item" + std::to_string(i));
+        if (it == kv.end()) {
+            return false;
+        }
+        if (it->second.rfind(name + ":", 0) == 0) {
+            item = it->second;
+            return true;
+        }
+    }
+}
+
+bool ParseDebtItem(const std::string& item, std::string& name, uint32_t& slotId, int64_t& socketId, uint64_t& pid,
+                   uint64_t& size)
+{
+    std::stringstream ss(item);
+    std::string tokens[6];
+    size_t count = 0;
+    while (count < 6 && std::getline(ss, tokens[count], ':')) {
+        ++count;
+    }
+    if (count != 6) {
+        return false;
+    }
+    try {
+        name = tokens[0];
+        slotId = static_cast<uint32_t>(std::stoul(tokens[3]));
+        socketId = std::stoll(tokens[4]);
+        pid = std::stoull(tokens[5]);
+        size = std::stoull(tokens[2]);
+    } catch (const std::exception&) {
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+// P0-Addr-Borrow-FakeNuma-Ok-01: 插件面 addr 借用全流程（经 mock_plugin 命令入口直调 UbseMemAddrCreate/Delete）
+// 节点2为导出/发起节点(slotId=2)，节点1为借入节点；伪造节点2 /proc/<pid>/numa_maps 控制 pid→numa→socket：
+//   1) pid 4242 → numa2(chip1/socket236)：创建成功，desc 与账本回显 socketId=236、远端假 numa 在 [34,256)
+//   2) CLI display borrow_detail 全类型查询可见，CLI delete -t addr 归还后账本清空
+//   3) pid 4243 → numa0(chip0/socket36)：再次创建验证 socket 随伪造 numa 切换，mock_plugin DELETE 归还
+//   4) 去掉伪造 numa_maps 后同 pid 创建失败
+void RunP0AddrBorrowFakeNumaOk01(ubse::it::infra::ItCluster& cluster)
+{
+    auto& borrowerNode = cluster.GetNode("1");
+    auto& lenderNode = cluster.GetNode("2");
+    const uint32_t lenderSlotId = lenderNode.GetSpec().slotId;
+    const std::string nameChip1 = "it_addr_fake_numa_c1";
+    const std::string nameChip0 = "it_addr_fake_numa_c0";
+    const std::string nameNoNuma = "it_addr_no_numa_fail";
+    const uint64_t pidChip1 = 4242;
+    const uint64_t pidChip0 = 4243;
+
+    auto cleanup = [&]() {
+        cluster.GetCliInvoker("1").DeleteMemory(nameChip1, "addr");
+        cluster.GetCliInvoker("1").DeleteMemory(nameChip0, "addr");
+        lenderNode.RemoveFakeNumaMaps(pidChip1);
+        lenderNode.RemoveFakeNumaMaps(pidChip0);
+    };
+
+    // 1) 伪造 numa2 → chip1/socket236，创建 addr 借用
+    lenderNode.SetFakeNumaMaps(pidChip1, 2);
+    auto createKv = InjectAddrCommand(lenderNode, MakeAddrCreateCommand(nameChip1, "1", lenderSlotId, pidChip1));
+    ASSERT_FALSE(createKv.empty());
+    if (createKv["ret"] != "0") {
+        cleanup();
+        FAIL() << "addr create with fake numa2 failed, ret=" << createKv["ret"];
+    }
+    ExpectAddrBorrowDesc(createKv, nameChip1, lenderSlotId, pidChip1, ADDR_SOCKET_CHIP1);
+
+    // 2) CLI borrow_detail 全类型查询可见该借用（-bt 只接受 numa/fd/share）
+    std::vector<ubse::it::infra::ItMemBorrowDetail> borrowDetails;
+    EXPECT_IT_OK(cluster.GetCliInvoker("1").DisplayMemoryBorrowDetail(borrowDetails));
+    bool found = false;
+    for (const auto& detail : borrowDetails) {
+        if (detail.name == nameChip1) {
+            found = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(found) << "display borrow_detail should contain " << nameChip1;
+
+    // 账本查询回显借出信息（pid/socket/size）
+    auto debtKv = InjectAddrCommand(borrowerNode, "ADDR_DEBT_{node:1}");
+    ExpectAddrResultRetOk(debtKv);
+    std::string debtItem;
+    ASSERT_TRUE(FindDebtItem(debtKv, nameChip1, debtItem)) << "addr debt not found for " << nameChip1;
+    std::string debtName;
+    uint32_t debtSlotId = 0;
+    int64_t debtSocketId = 0;
+    uint64_t debtPid = 0;
+    uint64_t debtSize = 0;
+    ASSERT_TRUE(ParseDebtItem(debtItem, debtName, debtSlotId, debtSocketId, debtPid, debtSize))
+        << "parse addr debt item failed: " << debtItem;
+    EXPECT_EQ(debtName, nameChip1);
+    EXPECT_EQ(debtSlotId, lenderSlotId);
+    EXPECT_EQ(debtSocketId, ADDR_SOCKET_CHIP1);
+    EXPECT_EQ(debtPid, pidChip1);
+    EXPECT_EQ(debtSize, ADDR_TEST_SIZE);
+
+    // CLI 归还并确认账本清空
+    EXPECT_IT_OK(cluster.GetCliInvoker("1").DeleteMemory(nameChip1, "addr"));
+    debtKv = InjectAddrCommand(borrowerNode, "ADDR_DEBT_{node:1}");
+    ExpectAddrResultRetOk(debtKv);
+    EXPECT_EQ(GetAddrResultUint(debtKv, "count"), 0);
+
+    // 3) 伪造 numa0 → chip0/socket36
+    lenderNode.SetFakeNumaMaps(pidChip0, 0);
+    createKv = InjectAddrCommand(lenderNode, MakeAddrCreateCommand(nameChip0, "1", lenderSlotId, pidChip0));
+    ASSERT_FALSE(createKv.empty());
+    if (createKv["ret"] != "0") {
+        cleanup();
+        FAIL() << "addr create with fake numa0 failed, ret=" << createKv["ret"];
+    }
+    ExpectAddrBorrowDesc(createKv, nameChip0, lenderSlotId, pidChip0, ADDR_SOCKET_CHIP0);
+    auto deleteKv = InjectAddrCommand(borrowerNode, "ADDR_DELETE_{name:" + nameChip0 + ",borrower:1}");
+    ExpectAddrResultRetOk(deleteKv);
+
+    // 4) 去掉伪造 numa_maps 后同 pid 创建应失败
+    lenderNode.RemoveFakeNumaMaps(pidChip1);
+    auto failKv = InjectAddrCommand(lenderNode, MakeAddrCreateCommand(nameNoNuma, "1", lenderSlotId, pidChip1));
+    ASSERT_FALSE(failKv.empty());
+    EXPECT_NE(failKv["ret"], "0") << "addr create without fake numa_maps should fail";
+
+    cleanup();
+    IT_LOG_INFO << "P0-Addr-Borrow-FakeNuma-Ok-01 done";
 }
 
 } // namespace ubse::it::tests::mem_borrow

@@ -619,6 +619,14 @@ TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0NumaMemidByImportNotExist01)
     ubse::it::tests::mem_borrow::RunP0NumaMemidByImportNotExist01(Cluster());
 }
 
+// ==================== Addr 借用（插件面 + 伪造 numa_maps） ====================
+
+// P0-Addr-Borrow-FakeNuma-Ok-01: addr 借用全流程（创建/查询/账本/归还/失败路径）
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrBorrowFakeNumaOk01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrBorrowFakeNumaOk01(Cluster());
+}
+
 // ====================================================================
 // P0 测试 — CLI 接口正确性
 // ====================================================================
