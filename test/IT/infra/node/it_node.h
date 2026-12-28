@@ -223,16 +223,16 @@ public:
     UbseResult SetUmmuTidCapacity(uint32_t chipIndex, uint32_t capacity);
 
     /**
-     * @brief Set UMMU AID (import) table capacity for a chip on this node.
+     * @brief Set UMMU ATE (on-chip translation table) capacity for a chip on this node.
      *
-     * Mirrors ummu grant: each import establishes an AID on the importing chip;
-     * table full → import fails -ENOSPC until an entry is released.
+     * Mirrors ubmem_mmu alloc_and_fill_entry on the exporting chip; the provider's
+     * ATE bitmap is full → export fails -ENOSPC until an entry is released.
      * capacity 0 = unlimited (default).
      *
      * @param chipIndex  Chip within this node (0/1).
-     * @param capacity   Max concurrent imports; 0 = unlimited.
+     * @param capacity   Max concurrent exports; 0 = unlimited.
      */
-    UbseResult SetUmmuAidCapacity(uint32_t chipIndex, uint32_t capacity);
+    UbseResult SetUmmuAteCapacity(uint32_t chipIndex, uint32_t capacity);
 
     // --- Com (RpcSend) fault injection via shared memory ---
     // Mirrors the OBMM stub pattern: per-node shm "/com_stub_<nodeId>",

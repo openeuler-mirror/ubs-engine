@@ -926,18 +926,19 @@ static void apply_delay(const char* operation)
     }
 }
 
-// --- UMMU TID/AID 表模型（硬件导出/导入次数上限）---
+// --- UMMU TID/ATE 表模型（提供方 export 侧容量上限）---
 // 内核 ummu_core_alloc_tdev：每次 export 分配一个 TID（tdev 表项），表满返回 NULL → export -EPERM；
-// 导入侧经 ummu grant 在远端芯片建立地址空间/权限表项（AID），表满 → import -ENOSPC。
-// capacity 0 表示不限（默认，兼容既有用例）。表满为结构性持续失败，须释放表项后恢复，
-// 与 failMask/count 的瞬态注入相互独立。非 IT 环境（shm 未映射或匹配不到芯片）一律放行。
-// UmmuTidAlloc/UmmuAidAlloc 返回值：>=0 成功且受限（表项所在 chipIndex）；
+// 提供方片上翻译表 alloc_and_fill_entry 占一个 ATE（ubmem_mmu 位图），表满 → export -ENOSPC。
+// 导入侧无表项分配（内核直接映射 PA，tid=0）。capacity 0 表示不限（默认，兼容既有用例）。
+// 表满为结构性持续失败，须释放表项后恢复，与 failMask/count 的瞬态注入相互独立。
+// 非 IT 环境（shm 未映射或匹配不到芯片）一律放行。
+// UmmuTidAlloc/UmmuAteAlloc 返回值：>=0 成功且受限（表项所在 chipIndex）；
 // UMMU_ALLOC_UNLIMITED 成功且未受限；UMMU_ALLOC_FULL 表满。
 constexpr int UMMU_ALLOC_UNLIMITED = -1;
 constexpr int UMMU_ALLOC_FULL = -2;
 
 static std::map<mem_id, uint32_t> g_export_tid_chip; // mem_id → TID 所在 chip
-static std::map<mem_id, uint32_t> g_import_aid_chip; // mem_id → AID 所在 chip
+static std::map<mem_id, uint32_t> g_export_ate_chip; // mem_id → ATE 所在 chip
 
 static uint32_t ItSlotId()
 {
@@ -946,18 +947,6 @@ static uint32_t ItSlotId()
         return 0;
     }
     return static_cast<uint32_t>(atoi(slotEnv));
-}
-
-// scna → chipIndex：与 SeidMatchesScna/PaBelongsToScna 同一映射（本机 bus cna 或 CLOS 远端 cna）
-static int ChipIndexFromScna(uint32_t scna)
-{
-    const uint32_t nodeId = ClosNodeId();
-    for (uint32_t i = 0; i < IT_CHIPS_PER_NODE; ++i) {
-        if (scna == ItBusControllerCna(i, ItSlotId()) || (nodeId > 0 && scna == ClosCna(i, nodeId))) {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
 }
 
 static bool UmmuTableAlloc(ObmmStubControl* ctrl, std::atomic<uint32_t> (&capacity)[IT_CHIPS_PER_NODE],
@@ -1009,25 +998,25 @@ static void UmmuTidFree(uint32_t chipIndex)
     }
 }
 
-static int UmmuAidAlloc(uint32_t scna)
+static int UmmuAteAlloc(const uint8_t* deid)
 {
     ensure_ctrl_loaded();
     if (g_ctrl == nullptr) {
         return UMMU_ALLOC_UNLIMITED;
     }
-    const int chip = ChipIndexFromScna(scna);
+    const int chip = FindBusControllerChip(deid, ItSlotId());
     if (chip < 0) {
         return UMMU_ALLOC_UNLIMITED;
     }
-    return UmmuTableAlloc(g_ctrl, g_ctrl->aidCapacity, g_ctrl->aidUsed, static_cast<uint32_t>(chip)) ? chip :
-                                                                                                       UMMU_ALLOC_FULL;
+    return UmmuTableAlloc(g_ctrl, g_ctrl->ateCapacity, g_ctrl->ateUsed, static_cast<uint32_t>(chip)) ? chip :
+                                                                                                      UMMU_ALLOC_FULL;
 }
 
-static void UmmuAidFree(uint32_t chipIndex)
+static void UmmuAteFree(uint32_t chipIndex)
 {
     ensure_ctrl_loaded();
     if (g_ctrl != nullptr) {
-        UmmuTableFree(g_ctrl, g_ctrl->aidUsed, chipIndex);
+        UmmuTableFree(g_ctrl, g_ctrl->ateUsed, chipIndex);
     }
 }
 
@@ -1082,8 +1071,20 @@ mem_id obmm_export(const size_t length[OBMM_MAX_LOCAL_NUMA_NODES], unsigned long
         errno = EPERM;
         return 0;
     }
+    // 提供方片上翻译表 alloc_and_fill_entry：每笔导出占一个 ATE，位图满 → -ENOSPC（回滚已占 TID）
+    const int ateChip = UmmuAteAlloc(desc->deid);
+    if (ateChip == UMMU_ALLOC_FULL) {
+        if (tidChip >= 0) {
+            UmmuTidFree(static_cast<uint32_t>(tidChip));
+        }
+        errno = ENOSPC;
+        return 0;
+    }
     if (tidChip >= 0) {
         g_export_tid_chip[id] = static_cast<uint32_t>(tidChip);
+    }
+    if (ateChip >= 0) {
+        g_export_ate_chip[id] = static_cast<uint32_t>(ateChip);
     }
     // 只回填出参；deid/priv 等入参字段保持调用方原值
     desc->addr = block.addr;
@@ -1118,11 +1119,16 @@ int obmm_unexport(mem_id id, unsigned long flags)
         FreeUba(it->second);
         g_export_uba.erase(it);
     }
-    // 内核 ummu_core_free_tdev：卸载时释放导出占用的 TID
+    // 内核 ummu_core_free_tdev：卸载时释放导出占用的 TID 与 ATE
     auto tidIt = g_export_tid_chip.find(id);
     if (tidIt != g_export_tid_chip.end()) {
         UmmuTidFree(tidIt->second);
         g_export_tid_chip.erase(tidIt);
+    }
+    auto ateIt = g_export_ate_chip.find(id);
+    if (ateIt != g_export_ate_chip.end()) {
+        UmmuAteFree(ateIt->second);
+        g_export_ate_chip.erase(ateIt);
     }
     g_export_records.erase(id);
     RemoveDeviceFiles(id);
@@ -1205,21 +1211,9 @@ mem_id obmm_import(const struct obmm_mem_desc* desc, unsigned long flags, int ba
         *numa = onlineNuma;
     }
 
-    // 内核 ummu grant：导入侧在 scna 芯片建立地址空间/权限表项（AID），表满 → -ENOSPC。
-    // 表满为结构性失败，须回滚已登记的 PA，避免泄漏。
-    const int aidChip = UmmuAidAlloc(desc->scna);
-    if (aidChip == UMMU_ALLOC_FULL) {
-        if (!preImport) {
-            FreePa(desc->addr);
-        }
-        errno = ENOSPC;
-        return 0;
-    }
+    // 导入侧无 UMMU 表项分配：内核直接映射 PA（tid=0），仅登记 PA/NUMA
     mem_id id = g_next_mem_id.fetch_add(1);
     g_import_numa_records[id] = onlineNuma;
-    if (aidChip >= 0) {
-        g_import_aid_chip[id] = static_cast<uint32_t>(aidChip);
-    }
     g_import_meta[id] = ImportMeta{desc->addr, desc->length, desc->tokenid};
     PersistDevice(id, false, nullptr, desc->length, 0, 0, 0,
                   ImportIdentity{onlineNuma, EidLow32(desc->seid), EidLow32(desc->deid), desc->dcna}, desc->priv,
@@ -1241,12 +1235,7 @@ int obmm_unimport(mem_id id, unsigned long flags)
     if (metaIt != g_import_meta.end()) {
         FreePa(metaIt->second.addr);
     }
-    // 内核 ummu ungrant：卸载时释放导入占用的 AID
-    auto aidIt = g_import_aid_chip.find(id);
-    if (aidIt != g_import_aid_chip.end()) {
-        UmmuAidFree(aidIt->second);
-        g_import_aid_chip.erase(aidIt);
-    }
+    // 内核 ummu ungrant：导入无表项分配，仅释放 PA
     g_import_numa_records.erase(id);
     g_import_meta.erase(id);
     // 切换成功后的设备原地变成导出设备，卸载时导出 UBA 也一并释放
@@ -1296,8 +1285,20 @@ mem_id obmm_export_useraddr(int pid, void* va, size_t size, unsigned long flags,
         errno = EPERM;
         return 0;
     }
+    // 提供方片上翻译表占一个 ATE，位图满 → -ENOSPC（回滚已占 TID）
+    const int ateChip = UmmuAteAlloc(desc->deid);
+    if (ateChip == UMMU_ALLOC_FULL) {
+        if (tidChip >= 0) {
+            UmmuTidFree(static_cast<uint32_t>(tidChip));
+        }
+        errno = ENOSPC;
+        return 0;
+    }
     if (tidChip >= 0) {
         g_export_tid_chip[id] = static_cast<uint32_t>(tidChip);
+    }
+    if (ateChip >= 0) {
+        g_export_ate_chip[id] = static_cast<uint32_t>(ateChip);
     }
     // 只回填出参；deid/priv 等入参字段保持调用方原值
     desc->addr = block.addr;
@@ -1424,22 +1425,12 @@ int obmm_switch_begin_import(mem_id id, unsigned long flags, const struct obmm_s
         errno = EEXIST;
         return -1;
     }
-    // 内核 ummu grant：切导入在 scna 芯片建立 AID 表项，表满 → -ENOSPC（须回滚 PA）
-    const int aidChip = UmmuAidAlloc(target->scna);
-    if (aidChip == UMMU_ALLOC_FULL) {
-        FreePa(target->pa);
-        errno = ENOSPC;
-        return -1;
-    }
-    // 内核原地把设备转换成导入设备：导出设备转导入时旧导出身份随之失效，大小不变
+    // 导入侧无 UMMU 表项分配（内核直接映射 PA），仅登记 PA 后原地转成导入设备
     SnapshotDevice(id);
     const int importNuma = ImportNumaOfDevice(id);
     PersistDevice(id, false, nullptr, size, 0, 0, 0,
                   ImportIdentity{importNuma, EidLow32(target->seid), EidLow32(target->deid), target->dcna}, priv,
                   priv_len, SWITCH_STATE_AWAIT_READY);
-    if (aidChip >= 0) {
-        g_import_aid_chip[id] = static_cast<uint32_t>(aidChip);
-    }
     g_switch_pending[id] = PendingSwitch{SwitchKind::IMPORT, importNuma, target->pa};
     return 0;
 }
@@ -1503,6 +1494,16 @@ int obmm_switch_begin_export(mem_id id, unsigned long flags, const struct obmm_s
         errno = EPERM;
         return -1;
     }
+    // 提供方片上翻译表占一个 ATE，位图满 → -ENOSPC（回滚已占 TID 与新 UBA）
+    const int ateChip = UmmuAteAlloc(desc->deid);
+    if (ateChip == UMMU_ALLOC_FULL) {
+        if (tidChip >= 0) {
+            UmmuTidFree(static_cast<uint32_t>(tidChip));
+        }
+        FreeUba(block);
+        errno = ENOSPC;
+        return -1;
+    }
     SnapshotDevice(id);
     desc->addr = block.addr;
     desc->length = total;
@@ -1515,6 +1516,9 @@ int obmm_switch_begin_export(mem_id id, unsigned long flags, const struct obmm_s
                   SWITCH_STATE_AWAIT_READY);
     if (tidChip >= 0) {
         g_export_tid_chip[id] = static_cast<uint32_t>(tidChip);
+    }
+    if (ateChip >= 0) {
+        g_export_ate_chip[id] = static_cast<uint32_t>(ateChip);
     }
     g_switch_pending[id] = PendingSwitch{SwitchKind::EXPORT, -1};
     return 0;
@@ -1555,11 +1559,16 @@ int obmm_switch_end(mem_id id, int success)
                 g_export_uba.erase(ubaIt);
             }
             g_export_records.erase(id);
-            // 切导入成功后旧导出身份失效，释放其 TID
+            // 切导入成功后旧导出身份失效，释放其 TID 与 ATE
             auto tidIt = g_export_tid_chip.find(id);
             if (tidIt != g_export_tid_chip.end()) {
                 UmmuTidFree(tidIt->second);
                 g_export_tid_chip.erase(tidIt);
+            }
+            auto ateIt = g_export_ate_chip.find(id);
+            if (ateIt != g_export_ate_chip.end()) {
+                UmmuAteFree(ateIt->second);
+                g_export_ate_chip.erase(ateIt);
             }
             g_import_numa_records[id] = importNuma;
             // 覆盖前释放旧导入占用（同 EXPORT 分支）：多次切换时旧 PA 不滞留 g_occupied_pa
@@ -1577,12 +1586,6 @@ int obmm_switch_end(mem_id id, int success)
             }
             g_import_numa_records.erase(id);
             g_import_meta.erase(id);
-            // 切导出成功后导入身份失效，释放其 AID
-            auto aidIt = g_import_aid_chip.find(id);
-            if (aidIt != g_import_aid_chip.end()) {
-                UmmuAidFree(aidIt->second);
-                g_import_aid_chip.erase(aidIt);
-            }
         }
         WriteSwitchState(id, SWITCH_STATE_IDLE);
         DropDeviceSnapshot(id);
@@ -1595,20 +1598,19 @@ int obmm_switch_end(mem_id id, int success)
                 FreeUba(ubaIt->second);
                 g_export_uba.erase(ubaIt);
             }
-            // 回退：begin_export 新分配的 TID 一并释放，设备恢复为原导入身份
+            // 回退：begin_export 新分配的 TID 与 ATE 一并释放，设备恢复为原导入身份
             auto tidIt = g_export_tid_chip.find(id);
             if (tidIt != g_export_tid_chip.end()) {
                 UmmuTidFree(tidIt->second);
                 g_export_tid_chip.erase(tidIt);
             }
+            auto ateIt = g_export_ate_chip.find(id);
+            if (ateIt != g_export_ate_chip.end()) {
+                UmmuAteFree(ateIt->second);
+                g_export_ate_chip.erase(ateIt);
+            }
         } else if (kind == SwitchKind::IMPORT) {
             FreePa(importPa);
-            // 回退：begin_import 占用的 AID 一并释放，设备恢复为原导出身份
-            auto aidIt = g_import_aid_chip.find(id);
-            if (aidIt != g_import_aid_chip.end()) {
-                UmmuAidFree(aidIt->second);
-                g_import_aid_chip.erase(aidIt);
-            }
         }
         RestoreDeviceSnapshot(id);
     }

@@ -220,10 +220,10 @@ void RunP0ClosDecoderTableFull01(ubse::it::infra::ItCluster& cluster);
 // 伪造导出节点 /proc/<pid>/numa_maps 控制 pid→numa→socket，覆盖创建/查询/归还/失败路径
 void RunP0AddrBorrowFakeNumaOk01(ubse::it::infra::ItCluster& cluster);
 
-// ==================== UMMU TID/AID 表容量 ====================
+// ==================== UMMU TID/ATE 表容量 ====================
 
-// UMMU 表项限制用例：FD borrow 128MiB=1 export block=1 TID+1 AID。
-// 借出方 TID 表满 → 导出失败(-EPERM)、借入方 AID 表满 → 导入失败(-ENOSPC)，
+// UMMU 表项限制用例：FD borrow 128MiB=1 export block=1 TID+1 ATE（均为提供方 export 侧）。
+// 借出方 TID 表满 → 导出失败(-EPERM)、借出方 ATE 位图满 → 导出失败(-ENOSPC)，
 // 均表现为 FD 不达 EXIST；删除释放表项后可恢复
 void RunP0UmmuTidFullBorrow01(ubse::it::infra::ItCluster& cluster);
 

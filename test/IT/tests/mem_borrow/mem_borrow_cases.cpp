@@ -3734,11 +3734,11 @@ void RunP0AddrBorrowFakeNumaOk01(ubse::it::infra::ItCluster& cluster)
     IT_LOG_INFO << "P0-Addr-Borrow-FakeNuma-Ok-01 done";
 }
 
-// ==================== UMMU TID/AID 表容量（硬件导出/导入次数上限） ====================
+// ==================== UMMU TID/ATE 表容量（提供方 export 侧上限） ====================
 
-// P0-UmmuTidFull-Borrow-01: FD borrow 128MiB = 1 export block = 1 TID（借出方）+ 1 AID（借入方）。
+// P0-UmmuTidFull-Borrow-01: FD borrow 128MiB = 1 export block = 1 TID + 1 ATE（均为提供方）。
 // 借出方两 chip TID 表 capacity=1：首借成功占满 TID，第二笔借用导出失败（-EPERM，FD 不达 EXIST），
-// 删除首借释放 TID 后再借成功。AID 同理验证借入方节点（表满 → -ENOSPC）。
+// 删除首借释放 TID 后再借成功。ATE 同理验证提供方片上翻译表位图满（-ENOSPC）。
 void RunP0UmmuTidFullBorrow01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
@@ -3747,10 +3747,9 @@ void RunP0UmmuTidFullBorrow01(ubse::it::infra::ItCluster& cluster)
     const uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
 
     auto& sdk = cluster.GetSdkClient("1");
-    auto& localNode = cluster.GetNode("1");
     auto& lenderNode = cluster.GetNode(lenderNodeId);
 
-    constexpr uint64_t borrowSize = 128ULL * 1024ULL * 1024ULL; // 128MiB = 1 export block = 1 TID/AID
+    constexpr uint64_t borrowSize = 128ULL * 1024ULL * 1024ULL; // 128MiB = 1 export block = 1 TID/ATE
 
     ubs_mem_lender_t lender{};
     lender.slot_id = lenderSlotId;
@@ -3788,31 +3787,31 @@ void RunP0UmmuTidFullBorrow01(ubse::it::infra::ItCluster& cluster)
         ASSERT_IT_OK(lenderNode.SetUmmuTidCapacity(chip, 0));
     }
 
-    // ---- 阶段2：借入方 AID 表满 ----
+    // ---- 阶段2：借出方 ATE 位图满 ----
     for (uint32_t chip = 0; chip < ubse::it::infra::IT_CHIPS_PER_NODE; ++chip) {
-        ASSERT_IT_OK(localNode.SetUmmuAidCapacity(chip, 1));
+        ASSERT_IT_OK(lenderNode.SetUmmuAteCapacity(chip, 1));
     }
-    const char* nameAid1 = "it_p0_ummu_aid1";
-    const char* nameAid2 = "it_p0_ummu_aid2";
-    const char* nameAid3 = "it_p0_ummu_aid3";
+    const char* nameAte1 = "it_p0_ummu_ate1";
+    const char* nameAte2 = "it_p0_ummu_ate2";
+    const char* nameAte3 = "it_p0_ummu_ate3";
 
-    ASSERT_IT_OK(ubs_mem_fd_create_with_lender(nameAid1, nullptr, 0, &lender, 1, &fdDesc));
-    WaitForFdReady(sdk, nameAid1);
-    ASSERT_TRUE(IsFdExist(sdk, nameAid1)) << "首借应成功占满借入方 AID";
+    ASSERT_IT_OK(ubs_mem_fd_create_with_lender(nameAte1, nullptr, 0, &lender, 1, &fdDesc));
+    WaitForFdReady(sdk, nameAte1);
+    ASSERT_TRUE(IsFdExist(sdk, nameAte1)) << "首借应成功占满借出方 ATE";
 
-    int32_t aidRet = ubs_mem_fd_create_with_lender(nameAid2, nullptr, 0, &lender, 1, &fdDesc);
-    EXPECT_NE(aidRet, UBS_SUCCESS) << "借入方 AID 表满时第二笔借用应导入失败";
-    EXPECT_TRUE(WaitForFdNotExist(sdk, nameAid2, 8)) << "借入方 AID 表满时第二笔借用不应创建 FD";
+    int32_t ateRet = ubs_mem_fd_create_with_lender(nameAte2, nullptr, 0, &lender, 1, &fdDesc);
+    EXPECT_NE(ateRet, UBS_SUCCESS) << "借出方 ATE 位图满时第二笔借用应导出失败";
+    EXPECT_TRUE(WaitForFdNotExist(sdk, nameAte2, 8)) << "借出方 ATE 位图满时第二笔借用不应创建 FD";
 
-    ASSERT_IT_OK(sdk.MemFdDelete(nameAid1));
-    ASSERT_IT_OK(ubs_mem_fd_create_with_lender(nameAid3, nullptr, 0, &lender, 1, &fdDesc));
-    WaitForFdReady(sdk, nameAid3);
-    ASSERT_TRUE(IsFdExist(sdk, nameAid3)) << "删除释放借入方 AID 后借用应恢复成功";
+    ASSERT_IT_OK(sdk.MemFdDelete(nameAte1));
+    ASSERT_IT_OK(ubs_mem_fd_create_with_lender(nameAte3, nullptr, 0, &lender, 1, &fdDesc));
+    WaitForFdReady(sdk, nameAte3);
+    ASSERT_TRUE(IsFdExist(sdk, nameAte3)) << "删除释放借出方 ATE 后借用应恢复成功";
 
-    sdk.MemFdDelete(nameAid2);
-    sdk.MemFdDelete(nameAid3);
+    sdk.MemFdDelete(nameAte2);
+    sdk.MemFdDelete(nameAte3);
     for (uint32_t chip = 0; chip < ubse::it::infra::IT_CHIPS_PER_NODE; ++chip) {
-        ASSERT_IT_OK(localNode.SetUmmuAidCapacity(chip, 0));
+        ASSERT_IT_OK(lenderNode.SetUmmuAteCapacity(chip, 0));
     }
 
     IT_LOG_INFO << "P0-UmmuTidFull-Borrow-01 done";
