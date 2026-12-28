@@ -197,6 +197,53 @@ bool UbseNetUtil::IsSpecialIP(const std::string& ip)
     return std::regex_match(ip, std::regex("^(0\\.0\\.0\\.0|127\\..*|169\\.254\\..*)$"));
 }
 
+namespace {
+// 容器/虚拟网卡中桥与隧道设备的标准命名前缀（docker0、br-xxx、cni0、kube-ipvs0、tun0等），
+// 这些接口上的IP属于容器网络，不代表节点自身IP，采集节点IP时跳过。
+// veth/macvlan等有对端或父设备的接口改由IsPeerVirtualInterface按接口类型识别，不依赖现场命名（如cali*、aenv-*）。
+// 注意只做前缀黑名单，不做物理网卡白名单，避免误杀现场可能存在的bond/vlan等真实业务接口
+const char* const VIRTUAL_IF_PREFIXES[] = {"docker", "br-", "virbr", "cni",   "cilium", "flannel", "kube",
+                                           "tun",    "tap", "dummy", "vxlan", "lxc",    "podman"};
+} // namespace
+
+bool UbseNetUtil::IsVirtualInterface(const std::string& ifName)
+{
+    for (const auto* prefix : VIRTUAL_IF_PREFIXES) {
+        if (ifName.rfind(prefix, 0) == 0) { // 前缀匹配
+            return true;
+        }
+    }
+    return false;
+}
+
+bool UbseNetUtil::IsPeerVirtualInterface(const std::string& ifName)
+{
+    return IsPeerVirtualInterfaceByPath("/sys/class/net/", ifName);
+}
+
+bool UbseNetUtil::IsPeerVirtualInterfaceByPath(const std::string& sysNetDir, const std::string& ifName)
+{
+    // sysfs中iflink为对端(veth)、父设备(macvlan/vlan)的接口索引，与自身ifindex不同；
+    // 物理网卡、bond、虚拟机virtio网卡等两者相等。读取失败（如别名接口eth0:1）时按非虚拟接口处理，避免误杀真实业务IP
+    const std::string base = sysNetDir + ifName + "/";
+    std::ifstream ifindexFile(base + "ifindex");
+    std::ifstream iflinkFile(base + "iflink");
+    int ifindex = 0;
+    int iflink = 0;
+    if (!(ifindexFile >> ifindex) || !(iflinkFile >> iflink) || iflink == ifindex) {
+        return false;
+    }
+    // vlan子接口（如eth0.100）的iflink同样指向父设备，但它是承载业务IP的真实接口，按uevent中的DEVTYPE排除
+    std::ifstream ueventFile(base + "uevent");
+    std::string line;
+    while (std::getline(ueventFile, line)) {
+        if (line == "DEVTYPE=vlan") {
+            return false;
+        }
+    }
+    return true;
+}
+
 uint32_t UbseNetUtil::GetIpInfo(std::vector<std::string>& ipInfos)
 {
     struct ifaddrs* ifaddr;
@@ -212,6 +259,8 @@ uint32_t UbseNetUtil::GetIpInfo(std::vector<std::string>& ipInfos)
     ipInfos.clear();
 
     std::unordered_set<std::string> uniqueIPs;
+    // 虚拟网卡上的IP单独暂存，供过滤后为空时回退使用
+    std::unordered_set<std::string> virtualIfIPs;
     for (ifa = ifaddr; ifa != nullptr; ifa = ifa->ifa_next) {
         if (ifa->ifa_addr == nullptr) {
             continue;
@@ -225,13 +274,24 @@ uint32_t UbseNetUtil::GetIpInfo(std::vector<std::string>& ipInfos)
                 continue;
             }
             std::string ip(host);
-            if (!IsSpecialIP(ip)) {
+            if (IsSpecialIP(ip)) {
+                continue;
+            }
+            // 容器/虚拟网卡（标准命名的桥、隧道及veth等）上的IP不代表节点自身，避免容器IP进入节点IP列表导致序列化超限
+            if (IsVirtualInterface(ifa->ifa_name) || IsPeerVirtualInterface(ifa->ifa_name)) {
+                virtualIfIPs.insert(ip);
+            } else {
                 uniqueIPs.insert(ip);
             }
         }
     }
 
     freeifaddrs(ifaddr);
+    if (uniqueIPs.empty() && !virtualIfIPs.empty()) {
+        // 进程自身运行在容器内时，唯一网卡eth0也是veth，过滤后会为空；此时回退到虚拟网卡上的IP，避免节点IP列表为空
+        UBSE_LOG_WARN << "No IP on non-virtual interfaces, fall back to IPs on virtual interfaces";
+        uniqueIPs.swap(virtualIfIPs);
+    }
     ipInfos.insert(ipInfos.end(), uniqueIPs.begin(), uniqueIPs.end());
     return UBSE_OK;
 }
