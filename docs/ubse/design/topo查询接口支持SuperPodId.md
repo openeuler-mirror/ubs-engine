@@ -2,13 +2,13 @@
 
 ## 1. 背景与动机
 
-SuperPodId（超节点ID）是SMBIOS中新增的字段，位于CLOS组网类型的下一个byte，用于标识节点所属的超节点。当前topo查询接口（`ubs_topo_node_list`、`ubs_topo_node_local_get`）返回的`ubs_topo_node_t`结构体中不包含该信息，上层应用无法获取SuperPodId。
+SuperPodId（超节点ID）是SMBIOS中新增的字段，位于CLOS组网类型的下一个字节，用于标识节点所属的超节点。当前topo查询接口（`ubs_topo_node_list`、`ubs_topo_node_local_get`）返回的`ubs_topo_node_t`结构体中不包含该信息，上层应用无法获取SuperPodId。
 
 ## 2. 需求描述
 
-- 在SDK侧topo接口的`ubs_topo_node_t`结构体中增加`super_pod_id`字段（2字节，`uint16_t`）
-- 后端通过SMBIOS解析获取SuperPodId，并通过IPC响应传递给SDK
-- **兼容性要求**：新SDK连接旧版本后端时，`super_pod_id`默认为0，不影响其他字段解析；旧版本SDK连接新后端时，能正常工作
+- 在SDK侧topo接口的`ubs_topo_node_t`结构体中增加`super_pod_id`字段（2字节，`uint16_t`）。
+- 后端通过SMBIOS解析获取SuperPodId，并通过IPC响应传递给SDK。
+- **兼容性要求**：新SDK连接旧版本后端时，`super_pod_id`默认为0，不影响其他字段解析；旧版本SDK连接新后端时，能正常工作。
 
 ## 3. 设计方案
 

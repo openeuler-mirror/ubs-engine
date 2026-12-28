@@ -5,11 +5,11 @@ changefreq: monthly
 date: 2026-05-21
 ---
 
-# RMRS 用户指南
+# RMRS用户指南
 
 ## 1 RMRS 简介
 
-UBS RMRS 的英文全名为 UB Server Core RackMemoryResourceSchedule，是用于集群内存资源调度的组件。本项目为UBS Engine 内rmrs插件。
+UBS RMRS的英文全名为UB Server Core Rack Memory Resource Schedule，是用于机架内存资源调度的组件。本项目为UBS Engine内RMRS插件。
 
 ### 1.1 虚机碎片关键技术方案
 
@@ -91,9 +91,9 @@ PageCache管理模块采集IO信息识别瓶颈，自动调节PageCache与匿名
 
 ### 2.1 须知
 
-- 需切换为 root 用户执行安装与启动。
+- 需切换为root用户执行安装与启动。
 - 初始安装需保证环境纯净，否则可能使用环境中的配置导致业务异常。
-- 依赖 UBTurbo 服务启动正常，否则无法启动 UBSE。
+- 依赖UBTurbo服务启动正常，否则无法启动UBSE。
 
 ### 2.2 安装 RMRS
 
@@ -140,7 +140,7 @@ rmrs.ipc.timeout=60
 rmrs.fragment.mustSamePlane=true
 
 # 内存碎片场景，借用是否切分为 4G 粒度（true: 切分，false: 不切分）
-rmrs.fragmemt.enableBorrowSplit=true
+rmrs.fragment.enableBorrowSplit=true
 # 超分场景，是否为虚机多numa场景（true: 虚机多numa场景, false: 单numa场景）
 overcommit.enableMultiNuma=false
 # 故障处理，是否启用简化方案（true: 简化方案, false: 完整方案）
@@ -154,7 +154,7 @@ rmrs.fragment.mustSamePlane=false
 rmrs.fragment.enableBorrowSplit=false
 ```
 
-裸机redis场景下，需调整为：
+裸机Redis场景下，需调整为：
 
 ```ini
 rmrs.fault.simplified=true
@@ -191,6 +191,6 @@ ls -l /var/log/ubse/mempooling_plugin.log
 
 输出示例：
 
-```bash
+```output
 -rw-r----- 1 ubse ubse 20048 Dec 19 10:04 /var/log/ubse/mempooling_plugin.log
 ```

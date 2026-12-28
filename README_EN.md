@@ -33,7 +33,7 @@ UBSEngine/
 │   │   └── node                // Memory pooling controller --- node collection information
 │   │        └── nodecontroller // Memory pooling controller --- file
 │   │  
-│   ├── framwork                // Software framework
+│   ├── framework                // Software framework
 │   │   ├── com                 // Communication component, which connects to hcom, switches threads, and performs callback
 │   │   ├── config              // Configuration module
 │   │   ├── context             // Context module

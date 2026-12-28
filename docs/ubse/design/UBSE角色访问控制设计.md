@@ -112,7 +112,7 @@ static const std::unordered_map<std::string, std::vector<std::string>> ALL_OBJEC
 #endif // UBS_ENGINE_OBJECT_DEF_H
 ```
 
-UBSE中插件（如virtagent）提供的Object定义查看：`ubs-engine-addon-virtagent-devel.aarch64.rpm`中文件名为`virtagent_object_def.h`的文件。
+UBSE中插件（如virtagent）提供的Object定义查看：`ubs-engine-addon-virtagent-devel.aarch64.rpm`中文件名为`ubs_virt_agent_object_def.h`的文件。
 
 ### 3.2 内置权限点
 

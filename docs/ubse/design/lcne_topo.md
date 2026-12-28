@@ -35,9 +35,9 @@ notify topolink changed
 
 无。
 
-**swagger定义**
+**Swagger定义**
 
-  ```http
+```yaml
 openapi: 3.0.3
 info:
   title: Swagger Petstore - OpenAPI 3.0
@@ -59,4 +59,4 @@ paths:
 
         '500':
           description: internal error
-  ```
+```

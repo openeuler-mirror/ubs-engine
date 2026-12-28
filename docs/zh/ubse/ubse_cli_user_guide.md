@@ -78,9 +78,9 @@ sudo -u ubse ubsectl [-h | --help] COMMAND TYPE [-h | --help][OPTIONS]
 | memory 相关命令 | 内存借用和内存共享特性均不支持，或命令对应的内存类型特性不支持 | `ERROR: Memory feature is not supported.` |
 | URMA 相关命令 | URMA 特性不支持 | `ERROR: URMA feature is not supported.` |
 
-## 使能命令补齐
+## 使能命令补全
 
-ubse内置ubsectl补全脚本，部署完成后脚本位置为：/etc/bash_completion.d/cli_commands.sh。
+UBSE内置ubsectl补全脚本，部署完成后脚本位置为：/etc/bash_completion.d/cli_commands.sh。
 
 **安装Bash Completion脚本库**
 
@@ -143,7 +143,7 @@ Enter certificate password:
 Certificates imported successfully
 ```
 
-**证书 otherName OID 传 nodeId 示例：** `-s` 指定的 server.pem 中 SAN 的 otherName（OID `1.3.6.1.4.1.2011.999.1`，UTF8String）值**必须等于本节点 nodeId**，否则 TLS 握手被拒。第三方/自建 CA 完整生成示例见 [ubse_security_description.md：证书 otherName OID 传 nodeId 示例](./ubse_security_description.md#证书-othername-oid-传-nodeid-示例)。
+**证书 otherName OID 传 nodeId 示例：** `-s` 指定的 server.pem 中 SAN 的 otherName（OID `1.3.6.1.4.1.2011.999.1`，UTF8String）值**必须等于本节点 nodeId**，否则 TLS 握手被拒。第三方/自建 CA 完整生成示例见 [ubse_security_description.md：证书 otherName OID 传 nodeId 示例](./ubse_security_description.md#证书othername-oid传nodeid示例)。
 
 ### 移除证书
 
@@ -231,7 +231,7 @@ ubsectl check memory
 
 **约束限制**
 
-ubsectl只能在root，ubse用户中运行。
+ubsectl只能在root、ubse用户中运行。
 
 **输出信息说明**
 
@@ -432,7 +432,7 @@ ubsectl display memory -t node_borrow
 
 只显示集群中在位的节点，如果脱离集群或未启动，则不显示。
 
-ubsectl只能在root，ubse用户中运行，可管理所有内存资源。
+ubsectl只能在root、ubse用户中运行，可管理所有内存资源。
 
 **输出信息说明**
 
@@ -477,7 +477,7 @@ ubsectl display memory -t node_lend
 
 只显示集群中在位的节点，如果脱离集群或未启动，则不显示。
 
-ubsectl只能在root，ubse用户中运行，可管理所有内存资源。
+ubsectl只能在root、ubse用户中运行，可管理所有内存资源。
 
 **输出信息说明**
 
@@ -527,7 +527,7 @@ ubsectl display memory -t borrow_detail [-bt <type>] [-n <name>]
 
 只显示集群中在位的节点，如果脱离集群或未启动，则不显示。
 
-ubsectl只能在root，ubse用户中运行，可管理所有内存资源。
+ubsectl只能在root、ubse用户中运行，可管理所有内存资源。
 
 `fd`和`numa`类型的name在本节点唯一，`share`类型的name在集群内唯一。
 
@@ -541,9 +541,9 @@ ubsectl只能在root，ubse用户中运行，可管理所有内存资源。
 | type        | 内存借用的类型                                                | 可选值：[ numa \| fd \| share ]                                                                                                                     |
 | borrow_node | 借入节点信息。例：computer1(1)<br>节点信息由2部分组成：<br>1.括号前部分：主机名<br>2.括号内部分：节点的槽位号 | 字符串                                                                                                                                       |
 | lend_node   | 借出节点信息。例：computer1(1)<br/>节点信息由2部分组成：<br/>1.括号前部分：主机名<br/>2.括号内部分：节点的槽位号 | 字符串                                                                                                                                       |
-| lend_numa | 借出numa信息。例：1(216)<br/>numa信息由2部分组成：<br/>1.括号前部分：numaId<br/>2.括号内部分：socketId | 字符串                                                                                                                                       |
+| lend_numa | 借出NUMA信息。例：1(216)<br/>NUMA信息由2部分组成：<br/>1.括号前部分：numaId<br/>2.括号内部分：socketId | 字符串                                                                                                                                       |
 | lend_size   | 借用内存总量，单位: MB                                     | 整数，一般为128的整数倍（如128、256、1280）                                                                                                 |
-| status      | 借用状态                                                    | 可选值：<br>done：借用完成<br>exporting：借出节点正在执行导出<br>importing：代入节点正在执行导入<br>unexporting：借出节点正在取消导出<br>unimporting：代入节点正在取消导入<br>abnormal：删除导入失败，账本与实际状态不一致，清理占用后重试归还<br>fault：当次借用请求出现故障 |
+| status      | 借用状态                                                    | 可选值：<br>done：借用完成<br>exporting：借出节点正在执行导出<br>importing：借入节点正在执行导入<br>unexporting：借出节点正在取消导出<br>unimporting：借入节点正在取消导入<br>abnormal：删除导入失败，账本与实际状态不一致，清理占用后重试归还<br>fault：当次借用请求出现故障 |
 | handle | 资源操作句柄<br/>句柄含义：<br/>NUMA类型：远端numaId<br/>fd、share类型：内存块标识信息集合 | numa-id: 整数<br/>mem-ids: 整数数组，用`,`分隔                                                                                                        |
 
 **示例**
@@ -632,7 +632,7 @@ ubsectl display memory -t numa_status [--all]
 
 **约束限制**
 
-ubsectl只能在root，ubse用户中运行，可管理所有内存资源。
+ubsectl只能在root、ubse用户中运行，可管理所有内存资源。
 
 **输出信息说明**
 
@@ -664,7 +664,7 @@ node-1(1)    1       8192    256    7936   3.1
 node-2(2)    0       1024    128    896    12.5   
 ```
 
-查询当前集群中，所有numa设备的信息，包括大页内存信息（4k页环境）。
+查询当前集群中，所有NUMA设备的信息，包括大页内存信息（4k页环境）。
 
 ```shell
 ubsectl display memory -t numa_status --all
@@ -675,7 +675,7 @@ node-1(1)    1       8192    256    7936   3.1            10         10        0
 node-2(2)    0       1024    128    896    12.5           0          0         5          5
 ```
 
-查询当前集群中，所有numa设备的信息，包括大页内存信息（64k页环境）。
+查询当前集群中，所有NUMA设备的信息，包括大页内存信息（64k页环境）。
 
 ```shell
 ubsectl display memory -t numa_status --all
@@ -933,7 +933,7 @@ ubsectl change process-mem (-p <pid> | -n <name>) -s <size> -r <remote-ratio>
 
 **约束限制**
 
-1. ubsectl只能在root，ubse用户中运行。
+1. ubsectl只能在root、ubse用户中运行。
 2. 需要目标节点的 process_mem 插件正常启动，否则配置无法生效。
 3. -p 与 -n 互斥，必须二选一。
 4. 当进程已有子进程时，子进程会继承该配置。
@@ -1128,7 +1128,7 @@ ubsectl display topo -t <OPTIONS>
 
 ![3 节点组网场景示例：computer1、computer2、computer3 通过 UB 端口互联](./images/img-ubse-node.png)
 
-场景1：Ubse能够获取全量各节点信息场景：
+场景1：UBSE能够获取全量各节点信息场景：
 
 ```bash
 $ ubsectl display topo -t cpu
@@ -1205,7 +1205,7 @@ Available Links: 10
 
 ### 查询集群内所有节点的信息
 
-**功能**
+**描述**
 
 查询集群内所有节点的信息。
 
@@ -1229,7 +1229,7 @@ ubsectl display cluster
 | ----------- | ------------------------------------------------------------ | -------------------------------- |
 | node        | 节点信息。例：computer1(1)<br/>节点信息由2部分组成：<br/>1.括号前部分：主机名<br/>2.括号内部分：节点的槽位号 | 字符串  |
 | role        | 节点在集群中的角色                                           | 可选值：[ master \| standby \| agent ] |
-| bonding-eid | 节点bonding配置的eid                                         | 字符串                           |
+| bonding-eid | 节点bonding配置的EID                                         | 字符串                           |
 | guid        | 节点全局唯一标识符                                        | 字符串                           |
 
 **示例**
@@ -1400,7 +1400,7 @@ ubsectl display node [-n <node_id>]
    | ----------- | ------------------------------------------------------------ | -------------------------------- |
    | node        | 节点信息。例：computer1(1)<br/>节点信息由两部分组成：<br/>1.括号前部分：主机名<br/>2.括号内部分：节点的槽位号 | 字符串   |
    | role        | 节点在集群中的角色                                           | 可选值：[ master \| standby \| agent ] |
-   | bonding-eid | 节点bonding配置的eid                                         | 字符串                           |
+   | bonding-eid | 节点bonding配置的EID                                         | 字符串                           |
    | guid        | 节点全局唯一标识符                                        | 字符串                           |
 
 2. 注意事项
@@ -1520,21 +1520,21 @@ ubsectl display urma [--node <node-id>] [--dev <urma_name>]
 
 **输出信息说明**
 
-支持分页
+支持分页。
 
 | 字段名       | 字段描述                     | 取值范围                  |
 |-----------| ---------------------------- |-----------------------|
 | urma-name | bonding设备的名称           | 字符串                   |
-| dev-eid   | bonding设备的 Eid            | 字符串                   |
-| dev1_name | bonding设备绑定的fe1名称     | 字符串                   |
-| dev2_name | bonding设备绑定的fe2名称     | 字符串                   |
-| dev1_eid  | bonding设备绑定的fe1 Eid    | 字符串                   |
-| dev2_eid  | bonding设备绑定的fe2 Eid    | 字符串                   |
-| status    | urma设备状态                 | 可选值： [ active \| inactive ] |
+| dev-eid   | bonding设备的 EID            | 字符串                   |
+| dev1-name | bonding设备绑定的fe1名称     | 字符串                   |
+| dev2-name | bonding设备绑定的fe2名称     | 字符串                   |
+| dev1-eid  | bonding设备绑定的fe1 Eid    | 字符串                   |
+| dev2-eid  | bonding设备绑定的fe2 Eid    | 字符串                   |
+| status    | URMA设备状态                 | 可选值：[ active \| inactive ] |
 
 **示例**
 
-查询指定节点的所有URMA设备
+查询指定节点的所有URMA设备。
 
 ```shell
 $ ubsectl display urma --node 1
@@ -1548,7 +1548,7 @@ urma_3         eid6         udma3            udma51             eid7            
 ----------------------------------------------------------------------------------------------------------
 ```
 
-查询指定名称的URMA设备
+查询指定名称的URMA设备。
 
 ```shell
 $ ubsectl display urma --dev urma_1,urma_2
