@@ -149,7 +149,8 @@ class UbsUbAllocDevicesInfoT(ctypes.Structure):
         ("upi_str", ctypes.c_uint8 * UBSE_UB_UPI_STR_SIZE),
         ("bus_instance_guid", ctypes.c_uint8 * UBSE_UB_DEVICE_GUID_SIZE),
         ("ub_dev_list_count", ctypes.c_uint8),
-        ("ub_dev_list", POINTER(UbsUbDevicesTypeT))
+        ("ub_dev_list", POINTER(UbsUbDevicesTypeT)),
+        ("hot_reset", ctypes.c_uint8)
     ]
 
     def __str__(self):
@@ -163,6 +164,7 @@ class UbsUbAllocDevicesInfoT(ctypes.Structure):
             f"  bus instance guid={list(self.bus_instance_guid)[:UBSE_UB_DEVICE_GUID_SIZE]}\n"
             f"  ub dev list count={self.ub_dev_list_count}\n"
             f"  ub dev list ={dev_list_str}\n"
+            f"  hot reset={self.hot_reset}\n"
             f")"
         )
 

@@ -86,6 +86,15 @@ static UbseResult StubExecFail(const std::string& cmd, std::string& res)
     return UBSE_ERROR;
 }
 
+// 默认将产品类型固定为 SERVER，保证 ResetNpu 中 chipId 不被减 1，用例结果与真实硬件产品类型无关
+static void StubGetProductTypeServer()
+{
+    MOCKER_CPP(&ResourceCollection::GetProductType)
+        .stubs()
+        .with(outBound(ProductType::SERVER))
+        .will(returnValue(UBSE_OK));
+}
+
 struct ValidBusiDeviceChain {
     std::shared_ptr<CollectionDeviceDavid> david;
     std::shared_ptr<CollectionDeviceIdevVfe> idevVfe;
@@ -155,6 +164,7 @@ void TestUbseNpuMonitorServiceApi::TearDown()
 TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuSuccess)
 {
     g_capturedCmd.clear();
+    StubGetProductTypeServer();
     MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
     auto ret = ResetNpu(5);
     EXPECT_EQ(ret, UBSE_OK);
@@ -172,6 +182,7 @@ TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuExecFail)
 TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuChipIdZero)
 {
     g_capturedCmd.clear();
+    StubGetProductTypeServer();
     MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
     auto ret = ResetNpu(0);
     EXPECT_EQ(ret, UBSE_OK);
@@ -181,10 +192,33 @@ TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuChipIdZero)
 TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuChipIdMax)
 {
     g_capturedCmd.clear();
+    StubGetProductTypeServer();
     MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
     auto ret = ResetNpu(255);
     EXPECT_EQ(ret, UBSE_OK);
     EXPECT_NE(g_capturedCmd.find("0xff"), std::string::npos);
+}
+
+TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuColdResetCommandTail)
+{
+    g_capturedCmd.clear();
+    StubGetProductTypeServer();
+    MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
+    auto ret = ResetNpu(5, false);
+    EXPECT_EQ(ret, UBSE_OK);
+    // 冷复位：ipmitool 命令末尾复位类型字节为 0xff
+    EXPECT_NE(g_capturedCmd.find("0x00 0xc0 0x00 0x00 0x00 0x01 0xff"), std::string::npos);
+}
+
+TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuHotResetCommandTail)
+{
+    g_capturedCmd.clear();
+    StubGetProductTypeServer();
+    MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
+    auto ret = ResetNpu(5, true);
+    EXPECT_EQ(ret, UBSE_OK);
+    // 热复位：ipmitool 命令末尾复位类型字节为 0x01
+    EXPECT_NE(g_capturedCmd.find("0x00 0xc0 0x00 0x00 0x00 0x01 0x01"), std::string::npos);
 }
 
 TEST_F(TestUbseNpuMonitorServiceApi, GetBusInstanceWithValidXml)
@@ -225,6 +259,7 @@ TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuOfBusInstanceWithStoppedEvent)
 {
     auto chain = CreateValidBusiDeviceChain("test-busi");
     MOCKER_CPP(&ResourceCollection::GetDeviceByGuid).stubs().will(returnValue(chain.basePtr));
+    StubGetProductTypeServer();
     MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
     ResetNpuOfBusInstance("test-busi", VirDomainEventType::VIR_DOMAIN_EVENT_STOPPED);
     EXPECT_FALSE(g_capturedCmd.empty());
@@ -235,6 +270,7 @@ TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuOfBusInstanceWithRebootEvent)
 {
     auto chain = CreateValidBusiDeviceChain("test-busi");
     MOCKER_CPP(&ResourceCollection::GetDeviceByGuid).stubs().will(returnValue(chain.basePtr));
+    StubGetProductTypeServer();
     MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
     ResetNpuOfBusInstance("test-busi", VirDomainEventType::VIR_DOMAIN_EVENT_REBOOT);
     EXPECT_FALSE(g_capturedCmd.empty());
@@ -301,10 +337,83 @@ TEST_F(TestUbseNpuMonitorServiceApi, VmStateCallbackStripsDashesFromGuid)
     char* xmlRaw = strdup(xml.c_str());
     ASSERT_NE(xmlRaw, nullptr);
     auto xmlPtr = std::shared_ptr<char>(xmlRaw, [](char* p) { free(p); });
+    StubGetProductTypeServer();
     MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
     VmStateCallback("test-vm", VirDomainEventType::VIR_DOMAIN_EVENT_STOPPED, xmlPtr);
     EXPECT_FALSE(g_capturedCmd.empty());
     EXPECT_NE(g_capturedCmd.find("0x05"), std::string::npos);
+}
+
+TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuPod16ChipIdDecrementColdReset)
+{
+    g_capturedCmd.clear();
+    MOCKER_CPP(&ResourceCollection::GetProductType)
+        .stubs()
+        .with(outBound(ProductType::POD_16_1825))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
+    auto ret = ResetNpu(5, false);
+    EXPECT_EQ(ret, UBSE_OK);
+    // POD 场景：命令中 chipId 减 1（5 -> 4），复位类型仍为冷复位 0xff
+    EXPECT_NE(g_capturedCmd.find("0xff 0x04"), std::string::npos);
+    EXPECT_NE(g_capturedCmd.find("0x00 0xc0 0x00 0x00 0x00 0x01 0xff"), std::string::npos);
+}
+
+TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuPod32ChipIdDecrement)
+{
+    g_capturedCmd.clear();
+    MOCKER_CPP(&ResourceCollection::GetProductType)
+        .stubs()
+        .with(outBound(ProductType::POD_32_1825))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
+    auto ret = ResetNpu(7, false);
+    EXPECT_EQ(ret, UBSE_OK);
+    // POD_32_1825 场景：命令中 chipId 减 1（7 -> 6）
+    EXPECT_NE(g_capturedCmd.find("0xff 0x06"), std::string::npos);
+}
+
+TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuPodChipIdDecrementHotReset)
+{
+    g_capturedCmd.clear();
+    MOCKER_CPP(&ResourceCollection::GetProductType)
+        .stubs()
+        .with(outBound(ProductType::POD_16_1825))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
+    auto ret = ResetNpu(5, true);
+    EXPECT_EQ(ret, UBSE_OK);
+    // POD 场景 + 热复位：chipId 减 1 且命令末尾复位类型为 0x01
+    EXPECT_NE(g_capturedCmd.find("0xff 0x04"), std::string::npos);
+    EXPECT_NE(g_capturedCmd.find("0x00 0xc0 0x00 0x00 0x00 0x01 0x01"), std::string::npos);
+}
+
+TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuGetProductTypeFailedRejected)
+{
+    g_capturedCmd.clear();
+    MOCKER_CPP(&ResourceCollection::GetProductType)
+        .stubs()
+        .with(outBound(ProductType::SERVER))
+        .will(returnValue(UBSE_ERROR));
+    MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
+    // 产品类型查询失败时无法确定 chipId 语义，拒绝复位且不下发命令
+    auto ret = ResetNpu(5, false);
+    EXPECT_EQ(ret, UBSE_ERROR);
+    EXPECT_TRUE(g_capturedCmd.empty());
+}
+
+TEST_F(TestUbseNpuMonitorServiceApi, ResetNpuPodChipIdZeroRejected)
+{
+    g_capturedCmd.clear();
+    MOCKER_CPP(&ResourceCollection::GetProductType)
+        .stubs()
+        .with(outBound(ProductType::POD_16_1825))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseOsUtil::Exec).stubs().will(invoke(StubExecSuccess));
+    // POD 场景 chipId 为 0 非法：直接返回错误，且不生成/下发复位命令（避免下溢为 0xff）
+    auto ret = ResetNpu(0, false);
+    EXPECT_EQ(ret, UBSE_ERROR);
+    EXPECT_TRUE(g_capturedCmd.empty());
 }
 
 // 注意顺序：本用例须在 StartVMMonitorSuccess 之前执行。LoadLibrary 对已加载的库句柄

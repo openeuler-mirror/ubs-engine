@@ -122,6 +122,7 @@ typedef struct {
     uint8_t bus_instance_guid[MACRO_UBSE_UB_DEVICE_GUID_SIZE];
     uint8_t ub_dev_list_count;
     ubs_ub_devices_type_t* ub_dev_list;
+    uint8_t hot_reset; // 使能时是否对NPU热复位：1-热复位，0-冷复位（默认）
 } ubs_ub_alloc_devices_info_t;
 
 typedef struct {

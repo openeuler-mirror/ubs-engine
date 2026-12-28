@@ -4914,7 +4914,7 @@ int32_t ubs_npu_device_alloc(ubs_ub_alloc_devices_info_t* alloc_info, uint8_t* n
 
 **描述 DESCRIPTION**
 
-根据指定的 UPI 和设备需求列表，分配 UB 设备资源，返回新创建的 bus 实例 GUID 以及更新后的设备列表。
+根据指定的 UPI 和设备需求列表，分配 UB 设备资源，返回新创建的 bus 实例 GUID 以及更新后的设备列表。`alloc_info->hot_reset` 指定使能时是否对 NPU 热复位：1-热复位，0-冷复位（默认）。
 
 **参数 PARAMETERS**
 
@@ -4935,6 +4935,7 @@ int32_t ubs_npu_device_alloc(ubs_ub_alloc_devices_info_t* alloc_info, uint8_t* n
         uint8_t bus_instance_guid[MACRO_UBSE_UB_DEVICE_GUID_SIZE];
         uint8_t ub_dev_list_count;
         ubs_ub_devices_type_t* ub_dev_list;
+        uint8_t hot_reset;
     } ubs_ub_alloc_devices_info_t;
     ```
 
@@ -4946,6 +4947,7 @@ int32_t ubs_npu_device_alloc(ubs_ub_alloc_devices_info_t* alloc_info, uint8_t* n
     | bus\_instance\_guid    | 已有的 bus 实例 GUID；传入空 GUID（全 0）表示创建新 bus 实例                    |
     | ub\_dev\_list\_count   | 目标设备列表中的设备数量                                                 |
     | ub\_dev\_list          | 目标设备列表指针，指定需要分配的设备类型和位置信息                                   |
+    | hot\_reset             | 使能时是否对 NPU 热复位（仅分配时生效，释放时忽略）<br>1-热复位，0-冷复位（默认）              |
 
 **返回值 RETURN VALUE**
 
@@ -5003,6 +5005,7 @@ int main(void)
     alloc_info.upi_str[0] = 1;
     alloc_info.ub_dev_list_count = 1;
     alloc_info.ub_dev_list = &dev;
+    alloc_info.hot_reset = 1; // 1-热复位；0-冷复位（默认）
 
     ret = ubs_engine_client_initialize("/var/run/ubse/ubse.sock");
     if (UBS_SUCCESS != ret) {
