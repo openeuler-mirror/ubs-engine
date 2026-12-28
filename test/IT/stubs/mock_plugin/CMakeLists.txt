@@ -24,4 +24,5 @@ set_target_properties(mock_plugin PROPERTIES
 target_link_libraries(mock_plugin PRIVATE
         -Wl,--no-as-needed
         -Wl,--allow-shlib-undefined
+        ${CMAKE_DL_LIBS}
 )

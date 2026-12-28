@@ -154,6 +154,20 @@ public:
     const std::vector<std::string>& GetNodeIds() const;
 
     /**
+     * @brief Check whether the cluster is wired as CLOS networking.
+     */
+    bool IsClos() const;
+
+    /**
+     * @brief Check whether the CLOS cluster is split into multiple pods (logical cabinets).
+     *
+     * True when [ubse.rpc] cluster.pod.capability is smaller than the node count
+     * (server default is 8), in which case memory borrow requests are cascaded
+     * to the global master and may cross cabinets.
+     */
+    bool IsMultiPodClos() const;
+
+    /**
      * @brief Get the base work directory used by this cluster.
      */
     const std::string& GetBaseWorkDir() const;

@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "ubse_error.h"
+#include "adapter_plugins/mti/ubse_smbios.h"
 #include "it_config_builder.h"
 #include "it_console_log.h"
 #include "it_wait_helper.h"
@@ -430,6 +431,28 @@ UbseResult ItCluster::GetMasterNodeId(std::string& masterNodeId)
 const std::vector<std::string>& ItCluster::GetNodeIds() const
 {
     return nodeIds_;
+}
+
+bool ItCluster::IsClos() const
+{
+    return clusterSpec_.meshType == static_cast<uint32_t>(UbseMeshType::CLOS);
+}
+
+bool ItCluster::IsMultiPodClos() const
+{
+    if (!IsClos()) {
+        return false;
+    }
+    // 服务端未配置 cluster.pod.capability 时按默认逻辑机柜容量 8 处理
+    size_t podCapability = 8;
+    auto section = clusterSpec_.globalConfigOverrides.find("ubse.rpc");
+    if (section != clusterSpec_.globalConfigOverrides.end()) {
+        auto key = section->second.find("cluster.pod.capability");
+        if (key != section->second.end()) {
+            podCapability = std::stoul(key->second);
+        }
+    }
+    return podCapability < nodeIds_.size();
 }
 
 const std::string& ItCluster::GetBaseWorkDir() const
