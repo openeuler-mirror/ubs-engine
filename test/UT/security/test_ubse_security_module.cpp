@@ -15,8 +15,9 @@
 
 #include <linux/capability.h>
 
+#include <stdexcept>
+
 #include "ubse_error.h"
-#include "ubse_security.h"
 #include "ubse_security_manager.h"
 #include "ubse_security_module.h"
 
@@ -187,45 +188,138 @@ TEST_F(TestUbseSecurityModule, ModifyEffectiveCapabilitiesFail)
 }
 
 /*
- * 用例描述：测试ChangeOverrideCapability添加
+ * 用例描述：能力守卫-能力加入成功，析构时自动移出
  * 测试步骤：
- * 1. MOCK UbseSecurityModule::ModifyEffectiveCapabilities成功
- * 2. 调用ChangeOverrideCapability(true)
+ * 1. MOCK ModifyEffectiveCapabilities 加入、移出均返回 UBSE_OK
+ * 2. 构造 CapabilityGuard，作用域结束时析构
  * 预期结果：
- * 1. 返回值为 UBSE_OK
+ * 1. IsEnabled() 为 true
+ * 2. 加入、移出各调用一次，TearDown 中 verify 校验
  */
-TEST_F(TestUbseSecurityModule, ChangeOverrideCapabilityAdd)
+TEST_F(TestUbseSecurityModule, CapabilityGuardEnableAndRestore)
 {
-    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities).stubs().will(returnValue(UBSE_OK));
-    EXPECT_EQ(UBSE_OK, ubse::security::ChangeOverrideCapability(true));
+    std::vector<__u32> caps = {CAP_DAC_OVERRIDE};
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities)
+        .expects(once())
+        .with(any(), eq(true))
+        .will(returnValue(UBSE_OK));
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities)
+        .expects(once())
+        .with(any(), eq(false))
+        .will(returnValue(UBSE_OK));
+    {
+        ubse::security::CapabilityGuard guard(caps);
+        EXPECT_TRUE(guard.IsEnabled());
+    }
 }
 
 /*
- * 用例描述：测试ChangeOverrideCapability移除
+ * 用例描述：能力守卫-中间抛异常时，析构依然移出能力
  * 测试步骤：
- * 1. MOCK UbseSecurityModule::ModifyEffectiveCapabilities成功
- * 2. 调用ChangeOverrideCapability(false)
+ * 1. MOCK ModifyEffectiveCapabilities 加入、移出均返回 UBSE_OK
+ * 2. 构造 CapabilityGuard 后抛出异常，异常穿过守卫作用域
  * 预期结果：
- * 1. 返回值为 UBSE_OK
+ * 1. 异常被抛出
+ * 2. 移出仍被调用一次（栈展开触发析构），verify 校验通过
  */
-TEST_F(TestUbseSecurityModule, ChangeOverrideCapabilityRemove)
+TEST_F(TestUbseSecurityModule, CapabilityGuardRestoreOnException)
 {
-    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities).stubs().will(returnValue(UBSE_OK));
-    EXPECT_EQ(UBSE_OK, ubse::security::ChangeOverrideCapability(false));
+    std::vector<__u32> caps = {CAP_DAC_OVERRIDE};
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities)
+        .expects(once())
+        .with(any(), eq(true))
+        .will(returnValue(UBSE_OK));
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities)
+        .expects(once())
+        .with(any(), eq(false))
+        .will(returnValue(UBSE_OK));
+    EXPECT_THROW(
+        {
+            ubse::security::CapabilityGuard guard(caps);
+            throw std::runtime_error("obmm func throw");
+        },
+        std::runtime_error);
 }
 
 /*
- * 用例描述：测试ChangeOverrideCapability失败
+ * 用例描述：能力守卫-加入失败时不尝试移出
  * 测试步骤：
- * 1. MOCK UbseSecurityModule::ModifyEffectiveCapabilities返回UBSE_ERROR
- * 2. 调用ChangeOverrideCapability(true)
+ * 1. MOCK ModifyEffectiveCapabilities 加入返回 UBSE_ERROR
+ * 2. 构造 CapabilityGuard，作用域结束时析构
  * 预期结果：
- * 1. 返回值为 UBSE_ERROR
+ * 1. IsEnabled() 为 false
+ * 2. 没有以 isAdd=false 调用过（无匹配预期即报错）
  */
-TEST_F(TestUbseSecurityModule, ChangeOverrideCapabilityFail)
+TEST_F(TestUbseSecurityModule, CapabilityGuardEnableFail)
 {
-    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities).stubs().will(returnValue(UBSE_ERROR));
-    EXPECT_EQ(UBSE_ERROR, ubse::security::ChangeOverrideCapability(true));
+    std::vector<__u32> caps = {CAP_DAC_OVERRIDE};
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities)
+        .expects(once())
+        .with(any(), eq(true))
+        .will(returnValue(UBSE_ERROR));
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities)
+        .expects(never())
+        .with(any(), eq(false))
+        .will(returnValue(UBSE_OK));
+    {
+        ubse::security::CapabilityGuard guard(caps);
+        EXPECT_FALSE(guard.IsEnabled());
+    }
+}
+
+/*
+ * 用例描述：能力守卫-显式 Disable 后析构不再重复移出
+ * 测试步骤：
+ * 1. MOCK ModifyEffectiveCapabilities 加入、移出均返回 UBSE_OK
+ * 2. 构造 CapabilityGuard 后显式调用 Disable，作用域结束时析构
+ * 预期结果：
+ * 1. Disable 后 IsEnabled() 为 false
+ * 2. 移出只调用一次，TearDown 中 verify 校验
+ */
+TEST_F(TestUbseSecurityModule, CapabilityGuardDisableOnce)
+{
+    std::vector<__u32> caps = {CAP_DAC_OVERRIDE};
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities)
+        .expects(once())
+        .with(any(), eq(true))
+        .will(returnValue(UBSE_OK));
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities)
+        .expects(once())
+        .with(any(), eq(false))
+        .will(returnValue(UBSE_OK));
+    {
+        ubse::security::CapabilityGuard guard(caps);
+        EXPECT_TRUE(guard.IsEnabled());
+        guard.Disable();
+        EXPECT_FALSE(guard.IsEnabled());
+    }
+}
+
+/*
+ * 用例描述：能力守卫-显式收起失败时保持开启，析构阶段重试一次
+ * 测试步骤：
+ * 1. MOCK 加入返回 UBSE_OK，移出返回 UBSE_ERROR
+ * 2. 构造 CapabilityGuard 后显式调用 Disable，随后离开作用域触发析构
+ * 预期结果：
+ * 1. Disable 后 IsEnabled() 仍为 true
+ * 2. 移出共被调用两次（显式一次 + 析构重试一次），TearDown 中 verify 校验
+ */
+TEST_F(TestUbseSecurityModule, CapabilityGuardDisableFailureRetriesInDestructor)
+{
+    std::vector<__u32> caps = {CAP_DAC_OVERRIDE};
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities)
+        .expects(once())
+        .with(any(), eq(true))
+        .will(returnValue(UBSE_OK));
+    MOCKER(&ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities)
+        .expects(exactly(2))
+        .with(any(), eq(false))
+        .will(returnValue(UBSE_ERROR));
+    {
+        ubse::security::CapabilityGuard guard(caps);
+        guard.Disable();
+        EXPECT_TRUE(guard.IsEnabled());
+    }
 }
 
 } // namespace ubse::ut::security

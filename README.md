@@ -71,7 +71,7 @@ UBSEngine/
 
 ## 3.架构 Architecture
 
-UBSE 架构详细介绍请查看：[Architecture](./docs/design/architecture.md)。
+UBSE 架构详细介绍请查看：[Architecture](./docs/ubse/design/architecture.md)。
 
 ## 4.功能 Function
 
@@ -107,7 +107,7 @@ git clone https://atomgit.com/openeuler/ubs-engine.git
 
 **推荐**：在 openEuler Linux (ARM64) 下执行项目构建
 
-详见 [构建指导](./docs/build_install/构建指导.md)。
+详见 [构建指导](./docs/ubse/build_install/构建指导.md)。
 
 > **示例运行环境提示**：`example/` 下的示例（如 fd/numa 借用）为真实内存池化业务场景，需运行中的 `ubse` 服务、UB 芯片互联硬件及多节点集群（详见 [example/c/README.md §5.1](./example/c/README.md)）。
 
@@ -142,7 +142,7 @@ bash build.sh package
 
     <p style="text-align: left; margin-top: 0px; font-family: SimSun; font-size: 16px;">项目默认构建不会包含测试代码，方便项目构建出包，推荐开发时自己打开构建选项 BUILD_TESTS。</p>
 
-    ![image-20251013163754583](docs/images/image-20251013163754583.png)
+    ![image-20251013163754583](docs/ubse/images/image-20251013163754583.png)
 
 #### 6.4.2开发者测试
 
@@ -174,7 +174,7 @@ bash build.sh ut -- --gtest_filter="TestRackHttpClient.*:TestRackHttpReq.*"
 bash build.sh ut -- --gtest_filter="TestUbseMemControllerAddrApi.CheckAddrResourceStateExist"
 ```
 
-详见 [开发者UT指导](./docs/test/单元测试开发指南.md)。
+详见 [开发者UT指导](./docs/ubse/test/单元测试开发指南.md)。
 
 <p style="text-align: left; margin-top: 0px; font-family: SimSun; font-size: 16px;"><span style="font-size: 14pt;font-weight: bold"><b>覆盖率报告</b></span></p>
 

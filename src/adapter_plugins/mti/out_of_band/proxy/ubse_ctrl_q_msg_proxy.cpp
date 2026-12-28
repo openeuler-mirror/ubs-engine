@@ -13,6 +13,7 @@
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
+#include <algorithm>
 #include <cstdlib>
 #include "ubse_common_def.h"
 #include "ubse_error.h"
@@ -51,10 +52,13 @@ CtrlQMsgProxy& CtrlQMsgProxy::GetInstance()
 
 static UbseResult SendCtrlQMsg(BandBridgeMbuf& msgBuf)
 {
-    std::vector<__u32> caps{CAP_DAC_OVERRIDE};
-    ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities(caps, true);
+    ubse::security::CapabilityGuard capsGuard({CAP_DAC_OVERRIDE});
+    if (!capsGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << "Add CAP_DAC_OVERRIDE failed, open bandbridge dev";
+        return UBSE_ERROR;
+    }
     int fd = open(BANDBRIDGE_DEV_NAME.c_str(), O_RDWR);
-    ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities(caps, false);
+    capsGuard.Disable();
     if (fd < 0) {
         UBSE_LOG_ERROR << "Open bandbridge dev failed";
         return UBSE_ERROR;
@@ -97,15 +101,21 @@ UbseResult SendMsg(BandBridgeMbuf& buf, CtrlQRespMessage& respMsg)
     if (SendCtrlQMsg(buf) != UBSE_OK) {
         return UBSE_ERROR;
     }
+    if (buf.recvBufSize < static_cast<int>(sizeof(FixedHead)) || buf.recvBufSize > static_cast<int>(RECV_BUF_SIZE)) {
+        UBSE_LOG_ERROR << "Recv buf size is invalid, recvBufSize: " << buf.recvBufSize;
+        return UBSE_ERROR;
+    }
     auto ret = reinterpret_cast<FixedHead*>(buf.recvBuf)->ret;
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Recv resp failed, seq: " << sendSeq << ", ret: " << ret;
         return UBSE_ERROR;
     }
     auto blockNums = reinterpret_cast<FixedHead*>(buf.recvBuf)->bbNum;
-    // 检查接收的基本块数量是否有效，如果为0或超过接收缓冲区大小，返回错误
-    if (blockNums == 0 || blockNums * BASIC_BLOCK_SIZE > RECV_BUF_SIZE) {
-        UBSE_LOG_ERROR << "Block nums is invalid, blockNums: " << blockNums;
+    // 用 size_t 计算消息长度避免窄类型乘法溢出, 再与实际缓冲区大小比较
+    const size_t msgSize = static_cast<size_t>(blockNums) * BASIC_BLOCK_SIZE;
+    // 检查接收的基本块数量是否有效，如果为0或超过实际回填长度，返回错误
+    if (blockNums == 0 || msgSize > static_cast<size_t>(buf.recvBufSize)) {
+        UBSE_LOG_ERROR << "Block nums is invalid, blockNums: " << blockNums << ", recvBufSize: " << buf.recvBufSize;
         return UBSE_ERROR;
     }
     auto recvSeq = reinterpret_cast<FixedHead*>(buf.recvBuf)->seq;
@@ -114,7 +124,6 @@ UbseResult SendMsg(BandBridgeMbuf& buf, CtrlQRespMessage& respMsg)
         return UBSE_ERROR;
     }
     respMsg.blockNums = blockNums;
-    auto msgSize = blockNums * BASIC_BLOCK_SIZE;
     respMsg.blocks = reinterpret_cast<CtrlQBasicBlock*>(buf.recvBuf);
     return UBSE_OK;
 }

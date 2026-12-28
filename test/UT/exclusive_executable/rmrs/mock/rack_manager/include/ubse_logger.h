@@ -194,7 +194,7 @@ private:
     char* DecodeInt(std::ostream& os, char* buffer);
     char* DecodeLong(std::ostream& os, char* buffer);
     char* DecodeDouble(std::ostream& os, char* buffer);
-    char* DecodeString(std::ostream& os, char* buffer);
+    char* DecodeString(std::ostream& os, char* buffer, const char* end);
     void DecodeData(std::ostream& os, char* start, const char* end);
 
     const char* moduleName;

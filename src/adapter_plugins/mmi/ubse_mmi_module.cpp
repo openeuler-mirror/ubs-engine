@@ -381,6 +381,52 @@ uint32_t UbseMmiModule::UbseMemShmUnExportExecutor(const UbseMemShareBorrowExpor
     return ret;
 }
 
+uint32_t UbseMmiModule::UbseMemShmSwitchBeginImportExecutor(const UbseMemShmSwitchObj& switchObj)
+{
+    UBSE_LOG_INFO << MMI_LOG_INFO << "UbseMemShmSwitchBeginImportExecutor, name=" << switchObj.name
+                  << ", importNodeId=" << switchObj.importNodeId << ", memId=" << switchObj.oldImportMemId
+                  << ", newPa=" << switchObj.newPa << ", scna=" << switchObj.newScna << ", dcna=" << switchObj.newDcna
+                  << ", privLen=" << switchObj.priv.size();
+    auto ret = MemInstanceInnerShm::GetInstance().MemShmSwitchBeginImportExecutor(switchObj);
+    UBSE_LOG_INFO << MMI_LOG_INFO << "UbseMemShmSwitchBeginImportExecutor end, ret=" << ret
+                  << ", name=" << switchObj.name << ", memId=" << switchObj.oldImportMemId;
+    return ret;
+}
+
+uint32_t UbseMmiModule::UbseMemShmSwitchBeginExportExecutor(const UbseMemShmSwitchExportObj& switchObj,
+                                                            ubse_mem_obmm_mem_desc& desc)
+{
+    UBSE_LOG_INFO << MMI_LOG_INFO << "UbseMemShmSwitchBeginExportExecutor, name=" << switchObj.exportObj.req.name
+                  << ", memId=" << switchObj.importMemId << ", blockIndex=" << switchObj.blockIndex
+                  << ", blockLength=" << switchObj.blockLength << ", privLen=" << switchObj.priv.size();
+    auto ret = MemInstanceInnerShm::GetInstance().MemShmSwitchBeginExportExecutor(switchObj, desc);
+    UBSE_LOG_INFO << MMI_LOG_INFO << "UbseMemShmSwitchBeginExportExecutor end, ret=" << ret
+                  << ", name=" << switchObj.exportObj.req.name << ", memId=" << switchObj.importMemId
+                  << ", blockIndex=" << switchObj.blockIndex;
+    return ret;
+}
+
+uint32_t UbseMmiModule::UbseMemShmSwitchEndExecutor(const UbseMemShmSwitchObj& switchObj, bool success)
+{
+    UBSE_LOG_INFO << MMI_LOG_INFO << "UbseMemShmSwitchEndExecutor, name=" << switchObj.name
+                  << ", memId=" << switchObj.oldImportMemId << ", success=" << success;
+    auto ret = MemInstanceInnerShm::GetInstance().MemShmSwitchEndExecutor(switchObj, success);
+    UBSE_LOG_INFO << MMI_LOG_INFO << "UbseMemShmSwitchEndExecutor end, ret=" << ret << ", name=" << switchObj.name
+                  << ", memId=" << switchObj.oldImportMemId << ", success=" << success;
+    return ret;
+}
+
+uint32_t UbseMmiModule::UbseMemShmMigrateCopyExecutor(uint64_t memId, uint64_t size, bool srcCacheable,
+                                                      bool dstCacheable)
+{
+    UBSE_LOG_INFO << MMI_LOG_INFO << "UbseMemShmMigrateCopyExecutor, memId=" << memId << ", size=" << size
+                  << ", srcCacheable=" << srcCacheable << ", dstCacheable=" << dstCacheable;
+    auto ret = MemInstanceInnerShm::GetInstance().MemShmMigrateCopyExecutor(memId, size, srcCacheable, dstCacheable);
+    UBSE_LOG_INFO << MMI_LOG_INFO << "UbseMemShmMigrateCopyExecutor end, ret=" << ret << ", memId=" << memId
+                  << ", size=" << size << ", srcCacheable=" << srcCacheable << ", dstCacheable=" << dstCacheable;
+    return ret;
+}
+
 /**
  * @brief   addr借用import对象的执行器
  *
@@ -389,6 +435,12 @@ uint32_t UbseMmiModule::UbseMemShmUnExportExecutor(const UbseMemShareBorrowExpor
  */
 uint32_t UbseMmiModule::UbseMemAddrImportExecutor(UbseMemAddrBorrowImportObj& importObj)
 {
+    if (importObj.exportObmmInfo.size() != importObj.status.decoderResult.size()) {
+        UBSE_LOG_ERROR << MMI_LOG_INFO
+                       << "Address import decoder count mismatch, infoSize=" << importObj.exportObmmInfo.size()
+                       << ", decoderCount=" << importObj.status.decoderResult.size();
+        return UBSE_ERROR_INVAL;
+    }
     UBSE_LOG_INFO << MMI_LOG_INFO << "UbseMemAddrImportExecutor, name=" << importObj.req.name
                   << ", objDetails=" << RmCommonUtils::GetInstance().TranStructToStr(importObj);
     for (const auto& numaInfo : importObj.algoResult.exportNumaInfos) {

@@ -291,6 +291,13 @@ TEST_F(TestSchedulerEndToEnd, FdBorrowInHugetlbPmd)
 {
     auto nodeMap = CreateNodeMap(2, UbseAllocator::HUGETLB_PMD, 64);
     SetHugeNumaMemPoolZero(nodeMap);
+    for (auto& [_, node] : nodeMap) {
+        for (auto& [loc, numa] : node.numaInfos) {
+            (void)loc;
+            numa.nr_hugepages_2M = NUM_32;
+            numa.free_hugepages_2M = NUM_32;
+        }
+    }
     AddFullMeshPeers(nodeMap);
     SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["2"]);
     SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["1"]);
@@ -335,6 +342,13 @@ TEST_F(TestSchedulerEndToEnd, FdBorrowInHugetlbPud)
 {
     auto nodeMap = CreateNodeMap(2, UbseAllocator::HUGETLB_PUD, 1024);
     SetHugeNumaMemPoolZero(nodeMap);
+    for (auto& [_, node] : nodeMap) {
+        for (auto& [loc, numa] : node.numaInfos) {
+            (void)loc;
+            numa.nr_hugepages_1G = NUM_32;
+            numa.free_hugepages_1G = NUM_16;
+        }
+    }
     AddFullMeshPeers(nodeMap);
     SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["2"]);
     SchedulerImpl::GetInstance().NodeObjChangeHandler(nodeMap["1"]);

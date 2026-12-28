@@ -157,7 +157,6 @@ TEST_F(TestUbseNodeControllerMaster, ReportAggregation_Process_stop)
     // auto func = std::thread([&master]() -> void { EXPECT_NO_THROW(master.ReportAggregation()); });
     sleep(5);
     g_globalStop.store(true);
-    master.cv_.notify_all();
     // if (func.joinable()) {
     //     func.join();
     // }
@@ -173,7 +172,6 @@ TEST_F(TestUbseNodeControllerMaster, ReportAggregation_Not_Running)
     // auto func = std::thread([&master]() -> void { EXPECT_NO_THROW(master.ReportAggregation()); });
     sleep(5);
     master.isLogAggregationRunning_.store(false);
-    master.cv_.notify_all();
     // if (func.joinable()) {
     //     func.join();
     // }
@@ -189,11 +187,9 @@ TEST_F(TestUbseNodeControllerMaster, ReportAggregation)
     // auto func = std::thread([&master]() -> void { EXPECT_NO_THROW(master.ReportAggregation()); });
     // print report
     sleep(5);
-    master.cv_.notify_all();
     // stop aggregation
     sleep(5);
     master.isLogAggregationRunning_.store(false);
-    master.cv_.notify_all();
     // if (func.joinable()) {
     //     func.join();
     // }
@@ -684,7 +680,7 @@ TEST_F(TestUbseNodeControllerMaster, SyncPushNodeToStandby_FaultCarriesTime)
     ctrl.faultUpdateTimeSysMs.clear();
     ctrl.faultUpdateTimeSysMs["1"] = 123456789;
 
-    MOCKER(GetUbseNodeInfoOffset).stubs().will(returnValue(UBSE_OK));
+    MOCKER(NodeInfoSyncPayloadSer).stubs().will(returnValue(UBSE_OK));
     MOCKER(UbseRpcAsyncSend).stubs().will(returnValue(UBSE_OK));
 
     UbseNodeControllerMaster master{};
@@ -707,7 +703,7 @@ TEST_F(TestUbseNodeControllerMaster, SyncPushNodeToStandby_NormalNoFaultTime)
     ctrl.nodeInfos["1"] = normalInfo;
     ctrl.faultUpdateTimeSysMs.clear();
 
-    MOCKER(GetUbseNodeInfoOffset).stubs().will(returnValue(UBSE_OK));
+    MOCKER(NodeInfoSyncPayloadSer).stubs().will(returnValue(UBSE_OK));
     MOCKER(UbseRpcAsyncSend).stubs().will(returnValue(UBSE_OK));
 
     UbseNodeControllerMaster master{};
@@ -748,6 +744,33 @@ TEST_F(TestUbseNodeControllerMaster, ConsumeMirrorOnPromote_WorkingNodeResetInit
     EXPECT_NO_THROW(master.ConsumeMirrorOnPromote());
     // WORKING不可直接继承：恢复时降级为INIT等待重新对账
     EXPECT_EQ(ctrl.nodeInfos["1"].clusterState, UbseNodeClusterState::UBSE_NODE_INIT);
+}
+
+TEST_F(TestUbseNodeControllerMaster, ConsumeMirrorOnPromote_NodeUpTakenOverSkipRestore)
+{
+    auto& agent = UbseNodeControllerAgent::GetInstance();
+    agent.nodeInfoMirror_.clear();
+    agent.faultProtectMirror_.clear();
+    UbseNodeInfo mirrorWorking{};
+    mirrorWorking.nodeId = "1";
+    mirrorWorking.clusterState = UbseNodeClusterState::UBSE_NODE_WORKING;
+    agent.nodeInfoMirror_["1"] = mirrorWorking;
+
+    auto& ctrl = UbseNodeController::GetInstance();
+    ctrl.nodeInfos.clear();
+    // NODE_UP先接管：内存已SMOOTHING(对账在途)，镜像消费必须跳过恢复，防止回置INIT后
+    // NODE_UP已消费完、周期对账跳过INIT导致节点永久卡死
+    UbseNodeInfo smoothing{};
+    smoothing.nodeId = "1";
+    smoothing.clusterState = UbseNodeClusterState::UBSE_NODE_SMOOTHING;
+    ctrl.nodeInfos["1"] = smoothing;
+    MOCKER(&UbseNodeController::UpdateDevDirConnectInfo).stubs().will(ignoreReturnValue());
+
+    UbseNodeControllerMaster master{};
+    EXPECT_NO_THROW(master.ConsumeMirrorOnPromote());
+    // 镜像消费不覆盖内存状态：保持SMOOTHING由NODE_UP对账收敛，镜像最终清空
+    EXPECT_EQ(ctrl.nodeInfos["1"].clusterState, UbseNodeClusterState::UBSE_NODE_SMOOTHING);
+    EXPECT_TRUE(agent.nodeInfoMirror_.empty());
 }
 
 TEST_F(TestUbseNodeControllerMaster, ConsumeMirrorOnPromote_FaultNodeInheritProtect)

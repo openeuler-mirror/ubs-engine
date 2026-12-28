@@ -1,3 +1,10 @@
+---
+description: 阐述 UBS VirtAgent 的安全设计目标与威胁分析，介绍最小化特权、文件权限设计及各信任边界的暴露面安全策略。
+keywords: [VirtAgent, 安全设计, 威胁分析, 最小特权, 插件安全]
+changefreq: monthly
+date: 2026-03-12
+---
+
 # UBS VirtAgent安全设计
 
 ## 安全架构说明
@@ -10,7 +17,7 @@
 
 ### 安全威胁分析
 
-![Virt_agent安全威胁分析](./images/VirtAgent安全威胁分析.png)
+![UBS VirtAgent 安全威胁分析：标识其与 MatrixServiceAgent、UBS RMRS 之间的信任边界](./images/VirtAgent安全威胁分析.png)
 
 **边界说明:**
 
@@ -65,6 +72,11 @@
 | 归还节点借用内存   | `virt_agent_ret_t ubs_virt_agent_mem_return(bool isAsync, char **task_id, uint32_t *task_id_len);`                                   | vm.fragmentation | ubs-scheduler |
 | 查询内存操作任务结果 | `virt_agent_ret_t ubs_virt_agent_sync_task_query(char *task_id, uint32_t task_id_len, async_task_info_c *result);`                | vm.fragmentation | ubs-scheduler |
 | 借用失败后回滚    | `virt_agent_ret_t ubs_virt_agent_mem_rollback(const RollbackSrcParam *srcParam);`                                                    | vm.fragmentation | ubs-scheduler |
+| 查询集群节点内存信息 | `virt_agent_ret_t ubs_virt_agent_mem_fragmentation_node_info_list(node_info_list_s *node_info_list);` | vm.query         | ubs-scheduler |
+| 查询集群节点虚拟机信息 | `virt_agent_ret_t ubs_virt_agent_mem_fragmentation_vm_info_list(vm_info_list_s *vm_info_list);` | vm.query         | ubs-scheduler |
+| 检测ubse服务是否存活 | `virt_agent_ret_t ubs_virt_agent_mem_fragmentation_heartbeat(void);` | vm.fragmentation | ubs-scheduler |
+| 内存借用 | `virt_agent_ret_t ubs_virt_agent_mem_borrow(const mem_borrow_param_s *param, const bool is_async, mem_borrow_result_s *result);` | vm.fragmentation | ubs-scheduler |
+| 设置页交换开关 | `virt_agent_ret_t ubs_virt_agent_page_swap_enable(const pid_t pid, const page_swap_enable_s *page_swap_enable);` | vm.fragmentation | ubs-scheduler |
 
 ### 确定性热迁移接口
 
@@ -91,7 +103,7 @@
 
 ## 确定性热迁移安全设计
 
-![img.png](./images/确定性热迁移威胁分析.png)
+![确定性热迁移威胁分析：源、目的节点内部组件及节点间通信的信任边界划分](./images/确定性热迁移威胁分析.png)
 
 **边界说明:**
 
@@ -110,11 +122,11 @@
 
 **攻击路径**
 
-![img.png](./images/确定性热迁移攻击路径.png)
+![确定性热迁移攻击路径：UDS 权限被攻破后仿冒 PID 触发内存借用](./images/确定性热迁移攻击路径.png)
 
 **攻击时序**
 
-![img.png](./images/确定性热迁移攻击时序.png)
+![确定性热迁移攻击时序：仿冒进程经 UDS 向 VirtAgent 发送借用请求的消息交互](./images/确定性热迁移攻击时序.png)
 
 ## 安全编译
 

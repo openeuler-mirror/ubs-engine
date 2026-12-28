@@ -250,14 +250,14 @@ int32_t ubs_mem_fd_get(const char* name, ubs_mem_fd_desc_t* mem_desc)
         return UBS_ERR_NULL_POINTER;
     }
     // 打包
-    uint32_t length = ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    uint32_t length = ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
     ubse_api_buffer_t request_buffer;
     request_buffer.buffer = static_cast<uint8_t*>(malloc(length));
     if (!request_buffer.buffer) {
         ubse_api_buffer_free(&request_buffer);
         return UBS_ERR_OUT_OF_MEMORY;
     }
-    ret = ubse_string_pack(name, UBS_MEM_MAX_NAME_LENGTH - 1, request_buffer.buffer);
+    ret = ubse_string_pack(name, UBS_MEM_MAX_NAME_LENGTH, request_buffer.buffer);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack fd get request, error" << ret;
         ubse_api_buffer_free(&request_buffer);
@@ -315,7 +315,7 @@ int32_t ubs_mem_fd_delete(const char* name)
         return static_cast<int32_t>(ret);
     }
     // 申请内存
-    uint32_t length = ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    uint32_t length = ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
     ubse_api_buffer_t request_buffer;
     request_buffer.buffer = static_cast<uint8_t*>(malloc(length));
     if (!request_buffer.buffer) {
@@ -323,7 +323,7 @@ int32_t ubs_mem_fd_delete(const char* name)
         return UBS_ERR_OUT_OF_MEMORY;
     }
     // 打包
-    ret = ubse_string_pack(name, UBS_MEM_MAX_NAME_LENGTH - 1, request_buffer.buffer);
+    ret = ubse_string_pack(name, UBS_MEM_MAX_NAME_LENGTH, request_buffer.buffer);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack fd delete request, error" << ret;
         ubse_api_buffer_free(&request_buffer);
@@ -492,7 +492,7 @@ int32_t ubs_mem_numa_get(const char* name, ubs_mem_numa_desc_t* numa_desc)
         return UBS_ERR_NULL_POINTER;
     }
     // 申请内存
-    uint32_t length = ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    uint32_t length = ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
     ubse_api_buffer_t request_buffer;
     request_buffer.buffer = static_cast<uint8_t*>(malloc(length));
     if (!request_buffer.buffer) {
@@ -500,7 +500,7 @@ int32_t ubs_mem_numa_get(const char* name, ubs_mem_numa_desc_t* numa_desc)
         return UBS_ERR_OUT_OF_MEMORY;
     }
     // 打包
-    ret = ubse_string_pack(name, UBS_MEM_MAX_NAME_LENGTH - 1, request_buffer.buffer);
+    ret = ubse_string_pack(name, UBS_MEM_MAX_NAME_LENGTH, request_buffer.buffer);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack numa get request, error" << ret;
         ubse_api_buffer_free(&request_buffer);
@@ -559,7 +559,7 @@ int32_t ubs_mem_numa_delete(const char* name)
         return static_cast<int32_t>(ret);
     }
     // 申请内存
-    uint32_t length = ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH - 1);
+    uint32_t length = ubse_string_calc_size(name, UBS_MEM_MAX_NAME_LENGTH);
     ubse_api_buffer_t request_buffer;
     request_buffer.buffer = static_cast<uint8_t*>(malloc(length));
     if (!request_buffer.buffer) {
@@ -567,7 +567,7 @@ int32_t ubs_mem_numa_delete(const char* name)
         return UBS_ERR_OUT_OF_MEMORY;
     }
     // 打包
-    ret = ubse_string_pack(name, UBS_MEM_MAX_NAME_LENGTH - 1, request_buffer.buffer);
+    ret = ubse_string_pack(name, UBS_MEM_MAX_NAME_LENGTH, request_buffer.buffer);
     if (ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "Failed to pack numa delete request, error" << ret;
         ubse_api_buffer_free(&request_buffer);
@@ -676,9 +676,9 @@ int32_t ubs_mem_shm_create_with_lender(const char* name, uint8_t usr_info[UBS_ME
     ubse_api_buffer_free(&response_buffer);
     if (ipc_ret != UBS_SUCCESS) {
         IPC_LOG_ERROR << "ubse_invoke_call failed with error code: " << ipc_ret;
-        return static_cast<int32_t>(ipc_ret);
+    } else {
+        IPC_LOG_INFO << "ubse_invoke_call success";
     }
-    IPC_LOG_INFO << "ubse_invoke_call success";
     return ubse_map_daemon_error(ipc_ret);
 }
 
@@ -822,7 +822,7 @@ int32_t ubs_mem_shm_list_with_prefix(const char* name_prefix, ubs_mem_shm_desc_t
         return static_cast<int32_t>(ret);
     }
     // 调用接口
-    ubse_api_buffer_t response_buffer;
+    ubse_api_buffer_t response_buffer = {nullptr, 0};
     uint32_t ipc_ret = ubse_invoke_call(UBSE_MEM, UBSE_MEM_SHM_LIST_WITH_PREFIX, &request_buffer, &response_buffer);
     ubse_api_buffer_free(&request_buffer);
     if (ipc_ret != UBS_SUCCESS) {
@@ -898,6 +898,131 @@ int32_t ubs_mem_shm_delete(const char* name)
     ubse_api_buffer_free(&request_buffer);
     ubse_api_buffer_free(&response_buffer);
     return ubse_map_daemon_error(ipc_ret);
+}
+
+int32_t ubs_mem_shm_migrate(const char* name, uint32_t target_slot_id)
+{
+    ubs_error_t ret = ubse_mem_name_is_valid(name);
+    if (ret != UBS_SUCCESS) {
+        return UBS_ERR_INVALID_ARG;
+    }
+    if (target_slot_id == 0 || target_slot_id > UBS_MEM_MAX_SLOT_NUM) {
+        return UBS_ERR_INVALID_ARG;
+    }
+    ubse_api_buffer_t request_buffer{nullptr, 0};
+    ret = ubse_mem_shm_migrate_req_build(name, target_slot_id, &request_buffer);
+    if (ret != UBS_SUCCESS) {
+        return static_cast<int32_t>(ret);
+    }
+    ret = ubse_mem_shm_migrate_req_pack(name, target_slot_id, request_buffer.buffer);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to pack shm migrate request, error" << ret;
+        ubse_api_buffer_free(&request_buffer);
+        return static_cast<int32_t>(ret);
+    }
+    ubse_api_buffer_t response_buffer{nullptr, 0};
+    uint32_t ipc_ret = ubse_invoke_call(UBSE_MEM, UBSE_MEM_SHM_MIGRATE, &request_buffer, &response_buffer);
+    ubse_api_buffer_free(&request_buffer);
+    if (ipc_ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "ubse_invoke_call failed with error code: " << ipc_ret;
+        ubse_api_buffer_free(&response_buffer);
+        return ubse_map_daemon_error(ipc_ret);
+    }
+    uint32_t err_code = 0;
+    ret = ubse_mem_shm_migrate_resp_unpack(response_buffer.buffer, response_buffer.length, &err_code);
+    ubse_api_buffer_free(&response_buffer);
+    if (ret != UBS_SUCCESS) {
+        return static_cast<int32_t>(ret);
+    }
+    return (err_code == 0) ? UBS_SUCCESS : static_cast<int32_t>(ubse_map_daemon_error(err_code));
+}
+
+int32_t ubs_mem_shm_migrate_get(const char* name, ubs_mem_shm_migrate_desc_t** desc)
+{
+    ubs_error_t ret = ubse_mem_name_is_valid(name);
+    if (ret != UBS_SUCCESS) {
+        return UBS_ERR_INVALID_ARG;
+    }
+    if (desc == nullptr) {
+        return UBS_ERR_INVALID_ARG;
+    }
+    *desc = nullptr;
+    ubse_api_buffer_t request_buffer{nullptr, 0};
+    ret = ubse_mem_shm_migrate_get_req_build(name, &request_buffer);
+    if (ret != UBS_SUCCESS) {
+        return static_cast<int32_t>(ret);
+    }
+    ret = ubse_mem_shm_migrate_get_req_pack(name, request_buffer.buffer);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to pack shm migrate get request, error" << ret;
+        ubse_api_buffer_free(&request_buffer);
+        return static_cast<int32_t>(ret);
+    }
+    ubse_api_buffer_t response_buffer{nullptr, 0};
+    uint32_t ipc_ret = ubse_invoke_call(UBSE_MEM, UBSE_MEM_SHM_MIGRATE_GET, &request_buffer, &response_buffer);
+    ubse_api_buffer_free(&request_buffer);
+    if (ipc_ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "ubse_invoke_call failed with error code: " << ipc_ret;
+        ubse_api_buffer_free(&response_buffer);
+        return ubse_map_daemon_error(ipc_ret);
+    }
+    // 解包(NOT_EXIST 等业务错误码进 payload, 走正常回包)
+    ubs_mem_shm_migrate_desc_t tmp_desc{};
+    uint32_t err_code = 0;
+    ret = ubse_mem_shm_migrate_get_resp_unpack(response_buffer.buffer, response_buffer.length, &tmp_desc, &err_code);
+    ubse_api_buffer_free(&response_buffer);
+    if (ret != UBS_SUCCESS) {
+        return static_cast<int32_t>(ret);
+    }
+    if (err_code != 0) {
+        return static_cast<int32_t>(ubse_map_daemon_error(err_code));
+    }
+    // desc 由 SDK malloc 填充, 调用方 free
+    auto out = static_cast<ubs_mem_shm_migrate_desc_t*>(malloc(sizeof(ubs_mem_shm_migrate_desc_t)));
+    if (out == nullptr) {
+        return UBS_ERR_OUT_OF_MEMORY;
+    }
+    *out = tmp_desc;
+    *desc = out;
+    return UBS_SUCCESS;
+}
+
+int32_t ubs_mem_shm_migrate_cancel(const char* name)
+{
+    ubs_error_t ret = ubse_mem_name_is_valid(name);
+    if (ret != UBS_SUCCESS) {
+        return UBS_ERR_INVALID_ARG;
+    }
+    ubse_api_buffer_t request_buffer{nullptr, 0};
+    ret = ubse_mem_shm_migrate_cancel_req_build(name, &request_buffer);
+    if (ret != UBS_SUCCESS) {
+        return static_cast<int32_t>(ret);
+    }
+    ret = ubse_mem_shm_migrate_cancel_req_pack(name, request_buffer.buffer);
+    if (ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "Failed to pack shm migrate cancel request, error" << ret;
+        ubse_api_buffer_free(&request_buffer);
+        return static_cast<int32_t>(ret);
+    }
+    ubse_api_buffer_t response_buffer{nullptr, 0};
+    uint32_t ipc_ret = ubse_invoke_call(UBSE_MEM, UBSE_MEM_SHM_MIGRATE_CANCEL, &request_buffer, &response_buffer);
+    ubse_api_buffer_free(&request_buffer);
+    if (ipc_ret != UBS_SUCCESS) {
+        IPC_LOG_ERROR << "ubse_invoke_call failed with error code: " << ipc_ret;
+        ubse_api_buffer_free(&response_buffer);
+        return ubse_map_daemon_error(ipc_ret);
+    }
+    // 解包(取消受理结果进 payload: 0=受理成功; NOT_EXIST/NOT_ALLOWED 走正常回包)
+    uint32_t err_code = 0;
+    ret = ubse_mem_shm_migrate_cancel_resp_unpack(response_buffer.buffer, response_buffer.length, &err_code);
+    ubse_api_buffer_free(&response_buffer);
+    if (ret != UBS_SUCCESS) {
+        return static_cast<int32_t>(ret);
+    }
+    if (err_code != 0) {
+        return static_cast<int32_t>(ubse_map_daemon_error(err_code));
+    }
+    return UBS_SUCCESS;
 }
 
 int32_t ubs_mem_shm_fault_get(const char* name, ubs_mem_memids_fault_t* fault)

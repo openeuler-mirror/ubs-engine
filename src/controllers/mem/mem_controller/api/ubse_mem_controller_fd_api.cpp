@@ -996,7 +996,7 @@ static uint32_t FdImportExpectDestroySuccessPath(UbseMemOperationResp& resp, Ubs
     EraseFdImport(importObj);
     SchedulerImpl::GetInstance().MemoryObjChangeHandler(importObj);
     auto exportKey = GenerateExportObjKey(name, importNodeId);
-    auto waitResult = WaitInitLedgerSuccess(exportNodeId);
+    auto waitResult = WaitInitLedgerSuccess(exportNodeId, true);
     if (waitResult != UBSE_OK) {
         BorrowFailedAdvice({MemFault::RETURN_EXPORT_IN_MAINTENANCE, name, MemType::FD, 0, exportNodeId, importNodeId,
                             req.requestNodeId});
@@ -1124,15 +1124,9 @@ uint32_t UbseMemFdBorrowImportObjForPermissionCallback(const UbseMemFdBorrowImpo
     auto name = importObj.req.name;
     UBSE_LOG_INFO << "Fd import for permission agent callback. name=" << name << ", state=" << importObj.status.state
                   << ", requestId=" << importObj.req.requestId;
-    UbseRoleInfo masterInfo{};
-    uint32_t ret = UbseGetMasterInfo(masterInfo);
-    if (ret != UBSE_OK) {
-        return ret;
-    }
-    std::string masterNodeId = masterInfo.nodeId;
     auto requestNodeId = importObj.req.requestNodeId;
     auto copy = importObj;
-    ret = UbseMmiInterface::GetInstance().FdImportPermissionExecutor(copy);
+    auto ret = UbseMmiInterface::GetInstance().FdImportPermissionExecutor(copy);
     if (ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to permission, name=" << name << ", requestId=" << importObj.req.requestId;
         return ret;

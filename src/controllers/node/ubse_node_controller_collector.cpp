@@ -4,15 +4,19 @@
 
 #include "ubse_node_controller_collector.h"
 
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <fstream>
+#include <limits>
+#include <memory>
 #include <regex>
 #include "adapter_plugins/mti/ubse_mti_interface.h"
 #include "securec.h"
 
 #include "ubse_com.h"
 #include "ubse_conf_module.h"
+#include "ubse_math_util.h"
 #include "ubse_mem_configuration.h"
 #include "ubse_net_util.h"
 #include "ubse_node_controller_util.h"
@@ -74,16 +78,23 @@ UbseResult CollectNodeBaseInfo(UbseNodeInfo& ubseNodeInfo)
     }
     // Read the per-node lending limit. Each node reports its own value, aggregated on the master scheduler side.
     // Range [0, 65535] GB, 0 = unlimited; out of range falls back to 0 (unlimited)
-    const std::string nodeMaxLendKey = "scheduler.node_lending_limit";
-    uint32_t nodeMaxLendGb = 0;
-    ret = confModule->GetConf<uint32_t>(IS_LENDER_SECTION, nodeMaxLendKey, nodeMaxLendGb);
-    constexpr uint32_t maxNodeMaxLendGb = 65535;
-    if (ret == UBSE_OK && nodeMaxLendGb <= maxNodeMaxLendGb) {
-        ubseNodeInfo.nodeMaxLendGb = nodeMaxLendGb;
-    } else if (ret == UBSE_OK) {
-        UBSE_LOG_WARN << "config " << nodeMaxLendKey << "=" << nodeMaxLendGb << " out of range [0, " << maxNodeMaxLendGb
-                      << "], fallback to 0 (unlimited)";
-    }
+    // 配置仅在启动时加载一次, 缓存解析结果, 避免周期采集时对未配置(被注释)的 key 反复打印告警
+    static const uint32_t nodeMaxLendGb = [confModule]() {
+        const std::string nodeMaxLendKey = "scheduler.node_lending_limit";
+        uint32_t value = 0;
+        auto ret = confModule->GetConf<uint32_t>(IS_LENDER_SECTION, nodeMaxLendKey, value);
+        constexpr uint32_t maxNodeMaxLendGb = 65535;
+        if (ret != UBSE_OK) {
+            return 0u;
+        }
+        if (value > maxNodeMaxLendGb) {
+            UBSE_LOG_WARN << "config " << nodeMaxLendKey << "=" << value << " out of range [0, " << maxNodeMaxLendGb
+                          << "], fallback to 0 (unlimited)";
+            return 0u;
+        }
+        return value;
+    }();
+    ubseNodeInfo.nodeMaxLendGb = nodeMaxLendGb;
     return UBSE_OK;
 }
 
@@ -426,6 +437,51 @@ UbseResult CollectHugePagesInfo(UbseNumaInfo& info, uint32_t numa)
     return UBSE_OK;
 }
 
+void CollectHugePagePoolBytes(uint32_t numa, uint64_t& poolBytes)
+{
+    poolBytes = 0;
+    const std::string dirPath = NR_PAGE_PREFIX_PATH + std::to_string(numa) + "/hugepages";
+    std::unique_ptr<DIR, decltype(&closedir)> dir(opendir(dirPath.c_str()), closedir);
+    if (dir == nullptr) {
+        UBSE_LOG_WARN << "numa=" << numa << " open " << dirPath << " failed, huge page pool treated as 0";
+        return;
+    }
+    static const std::regex hstateRgx("^hugepages-(\\d+)kB$");
+    uint64_t total = 0;
+    struct dirent* entry = nullptr;
+    while ((entry = readdir(dir.get())) != nullptr) {
+        std::smatch match;
+        const std::string name = entry->d_name;
+        if (!std::regex_match(name, match, hstateRgx)) {
+            continue;
+        }
+        uint64_t sizeKb = 0;
+        try {
+            sizeKb = std::stoull(match[1].str());
+        } catch (const std::exception& e) {
+            UBSE_LOG_WARN << "numa=" << numa << " parse hstate " << name << " failed: " << e.what();
+            continue;
+        }
+        if (sizeKb == 0 || sizeKb > std::numeric_limits<uint32_t>::max()) {
+            continue;
+        }
+        uint32_t count = 0;
+        if (CollectNrHugePages(numa, count, static_cast<uint32_t>(sizeKb)) != UBSE_OK) {
+            continue;
+        }
+        uint64_t pageBytes = 0;
+        uint64_t bytes = 0;
+        uint64_t added = 0;
+        if (!SizeKb2Byte(sizeKb, pageBytes) || __builtin_mul_overflow(count, pageBytes, &bytes) ||
+            !SafeAdd(total, bytes, added)) {
+            UBSE_LOG_WARN << "numa=" << numa << " huge page pool bytes overflow, hstate=" << name;
+            continue;
+        }
+        total = added;
+    }
+    poolBytes = total;
+}
+
 UbseResult CollectBasicInfo(UbseNumaInfo& info, uint32_t numa)
 {
     auto ret = CollectCpuList(numa, info.bindCore);
@@ -458,6 +514,7 @@ UbseResult CollectSingleNumaInfo(UbseNumaInfo& info, const std::string& nodeId, 
     if (ret != UBSE_OK) {
         return ret;
     }
+    CollectHugePagePoolBytes(numa, info.hugepage_pool_bytes);
     CollectObmmMemPoolInfo(numa, info.mempool_total, info.mempool_used, info.mempool_available_cleared,
                            info.mempool_available_uncleared);
     info.timestamp = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
@@ -473,18 +530,19 @@ UbseResult CollectNumaInfo(UbseNodeInfo& ubseNodeInfo, const std::string& nodeId
         return ret;
     }
 
-    std::vector<__u32> caps = {CAP_DAC_OVERRIDE};
-    UbseSecurityModule::ModifyEffectiveCapabilities(caps, true);
+    CapabilityGuard capsGuard({CAP_DAC_OVERRIDE});
+    if (!capsGuard.IsEnabled()) {
+        UBSE_LOG_ERROR << "Add CAP_DAC_OVERRIDE failed when collect numa info, nodeId=" << nodeId;
+        return UBSE_ERROR;
+    }
     for (auto numa : numas) {
         UbseNumaInfo info{};
         ret = CollectSingleNumaInfo(info, nodeId, numa);
         if (ret != UBSE_OK) {
-            UbseSecurityModule::ModifyEffectiveCapabilities(caps, false);
             return ret;
         }
         ubseNodeInfo.numaInfos[info.location] = info;
     }
-    UbseSecurityModule::ModifyEffectiveCapabilities(caps, false);
     return UBSE_OK;
 }
 

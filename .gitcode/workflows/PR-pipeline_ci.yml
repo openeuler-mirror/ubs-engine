@@ -1,0 +1,277 @@
+name: CI
+
+on:
+  workflow_call:
+    inputs:
+      PR_ID:
+        description: Pull request number
+        required: true
+        type: string
+      process_mem:
+        description: process_mem changed
+        required: true
+        type: boolean
+      rmrs:
+        description: rmrs changed
+        required: true
+        type: boolean
+      ubs_engine:
+        description: ubs_engine changed
+        required: true
+        type: boolean
+      ubs_engine_src:
+        description: ubs_engine_src changed
+        required: true
+        type: boolean
+      ubs_engine_test:
+        description: ubs_engine_test changed
+        required: true
+        type: boolean
+      ucache:
+        description: ucache changed
+        required: true
+        type: boolean
+      virtagent:
+        description: virtagent changed
+        required: true
+        type: boolean
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  Build_process_mem_compile:
+    name: Build_process_mem_compile
+    if: ${{ inputs.process_mem == true }}
+    runs-on: [self-hosted, ubse, arm, cpu=2]
+    container:
+      image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Source Code
+        uses: checkout
+        with:
+          ref: refs/merge-requests/${{ inputs.PR_ID }}/merge
+          fetch-depth: 0
+          allow-unsafe-pr-checkout: true
+      - name: install ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: Build process_mem
+        run: | 
+            set -eux
+            ls -al
+            echo "inputs: ${{ inputs }}"
+            bash build.sh process_mem -j 2
+  UT_process_mem_ut:
+    name: UT_process_mem_ut
+    if: ${{ inputs.process_mem == true }}
+    runs-on: [self-hosted, ubse, arm, cpu=8]
+    container:
+      image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Source Code
+        uses: checkout
+        with:
+          ref: refs/merge-requests/${{ inputs.PR_ID }}/merge
+          fetch-depth: 0
+          allow-unsafe-pr-checkout: true
+      - name: install ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: UT process_mem
+        run: | 
+            set -eux
+            ls -al
+            bash build.sh ubs-engine_process_mem_ut_independent_ut -C -j 8
+  Build_rmrs_compile:
+    name: Build_rmrs_compile
+    if: ${{ inputs.rmrs == true }}
+    runs-on: [self-hosted, ubse, arm, cpu=4]
+    container:
+      image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Source Code
+        uses: checkout
+        with:
+          ref: refs/merge-requests/${{ inputs.PR_ID }}/merge
+          fetch-depth: 0
+          allow-unsafe-pr-checkout: true
+      - name: install ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: Build rmrs
+        run: | 
+            set -eux
+            ls -al
+            bash build.sh mempooling -j 4
+  UT_rmrs_ut:
+    name: UT_rmrs_ut
+    if: ${{ inputs.rmrs == true }}
+    runs-on: [self-hosted, ubse, arm, cpu=8]
+    container:
+      image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Source Code
+        uses: checkout
+        with:
+          ref: refs/merge-requests/${{ inputs.PR_ID }}/merge
+          fetch-depth: 0
+          allow-unsafe-pr-checkout: true
+      - name: install ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: UT rmrs
+        run: | 
+            set -eux
+            ls -al
+            bash build.sh ubs-engine_rmrs_plugin_ut_independent_ut -C -j 8
+  Build_ubs_engine_compile:
+    name: Build_ubs_engine_compile
+    if: ${{ inputs.ubs_engine == true || inputs.ubs_engine_src == true || inputs.ubs_engine_test == true }}
+    runs-on: [self-hosted, ubse, arm, cpu=8]
+    container:
+      image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Source Code
+        uses: checkout
+        with:
+          ref: refs/merge-requests/${{ inputs.PR_ID }}/merge
+          fetch-depth: 0
+          allow-unsafe-pr-checkout: true
+      - name: install ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: Build ubs-engine
+        run: | 
+            set -eux
+            ls -al
+            bash build.sh ubse -j 8
+            bash build.sh ubsectl -j 8
+            bash build.sh ubse_sdk -j 8
+  UT_ubs_engine_ut:
+    name: UT_ubs_engine_ut
+    if: ${{ inputs.ubs_engine == true || inputs.ubs_engine_src == true || inputs.ubs_engine_test == true }}
+    runs-on: [self-hosted, ubse, arm, cpu=16]
+    container:
+      image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Source Code
+        uses: checkout
+        with:
+          ref: refs/merge-requests/${{ inputs.PR_ID }}/merge
+          fetch-depth: 0
+          allow-unsafe-pr-checkout: true
+      - name: install ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: UT ubs-engine
+        run: | 
+            set -eux
+            ls -al
+            bash build.sh ubs-engine_ut_independent_ut -C -j 8
+  ubs_engine_it:
+    name: ubs_engine_it
+    if: ${{ inputs.ubs_engine == true || inputs.ubs_engine_src == true || inputs.ubs_engine_test == true }}
+    runs-on: [self-hosted, ubse, arm, cpu=16]
+    container:
+      image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Source Code
+        uses: checkout
+        with:
+          ref: refs/merge-requests/${{ inputs.PR_ID }}/merge
+          fetch-depth: 0
+          allow-unsafe-pr-checkout: true
+      - name: install ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: IT ubs-engine
+        run: | 
+            set -eux
+            ls -al
+            bash build.sh it -C -j 8
+  Build_ucache_compile:
+    name: Build_ucache_compile
+    if: ${{ inputs.ucache == true }}
+    runs-on: [self-hosted, ubse, arm, cpu=2]
+    container:
+      image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Source Code
+        uses: checkout
+        with:
+          ref: refs/merge-requests/${{ inputs.PR_ID }}/merge
+          fetch-depth: 0
+          allow-unsafe-pr-checkout: true
+      - name: install ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: Build ucache
+        run: | 
+            set -eux
+            ls -al
+            bash build.sh ucache_plugin -j 2
+  UT_ucache_ut:
+    name: UT_ucache_ut
+    if: ${{ inputs.ucache == true }}
+    runs-on: [self-hosted, ubse, arm, cpu=8]
+    container:
+      image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Source Code
+        uses: checkout
+        with:
+          ref: refs/merge-requests/${{ inputs.PR_ID }}/merge
+          fetch-depth: 0
+          allow-unsafe-pr-checkout: true
+      - name: install ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: UT ucache
+        run: | 
+            set -eux
+            ls -al
+            bash build.sh ubs-engine_ucache_plugin_ut_independent_ut -C -j 8
+  Build_virtagent_compile:
+    name: Build_virtagent_compile
+    if: ${{ inputs.virtagent == true }}
+    runs-on: [self-hosted, ubse, arm, cpu=2]
+    container:
+      image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Source Code
+        uses: checkout
+        with:
+          ref: refs/merge-requests/${{ inputs.PR_ID }}/merge
+          fetch-depth: 0
+          allow-unsafe-pr-checkout: true
+      - name: install ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: Build virtagent
+        run: | 
+            set -eux
+            ls -al
+            bash build.sh virtagent -j 2
+  UT_virtagent_ut:
+    name: UT_virtagent_ut
+    if: ${{ inputs.virtagent == true }}
+    runs-on: [self-hosted, ubse, arm, cpu=8]
+    container:
+      image: swr.cn-north-4.myhuaweicloud.com/ubscore/build-openeuler-24.03-lts-sp3-arm:latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Source Code
+        uses: checkout
+        with:
+          ref: refs/merge-requests/${{ inputs.PR_ID }}/merge
+          fetch-depth: 0
+          allow-unsafe-pr-checkout: true
+      - name: install ubs-comm
+        uses: openeuler/ubs-engine/.gitcode/actions/install_ubs-comm@master
+      - name: UT virtagent
+        run: | 
+            set -eux
+            ls -al
+            bash build.sh ubs-engine_virtagent_ut_independent_ut -C -j 8

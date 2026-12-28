@@ -23,13 +23,13 @@ UbseResult NodeStateFilter::FilterNodes(std::vector<NodeInfo>& nodes, const Sche
             RecordWarning(std::string("GetNodeInfo failed, node=") + node.nodeId);
             return true;
         }
-        if (memNode->GetClusterState() != nodeController::UbseNodeClusterState::UBSE_NODE_WORKING) {
-            RecordReject(node.nodeId, std::string("clusterState=") +
-                                          std::to_string(static_cast<int>(memNode->GetClusterState())) +
-                                          ", not WORKING");
-            return true;
+        if (memNode->IsReadyForScheduling()) {
+            return false;
         }
-        return false;
+        const auto state = memNode->GetClusterState();
+        RecordReject(node.nodeId, std::string("clusterState=") + std::to_string(static_cast<int>(state)) +
+                                      ", not ready for scheduling");
+        return true;
     });
     return UBSE_OK;
 }

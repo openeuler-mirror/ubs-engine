@@ -309,6 +309,9 @@ UbseResult AllocDevicesImpl(const UbseAllocRequest& requestInfo, std::string& ne
     // RAII：等待AVAILABLE→置RUNNING_ALLOC，析构（含异常逃逸）自动归还AVAILABLE
     NpuManagerStateGuard stateGuard(UbseNpuManagerApi::NpuManagerState::RUNNING_ALLOC);
 
+    // 加固：进入独占状态后刷新pfe eid，规避1825 pfe eid在bus instance中暂未可见导致的后续H2N检查失败
+    ResourceCollection::GetInstance().RefreshPfeEid();
+
     auto& collection = ResourceCollection::GetInstance();
 
     // 如果传入newBusInstanceGuid， 校验(不存在则返回入参错误）
@@ -458,6 +461,9 @@ UbseResult FreeUbDevicesImpl(const UbseAllocRequest& requestInfo)
     // RAII：等待AVAILABLE→置RUNNING_FREE，析构（含异常逃逸）自动归还AVAILABLE
     NpuManagerStateGuard stateGuard(UbseNpuManagerApi::NpuManagerState::RUNNING_FREE);
 
+    // 加固：进入独占状态后刷新pfe eid，保证后续操作使用的设备eid最新
+    ResourceCollection::GetInstance().RefreshPfeEid();
+
     auto& collection = ResourceCollection::GetInstance();
     std::shared_ptr<CollectionDeviceBusi> busInstance = CollectionDevice::CollectionToDerived<CollectionDeviceBusi>(
         collection.GetDeviceByGuid(requestInfo.busInstanceGuid));
@@ -562,6 +568,10 @@ std::pair<UbseResult, std::vector<std::shared_ptr<IResource>>> QueryNpuDevices(R
 
     for (auto& dev : npuDevMap) {
         auto npuDevice = CollectionDevice::CollectionToDerived<CollectionDeviceDavid>(dev.second);
+        if (npuDevice == nullptr) {
+            UBSE_LOG_ERROR << "Failed to transfer npu " << dev.first << " to resource";
+            return {UBSE_ERROR, npuDevices};
+        }
         std::shared_ptr<NpuResource> npuRes = std::make_shared<NpuResource>();
         res = UbseNpuControllerProcess::DeviceNpuToResource(npuDevice, npuRes);
         if (res != UBSE_OK) {
@@ -636,6 +646,9 @@ UbseResult QueryAllDevicesImpl(std::vector<std::shared_ptr<IResource>>& devList)
     // RAII：等待AVAILABLE→置REFRESHING，析构（含异常逃逸）自动归还AVAILABLE，
     // 使"NIC刷新写+本地读"与并发查询、alloc/free互斥，消除设备对象字段的数据竞争
     NpuManagerStateGuard stateGuard(UbseNpuManagerApi::NpuManagerState::REFRESHING);
+
+    // 加固：进入独占状态后刷新pfe eid，保证后续操作使用的设备eid最新
+    ResourceCollection::GetInstance().RefreshPfeEid();
 
     // 刷新主体：失败仅记WARN，不阻断查询，沿用本地已有数据
     auto ret = ResourceCollection::GetInstance().ValidateAndRefreshNic();
@@ -1342,6 +1355,10 @@ UbseResult UbseNpuManagerApi::RegisterIDevToBusi(std::vector<std::shared_ptr<Col
             dev->GetBondingIdev()->GetType() == CollectionDeviceType::P_IDEV) {
             std::shared_ptr<CollectionDeviceIdevPfe> pfe =
                 CollectionDevice::CollectionToDerived<CollectionDeviceIdevPfe>(dev->GetBondingIdev());
+            if (pfe == nullptr) {
+                UBSE_LOG_ERROR << "Failed to transfer bonding idev to pfe, david " << dev->GetIdStr();
+                continue;
+            }
             auto subDevVfe = pfe->GetSubDevVfe();
             if (subDevVfe.empty()) {
                 UBSE_LOG_ERROR << "sub dev vfe is empty";
@@ -1374,6 +1391,10 @@ UbseResult UbseNpuManagerApi::UnbindVfeDavid(uint16_t upi, std::vector<std::shar
             dev->GetBondingIdev()->GetType() == CollectionDeviceType::V_IDEV) {
             std::shared_ptr<CollectionDeviceIdevVfe> vfe =
                 CollectionDevice::CollectionToDerived<CollectionDeviceIdevVfe>(dev->GetBondingIdev());
+            if (vfe == nullptr) {
+                UBSE_LOG_ERROR << "Failed to transfer bonding idev to vfe, david " << dev->GetIdStr();
+                continue;
+            }
             UbseMtiIdevVfe mtivfe = ConvertToUbseMtiIdevVfe(vfe);
             UbseMtiDavid mtiDavid = ConvertToUbseMtiDavid(dev);
             unbindList.push_back(std::make_pair(mtivfe, mtiDavid));
@@ -1397,7 +1418,15 @@ UbseResult UbseNpuManagerApi::UnbindVfeDavid(uint16_t upi, std::vector<std::shar
             dev->GetBondingIdev()->GetType() == CollectionDeviceType::V_IDEV) {
             std::shared_ptr<CollectionDeviceIdevVfe> vfe =
                 CollectionDevice::CollectionToDerived<CollectionDeviceIdevVfe>(dev->GetBondingIdev());
+            if (vfe == nullptr) {
+                UBSE_LOG_ERROR << "Failed to transfer bonding idev to vfe, david " << dev->GetIdStr();
+                continue;
+            }
             std::shared_ptr<CollectionDeviceIdevPfe> pfe = vfe->GetParentPfe();
+            if (pfe == nullptr) {
+                UBSE_LOG_ERROR << "vfe has no parent pfe, david " << dev->GetIdStr();
+                continue;
+            }
             ResourceCollection::BindDevice(pfe, dev);
         }
     }
@@ -1577,7 +1606,7 @@ UbseResult UbseNpuManagerApi::RollBack()
                     std::shared_ptr<OperationHistory> op_bg = operationHistory_.top();
                     operationHistory_.pop();
                     UbseResult res = op_bg->operation();
-                    if (res == UBSE_ERROR) {
+                    if (res != UBSE_OK) {
                         UBSE_LOG_ERROR << "rollback failed";
                         break;
                     }
@@ -1655,7 +1684,7 @@ UbseResult UbseNpuManagerApi::ExecuteFreeQueue()
     while (!futureProcedure_.empty()) {
         std::shared_ptr<OperationHistory> op_bg = futureProcedure_.front();
         res = op_bg->operation();
-        if (res == UBSE_ERROR) {
+        if (res != UBSE_OK) {
             UBSE_LOG_WARN << "Running free queue failed. " << FormatRetCode(res);
             return res;
         } else {
@@ -1674,7 +1703,7 @@ void UbseNpuManagerApi::ExecuteFreeQueueBackGround()
             while (!futureProcedure_.empty()) {
                 std::shared_ptr<OperationHistory> op_bg = futureProcedure_.front();
                 UbseResult res = op_bg->operation();
-                if (res == UBSE_ERROR) {
+                if (res != UBSE_OK) {
                     // 单个操作失败即中断队列，失败操作及剩余操作保留在队列中，
                     // 由下一次RUNNING_FREE统一清理
                     UBSE_LOG_WARN << "Background running free queue failed. " << FormatRetCode(res);
@@ -2137,6 +2166,7 @@ UbseResult UbseNpuManagerApi::CheckNicH2NLinkStatus(
     }
     // NPU复位后，1825 H2N链路从正常变为DOWN大约要5s，所以需要先SLEEP一段时间再查询H2N状态
     std::this_thread::sleep_for(std::chrono::seconds(NPU_RESET_SLEEP_TIME));
+    ResourceCollection::GetInstance().RefreshPfeEid();
     // 整个H2N检查共享统一的总重试预算（H2N_RETRY_TIME），
     // 避免多个PFE各自重试导致状态机被长时间阻塞；每个PFE至少检查一次
     uint32_t remainBudget = H2N_RETRY_TIME;
@@ -2204,7 +2234,11 @@ UbseResult CheckBusi(const std::shared_ptr<CollectionDeviceBusi>& busInstance)
 std::vector<UbseMti1825Vf> UpdateFailedNicList(const std::vector<UbseMti1825Vf>& vfList, std::vector<bool>& resList)
 {
     std::vector<UbseMti1825Vf> newNicList;
-    for (uint8_t i = 0; i < resList.size(); i++) {
+    if (vfList.size() != resList.size()) {
+        UBSE_LOG_ERROR << "resList size " << resList.size() << " mismatch vfList size " << vfList.size();
+    }
+    size_t count = std::min(vfList.size(), resList.size());
+    for (size_t i = 0; i < count; i++) {
         if (!resList[i]) {
             newNicList.push_back(vfList[i]);
         }
@@ -2215,7 +2249,11 @@ std::vector<UbseMti1825Vf> UpdateFailedNicList(const std::vector<UbseMti1825Vf>&
 std::vector<UbseMtiIdevVfe> UpdateFailedVfeList(const std::vector<UbseMtiIdevVfe>& vfeList, std::vector<bool>& resList)
 {
     std::vector<UbseMtiIdevVfe> newVfeList;
-    for (uint8_t i = 0; i < resList.size(); i++) {
+    if (vfeList.size() != resList.size()) {
+        UBSE_LOG_ERROR << "resList size " << resList.size() << " mismatch vfeList size " << vfeList.size();
+    }
+    size_t count = std::min(vfeList.size(), resList.size());
+    for (size_t i = 0; i < count; i++) {
         if (!resList[i]) {
             newVfeList.push_back(vfeList[i]);
         }
@@ -2225,7 +2263,7 @@ std::vector<UbseMtiIdevVfe> UpdateFailedVfeList(const std::vector<UbseMtiIdevVfe
 
 bool CheckResList(std::vector<bool>& resList)
 {
-    for (uint8_t i = 0; i < resList.size(); i++) {
+    for (size_t i = 0; i < resList.size(); i++) {
         if (!resList[i]) {
             UBSE_LOG_DEBUG << "Fail value found at index " << i;
             return false;

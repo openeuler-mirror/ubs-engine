@@ -49,6 +49,7 @@ CollectionDevice::CollectionDevice(const CollectionDevId& guid, const UbseMtiEid
 }
 void CollectionDevice::SetEid(const UbseMtiEid& eid)
 {
+    std::lock_guard<std::mutex> lock(eidMutex_);
     dev.eid = eid;
 }
 void CollectionDevice::SetGuid(const CollectionDevId& guid)
@@ -65,6 +66,7 @@ CollectionDevId CollectionDevice::GetGuid() const
 }
 UbseMtiEid CollectionDevice::GetEid() const
 {
+    std::lock_guard<std::mutex> lock(eidMutex_);
     return dev.eid;
 }
 CollectionDeviceType CollectionDevice::GetType() const
@@ -82,6 +84,7 @@ CollectionDevId CollectionDevice::GetDevIdByDevLoc(const CollectDeviceLoc& devLo
 }
 CollectDeviceLoc CollectionDevice::GetDeviceLoc()
 {
+    std::lock_guard<std::mutex> lock(eidMutex_);
     return dev;
 }
 CollectionDeviceBusi::CollectionDeviceBusi(const CollectionDevId& guid, const mti::bus_instance::UbseMtiEid& eid,

@@ -1080,11 +1080,13 @@ TEST_F(TestUbseNpuResourceCollection, ConstructIdevPfeTest)
     idevPfe.ubController.dieId = 2;
     idevPfe.pfeId = 3;
     idevPfe.guid[0] = 0xAB;
+    idevPfe.eid[0] = 0x2A;
     auto dev = ConstructIdevPfe(idevPfe);
     EXPECT_NE(dev, nullptr);
     EXPECT_EQ(dev->GetType(), CollectionDeviceType::P_IDEV);
     EXPECT_EQ(dev->GetDeviceLoc().chipId, 1);
     EXPECT_EQ(dev->GetDeviceLoc().dieId, 2);
+    EXPECT_EQ(dev->GetEid()[0], 0x2A);
 }
 
 TEST_F(TestUbseNpuResourceCollection, ConstructIdevVfeTest)
@@ -2303,6 +2305,18 @@ TEST_F(TestUbseNpuResourceCollection, GenerateDavidNicMapPod16Test)
 {
     auto& rc = ResourceCollection::GetInstance();
     rc.ClearAllDevices();
+    // mock两步hinicadm5查询返回2*400G，避免UT真实执行子进程
+    std::string infoOutput = "card list:\n|----hinic0(CAL_2X400G_POD)\n|--------0000f(NIC: 09:00.0)";
+    std::string cardOutput = "port num : 2\nport speed : 400Gbps";
+    const auto execFunc = &ubse::utils::UbseOsUtil::Exec;
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info")), outBound(infoOutput))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info -i hinic0")), outBound(cardOutput))
+        .will(returnValue(UBSE_OK));
     CollectDeviceLoc davidLoc;
     davidLoc.slotId = 23;
     davidLoc.chipId = 1;
@@ -2312,6 +2326,14 @@ TEST_F(TestUbseNpuResourceCollection, GenerateDavidNicMapPod16Test)
     CollectionDavidDevIdTo1825DevId davidDevIdTo1825DevId;
     EXPECT_EQ(rc.GenerateDavidNicMap(ProductType::POD_16_1825, davidDevIdTo1825DevId), UBSE_OK);
     EXPECT_FALSE(davidDevIdTo1825DevId.empty());
+    // 2*400G默认映射表：david(23,1)对应1825(27,3,1)
+    auto expectKey = CollectionStringUtil::CollectionJoinStr(static_cast<uint8_t>(CollectionDeviceType::NPU),
+                                                             static_cast<uint8_t>(23), static_cast<uint8_t>(1));
+    auto expectVal = CollectionStringUtil::CollectionJoinStr(static_cast<uint8_t>(CollectionDeviceType::NIC_PFE),
+                                                             static_cast<uint8_t>(27), static_cast<uint8_t>(3),
+                                                             static_cast<uint8_t>(1));
+    EXPECT_NE(davidDevIdTo1825DevId.find(expectKey), davidDevIdTo1825DevId.end());
+    EXPECT_EQ(davidDevIdTo1825DevId[expectKey], expectVal);
     rc.ClearAllDevices();
 }
 
@@ -2319,6 +2341,18 @@ TEST_F(TestUbseNpuResourceCollection, GenerateDavidNicMapPod32Test)
 {
     auto& rc = ResourceCollection::GetInstance();
     rc.ClearAllDevices();
+    // mock两步hinicadm5查询返回2*400G，避免UT真实执行子进程
+    std::string infoOutput = "card list:\n|----hinic0(CAL_2X400G_POD)\n|--------0000f(NIC: 09:00.0)";
+    std::string cardOutput = "port num : 2\nport speed : 400Gbps";
+    const auto execFunc = &ubse::utils::UbseOsUtil::Exec;
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info")), outBound(infoOutput))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info -i hinic0")), outBound(cardOutput))
+        .will(returnValue(UBSE_OK));
     CollectDeviceLoc davidLoc;
     davidLoc.slotId = 23;
     davidLoc.chipId = 1;
@@ -2328,7 +2362,262 @@ TEST_F(TestUbseNpuResourceCollection, GenerateDavidNicMapPod32Test)
     CollectionDavidDevIdTo1825DevId davidDevIdTo1825DevId;
     EXPECT_EQ(rc.GenerateDavidNicMap(ProductType::POD_32_1825, davidDevIdTo1825DevId), UBSE_OK);
     EXPECT_FALSE(davidDevIdTo1825DevId.empty());
+    // 2*400G默认映射表：david(23,1)对应1825(27,3,2)
+    auto expectKey = CollectionStringUtil::CollectionJoinStr(static_cast<uint8_t>(CollectionDeviceType::NPU),
+                                                             static_cast<uint8_t>(23), static_cast<uint8_t>(1));
+    auto expectVal = CollectionStringUtil::CollectionJoinStr(static_cast<uint8_t>(CollectionDeviceType::NIC_PFE),
+                                                             static_cast<uint8_t>(27), static_cast<uint8_t>(3),
+                                                             static_cast<uint8_t>(2));
+    EXPECT_NE(davidDevIdTo1825DevId.find(expectKey), davidDevIdTo1825DevId.end());
+    EXPECT_EQ(davidDevIdTo1825DevId[expectKey], expectVal);
     rc.ClearAllDevices();
+}
+
+// === GenerateDavidNicMap POD 4*200G tests ===
+
+TEST_F(TestUbseNpuResourceCollection, GenerateDavidNicMapPod16X200GTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    // mock两步hinicadm5查询返回4*200G，应选择4*200G专用映射表
+    std::string infoOutput = "card list:\n|----hinic0(CAL_4X200G_POD)\n|--------0000f(NIC: 09:00.0)";
+    std::string cardOutput = "port num : 4\nport speed : 200Gbps";
+    const auto execFunc = &ubse::utils::UbseOsUtil::Exec;
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info")), outBound(infoOutput))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info -i hinic0")), outBound(cardOutput))
+        .will(returnValue(UBSE_OK));
+    CollectDeviceLoc davidLoc;
+    davidLoc.slotId = 23;
+    davidLoc.chipId = 1;
+    auto david = std::make_shared<CollectionDeviceDavid>(davidLoc);
+    auto device = CollectionDevice::CollectionToBase(david);
+    rc.SetDevice(device);
+    CollectionDavidDevIdTo1825DevId davidDevIdTo1825DevId;
+    EXPECT_EQ(rc.GenerateDavidNicMap(ProductType::POD_16_1825, davidDevIdTo1825DevId), UBSE_OK);
+    EXPECT_FALSE(davidDevIdTo1825DevId.empty());
+    // 4*200G映射表：david(23,1)对应1825(27,3,2)，与2*400G表(27,3,1)不同
+    auto expectKey = CollectionStringUtil::CollectionJoinStr(static_cast<uint8_t>(CollectionDeviceType::NPU),
+                                                             static_cast<uint8_t>(23), static_cast<uint8_t>(1));
+    auto expectVal = CollectionStringUtil::CollectionJoinStr(static_cast<uint8_t>(CollectionDeviceType::NIC_PFE),
+                                                             static_cast<uint8_t>(27), static_cast<uint8_t>(3),
+                                                             static_cast<uint8_t>(2));
+    EXPECT_NE(davidDevIdTo1825DevId.find(expectKey), davidDevIdTo1825DevId.end());
+    EXPECT_EQ(davidDevIdTo1825DevId[expectKey], expectVal);
+    rc.ClearAllDevices();
+}
+
+TEST_F(TestUbseNpuResourceCollection, GenerateDavidNicMapPod32X200GTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    // mock两步hinicadm5查询返回4*200G，应选择4*200G专用映射表
+    std::string infoOutput = "card list:\n|----hinic0(CAL_4X200G_POD)\n|--------0000f(NIC: 09:00.0)";
+    std::string cardOutput = "port num : 4\nport speed : 200Gbps";
+    const auto execFunc = &ubse::utils::UbseOsUtil::Exec;
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info")), outBound(infoOutput))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info -i hinic0")), outBound(cardOutput))
+        .will(returnValue(UBSE_OK));
+    CollectDeviceLoc davidLoc;
+    davidLoc.slotId = 23;
+    davidLoc.chipId = 1;
+    auto david = std::make_shared<CollectionDeviceDavid>(davidLoc);
+    auto device = CollectionDevice::CollectionToBase(david);
+    rc.SetDevice(device);
+    CollectionDavidDevIdTo1825DevId davidDevIdTo1825DevId;
+    EXPECT_EQ(rc.GenerateDavidNicMap(ProductType::POD_32_1825, davidDevIdTo1825DevId), UBSE_OK);
+    EXPECT_FALSE(davidDevIdTo1825DevId.empty());
+    // 4*200G映射表：david(23,1)对应1825(27,3,4)，与2*400G表(27,3,2)不同
+    auto expectKey = CollectionStringUtil::CollectionJoinStr(static_cast<uint8_t>(CollectionDeviceType::NPU),
+                                                             static_cast<uint8_t>(23), static_cast<uint8_t>(1));
+    auto expectVal = CollectionStringUtil::CollectionJoinStr(static_cast<uint8_t>(CollectionDeviceType::NIC_PFE),
+                                                             static_cast<uint8_t>(27), static_cast<uint8_t>(3),
+                                                             static_cast<uint8_t>(4));
+    EXPECT_NE(davidDevIdTo1825DevId.find(expectKey), davidDevIdTo1825DevId.end());
+    EXPECT_EQ(davidDevIdTo1825DevId[expectKey], expectVal);
+    rc.ClearAllDevices();
+}
+
+// === GetNicOptModuleType tests ===
+
+TEST_F(TestUbseNpuResourceCollection, GetNicOptModuleTypeSuccessTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    std::string infoOutput = "card list:\n|----hinic0(CAL_2X400G_POD)\n|--------0000f(NIC: 09:00.0)";
+    std::string cardOutput = "port num : 2\nport speed : 400Gbps";
+    const auto execFunc = &ubse::utils::UbseOsUtil::Exec;
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info")), outBound(infoOutput))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info -i hinic0")), outBound(cardOutput))
+        .will(returnValue(UBSE_OK));
+    NicOptModuleType optModuleType = NicOptModuleType::UNKNOWN;
+    EXPECT_EQ(rc.GetNicOptModuleType(optModuleType), UBSE_OK);
+    EXPECT_EQ(optModuleType, NicOptModuleType::M_2X400G);
+    rc.ClearAllDevices();
+}
+
+TEST_F(TestUbseNpuResourceCollection, GetNicOptModuleTypeCacheHitTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    std::string infoOutput = "card list:\n|----hinic0(CAL_4X200G_POD)";
+    std::string cardOutput = "port num : 4\nport speed : 200Gbps";
+    const auto execFunc = &ubse::utils::UbseOsUtil::Exec;
+    MOCKER_CPP(execFunc)
+        .expects(exactly(1))
+        .with(eq(std::string("hinicadm5 info")), outBound(infoOutput))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(execFunc)
+        .expects(exactly(1))
+        .with(eq(std::string("hinicadm5 info -i hinic0")), outBound(cardOutput))
+        .will(returnValue(UBSE_OK));
+    NicOptModuleType optModuleType = NicOptModuleType::UNKNOWN;
+    // 第一次执行子进程检测并写入缓存
+    EXPECT_EQ(rc.GetNicOptModuleType(optModuleType), UBSE_OK);
+    EXPECT_EQ(optModuleType, NicOptModuleType::M_4X200G);
+    // 第二次应命中缓存，不再触发子进程
+    NicOptModuleType cachedType = NicOptModuleType::UNKNOWN;
+    EXPECT_EQ(rc.GetNicOptModuleType(cachedType), UBSE_OK);
+    EXPECT_EQ(cachedType, NicOptModuleType::M_4X200G);
+    rc.ClearAllDevices();
+}
+
+TEST_F(TestUbseNpuResourceCollection, GetNicOptModuleTypeFirstExecFailTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    const auto execFunc = &ubse::utils::UbseOsUtil::Exec;
+    MOCKER_CPP(execFunc).stubs().will(returnValue(UBSE_ERROR));
+    NicOptModuleType optModuleType = NicOptModuleType::UNKNOWN;
+    EXPECT_EQ(rc.GetNicOptModuleType(optModuleType), UBSE_ERROR);
+    EXPECT_EQ(optModuleType, NicOptModuleType::UNKNOWN);
+    rc.ClearAllDevices();
+}
+
+TEST_F(TestUbseNpuResourceCollection, GetNicOptModuleTypeNoCardNameTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    // 输出中无卡片行，无法提取卡名
+    std::string infoOutput = "card list:\nno card found";
+    const auto execFunc = &ubse::utils::UbseOsUtil::Exec;
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info")), outBound(infoOutput))
+        .will(returnValue(UBSE_OK));
+    NicOptModuleType optModuleType = NicOptModuleType::UNKNOWN;
+    EXPECT_EQ(rc.GetNicOptModuleType(optModuleType), UBSE_ERROR);
+    rc.ClearAllDevices();
+}
+
+TEST_F(TestUbseNpuResourceCollection, GetNicOptModuleTypeInvalidCardNameTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    // 卡名含非字母数字字符（命令注入场景），应拒绝执行第二步命令
+    std::string infoOutput = "card list:\n|----hinic0;rm -rf /(CAL_2X400G_POD)";
+    const auto execFunc = &ubse::utils::UbseOsUtil::Exec;
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info")), outBound(infoOutput))
+        .will(returnValue(UBSE_OK));
+    // 若白名单校验失效，第二步将以注入命令调用Exec，此stub用never()验证其不会发生
+    MOCKER_CPP(execFunc)
+        .expects(never())
+        .with(eq(std::string("hinicadm5 info -i hinic0;rm -rf /")), outBound(std::string()))
+        .will(returnValue(UBSE_OK));
+    NicOptModuleType optModuleType = NicOptModuleType::UNKNOWN;
+    EXPECT_EQ(rc.GetNicOptModuleType(optModuleType), UBSE_ERROR);
+    rc.ClearAllDevices();
+}
+
+TEST_F(TestUbseNpuResourceCollection, GetNicOptModuleTypeSecondExecFailTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    std::string infoOutput = "card list:\n|----hinic0(CAL_2X400G_POD)";
+    const auto execFunc = &ubse::utils::UbseOsUtil::Exec;
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info")), outBound(infoOutput))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info -i hinic0")), outBound(std::string()))
+        .will(returnValue(UBSE_ERROR));
+    NicOptModuleType optModuleType = NicOptModuleType::UNKNOWN;
+    EXPECT_EQ(rc.GetNicOptModuleType(optModuleType), UBSE_ERROR);
+    rc.ClearAllDevices();
+}
+
+TEST_F(TestUbseNpuResourceCollection, GetNicOptModuleTypeParseFailNoCacheTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    std::string infoOutput = "card list:\n|----hinic0(CAL_2X400G_POD)";
+    std::string cardOutput = "port num : 8\nport speed : 100Gbps";
+    const auto execFunc = &ubse::utils::UbseOsUtil::Exec;
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info")), outBound(infoOutput))
+        .will(returnValue(UBSE_OK));
+    MOCKER_CPP(execFunc)
+        .stubs()
+        .with(eq(std::string("hinicadm5 info -i hinic0")), outBound(cardOutput))
+        .will(returnValue(UBSE_OK));
+    NicOptModuleType optModuleType = NicOptModuleType::UNKNOWN;
+    EXPECT_EQ(rc.GetNicOptModuleType(optModuleType), UBSE_ERROR);
+    // 解析失败不应写入缓存，再次调用应重新执行检测流程
+    NicOptModuleType retryType = NicOptModuleType::UNKNOWN;
+    EXPECT_EQ(rc.GetNicOptModuleType(retryType), UBSE_ERROR);
+    rc.ClearAllDevices();
+}
+
+// === ParseNicOptModuleType tests ===
+
+TEST_F(TestUbseNpuResourceCollection, ParseNicOptModuleType2X400GTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    std::string output = "Card info:\nport num : 2\nport speed : 400Gbps";
+    EXPECT_EQ(rc.ParseNicOptModuleType(output), NicOptModuleType::M_2X400G);
+}
+
+TEST_F(TestUbseNpuResourceCollection, ParseNicOptModuleType4X200GTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    std::string output = "Card info:\nport num : 4\nport speed : 200Gbps";
+    EXPECT_EQ(rc.ParseNicOptModuleType(output), NicOptModuleType::M_4X200G);
+}
+
+TEST_F(TestUbseNpuResourceCollection, ParseNicOptModuleTypeMismatchTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    // port num与port speed组合不合法
+    EXPECT_EQ(rc.ParseNicOptModuleType("port num : 4\nport speed : 400Gbps"), NicOptModuleType::UNKNOWN);
+    EXPECT_EQ(rc.ParseNicOptModuleType("port num : 2\nport speed : 200Gbps"), NicOptModuleType::UNKNOWN);
+}
+
+TEST_F(TestUbseNpuResourceCollection, ParseNicOptModuleTypeInvalidOutputTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    // 空输出、无关键字段、格式错误均应返回UNKNOWN
+    EXPECT_EQ(rc.ParseNicOptModuleType(""), NicOptModuleType::UNKNOWN);
+    EXPECT_EQ(rc.ParseNicOptModuleType("no useful fields"), NicOptModuleType::UNKNOWN);
+    EXPECT_EQ(rc.ParseNicOptModuleType("port num 2\nport speed : 400Gbps"), NicOptModuleType::UNKNOWN);
 }
 
 // === SetDavidAffinityNic null tests ===
@@ -2673,6 +2962,159 @@ TEST_F(TestUbseNpuResourceCollection, SplitLinesOnlyWhitespaceTest)
 {
     auto lines = ResourceCollection::GetInstance().SplitLines("   \n   \n   ");
     EXPECT_TRUE(lines.empty());
+}
+
+// === RefreshPfeEid：按guid反查eid实时刷新 ===
+
+TEST_F(TestUbseNpuResourceCollection, RefreshPfeEidUpdatesMatchingDevicesTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    const std::string nicPfeGuid = "0123456789abcdef0123456789abcdef";
+    const std::string idevPfeGuid = "fedcba9876543210fedcba9876543210";
+
+    CollectDeviceLoc nicPfeLoc;
+    nicPfeLoc.slotId = 1;
+    nicPfeLoc.chipId = 2;
+    nicPfeLoc.pfeId = 3;
+    nicPfeLoc.guid = nicPfeGuid;
+    auto nicPfe = std::make_shared<CollectionDeviceNicPfe>(nicPfeLoc);
+    std::shared_ptr<CollectionDevice> nicPfeBase = CollectionDevice::CollectionToBase(nicPfe);
+    EXPECT_EQ(rc.SetDevice(nicPfeBase), UBSE_OK);
+
+    CollectDeviceLoc idevPfeLoc;
+    idevPfeLoc.chipId = 10;
+    idevPfeLoc.dieId = 11;
+    idevPfeLoc.pfeId = 12;
+    idevPfeLoc.guid = idevPfeGuid;
+    auto idevPfe = std::make_shared<CollectionDeviceIdevPfe>(idevPfeLoc);
+    std::shared_ptr<CollectionDevice> idevPfeBase = CollectionDevice::CollectionToBase(idevPfe);
+    EXPECT_EQ(rc.SetDevice(idevPfeBase), UBSE_OK);
+
+    mti::UbseMtiGuidEidArray nicPfeGuidArr{};
+    mti::UbseMtiGuidEidArray idevPfeGuidArr{};
+    mti::UbseMtiGuidEidArray nicPfeEid{};
+    mti::UbseMtiGuidEidArray idevPfeEid{};
+    nicPfeEid.fill(0xAB);
+    idevPfeEid.fill(0xCD);
+    ASSERT_TRUE(mti::GuidStrToArray(nicPfeGuid, nicPfeGuidArr));
+    ASSERT_TRUE(mti::GuidStrToArray(idevPfeGuid, idevPfeGuidArr));
+    std::map<mti::UbseMtiGuidEidArray, mti::UbseMtiGuidEidArray> guidToEid;
+    guidToEid[nicPfeGuidArr] = nicPfeEid;
+    guidToEid[idevPfeGuidArr] = idevPfeEid;
+
+    const auto buildGuidToEidMap = &mti::BuildGuidToEidMap;
+    MOCKER_CPP(buildGuidToEidMap).stubs().will(returnValue(guidToEid));
+
+    rc.RefreshPfeEid();
+    auto updatedNicPfe = rc.GetDeviceByDevId(nicPfe->GetIdStr(), CollectionDeviceType::NIC_PFE);
+    ASSERT_NE(updatedNicPfe, nullptr);
+    EXPECT_EQ(updatedNicPfe->GetEid(), nicPfeEid);
+    auto updatedIdevPfe = rc.GetDeviceByDevId(idevPfe->GetIdStr(), CollectionDeviceType::P_IDEV);
+    ASSERT_NE(updatedIdevPfe, nullptr);
+    EXPECT_EQ(updatedIdevPfe->GetEid(), idevPfeEid);
+    rc.ClearAllDevices();
+}
+
+TEST_F(TestUbseNpuResourceCollection, RefreshPfeEidSkipsZeroEidInMapTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    const std::string nicPfeGuid = "0123456789abcdef0123456789abcdef";
+    mti::UbseMtiGuidEidArray initialEid{};
+    initialEid.fill(0x11);
+
+    CollectDeviceLoc nicPfeLoc;
+    nicPfeLoc.slotId = 1;
+    nicPfeLoc.chipId = 2;
+    nicPfeLoc.pfeId = 3;
+    nicPfeLoc.guid = nicPfeGuid;
+    nicPfeLoc.eid = initialEid;
+    auto nicPfe = std::make_shared<CollectionDeviceNicPfe>(nicPfeLoc);
+    std::shared_ptr<CollectionDevice> nicPfeBase = CollectionDevice::CollectionToBase(nicPfe);
+    EXPECT_EQ(rc.SetDevice(nicPfeBase), UBSE_OK);
+
+    // 映射中eid为全0，RefreshPfeEid应跳过该条目，设备eid保持原值
+    mti::UbseMtiGuidEidArray guidArr{};
+    ASSERT_TRUE(mti::GuidStrToArray(nicPfeGuid, guidArr));
+    std::map<mti::UbseMtiGuidEidArray, mti::UbseMtiGuidEidArray> guidToEid;
+    guidToEid[guidArr] = mti::UbseMtiGuidEidArray{};
+
+    const auto buildGuidToEidMap = &mti::BuildGuidToEidMap;
+    MOCKER_CPP(buildGuidToEidMap).stubs().will(returnValue(guidToEid));
+
+    rc.RefreshPfeEid();
+    EXPECT_EQ(nicPfe->GetEid(), initialEid);
+    rc.ClearAllDevices();
+}
+
+TEST_F(TestUbseNpuResourceCollection, RefreshPfeEidKeepsEidWhenGuidNotFoundTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    const std::string nicPfeGuid = "0123456789abcdef0123456789abcdef";
+    mti::UbseMtiGuidEidArray initialEid{};
+    initialEid.fill(0x11);
+
+    CollectDeviceLoc nicPfeLoc;
+    nicPfeLoc.slotId = 1;
+    nicPfeLoc.chipId = 2;
+    nicPfeLoc.pfeId = 3;
+    nicPfeLoc.guid = nicPfeGuid;
+    nicPfeLoc.eid = initialEid;
+    auto nicPfe = std::make_shared<CollectionDeviceNicPfe>(nicPfeLoc);
+    std::shared_ptr<CollectionDevice> nicPfeBase = CollectionDevice::CollectionToBase(nicPfe);
+    EXPECT_EQ(rc.SetDevice(nicPfeBase), UBSE_OK);
+
+    // 映射中不含该设备guid，eid应保持不变
+    mti::UbseMtiGuidEidArray otherGuidArr{};
+    ASSERT_TRUE(mti::GuidStrToArray("fedcba9876543210fedcba9876543210", otherGuidArr));
+    mti::UbseMtiGuidEidArray otherEid{};
+    otherEid.fill(0xCD);
+    std::map<mti::UbseMtiGuidEidArray, mti::UbseMtiGuidEidArray> guidToEid;
+    guidToEid[otherGuidArr] = otherEid;
+
+    const auto buildGuidToEidMap = &mti::BuildGuidToEidMap;
+    MOCKER_CPP(buildGuidToEidMap).stubs().will(returnValue(guidToEid));
+
+    rc.RefreshPfeEid();
+    EXPECT_EQ(nicPfe->GetEid(), initialEid);
+    rc.ClearAllDevices();
+}
+
+TEST_F(TestUbseNpuResourceCollection, RefreshPfeEidSkipsOtherDeviceTypesTest)
+{
+    auto& rc = ResourceCollection::GetInstance();
+    rc.ClearAllDevices();
+    const std::string nicVfeGuid = "0123456789abcdef0123456789abcdef";
+    mti::UbseMtiGuidEidArray initialEid{};
+    initialEid.fill(0x11);
+
+    CollectDeviceLoc nicVfeLoc;
+    nicVfeLoc.slotId = 1;
+    nicVfeLoc.chipId = 2;
+    nicVfeLoc.pfeId = 3;
+    nicVfeLoc.vfeId = 4;
+    nicVfeLoc.guid = nicVfeGuid;
+    nicVfeLoc.eid = initialEid;
+    auto nicVfe = std::make_shared<CollectionDeviceNicVfe>(nicVfeLoc);
+    std::shared_ptr<CollectionDevice> nicVfeBase = CollectionDevice::CollectionToBase(nicVfe);
+    EXPECT_EQ(rc.SetDevice(nicVfeBase), UBSE_OK);
+
+    // NIC_VFE不在刷新范围内（仅P_IDEV与NIC_PFE），即使guid命中也不更新
+    mti::UbseMtiGuidEidArray guidArr{};
+    ASSERT_TRUE(mti::GuidStrToArray(nicVfeGuid, guidArr));
+    mti::UbseMtiGuidEidArray newEid{};
+    newEid.fill(0xAB);
+    std::map<mti::UbseMtiGuidEidArray, mti::UbseMtiGuidEidArray> guidToEid;
+    guidToEid[guidArr] = newEid;
+
+    const auto buildGuidToEidMap = &mti::BuildGuidToEidMap;
+    MOCKER_CPP(buildGuidToEidMap).stubs().will(returnValue(guidToEid));
+
+    rc.RefreshPfeEid();
+    EXPECT_EQ(nicVfe->GetEid(), initialEid);
+    rc.ClearAllDevices();
 }
 
 } // namespace ubse::npu::controller::ut

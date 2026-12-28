@@ -58,6 +58,7 @@ uint32_t UbseMemNumaGet(const UbseMemDebtQueryRequest& request, def::UbseMemNuma
     UbseRoleInfo currentRoleInfo{};
     if (const auto ret = UbseGetCurrentNodeInfo(currentRoleInfo); ret != UBSE_OK) {
         UBSE_LOG_ERROR << "Failed to get current node info, " << FormatRetCode(ret);
+        return ret;
     }
     if (currentRoleInfo.nodeRole != ELECTION_ROLE_MASTER) {
         UBSE_LOG_ERROR << "current role is not master. nodeId: " << currentRoleInfo.nodeId;

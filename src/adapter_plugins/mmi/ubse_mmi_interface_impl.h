@@ -46,6 +46,20 @@ public:
 
     UbseResult ShmUnExportExecutor(const UbseMemShareBorrowExportObj& exportObj) override;
 
+    bool IsShmSwitchSupported() override;
+
+    UbseResult ShmSwitchBeginImportExecutor(const UbseMemShmSwitchObj& switchObj) override;
+    UbseResult ShmSwitchBeginExportExecutor(const UbseMemShmSwitchExportObj& switchObj,
+                                            ubse_mem_obmm_mem_desc& desc) override;
+
+    UbseResult ShmSwitchEndExecutor(const UbseMemShmSwitchObj& switchObj, bool success) override;
+
+    UbseResult ReadShmSwitchState(uint64_t memId, ObmmSwitchState& switchState) override;
+
+    UbseResult ShmMigrateCopyExecutor(uint64_t memId, uint64_t size, bool srcCacheable, bool dstCacheable) override;
+    UbseResult ReadShmMigrationBlock(uint64_t localMemId, const UbseMemMigrateRpcInfo& info,
+                                     UbseMemMigrateBlockData& block) override;
+
     UbseResult AddrImportExecutor(UbseMemAddrBorrowImportObj& importObj) override;
 
     UbseResult AddrUnImportExecutor(const UbseMemAddrBorrowImportObj& importObj) override;

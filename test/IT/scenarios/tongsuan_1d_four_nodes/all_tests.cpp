@@ -19,6 +19,26 @@
 
 using ubse::it::infra::Tongsuan1dFullMeshFourNodesScenario;
 
+TEST_F(Tongsuan1dFullMeshFourNodesScenario, ShmMigrateToUnattachedTargetLedger)
+{
+    ubse::it::tests::mem_borrow::RunShmMigrateLedger(Cluster(), false);
+}
+
+TEST_F(Tongsuan1dFullMeshFourNodesScenario, ShmMigrateToAttachedTargetLedger)
+{
+    ubse::it::tests::mem_borrow::RunShmMigrateLedger(Cluster(), true);
+}
+
+TEST_F(Tongsuan1dFullMeshFourNodesScenario, ShmMigrateToAttachedTargetBeginExportFailure)
+{
+    ubse::it::tests::mem_borrow::RunShmMigrateLedger(Cluster(), true, true);
+}
+
+// 注：迁移主备切换续跑用例（ShmMigrateResume* / ShmMigrateReMigrateAfterResume）
+// 含kill/重启节点、故障注入与终态留存，已拆分至独立场景二进制
+// （tongsuan_1d_four_nodes_migrate_resume_* / tongsuan_1d_four_nodes_migrate_re_migrate），
+// 避免同批共享集群时用例间状态污染。
+
 // ====================================================================
 // P0 测试 — SDK 接口自身正确性
 // ====================================================================

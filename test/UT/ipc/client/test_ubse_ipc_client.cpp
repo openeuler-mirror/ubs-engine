@@ -14,6 +14,9 @@
 
 #include <securec.h>
 #include <mockcpp/mockcpp.hpp>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 #include "ubse_error.h"
 #include "ubse_ipc_client.h"
@@ -64,6 +67,24 @@ TEST_F(TestUbseIpcClient, UbseInvokeCall_SendFailed)
     ubse_api_buffer_t request_data = {nullptr, 0};
     ubse_api_buffer_t response_data = {nullptr, 0};
     EXPECT_EQ(ubse_invoke_call(0, 0, &request_data, &response_data), UBSE_ERR_IPC_CONNECTION_FAILED);
+}
+
+namespace {
+} // namespace
+
+// 审计上报结果需回传调用方(CLI据此向stderr提示): 建连失败不得被吞成成功
+TEST_F(TestUbseIpcClient, UbseAuditReport_ReturnsErrorWhenConnectFailed)
+{
+    MOCKER_CPP(&UbseUDSClient::ConnectToServer).stubs().will(returnValue(UBSE_ERR_IPC_CONNECTION_FAILED));
+    EXPECT_EQ(ubse_audit_report(UBSE_AUDIT_TYPE_OPERATE, "ut_audit", 1, 0, "cmd=ut"), UBSE_ERR_IPC_CONNECTION_FAILED);
+}
+
+TEST_F(TestUbseIpcClient, UbseAuditReport_ReturnsOkWhenSendSuccess)
+{
+    UbseResponseMessage responseData{{0, 0}, nullptr};
+    MOCKER_CPP(&UbseUDSClient::ConnectToServer).stubs().will(returnValue(UBSE_OK));
+    MOCKER_CPP(&UbseUDSClient::Send).stubs().with(_, outBound(responseData)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(ubse_audit_report(UBSE_AUDIT_TYPE_SECURITY, "ut_audit", 0, 50, "cmd=ut"), UBSE_OK);
 }
 
 TEST_F(TestUbseIpcClient, UbseInvokeCall_CopyResponseBodyEmpty)

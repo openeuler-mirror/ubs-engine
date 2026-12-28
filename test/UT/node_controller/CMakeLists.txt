@@ -7,12 +7,14 @@ target_link_libraries(${CMAKE_PROJECT_NAME}_node_controller_ut PRIVATE
         ubse_config
         ubse_security
         ubse_http
+        ubse_node_message
         mem_controller
         syssentry)
 target_include_directories(${CMAKE_PROJECT_NAME}_node_controller_ut PRIVATE
         ${PROJECT_SOURCE_DIR}/src/include
         ${PROJECT_SOURCE_DIR}/src/adapter_plugins/mti/lcne
         ${PROJECT_SOURCE_DIR}/src/framework/ha
+        ${PROJECT_SOURCE_DIR}/src/controllers/node/message
         ${SRC_DIR}/adapter_plugins/syssentry
 )
 

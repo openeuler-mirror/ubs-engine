@@ -40,6 +40,7 @@ struct UbseCliCommandInfo {
     std::string type;
     std::vector<UbseCliOptionsInfo> options;
     UbseCliCommandFunc commandFunc;
+    uint8_t auditType = 0; // 命令级审计类型, 取值ubse_audit_type_t: 0=操作审计, 1=安全审计(证书/密钥变更)
 
     bool operator==(const UbseCliCommandInfo& other) const
     {
@@ -55,6 +56,9 @@ public:
     UbseCliRegBuilder& UbseCliSetCommand(const std::string& command);
 
     UbseCliRegBuilder& UbseCliSetType(const std::string& type);
+
+    // 标记命令为安全审计类(证书/密钥等安全配置变更), 审计日志落AUDIT_SECURITY类型
+    UbseCliRegBuilder& UbseCliSetSecurityAudit();
 
     UbseCliRegBuilder& UbseCliAddOption(const std::string& shortOpt, const std::string& longOpt,
                                         const std::string& desc);

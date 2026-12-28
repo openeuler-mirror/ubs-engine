@@ -59,6 +59,65 @@ void TestUbseMemControllerFaultHandle::TearDown()
     GlobalMockObject::verify();
 }
 
+TEST_F(TestUbseMemControllerFaultHandle, ShmMigrateFaultHandler_RecordsFaultNode)
+{
+    auto& ledgerState = UbseInitLedgerState::GetInstance();
+    const std::string faultNodeId = "123";
+    ledgerState.SetFaultNode(faultNodeId, false);
+
+    EXPECT_EQ(UBSE_OK, ShmMigrateFaultHandler(ALARM_KERNEL_REBOOT_EVENT, faultNodeId));
+    const auto nodes = ledgerState.GetFaultNodes();
+    EXPECT_NE(std::find(nodes.begin(), nodes.end(), faultNodeId), nodes.end());
+
+    ledgerState.SetFaultNode(faultNodeId, false);
+}
+
+TEST_F(TestUbseMemControllerFaultHandle, ShmMigrateFaultLocalEventHandler_RecordsFaultNode)
+{
+    auto& ledgerState = UbseInitLedgerState::GetInstance();
+    const std::string faultNodeId = "123";
+    ledgerState.SetFaultNode(faultNodeId, false);
+
+    std::string eventId = "UbseShmMigrateFaultLocalEvent";
+    std::string eventMessage = faultNodeId + "_" + std::to_string(static_cast<uint32_t>(ALARM_KERNEL_REBOOT_EVENT));
+    EXPECT_EQ(UBSE_OK, UbseMemFaultManager::ShmMigrateFaultLocalEventHandler(eventId, eventMessage));
+    const auto nodes = ledgerState.GetFaultNodes();
+    EXPECT_NE(std::find(nodes.begin(), nodes.end(), faultNodeId), nodes.end());
+
+    ledgerState.SetFaultNode(faultNodeId, false);
+}
+
+TEST_F(TestUbseMemControllerFaultHandle, PanicRequiresNewLedgerBeforeNodeCanBeUsedAgain)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    const std::string nodeId = "123";
+    std::string eventId = SHM_MIGRATE_FAULT_LOCAL_EVENT_ID;
+    std::string message = nodeId + "_" + std::to_string(ALARM_PANIC_EVENT);
+    state.SetInitLedgerDone(nodeId, true);
+    EXPECT_EQ(UBSE_OK, UbseMemFaultManager::ShmMigrateFaultLocalEventHandler(eventId, message));
+    EXPECT_FALSE(state.IsInitLedgerDone(nodeId));
+    EXPECT_FALSE(state.WaitInitLedgerDone(nodeId, 0));
+
+    state.SetInitLedgerDone(nodeId, false);
+    const auto faults = state.GetFaultNodes();
+    EXPECT_NE(std::find(faults.begin(), faults.end(), nodeId), faults.end());
+    state.SetInitLedgerDone(nodeId, true);
+    EXPECT_TRUE(state.WaitInitLedgerDone(nodeId, 0));
+    const auto recovered = state.GetFaultNodes();
+    EXPECT_EQ(std::find(recovered.begin(), recovered.end(), nodeId), recovered.end());
+    state.SetInitLedgerDone(nodeId, false);
+}
+
+TEST_F(TestUbseMemControllerFaultHandle, ShmMigrateFaultLocalEventHandler_InvalidMessage)
+{
+    std::string eventId = "UbseShmMigrateFaultLocalEvent";
+    std::string eventMessage;
+    EXPECT_EQ(UbseMemFaultManager::ShmMigrateFaultLocalEventHandler(eventId, eventMessage), UBSE_ERROR_INVAL);
+
+    std::string eventMessage2 = "1_not_a_number";
+    EXPECT_EQ(UbseMemFaultManager::ShmMigrateFaultLocalEventHandler(eventId, eventMessage2), UBSE_ERROR_INVAL);
+}
+
 TEST_F(TestUbseMemControllerFaultHandle, InitMemFaultManager_CreateTaskExecutorFailed)
 {
     MOCKER(&UbseMemFaultManager::CreateTaskExecutor).stubs().will(returnValue(UBSE_ERROR));
@@ -444,6 +503,7 @@ TEST_F(TestUbseMemControllerFaultHandle, BmcFaultAgentsHandler_Success)
     UbseByteBuffer req{.data = output.GetBuffer(), .len = output.GetLength(), .freeFunc = nullptr};
     UbseByteBuffer resp{.data = nullptr, .len = 0, .freeFunc = nullptr};
 
+    MOCKER(UbsePubEvent).expects(never());
     MOCKER(&UbseMemFaultManager::MemReportWhenExportNodeOnFault).stubs().will(returnValue(UBSE_OK));
 
     UbseMemFaultManager::BmcFaultAgentsHandler(req, resp);

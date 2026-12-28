@@ -88,6 +88,11 @@ void bandbridge_ctrlq_send_to_sq(void* sendbuf, int sendbuf_size)
     u8* addr;
 
     sq->pi = reg_read(CTRLQ_TX_TAIL_REG) & CTRLQ_TX_TAIL_MASK;
+    if (unlikely(sq->pi >= sq->depth || (u32)num > (u32)sq->depth)) {
+        bandbridge_log_err("ctrlq tx pi %u or num %d invalid, depth %u\n", (unsigned int)sq->pi, num,
+                           (unsigned int)sq->depth);
+        return;
+    }
     while (cnt < num) {
         addr = sq->base_addr + sq->pi * CTRLQ_BB_SIZE;
         size = min(total_size, (u32)CTRLQ_BB_SIZE);
@@ -132,6 +137,11 @@ int bandbridge_ctrlq_receive_from_rq(void* recvbuf, int* recvbuf_size, u16 sseq)
             continue;
         }
         rq->ci = reg_read(CTRLQ_RX_HEAD_REG) & CTRLQ_RX_HEAD_MASK;
+        if (unlikely(rq->ci >= rq->depth)) {
+            bandbridge_log_err("ctrlq rx ci %u invalid, depth %u\n", (unsigned int)rq->ci, (unsigned int)rq->depth);
+            bandbridge_ctrlq_reset_rq_ci();
+            return -ENOSPC;
+        }
         addr = rq->base_addr + rq->ci * CTRLQ_BB_SIZE;
         memcpy_fromio(&head, addr, CTRLQ_BB_SIZE);
         rseq = le16_to_cpu(head.seq);
@@ -147,6 +157,7 @@ int bandbridge_ctrlq_receive_from_rq(void* recvbuf, int* recvbuf_size, u16 sseq)
         if ((rseq & 0x7FFF) != (sseq & 0x7FFF)) {
             bandbridge_log_info("sseq is not match %d %d\n", rseq, sseq);
             bandbridge_ctrlq_update_rq_ci(bb_num);
+            timeout++;
             continue;
         }
 

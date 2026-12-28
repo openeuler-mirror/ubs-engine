@@ -62,6 +62,9 @@ public:
     {
         return clusterState_;
     }
+    // 节点是否可参与调度决策：WORKING 可直接参与；SMOOTHING 需已完成初始化对账（外部对账状态查询封装在此）。
+    // SMOOTHING 且不可调度即表示尚在等待初始化对账。
+    [[nodiscard]] bool IsReadyForScheduling() const;
     [[nodiscard]] UbseAllocator GetAllocator() const
     {
         return allocator_;
@@ -85,6 +88,20 @@ public:
     }
     [[nodiscard]] uint64_t GetLentSize() const
     {
+        // 借出总量含共享借出(node_lending_limit 口径), 与 socket 级 GetLentSize() 保持一致;
+        // 角色冲突判定不含共享借出, 使用 GetLentSizeExcludingShared()
+        uint64_t lentSize = 0;
+        for (const auto& [_, socketInfo] : socketInfoMap_) {
+            uint64_t result = 0;
+            if (ubse::utils::SafeAdd(lentSize, socketInfo->GetLentSize(), result)) {
+                lentSize = result;
+            }
+        }
+        return lentSize;
+    }
+    [[nodiscard]] uint64_t GetLentSizeExcludingShared() const
+    {
+        // 与重构前 CheckBorrowNodeHasLent 跳过 SHM 账本的口径一致: 共享借出不构成借入/借出角色冲突
         uint64_t lentSize = 0;
         for (const auto& [_, socketInfo] : socketInfoMap_) {
             for (const auto& [__, numaInfo] : socketInfo->GetAllNumaInfos()) {

@@ -34,5 +34,6 @@ public:
 };
 
 UbseResult SetSysSentryFaultReporter();
+UbseResult GetAllNodeCnas(std::vector<std::string>& allNodeCnas);
 } // namespace syssentry
 #endif // UBSE_MANAGER_SYS_SENTRY_MODULE_H

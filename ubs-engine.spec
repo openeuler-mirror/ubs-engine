@@ -16,12 +16,12 @@ Prefix: /usr
 BuildRequires:  cmake >= 3.22 make >= 4.3 gcc-c++ >= 10.3 gcc >= 10.3 python3-setuptools
 BuildRequires:  glibc-devel >= 2.34 libstdc++-devel >= 10.3
 BuildRequires:  systemd-devel >= 249
-BuildRequires:  libboundscheck >= v1.1 libxml2-devel >= 2.9 openssl-devel >= 3.0 cpp-httplib-devel >= 0.40.0 rapidjson-devel >= 1.1.0 ubs-comm-devel >= 1.0.0-27
+BuildRequires:  libboundscheck >= v1.1 libxml2-devel >= 2.9 openssl-devel >= 3.0 cpp-httplib-devel >= 0.40.0 rapidjson-devel >= 1.1.0 ubs-comm-devel >= 1.0.3-3
 BuildRequires:  numactl-libs >= 2.0
 BuildRequires:  ninja-build >= 1.10 bash bc coreutils sudo util-linux-user patch
 BuildRequires:  libvirt-devel >= 9.0 kernel-devel
 BuildRequires:  python3-setuptools
-Requires: glibc >= 2.34 libgcc >= 10.3 libstdc++ >= 10.3 libboundscheck >= v1.1 libxml2 >= 2.9 openssl-libs >= 3.0 cpp-httplib >= 0.40.0 ubs-comm-lib >= 1.0.0-27 obmm
+Requires: glibc >= 2.34 libgcc >= 10.3 libstdc++ >= 10.3 libboundscheck >= v1.1 libxml2 >= 2.9 openssl-libs >= 3.0 cpp-httplib >= 0.40.0 ubs-comm-lib >= 1.0.3-3 obmm obmm-accel
 Requires: tar systemd
 Requires(pre): coreutils shadow systemd glibc-common
 Requires(post): coreutils gawk util-linux systemd grep sed
@@ -267,7 +267,7 @@ cp -r %{_builddir}/%{project_dir}/src/addons/virt_agent/sdk/include/* %{buildroo
 
 #install processmem
 cp %{_builddir}/%{project_dir}/%{cmake_build_dir}/lib/libprocess_mem.so %{buildroot}/usr/lib64/
-cp %{_builddir}/%{project_dir}/conf/plugin_process_mem.conf %{buildroot}/etc/ubse/plugins/
+cp %{_builddir}/%{project_dir}/src/addons/process_mem/conf/plugin_process_mem.conf %{buildroot}/etc/ubse/plugins/
 
 #install client-libs
 cmake --install %{_builddir}/%{project_dir}/%{cmake_build_dir} \
@@ -300,10 +300,10 @@ cp %{_builddir}/%{project_dir}/%{cmake_build_dir}/modules/bandbridge.ko %{buildr
 #install python-sdk
 %py3_install
 
-#install SEI sudoers
+#install sudoers (SEI degrade + migrate CPU burst)
 mkdir -p %{buildroot}/etc/sudoers.d/
-cp %{_builddir}/%{project_dir}/scripts/rpm/ubse-sei-sudo %{buildroot}/etc/sudoers.d/ubse-sei
-chmod 440 %{buildroot}/etc/sudoers.d/ubse-sei
+cp %{_builddir}/%{project_dir}/scripts/rpm/ubse-sudoers %{buildroot}/etc/sudoers.d/ubse
+chmod 440 %{buildroot}/etc/sudoers.d/ubse
 
 
 %pre
@@ -478,7 +478,7 @@ fi
 %defattr(644,root,root,-)
 /etc/bash_completion.d/cli_commands.sh
 %defattr(440,root,root,-)
-%config(noreplace) /etc/sudoers.d/ubse-sei
+%config(noreplace) /etc/sudoers.d/ubse
 %ifarch aarch64
 %defattr(644,root,root,755)
 %dir /lib/modules/ubse

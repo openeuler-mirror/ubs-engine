@@ -140,6 +140,7 @@ struct UbseNumaInfo {
     uint32_t free_hugepages_512M;         // 512M大页空闲总数
     uint32_t nr_hugepages_1G;             // 1G大页总数
     uint32_t free_hugepages_1G;           // 1G大页空闲总数
+    uint64_t hugepage_pool_bytes;         // NUMA上所有已配置规格大页池总字节数(枚举hstate), 单位byte
     uint64_t mempool_total;               // OBMM内存池总量, 单位byte
     uint64_t mempool_used;                // OBMM内存池已使用量, 单位byte
     uint64_t mempool_available_cleared;   // OBMM当前可用的已清零内存量, 单位byte
@@ -343,6 +344,8 @@ public:
     UbseNodeInfo GetCurNode();
     // 通过节点Id获取节点信息
     UbseNodeInfo GetNodeById(const std::string& nodeId);
+    // 静默查询：节点不存在时返回空info且不打日志（供升主镜像消费等正常"查无"场景使用）
+    UbseNodeInfo GetNodeByIdSilent(const std::string& nodeId);
     // 共享内存借用 共享域中的共享节点列表，从节点侧仅记录index，需要在master侧恢复时，获取对应的nodeId和hostName，slotId = index+1, slotId范围（1~16）
     UbseNodeInfo GetNodeBySlotId(uint32_t slotId);
     // 通过socket获取本地controller的eid

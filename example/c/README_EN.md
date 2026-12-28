@@ -1,3 +1,5 @@
+# UBSE C API Best Practices
+
 <p> English | <a href="README.md">简体中文</a> </p>
 
 The UBS Engine C API is a UBS Engine management interface developed based on the C++ language. It is used to schedule and manage resources and perform key service operations.
@@ -225,7 +227,7 @@ INFO: The borrow detail information is empty.
 * **NIC**: optional dependency (TCP can be used to assist UB in link establishment. By default, UB bootstrap is used for link establishment.)
 * **User permission**: The root permission is required for installation and management.
 
-> For more requirements, see [Deployment Description](../../docs/build_install/Deployment_Description.md).
+> For more requirements, see [Deployment Description](../../docs/ubse/build_install/Deployment_Description.md).
 
 Install the RPM package. (The `ubs-engine` main package must be installed on all cluster nodes.)
 
@@ -274,7 +276,6 @@ sudo ubsectl display cluster
 ### 5.2 Building the Demo in Sections 2 and 3
 
 > Ensure that your CMake version is 3.11 or later.
-
 > **Prerequisite**: Before building the demos, complete [Development Package Installation](#12-development-package-installation) first,
 > so that `/usr/include/ubse/` (SDK headers) and `libubse-client` (dynamic library) are available.
 
@@ -303,7 +304,7 @@ After the compilation is complete, the executable files `numa_demo` and `fd_demo
 
 #### 5.3.1 Configuring the Client Program
 
-For details about the UBSE authentication mechanism, see [UBSE Role-based Access Control Design](../../docs/design/UBSE_Role-based_Access_Control_Design.md).
+For details about the UBSE authentication mechanism, see [UBSE Role-based Access Control Design](../../docs/ubse/design/UBSE_Role-based_Access_Control_Design.md).
 The user who delivers the configuration must have the root permission. Assume that the user who uses the UBSE API is test_user.
 
 1. Add test_user to the UBSE user group.

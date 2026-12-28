@@ -47,6 +47,18 @@ constexpr int RANDOM_BYTE_MAX = 255;
 constexpr auto RESOURCE_KIND = "MEM";
 constexpr int WIDTH = 2;
 
+// 远端借出方可控的字符串(如 debtInfo.name)记日志前清洗控制字符, 避免日志注入
+static std::string SanitizeLogText(const std::string& str)
+{
+    std::string sanitized;
+    sanitized.reserve(str.size());
+    for (const char ch : str) {
+        const auto c = static_cast<unsigned char>(ch);
+        sanitized.push_back((c < 0x20 || c == 0x7f) ? ' ' : ch);
+    }
+    return sanitized;
+}
+
 MpResult MemBorrowExecutor::PrepareMemNumaCreateParams(const std::string attachNode,
                                                        const RackCreateResourceWaterBorrowAttr& attr,
                                                        UbseMemBorrower& borrower,
@@ -818,7 +830,7 @@ bool MemBorrowExecutor::IsValidBorrowIdFormat(const UbseNumaMemoryDebtInfo& debt
     }
     if (pluginId != static_cast<uint32_t>(process_mem::def::UsrInfoPluginType::PROCESS_MEM)) {
         UBSE_LOGGER_DEBUG(MP_MODULE_NAME, MP_MODULE_CODE)
-            << "borrowId " << debtInfo.name << " pluginId is " << pluginId << ".";
+            << "borrowId " << SanitizeLogText(debtInfo.name) << " pluginId is " << pluginId << ".";
         return false;
     }
 
@@ -826,13 +838,15 @@ bool MemBorrowExecutor::IsValidBorrowIdFormat(const UbseNumaMemoryDebtInfo& debt
     const std::string& name = debtInfo.name;
     auto dashPos = name.find('-');
     if (dashPos == std::string::npos || dashPos == 0 || dashPos == name.size() - 1) {
-        UBSE_LOGGER_DEBUG(MP_MODULE_NAME, MP_MODULE_CODE) << "borrowId " << debtInfo.name << " excluded.";
+        UBSE_LOGGER_DEBUG(MP_MODULE_NAME, MP_MODULE_CODE)
+            << "borrowId " << SanitizeLogText(debtInfo.name) << " excluded.";
         return false;
     }
     std::string nodeIdPart = name.substr(0, dashPos);
     for (char c : nodeIdPart) {
         if (!std::isdigit(static_cast<unsigned char>(c))) {
-            UBSE_LOGGER_DEBUG(MP_MODULE_NAME, MP_MODULE_CODE) << "borrowId " << debtInfo.name << " excluded.";
+            UBSE_LOGGER_DEBUG(MP_MODULE_NAME, MP_MODULE_CODE)
+                << "borrowId " << SanitizeLogText(debtInfo.name) << " excluded.";
             return false;
         }
     }

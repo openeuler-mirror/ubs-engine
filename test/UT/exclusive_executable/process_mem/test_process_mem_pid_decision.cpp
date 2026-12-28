@@ -34,6 +34,42 @@ constexpr uint64_t EMERGENCY_BYTES = 5 * GB;
 
 constexpr uint32_t KB_PER_GB = 1024 * 1024;
 
+// LoadConfig 类用例会改写单例上的配置成员, 作用域结束时按进入用例时的取值还原(即 fixture SetUp 之后
+// 的状态), 避免影响其它用例
+struct DecisionConfigRestore {
+    ProcessMemPidDecision& decision;
+    uint32_t processIntervalSec;
+    uint64_t freeMemoryThresholdBytes;
+    uint32_t timeoutPer128MbMs;
+    bool samePlanePrefer;
+    uint64_t fastPollIntervalMs;
+    uint64_t emergencyThresholdBytes;
+    uint32_t observeCycles;
+
+    DecisionConfigRestore()
+        : decision(ProcessMemPidDecision::GetInstance()),
+          processIntervalSec(decision.processIntervalSec_),
+          freeMemoryThresholdBytes(decision.freeMemoryThresholdBytes_),
+          timeoutPer128MbMs(decision.timeoutPer128MbMs_),
+          samePlanePrefer(decision.samePlanePrefer_),
+          fastPollIntervalMs(decision.fastPollIntervalMs_),
+          emergencyThresholdBytes(decision.emergencyThresholdBytes_),
+          observeCycles(decision.observeCycles_)
+    {
+    }
+
+    ~DecisionConfigRestore()
+    {
+        decision.processIntervalSec_ = processIntervalSec;
+        decision.freeMemoryThresholdBytes_ = freeMemoryThresholdBytes;
+        decision.timeoutPer128MbMs_ = timeoutPer128MbMs;
+        decision.samePlanePrefer_ = samePlanePrefer;
+        decision.fastPollIntervalMs_ = fastPollIntervalMs;
+        decision.emergencyThresholdBytes_ = emergencyThresholdBytes;
+        decision.observeCycles_ = observeCycles;
+    }
+};
+
 std::vector<ubse::mem::controller::UbseNumaMemoryDebtInfo> MakeLentDebts(const std::vector<std::string>& borrowers)
 {
     std::vector<ubse::mem::controller::UbseNumaMemoryDebtInfo> debts;
@@ -44,6 +80,8 @@ std::vector<ubse::mem::controller::UbseNumaMemoryDebtInfo> MakeLentDebts(const s
         debt.lentNodeId = "NODE0";
         debt.size = 1 * GB;
         debt.remoteNumaId = 5;
+        // 借出记账: 债务划出 mock 唯一本地 numa 0, 逐 numa 回收过滤(shortage_numas={0})才能命中
+        debt.lentNumaIdList = {0};
         debts.push_back(debt);
     }
     return debts;
@@ -76,6 +114,22 @@ BorrowState MakeBorrow(uint64_t amountGb, const std::string& debtId)
     slot.capacity = amountGb * GB;
     slot.status = BorrowSlotStatus::COMPLETED;
     slot.remoteNumaId = 5;
+    // mock 唯一本地 numa 0: 借出归属记账一致, 主动归还 per-numa 结算(按 srcNuma 预算)才能命中
+    slot.srcNumaId = 0;
+    borrow.slots.push_back(slot);
+    return borrow;
+}
+
+// 在途未落地槽: 建债已发起、迁移尚未完成(BORROWING 全额计入 per-src 在途)
+BorrowState MakePendingBorrow(uint64_t amountGb, const std::string& debtId, int srcNuma)
+{
+    BorrowState borrow;
+    BorrowSlot slot;
+    slot.debtId = debtId;
+    slot.migratedBytes = amountGb * GB;
+    slot.capacity = amountGb * GB;
+    slot.status = BorrowSlotStatus::BORROWING;
+    slot.srcNumaId = srcNuma;
     borrow.slots.push_back(slot);
     return borrow;
 }
@@ -124,19 +178,27 @@ void MockNodeFree(uint64_t freeGb)
     MockNodeFreeBytes(freeGb * GB);
 }
 
-std::vector<ReturnRequestItem> DecodeItems(const std::string& payload)
+struct DecodedReturnRequest {
+    std::string targetNodeId;
+    std::string lenderNodeId;
+    std::vector<ReturnRequestItem> items;
+};
+
+DecodedReturnRequest DecodeReturnRequest(const std::string& payload)
 {
     ubse::serial::UbseDeSerialization deserializer{reinterpret_cast<const ubse::serial::base_ptr_type*>(payload.data()),
                                                    payload.size()};
+    DecodedReturnRequest decoded;
     ubse::serial::common_len count = 0;
+    deserializer >> decoded.targetNodeId >> decoded.lenderNodeId;
     deserializer >> ubse::serial::array_len_capture(count);
-    std::vector<ReturnRequestItem> items;
     for (ubse::serial::common_len i = 0; i < count; ++i) {
         ReturnRequestItem item;
-        deserializer >> item.name >> item.size;
-        items.push_back(item);
+        deserializer >> item.name >> item.size >> item.ledgerNumaIds >> item.ledgerNumaSizes;
+        item.lenderNodeId = decoded.lenderNodeId;
+        decoded.items.push_back(item);
     }
-    return items;
+    return decoded;
 }
 } // namespace
 
@@ -145,6 +207,7 @@ void TestProcessMemPidDecision::SetUp()
     // 门禁以 root 跑 UT, 而本 fixture 普遍以 getpid() 纳管自身进程; root 不在纳管范围,
     // 过滤器开着会静默跳过纳管, 故整个 fixture 关闭, TearDown 恢复默认值
     ubse::config::MockSetFilterRootProcess(false);
+    ubse::config::MockClearConfValues();
     ubse::mem::controller::MockResetAllErrors();
     ubse::com::MockResetRpcState();
     ubse::nodeController::MockSetCurrentNodeId("NODE0");
@@ -163,7 +226,6 @@ void TestProcessMemPidDecision::SetUp()
     decision.observeCycles_ = 6;
     decision.returnRetryIntervalMs_ = 1;
     decision.oomFastWindowCount_ = 0;
-    decision.oomFastWindowMin_ = 0;
     decision.lastEmergencyBroadcast_ = std::chrono::steady_clock::now() - std::chrono::seconds(10);
     if (decision.borrowExecutor_ == nullptr || !decision.borrowExecutor_->IsStart()) {
         decision.borrowExecutor_ = ubse::task_executor::UbseTaskExecutor::Create("ProcMemDecisionTest", 2, 64);
@@ -173,7 +235,8 @@ void TestProcessMemPidDecision::SetUp()
         decision.returnExecutor_ = ubse::task_executor::UbseTaskExecutor::Create("ProcMemReturnTest", 2, 64);
         decision.returnExecutor_->Start();
     }
-    // UT 无远端 numa sysfs: mock 实际占用量 = 已完成 slot 之和, 使 pending 语义等价于旧的在途借用口径
+    // UT 无远端 numa sysfs: mock 节点级实际占有 = 已完成 slot 之和(COMPLETED 视为已落地),
+    // 节点级总量口径仅剩轮次日志消费, 供 GetPendingMigrateTotal 断言
     ProcessMemPidDecision::remoteNumaUsedKbReader = []() -> std::optional<uint64_t> {
         uint64_t actualBytes = 0;
         auto snapshot = ProcessMemPidInfoManager::GetInstance().GetManagedPidCacheSnapshot();
@@ -186,11 +249,47 @@ void TestProcessMemPidDecision::SetUp()
         }
         return actualBytes / 1024;
     };
+    // 远端明细口径(生产 Init 恒注册, 采样不可用时的在途回退): mock 各 dest 实际占用 = 该 dest
+    // 已完成 slot 之和 → 池差 0, 与节点级 mock 口径一致
+    ProcessMemPidDecision::remoteNumaUsedMapKbReader = []() -> std::optional<std::unordered_map<uint32_t, uint64_t>> {
+        std::unordered_map<uint32_t, uint64_t> usedBytesByDest;
+        auto snapshot = ProcessMemPidInfoManager::GetInstance().GetManagedPidCacheSnapshot();
+        for (const auto& [pid, entry] : snapshot) {
+            for (const auto& s : entry.borrow.slots) {
+                if (s.status == BorrowSlotStatus::COMPLETED && s.remoteNumaId >= 0) {
+                    usedBytesByDest[static_cast<uint32_t>(s.remoteNumaId)] += s.migratedBytes;
+                }
+            }
+        }
+        std::unordered_map<uint32_t, uint64_t> usedKbByDest;
+        for (const auto& [destNumaId, bytes] : usedBytesByDest) {
+            usedKbByDest[destNumaId] = bytes / 1024;
+        }
+        return usedKbByDest;
+    };
+    // 单本地 numa(0) 明细默认 mock: 判定/阈值按 MemTotal 占比切分, 单 numa 占比 100% → per-numa 等价整机
+    // 语义; free 实时联动 localNumaFreeKbReader 当前值; 未注册整机 free 时明细同样不可用(跳过轮)
+    ProcessMemPidDecision::localNumaMemMapReader = []() -> std::optional<std::unordered_map<uint32_t, NumaMemKbInfo>> {
+        std::optional<uint64_t> freeKb = std::nullopt;
+        if (ProcessMemPidDecision::localNumaFreeKbReader) {
+            freeKb = ProcessMemPidDecision::localNumaFreeKbReader();
+        }
+        if (!freeKb.has_value()) {
+            return std::nullopt;
+        }
+        std::unordered_map<uint32_t, NumaMemKbInfo> memMap;
+        NumaMemKbInfo info{};
+        info.totalKb = 512 * KB_PER_GB;
+        info.freeKb = *freeKb;
+        memMap[0] = info;
+        return memMap;
+    };
 }
 
 void TestProcessMemPidDecision::TearDown()
 {
     ubse::config::MockSetFilterRootProcess(true);
+    ubse::config::MockClearConfValues();
     ProcessMemPidBridge::rmrsMigrateOut = {};
     ubse::smap::MockResetMigrateState();
     ProcessMemPidBridge::rmrsRemove = {};
@@ -199,6 +298,8 @@ void TestProcessMemPidDecision::TearDown()
     ProcessMemPidBridge::rmrsProcessConfigQuery = {};
     ProcessMemPidDecision::localNumaFreeKbReader = nullptr;
     ProcessMemPidDecision::remoteNumaUsedKbReader = nullptr;
+    ProcessMemPidDecision::remoteNumaUsedMapKbReader = nullptr;
+    ProcessMemPidDecision::localNumaMemMapReader = nullptr;
     ProcessMemPidCollect::GetInstance().SetCollectVmRssOverride(nullptr);
 
     auto& mgr = ProcessMemPidInfoManager::GetInstance();
@@ -209,6 +310,68 @@ void TestProcessMemPidDecision::TearDown()
     ubse::mem::controller::MockResetAllErrors();
     ubse::task_executor::MockSetExecutorAsync(false);
     ubse::com::MockResetRpcState();
+}
+
+TEST_F(TestProcessMemPidDecision, LoadConfigAllValuesEmptyFallsBackToDefaultsWithWarnLogs)
+{
+    // 测试单场景: plugin_process_mem.conf 所有配置项取值为空 → 每个数值/bool 配置项在
+    // process_mem.log 均有 config invalid 提示并回退默认值
+    DecisionConfigRestore restore;
+    ubse::config::MockSetConfValues({{"process_mem", {{"schedule_interval", ""}, {"pressing_free_threshold", ""}}}});
+    ubse::log::MockClearLogs();
+    auto& decision = ProcessMemPidDecision::GetInstance();
+    decision.LoadConfig();
+    decision.LoadOomReturnConfig();
+    EXPECT_EQ(decision.processIntervalSec_, 5u);
+    EXPECT_EQ(decision.freeMemoryThresholdBytes_, 15 * GB);
+    EXPECT_EQ(decision.timeoutPer128MbMs_, 1000u);
+    EXPECT_TRUE(decision.samePlanePrefer_);
+    EXPECT_EQ(decision.fastPollIntervalMs_, 200u);
+    EXPECT_EQ(decision.emergencyThresholdBytes_, 5 * GB);
+    EXPECT_EQ(decision.observeCycles_, 300u);
+    for (const char* key : {"schedule_interval", "pressing_free_threshold", "borrow.timeout", "borrow.must_same_plane",
+                            "collect_node_interval", "emergency_free_threshold", "observe_cycles"}) {
+        EXPECT_TRUE(
+            ubse::log::MockHasLogContaining(std::string("config invalid: ") + key + " missing or invalid value"))
+            << key;
+    }
+}
+
+TEST_F(TestProcessMemPidDecision, LoadConfigValidValuesAppliedWithoutWarnLog)
+{
+    DecisionConfigRestore restore;
+    ubse::config::MockSetConfValues(
+        {{"process_mem",
+          {{"schedule_interval", "30"},
+           {"pressing_free_threshold", "64"},
+           {"borrow.timeout", "2000"},
+           {"borrow.must_same_plane", "true"}}},
+         {"process_mem.oom", {{"collect_node_interval", "500"}, {"emergency_free_threshold", "8"}}},
+         {"process_mem.return", {{"observe_cycles", "100"}}}});
+    ubse::log::MockClearLogs();
+    auto& decision = ProcessMemPidDecision::GetInstance();
+    decision.LoadConfig();
+    decision.LoadOomReturnConfig();
+    EXPECT_EQ(decision.processIntervalSec_, 30u);
+    EXPECT_EQ(decision.freeMemoryThresholdBytes_, 64 * GB);
+    EXPECT_EQ(decision.timeoutPer128MbMs_, 2000u);
+    EXPECT_FALSE(decision.samePlanePrefer_);
+    EXPECT_EQ(decision.fastPollIntervalMs_, 500u);
+    EXPECT_EQ(decision.emergencyThresholdBytes_, 8 * GB);
+    EXPECT_EQ(decision.observeCycles_, 100u);
+    EXPECT_FALSE(ubse::log::MockHasLogContaining("config invalid"));
+}
+
+TEST_F(TestProcessMemPidDecision, LoadConfigWrongSectionFallsBackToDefaultWithWarnLog)
+{
+    // 配置项写错 section(observe_cycles 落在 process_mem 段而非 process_mem.return 段): 视同键缺失
+    DecisionConfigRestore restore;
+    ubse::config::MockSetConfValues({{"process_mem", {{"observe_cycles", "100"}}}});
+    ubse::log::MockClearLogs();
+    auto& decision = ProcessMemPidDecision::GetInstance();
+    decision.LoadOomReturnConfig();
+    EXPECT_EQ(decision.observeCycles_, 300u);
+    EXPECT_TRUE(ubse::log::MockHasLogContaining("config invalid: observe_cycles missing or invalid value"));
 }
 
 TEST_F(TestProcessMemPidDecision, PassiveReturnNoBroadcastWhenFreeAboveThreshold)
@@ -235,6 +398,34 @@ TEST_F(TestProcessMemPidDecision, PassiveReturnStopsWhenFreeRecovered)
     EXPECT_EQ(ubse::com::MockGetRpcSendRecords().size(), 2u);
 }
 
+TEST_F(TestProcessMemPidDecision, PassiveReturnBroadcastCarriesShortageLedgerDetail)
+{
+    MockNodeFree(10);
+    ubse::mem::controller::UbseNumaMemoryDebtInfo debt;
+    debt.name = "debt-NODE1";
+    debt.borrowNodeId = "NODE1";
+    debt.lentNodeId = "NODE0";
+    debt.size = 2 * GB;
+    debt.remoteNumaId = 5;
+    debt.lentNumaIdList = {0, 7};
+    debt.lentNumaSizeList = {1 * GB, 1 * GB};
+    ubse::mem::controller::MockSetDebtInfos({debt});
+
+    ProcessMemPidDecision::GetInstance().OnDecisionTimer();
+
+    auto records = ubse::com::MockGetRpcSendRecords();
+    ASSERT_EQ(records.size(), 1u);
+    auto decoded = DecodeReturnRequest(records[0].payload);
+    EXPECT_EQ(decoded.targetNodeId, "NODE1");
+    EXPECT_EQ(decoded.lenderNodeId, "NODE0");
+    ASSERT_EQ(decoded.items.size(), 1u);
+    EXPECT_EQ(decoded.items[0].name, "debt-NODE1");
+    EXPECT_EQ(decoded.items[0].size, 2 * GB);
+    // 缺口 numa 0 命中(7 不在缺口), 明细与划出量平行同序
+    EXPECT_EQ(decoded.items[0].ledgerNumaIds, (std::vector<int16_t>{0}));
+    EXPECT_EQ(decoded.items[0].ledgerNumaSizes, (std::vector<uint64_t>{1 * GB}));
+}
+
 TEST_F(TestProcessMemPidDecision, BorrowerDirectReturn)
 {
     MockNodeFree(60);
@@ -248,6 +439,7 @@ TEST_F(TestProcessMemPidDecision, BorrowerDirectReturn)
     };
 
     ReturnRequestItem item{"debt-x", 1 * GB};
+    item.lenderNodeId = "NODE0"; // 桥层已校验消息级借出节点非空, 被动归还必须携带真实借出方
     EXPECT_EQ(ProcessMemPidDecision::GetInstance().HandleReturnRequest({item}), UBSE_OK);
 
     ASSERT_EQ(freedDebts.size(), 1u);
@@ -259,6 +451,79 @@ TEST_F(TestProcessMemPidDecision, BorrowerDirectReturn)
     EXPECT_EQ(it->second.borrow.currentRemote, 0u);
     EXPECT_TRUE(it->second.borrow.slots.empty());
     EXPECT_EQ(it->second.processStatus, ProcessStatus::IDLE);
+}
+
+TEST_F(TestProcessMemPidDecision, PassiveReturnLedgerCheckMatchExecutesReturn)
+{
+    MockNodeFree(60);
+    auto debt = MakeDebt("debt-x", "NODE1", 5, 1001);
+    debt.lentNumaIdList = {3};
+    ubse::mem::controller::MockSetDebtInfos({debt});
+    AddManagedPid(1001, 10, 0.5, 4, MakeBorrow(1, "debt-x"));
+
+    std::vector<std::string> freedDebts;
+    ProcessMemPidBridge::rmrsFreeWithMigrate = [&freedDebts](const std::string& name) {
+        freedDebts.push_back(name);
+        return 0;
+    };
+
+    // 双键核对命中: 借出 id 与自身账本一致, 请求 numa 3 落在自身借出明细内 → 放行归还
+    ReturnRequestItem item{"debt-x", 1 * GB};
+    item.ledgerNumaIds = {3};
+    item.lenderNodeId = "NODE1";
+    EXPECT_EQ(ProcessMemPidDecision::GetInstance().HandleReturnRequest({item}), UBSE_OK);
+
+    ASSERT_EQ(freedDebts.size(), 1u);
+    EXPECT_EQ(freedDebts[0], "debt-x");
+
+    auto snapshot = ProcessMemPidInfoManager::GetInstance().GetManagedPidCacheSnapshot();
+    auto it = snapshot.find(1001);
+    ASSERT_NE(it, snapshot.end());
+    EXPECT_EQ(it->second.borrow.currentRemote, 0u);
+    EXPECT_TRUE(it->second.borrow.slots.empty());
+}
+
+TEST_F(TestProcessMemPidDecision, PassiveReturnLedgerCheckMismatchSkips)
+{
+    MockNodeFree(60);
+    auto debtNumaMiss = MakeDebt("debt-a", "NODE1", 5, 1001);
+    debtNumaMiss.lentNumaIdList = {3};
+    auto debtLenderMiss = MakeDebt("debt-b", "NODE1", 5, 1002);
+    debtLenderMiss.lentNumaIdList = {3};
+    ubse::mem::controller::MockSetDebtInfos({debtNumaMiss, debtLenderMiss});
+    AddManagedPid(1001, 10, 0.5, 4, MakeBorrow(1, "debt-a"));
+    AddManagedPid(1002, 10, 0.5, 4, MakeBorrow(1, "debt-b"));
+
+    std::vector<std::string> freedDebts;
+    ProcessMemPidBridge::rmrsFreeWithMigrate = [&freedDebts](const std::string& name) {
+        freedDebts.push_back(name);
+        return 0;
+    };
+
+    ReturnRequestItem numaMiss{"debt-a", 1 * GB};
+    numaMiss.ledgerNumaIds = {7}; // 自身明细 {3} 与落点 5 均不含 7 → 核不过
+    numaMiss.lenderNodeId = "NODE1";
+    ReturnRequestItem lenderMiss{"debt-b", 1 * GB};
+    lenderMiss.ledgerNumaIds = {3}; // numa 能命中, 借出 id 对不上
+    lenderMiss.lenderNodeId = "NODE2";
+    ReturnRequestItem ghost{"debt-ghost", 1 * GB};
+    ghost.ledgerNumaIds = {3}; // 账本无此债 → 跳过不盲还
+    ghost.lenderNodeId = "NODE1";
+    EXPECT_EQ(ProcessMemPidDecision::GetInstance().HandleReturnRequest({numaMiss, lenderMiss, ghost}), UBSE_OK);
+
+    // 三条均跳过: 无归还执行, 也无旧行为下账本不可得的直调归还
+    EXPECT_TRUE(freedDebts.empty());
+    EXPECT_EQ(ubse::mem::controller::MockGetNumaDeleteCallCount(), 0u);
+
+    auto snapshot = ProcessMemPidInfoManager::GetInstance().GetManagedPidCacheSnapshot();
+    auto itA = snapshot.find(1001);
+    ASSERT_NE(itA, snapshot.end());
+    ASSERT_EQ(itA->second.borrow.slots.size(), 1u);
+    EXPECT_EQ(itA->second.borrow.slots[0].status, BorrowSlotStatus::COMPLETED);
+    auto itB = snapshot.find(1002);
+    ASSERT_NE(itB, snapshot.end());
+    ASSERT_EQ(itB->second.borrow.slots.size(), 1u);
+    EXPECT_EQ(itB->second.borrow.currentRemote, 1 * GB);
 }
 
 TEST_F(TestProcessMemPidDecision, TimeoutReturnEnqueuedAndSlotRemoved)
@@ -311,7 +576,7 @@ TEST_F(TestProcessMemPidDecision, OomDetectorAlwaysFastPoll)
     auto& decision = ProcessMemPidDecision::GetInstance();
     EXPECT_EQ(decision.OomPollOnce(), 200u);
     EXPECT_EQ(decision.oomFastWindowCount_, 1u);
-    EXPECT_EQ(decision.oomFastWindowMin_, 200 * GB);
+    EXPECT_EQ(decision.oomWindowMinByNuma_.at(0), 200 * GB);
 }
 
 TEST_F(TestProcessMemPidDecision, OomDetectorFastPoll)
@@ -324,7 +589,7 @@ TEST_F(TestProcessMemPidDecision, OomDetectorFastPoll)
     auto& decision = ProcessMemPidDecision::GetInstance();
     EXPECT_EQ(decision.OomPollOnce(), 200u);
     EXPECT_EQ(decision.oomFastWindowCount_, 1u);
-    EXPECT_EQ(decision.oomFastWindowMin_, 10 * GB);
+    EXPECT_EQ(decision.oomWindowMinByNuma_.at(0), 10 * GB);
 }
 
 TEST_F(TestProcessMemPidDecision, OomEmergencyBorrow)
@@ -373,6 +638,81 @@ TEST_F(TestProcessMemPidDecision, OomEmergencyAllowsExistingDebt)
     ASSERT_NE(it, snapshot.end());
     EXPECT_EQ(it->second.borrow.currentRemote, 2 * GB);
     EXPECT_EQ(it->second.borrow.slots.size(), 2u);
+}
+
+// 事件轮缺口先扣 per-src 在途未落地(BORROWING 全额): 2GB 缺口 - 1GB 在途 = 仅下发 1GB
+TEST_F(TestProcessMemPidDecision, OomEventBorrowDeductsPendingUnlanded)
+{
+    ProcessMemPidDecision::localNumaFreeKbReader = []() {
+        return 3 * KB_PER_GB;
+    };
+    AddManagedPid(1001, 10, 0.5, 4, MakePendingBorrow(1, "debt-pending", 0));
+    AddManagedPid(1002, 10, 0.5, 4);
+
+    int migrateCalls = 0;
+    ProcessMemPidBridge::rmrsMigrateOut = [&migrateCalls](const std::vector<mempooling::smap::MigrateOutPayload>&,
+                                                          int) {
+        ++migrateCalls;
+        return 0;
+    };
+
+    ProcessMemPidDecision::GetInstance().OomEventRespond({0}, 1);
+
+    EXPECT_EQ(ubse::mem::controller::MockGetNumaCreateCallCount(), 1u);
+    EXPECT_EQ(ubse::mem::controller::MockGetLastNumaCreateSize(), GB);
+    EXPECT_EQ(migrateCalls, 1);
+    uint64_t remoteTotal = 0;
+    auto snapshot = ProcessMemPidInfoManager::GetInstance().GetManagedPidCacheSnapshot();
+    for (const auto& [pid, entry] : snapshot) {
+        remoteTotal += entry.borrow.currentRemote;
+    }
+    EXPECT_EQ(remoteTotal, GB);
+    // 在途槽不因本轮判定被改写
+    ASSERT_EQ(snapshot.at(1001).borrow.slots.size(), 1u);
+    EXPECT_EQ(snapshot.at(1001).borrow.currentRemote, 0u);
+}
+
+// 并发事件: 前一轮的下发仍在建债(2GB BORROWING 已同步落槽)时, 后一轮按同一在途口径
+// 把 2GB 缺口全额覆盖并跳过, 不重复借出
+TEST_F(TestProcessMemPidDecision, OomEventConcurrentDoesNotOverBorrow)
+{
+    ProcessMemPidDecision::localNumaFreeKbReader = []() {
+        return 3 * KB_PER_GB;
+    };
+    AddManagedPid(1001, 10, 0.5, 4);
+    AddManagedPid(1002, 10, 0.5, 4);
+
+    int migrateCalls = 0;
+    ProcessMemPidBridge::rmrsMigrateOut = [&migrateCalls](const std::vector<mempooling::smap::MigrateOutPayload>&,
+                                                          int) {
+        ++migrateCalls;
+        return 0;
+    };
+
+    auto& decision = ProcessMemPidDecision::GetInstance();
+    ubse::task_executor::MockSetExecutorAsync(true);
+    ubse::mem::controller::MockBlockNumaCreate();
+
+    decision.OomEventRespond({0}, 1);
+    ASSERT_TRUE(ubse::mem::controller::MockWaitNumaCreateEntered(5000));
+    EXPECT_EQ(ubse::mem::controller::MockGetNumaCreateCallCount(), 1u);
+
+    decision.OomEventRespond({0}, 2);
+    EXPECT_EQ(ubse::mem::controller::MockGetNumaCreateCallCount(), 1u);
+    EXPECT_EQ(migrateCalls, 0);
+
+    ubse::mem::controller::MockReleaseNumaCreate();
+    ubse::task_executor::MockWaitExecutorIdle();
+    EXPECT_EQ(migrateCalls, 1);
+
+    uint64_t remoteTotal = 0;
+    auto snapshot = ProcessMemPidInfoManager::GetInstance().GetManagedPidCacheSnapshot();
+    for (const auto& [pid, entry] : snapshot) {
+        remoteTotal += entry.borrow.currentRemote;
+    }
+    EXPECT_EQ(remoteTotal, 2 * GB);
+
+    ubse::task_executor::MockSetExecutorAsync(false);
 }
 
 // 整笔 2GB 超所有可借节点容量(>1GB 返回 803)触发拆分: 折半 1GB+1GB 由两个借出节点凑足
@@ -552,7 +892,7 @@ TEST_F(TestProcessMemPidDecision, OomActiveCounterReset)
     }
     MockNodeFree(30);
     decision.OomPollOnce();
-    EXPECT_EQ(decision.oomFastWindowMin_, 30 * GB);
+    EXPECT_EQ(decision.oomWindowMinByNuma_.at(0), 30 * GB);
 
     for (int i = 0; i < 2; ++i) {
         decision.OomPollOnce();
@@ -720,18 +1060,21 @@ TEST_F(TestProcessMemPidDecision, OomActiveReturnUsesMigratedBytes)
     big.capacity = 8 * GB;
     big.migratedBytes = 8 * GB;
     big.remoteNumaId = 5;
+    big.srcNumaId = 0;
     big.status = BorrowSlotStatus::COMPLETED;
     BorrowSlot mid;
     mid.debtId = "debt-mid";
     mid.capacity = 4 * GB;
     mid.migratedBytes = 2 * GB;
     mid.remoteNumaId = 5;
+    mid.srcNumaId = 0;
     mid.status = BorrowSlotStatus::COMPLETED;
     BorrowSlot empty;
     empty.debtId = "debt-empty";
     empty.capacity = 2 * GB;
     empty.migratedBytes = 0;
     empty.remoteNumaId = 5;
+    empty.srcNumaId = 0;
     empty.status = BorrowSlotStatus::COMPLETED;
     borrow.slots = {big, mid, empty};
     borrow.currentRemote = 10 * GB;
@@ -990,6 +1333,7 @@ TEST_F(TestProcessMemPidDecision, RecoverSmapConfigKeepsLedgerValuesWhenBigSlotF
 
 TEST_F(TestProcessMemPidDecision, RecoverSmapConfigKeepsLedgerValuesWhenSmallSlotFirst)
 {
+    ubse::config::ScopedRootFilterDisabled rootFilterOff;
     pid_t pid = getpid();
     BorrowState borrow;
     BorrowSlot smallFirst;
@@ -1359,6 +1703,7 @@ TEST_F(TestProcessMemPidDecision, BorrowingSlotExcludedFromMigrateTargets)
     BorrowSlot slot;
     slot.debtId = "debt-inflight";
     slot.migratedBytes = gb2_5;
+    slot.srcNumaId = 0;
     slot.status = BorrowSlotStatus::BORROWING;
     slot.borrowTime = std::chrono::steady_clock::now();
     inFlight.slots.push_back(slot);
@@ -1478,6 +1823,7 @@ TEST_F(TestProcessMemPidDecision, ShortageDeductsPendingBorrow)
     inFlight.debtId = "debt-a";
     inFlight.migratedBytes = 15 * GB;
     inFlight.capacity = 15 * GB;
+    inFlight.srcNumaId = 0;
     inFlight.status = BorrowSlotStatus::BORROWING;
     inFlight.borrowTime = std::chrono::steady_clock::now() + std::chrono::hours(1);
     borrowA.slots = {inFlight};

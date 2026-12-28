@@ -49,8 +49,8 @@ constexpr uint32_t NUM_16 = 16;
 
 // ========== data constructors ==========
 UbseNumaInfo MakeNumaInfo(const std::string& nodeId, uint32_t numaId, uint32_t socketId, uint64_t sizeKb,
-                          uint64_t freeSizeKb, uint32_t nrHuge2M = NUM_32, uint32_t freeHuge2M = NUM_32,
-                          uint32_t nrHuge1G = NUM_32, uint32_t freeHuge1G = NUM_16);
+                          uint64_t freeSizeKb, uint32_t nrHuge2M = 0, uint32_t freeHuge2M = 0, uint32_t nrHuge1G = 0,
+                          uint32_t freeHuge1G = 0);
 
 std::pair<UbseNumaInfo, UbseNumaInfo> MakeSocketNumaPair(const std::string& nodeId, uint32_t socketId,
                                                          uint32_t numaBase, uint64_t size0Kb = KB_4GB,

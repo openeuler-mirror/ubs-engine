@@ -13,15 +13,16 @@
 #include "mp_smap_helper.h"
 #include <algorithm>
 #include <cctype>
+#include <memory>
 #include <sstream>
 #include "ubse_def.h"
 #include "ubse_logger.h"
-#include "ubse_security.h"
 #include "ubse_storage.h"
 #include "mem_manager.h"
 #include "mp_error.h"
 #include "over_commit_ucache_strategy.h"
 #include "rmrs_resource_query.h"
+#include "src/framework/security/ubse_security_module.h"
 
 namespace mempooling::smap {
 constexpr int SMAP_OK = 0;
@@ -303,13 +304,13 @@ MpResult MpSmapHelper::GetHugePageCanonicalPath(const std::string& remoteNumaId,
 
 MpResult MpSmapHelper::TryAllocateHugePagesOnce(const std::string& filePath, uint64_t targetHugePages)
 {
-    auto res = ubse::security::ChangeOverrideCapability(true);
-    if (res != MEM_POOLING_OK) {
+    ubse::security::CapabilityGuard guard({CAP_DAC_OVERRIDE});
+    if (!guard.IsEnabled()) {
         UBSE_LOGGER_ERROR(MP_MODULE_NAME, MP_MODULE_CODE) << "[MpSmapHelper] Change override capability failed.";
         return MEM_POOLING_ERROR;
     }
     MpResult ret = RewriteHugePages(filePath, targetHugePages);
-    (void)ubse::security::ChangeOverrideCapability(false);
+    guard.Disable();
     if (ret != MEM_POOLING_OK) {
         UBSE_LOGGER_ERROR(MP_MODULE_NAME, MP_MODULE_CODE)
             << "[MpSmapHelper] RewriteHugePages failed, target=" << targetHugePages << ", ret=" << ret << ".";
@@ -754,10 +755,10 @@ MpResult MpSmapHelper::SmapMigratePidRemoteNumaHelper(pid_t* pidArr, int len, in
     UBSE_LOGGER_DEBUG(MP_MODULE_NAME, MP_MODULE_CODE)
         << "[MpSmapHelper] Input remoteNuma, srcNid = " << srcNid << ", destNid = " << destNid << ".";
 
-    if (len < 0 || len > MAX_NR_MIGOUT) {
+    if (len < 0 || len > MAX_NR_MIGRATE_ESCAPE) {
         UBSE_LOGGER_ERROR(MP_MODULE_NAME, MP_MODULE_CODE)
-            << "[MpSmapHelper] Invalid pid count, expected max_size=" << MAX_NR_MIGOUT << ", actual_size=" << len
-            << ".";
+            << "[MpSmapHelper] Invalid pid count, expected max_size=" << MAX_NR_MIGRATE_ESCAPE
+            << ", actual_size=" << len << ".";
         return MEM_POOLING_ERROR;
     }
 
@@ -998,10 +999,11 @@ void MpSmapHelper::RollBackSmapEnablePids(std::vector<pid_t>& pids)
     PidSmapEnableCompleted::Instance().Remove(oldPids);
 }
 
-MigrateOutMsg MpSmapHelper::GetMigrateOutMsgInOverCommitMultiNuma(
-    const std::vector<over_commit::MemMigrateResult>& memMigrateResults, const uint16_t ratio)
+void MpSmapHelper::GetMigrateOutMsgInOverCommitMultiNuma(
+    const std::vector<over_commit::MemMigrateResult>& memMigrateResults, const uint16_t ratio,
+    MigrateOutMsg& migrateOutMsg)
 {
-    MigrateOutMsg migrateOutMsg{};
+    migrateOutMsg = {};
 
     // 1、按pid分组
     std::unordered_map<pid_t, std::vector<size_t>> grouped;
@@ -1015,7 +1017,7 @@ MigrateOutMsg MpSmapHelper::GetMigrateOutMsgInOverCommitMultiNuma(
             << "[MpSmapHelper] Invalid migrate-out count, expected max_size=" << MAX_NR_MIGOUT_MP
             << ", actual_size=" << migrateOutMsg.count << ".";
         migrateOutMsg.count = 0;
-        return migrateOutMsg;
+        return;
     }
 
     // 2、 填充payload
@@ -1041,14 +1043,12 @@ MigrateOutMsg MpSmapHelper::GetMigrateOutMsgInOverCommitMultiNuma(
 
         payloadIdx++;
     }
-
-    return migrateOutMsg;
 }
 
-MigrateOutMsg MpSmapHelper::GetMigrateOutMsgInOverCommit(
-    const std::vector<over_commit::MemMigrateResult>& memMigrateResults, const uint16_t ratio)
+void MpSmapHelper::GetMigrateOutMsgInOverCommit(const std::vector<over_commit::MemMigrateResult>& memMigrateResults,
+                                                const uint16_t ratio, MigrateOutMsg& migrateOutMsg)
 {
-    MigrateOutMsg migrateOutMsg{};
+    migrateOutMsg = {};
     migrateOutMsg.count = static_cast<int>(memMigrateResults.size());
 
     if (migrateOutMsg.count > MAX_NR_MIGOUT_MP) {
@@ -1056,11 +1056,12 @@ MigrateOutMsg MpSmapHelper::GetMigrateOutMsgInOverCommit(
             << "[MpSmapHelper] Invalid migrate-out count, expected max_size= " << MAX_NR_MIGOUT_MP
             << ", actual_size=" << migrateOutMsg.count << ".";
         migrateOutMsg.count = 0;
-        return migrateOutMsg;
+        return;
     }
     int indexOfMigrateOutPayloadInner = 0; // 当前版本仅支持单远端numa
     for (int i = 0; i < migrateOutMsg.count; i++) {
-        migrateOutMsg.payload[i].count = 1; // // 当前版本仅支持单远端numa
+        migrateOutMsg.payload[i].count = 1;   // 当前版本仅支持单远端numa
+        migrateOutMsg.payload[i].srcNid = -1; // 不指定迁出源节点，由smap自行选择
         migrateOutMsg.payload[i].pid = memMigrateResults[i].pid;
         migrateOutMsg.payload[i].inner[indexOfMigrateOutPayloadInner].destNid = memMigrateResults[i].remoteNumaId;
         migrateOutMsg.payload[i].inner[indexOfMigrateOutPayloadInner].ratio = memMigrateResults[i].maxRatio;
@@ -1072,7 +1073,6 @@ MigrateOutMsg MpSmapHelper::GetMigrateOutMsgInOverCommit(
             << ", memSize=" << migrateOutMsg.payload[i].inner[indexOfMigrateOutPayloadInner].memSize
             << ", migrateMode=" << migrateOutMsg.payload[i].inner[indexOfMigrateOutPayloadInner].migrateMode << ".";
     }
-    return migrateOutMsg;
 }
 
 MpResult MpSmapHelper::MigrateOutInOverCommit(const std::vector<over_commit::MemMigrateResult>& memMigrateResults,
@@ -1084,17 +1084,18 @@ MpResult MpSmapHelper::MigrateOutInOverCommit(const std::vector<over_commit::Mem
         return MEM_POOLING_ERROR;
     };
 
-    MigrateOutMsg migrateOutMsg;
+    auto migrateOutMsg = std::make_unique<MigrateOutMsg>();
     if (MpConfiguration::GetInstance().GetMpSceneType() == MpSceneType::VIRTUAL_SCENE &&
         MpConfiguration::GetInstance().GetMultiNumaScene() == true) {
         // 多numa场景+虚机场景 迁移策略生成
-        migrateOutMsg = GetMigrateOutMsgInOverCommitMultiNuma(memMigrateResults, ratio);
+        GetMigrateOutMsgInOverCommitMultiNuma(memMigrateResults, ratio, *migrateOutMsg);
     } else {
         // 单numa场景 迁移策略生成
-        migrateOutMsg = GetMigrateOutMsgInOverCommit(memMigrateResults, ratio);
+        GetMigrateOutMsgInOverCommit(memMigrateResults, ratio, *migrateOutMsg);
     }
 
-    const auto ret = smapMigrateOutFunc(&migrateOutMsg, static_cast<int>(MpConfiguration::GetInstance().GetPageType()));
+    const auto ret =
+        smapMigrateOutFunc(migrateOutMsg.get(), static_cast<int>(MpConfiguration::GetInstance().GetPageType()));
     if (ret == SMAP_PARTIAL_SUCCESS) {
         UBSE_LOGGER_WARN(MP_MODULE_NAME, MP_MODULE_CODE) << "[MpSmapHelper] MigrateOutInOverCommit Partial success.";
         return MEM_POOLING_SMAP_PARTIAL_SUCCESS;
@@ -1225,8 +1226,8 @@ MpResult MpSmapHelper::SmapGetBackResult(uint64_t taskId, uint16_t& ret)
     std::string fileEnd = std::to_string(taskId);
     std::string result = fileHead + fileEnd;
 
-    auto res = ubse::security::ChangeOverrideCapability(true);
-    if (res != MEM_POOLING_OK) {
+    ubse::security::CapabilityGuard guard({CAP_DAC_OVERRIDE});
+    if (!guard.IsEnabled()) {
         UBSE_LOGGER_ERROR(MP_MODULE_NAME, MP_MODULE_CODE) << "[MpSmapHelper] Change override capability failed.";
         return MEM_POOLING_ERROR;
     }
@@ -1235,7 +1236,6 @@ MpResult MpSmapHelper::SmapGetBackResult(uint64_t taskId, uint16_t& ret)
 
     if (!file.is_open()) {
         UBSE_LOGGER_ERROR(MP_MODULE_NAME, MP_MODULE_CODE) << "[MpSmapHelper] Can not open file, file name: " << result;
-        (void)ubse::security::ChangeOverrideCapability(false);
         return MEM_POOLING_ERROR;
     }
 
@@ -1248,25 +1248,21 @@ MpResult MpSmapHelper::SmapGetBackResult(uint64_t taskId, uint16_t& ret)
             UBSE_LOGGER_ERROR(MP_MODULE_NAME, MP_MODULE_CODE)
                 << "[MpSmapHelper] Get smap back result is invalid, file name: " << result;
             file.close();
-            (void)ubse::security::ChangeOverrideCapability(false);
             return MEM_POOLING_ERROR;
         }
         if (backRet >= MB_TASK_BUTT) {
             UBSE_LOGGER_ERROR(MP_MODULE_NAME, MP_MODULE_CODE) << "[MpSmapHelper] Get smap back result is invaild.";
             file.close();
-            (void)ubse::security::ChangeOverrideCapability(false);
             return MEM_POOLING_ERROR;
         } else {
             ret = static_cast<uint16_t>(backRet);
             file.close();
-            (void)ubse::security::ChangeOverrideCapability(false);
             return MEM_POOLING_OK;
         }
     } else {
         UBSE_LOGGER_ERROR(MP_MODULE_NAME, MP_MODULE_CODE)
             << "[MpSmapHelper] Get file result fail, file name: " << result;
         file.close();
-        (void)ubse::security::ChangeOverrideCapability(false);
         return MEM_POOLING_ERROR;
     }
 }

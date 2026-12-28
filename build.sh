@@ -379,10 +379,19 @@ function build_cmake() {
     if [[ "$generator" == 'Ninja' ]]; then
         force_colored_output='ON'
     fi
-    if rpm -q kernel-devel >/dev/null 2>&1; then
-        KERNEL_VERSION=$(rpm -q kernel-devel | head -1 | awk -F 'kernel-devel-' '{print $2}')
-    else
-        KERNEL_VERSION=$(uname -r)
+    KERNEL_VERSION=$(uname -r)
+    if [[ ! -e "/lib/modules/${KERNEL_VERSION}/build" ]]; then
+        # 运行内核无 devel 头文件时，直接扫描已存在的 build 目录。
+        for kv in $(ls -1 /lib/modules 2>/dev/null | sort -rV); do
+            if [[ -e "/lib/modules/${kv}/build" ]]; then
+                KERNEL_VERSION="${kv}"
+                log_info "WARNING: running kernel has no devel headers, fallback to ${kv}; the built bandbridge.ko will NOT load on this running kernel, it is only usable on a machine running kernel ${kv}"
+                break
+            fi
+        done
+        if [[ ! -e "/lib/modules/${KERNEL_VERSION}/build" ]]; then
+            log_info "WARNING: no usable kernel devel headers (tried running kernel ${KERNEL_VERSION} and all /lib/modules entries), bandbridge ko build will be skipped. Install with: dnf install kernel-devel-${KERNEL_VERSION}"
+        fi
     fi
     # CMake 配置
     export B_VERSION="${deploy_version}"

@@ -17,6 +17,7 @@
 
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
+#include "ubse_logger.h"
 #include "ubse_math_util.h"
 #include "ubse_str_util.h"
 
@@ -58,7 +59,8 @@ void LogNumaInfo(const UbseNumaInfo& numaInfo, UbseAllocator allocator, uint32_t
     } else if (allocator == UbseAllocator::HUGETLB_PMD) {
         oss << "Total 2M pages=" << numaInfo.nr_hugepages_2M << ", free 2M pages=" << numaInfo.free_hugepages_2M;
     } else {
-        oss << "Total size=" << numaInfo.size << " kb, free size=" << numaInfo.freeSize << " kb";
+        oss << "Total size=" << numaInfo.size << " kb, free size=" << numaInfo.freeSize
+            << " kb, hugepage pool=" << numaInfo.hugepage_pool_bytes << " byte";
     }
     UBSE_LOG_INFO << oss.str();
 }
@@ -234,6 +236,9 @@ void HandleDefault(const UbseNumaInfo& numaInfo, long double ratio, uint64_t& me
     uint64_t freeSize = 0;
     utils::SizeKb2Byte(numaInfo.size, totalSize);
     utils::SizeKb2Byte(numaInfo.freeSize, freeSize);
+    // 大页池页已从 MemFree 中剥离, 但仍计入 MemTotal; buddy 池基数需扣除, 否则 W<100 时
+    // 大页内存被额外惩罚 (1-W)·H, 且池占比 > W 时该 NUMA 永远无法借出
+    totalSize = totalSize > numaInfo.hugepage_pool_bytes ? totalSize - numaInfo.hugepage_pool_bytes : 0;
     uint64_t added = 0;
     if (utils::SafeAdd(memTotal, static_cast<uint64_t>(totalSize * ratio), added)) {
         memTotal = added;
@@ -369,13 +374,14 @@ UbseResult SchedulerNodeManager::UpdateAllNumaMemInfo(const std::unordered_map<N
 {
     for (const auto& [nodeId, nodeInfo] : nodeMap) {
         // 只更新非故障节点的numa内存信息，故障节点nodeController的数据不可靠
-        if (nodeInfo.clusterState == UbseNodeClusterState::UBSE_NODE_FAULT) {
+        if (nodeInfo.clusterState == UbseNodeClusterState::UBSE_NODE_FAULT ||
+            nodeInfo.clusterState == UbseNodeClusterState::UBSE_NODE_UNKNOWN) {
             continue;
         }
         auto nodeData = nodeMap_.find(nodeId);
         if (nodeData == nodeMap_.end()) {
-            UBSE_LOG_ERROR << "Failed to find node info for nodeId=" << nodeInfo.nodeId;
-            return UBSE_ERROR;
+            UBSE_LOG_WARN << "Failed to find node info for nodeId=" << nodeInfo.nodeId;
+            continue;
         }
         for (const auto& [location, numaInfo] : nodeInfo.numaInfos) {
             auto numaData = nodeData->second->GetNumaInfo(numaInfo.socketId, numaInfo.location.numaId);
@@ -392,14 +398,18 @@ UbseResult SchedulerNodeManager::UpdateAllNumaMemInfo(const std::unordered_map<N
 
 UbseResult SchedulerNodeManager::UpdateAllLinkInfo(const std::unordered_map<NodeId, UbseNodeInfo>& nodeMap)
 {
+    auto staticNodeIds = nodeController::UbseNodeController::GetInstance().UbseGetAllDeployedNode();
+    UpdateStaticNodeInfo(staticNodeIds);
+
     for (const auto& [nodeId, nodeInfo] : nodeMap) {
-        if (nodeInfo.clusterState == UbseNodeClusterState::UBSE_NODE_FAULT) {
+        if (nodeInfo.clusterState == UbseNodeClusterState::UBSE_NODE_FAULT ||
+            nodeInfo.clusterState == UbseNodeClusterState::UBSE_NODE_UNKNOWN) {
             continue;
         }
         auto nodeData = nodeMap_.find(nodeId);
         if (nodeData == nodeMap_.end()) {
-            UBSE_LOG_ERROR << "Failed to find node info for nodeId=" << nodeInfo.nodeId;
-            return UBSE_ERROR;
+            UBSE_LOG_WARN << "Failed to find node info for nodeId=" << nodeInfo.nodeId;
+            continue;
         }
         for (const auto& [_, cpuInfo] : nodeInfo.cpuInfos) {
             auto socketInfo = nodeData->second->GetSocketInfo(cpuInfo.socketId);

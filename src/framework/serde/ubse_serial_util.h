@@ -16,6 +16,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <new>
 #include <optional>
 #include <string>
 #include <type_traits>
@@ -292,6 +293,11 @@ private:
     bool expandCapacity(common_len len);
 
     /**
+      * @brief 按当前mCap_分配缓冲区到mBuf_，失败时置mFlag_为false
+      */
+    void AllocBuffer();
+
+    /**
       * @brief 向指定地址写入类型和长度，安全性由调用者控制
       * @param buf 地址
       * @param type 类型
@@ -437,6 +443,14 @@ public:
                 vec[i] = *(p + i);
             }
         } else {
+            // 每个元素至少占用一个对齐头块，据此校验声明长度与剩余缓冲，防止恶意长度导致内存放大
+            auto alignedHeadLen = AlignTo(sizeof(serial_head));
+            auto remaining = static_cast<common_len>(mBuf_ + mLen_ - mPos_);
+            // 显式校验除数非零，消除除零风险（AlignTo结果理论上恒大于0）
+            if (alignedHeadLen == 0 || len > remaining / alignedHeadLen) {
+                mFlag_ = false;
+                return *this;
+            }
             vec.resize(len);
             for (common_len i = 0; i < len; i++) {
                 *this >> vec[i];
@@ -448,8 +462,18 @@ public:
     template <typename T_KEY, typename T_VAL>
     UbseDeSerialization& operator>>(std::map<T_KEY, T_VAL>& map)
     {
-        common_len len;
+        return ReadMap(map, std::numeric_limits<common_len>::max());
+    }
+
+    template <typename T_KEY, typename T_VAL>
+    UbseDeSerialization& ReadMap(std::map<T_KEY, T_VAL>& map, common_len maxCount)
+    {
+        common_len len = 0;
         *this >> array_len_capture(len);
+        if (!mFlag_ || len > maxCount) {
+            mFlag_ = false;
+            return *this;
+        }
         for (common_len i = 0; i < len; i++) {
             if (!mFlag_) {
                 return *this;
@@ -468,6 +492,10 @@ public:
         uint64_t len;
         *this >> array_len_capture(len);
         for (uint64_t i = 0; i < len; i++) {
+            if (!mFlag_) {
+                return *this;
+            }
+
             T_KEY key;
             *this >> key;
             *this >> map[key];

@@ -396,6 +396,18 @@ static UbseResult StubGetEidsQuote(std::string& clientEid, std::string& serverEi
     return UBSE_OK;
 }
 
+static UbseResult StubGetCurNodeCnaOk(std::vector<std::string>& busNodeCnas)
+{
+    busNodeCnas.push_back("1");
+    return UBSE_OK;
+}
+
+static UbseResult StubGetAllNodeCnasOk(std::vector<std::string>& allNodeCnas)
+{
+    allNodeCnas = {"1", "2"};
+    return UBSE_OK;
+}
+
 TEST_F(TestSysSentryModule, SetSysSentryFaultReporter_GetEidsFails)
 {
     MOCKER_CPP(GetEids).stubs().will(returnValue(UBSE_ERROR));
@@ -410,9 +422,29 @@ TEST_F(TestSysSentryModule, SetSysSentryFaultReporter_EidContainsQuote)
     EXPECT_EQ(ret, UBSE_ERROR_INVAL);
 }
 
+TEST_F(TestSysSentryModule, SetSysSentryFaultReporter_CurCnaFails)
+{
+    // CNA是寻址身份，获取失败时必须报错，禁止兜底写死"1"
+    MOCKER_CPP(GetEids).stubs().will(invoke(StubGetEidsOk));
+    MOCKER_CPP(GetCurNodeCna).stubs().will(returnValue(UBSE_ERROR_AGAIN));
+    auto ret = SetSysSentryFaultReporter();
+    EXPECT_EQ(ret, UBSE_RAS_ERROR_SET_SENTRY_REPORTER);
+}
+
+TEST_F(TestSysSentryModule, SetSysSentryFaultReporter_AllCnasFails)
+{
+    MOCKER_CPP(GetEids).stubs().will(invoke(StubGetEidsOk));
+    MOCKER_CPP(GetCurNodeCna).stubs().will(invoke(StubGetCurNodeCnaOk));
+    MOCKER_CPP(GetAllNodeCnas).stubs().will(returnValue(UBSE_ERROR_AGAIN));
+    auto ret = SetSysSentryFaultReporter();
+    EXPECT_EQ(ret, UBSE_RAS_ERROR_SET_SENTRY_REPORTER);
+}
+
 TEST_F(TestSysSentryModule, SetSysSentryFaultReporter_ExecFails)
 {
     MOCKER_CPP(GetEids).stubs().will(invoke(StubGetEidsOk));
+    MOCKER_CPP(GetCurNodeCna).stubs().will(invoke(StubGetCurNodeCnaOk));
+    MOCKER_CPP(GetAllNodeCnas).stubs().will(invoke(StubGetAllNodeCnasOk));
     MOCKER_CPP(&ubse::utils::UbseOsUtil::Exec).stubs().will(returnValue(UBSE_ERROR));
     auto ret = SetSysSentryFaultReporter();
     EXPECT_EQ(ret, UBSE_RAS_ERROR_SET_SENTRY_REPORTER);
@@ -421,9 +453,95 @@ TEST_F(TestSysSentryModule, SetSysSentryFaultReporter_ExecFails)
 TEST_F(TestSysSentryModule, SetSysSentryFaultReporter_Success)
 {
     MOCKER_CPP(GetEids).stubs().will(invoke(StubGetEidsOk));
+    MOCKER_CPP(GetCurNodeCna).stubs().will(invoke(StubGetCurNodeCnaOk));
+    MOCKER_CPP(GetAllNodeCnas).stubs().will(invoke(StubGetAllNodeCnasOk));
     MOCKER_CPP(&ubse::utils::UbseOsUtil::Exec).stubs().will(returnValue(UBSE_OK));
     auto ret = SetSysSentryFaultReporter();
     EXPECT_EQ(ret, UBSE_OK);
+}
+
+TEST_F(TestSysSentryModule, GetAllNodeCnas_WhenNodesEmpty)
+{
+    // GetClusterIpList失败（expectNodeCount=0，不进入等待）且集群节点信息为空
+    // → 返回错误，由配置重试机制兜底
+    std::vector<std::string> emptyIps;
+    auto& mtiInterface = UbseMtiInterface::GetInstance();
+    MOCKER_CPP_VIRTUAL(&mtiInterface, &ubse::adapter_plugins::mti::UbseMtiInterface::GetClusterIpList)
+        .stubs()
+        .with(outBound(emptyIps))
+        .will(returnValue(UBSE_ERROR));
+    std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> emptyNodes;
+    MOCKER_CPP(&ubse::nodeController::UbseNodeController::GetAllNodes).stubs().will(returnValue(emptyNodes));
+    std::vector<std::string> allNodeCnas;
+    auto ret = GetAllNodeCnas(allNodeCnas);
+    EXPECT_EQ(ret, UBSE_ERROR_AGAIN);
+}
+
+TEST_F(TestSysSentryModule, GetAllNodeCnas_Success)
+{
+    // 全集群CNA收集：节点数达到预期（首次检查即同步完成，不触发等待），同CNA去重
+    std::vector<std::string> clusterIps{"10.0.0.1", "10.0.0.2"};
+    auto& mtiInterface = UbseMtiInterface::GetInstance();
+    MOCKER_CPP_VIRTUAL(&mtiInterface, &ubse::adapter_plugins::mti::UbseMtiInterface::GetClusterIpList)
+        .stubs()
+        .with(outBound(clusterIps))
+        .will(returnValue(UBSE_OK));
+    std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> nodes;
+    ubse::nodeController::UbseNodeInfo node1{};
+    node1.nodeId = "1";
+    ubse::nodeController::UbseCpuInfo cpu1{};
+    cpu1.busNodeCna = 0x123;
+    ubse::nodeController::UbseCpuInfo cpu2{};
+    cpu2.busNodeCna = 0x123;
+    node1.cpuInfos[ubse::nodeController::UbseCpuLocation{"1", 1}] = cpu1;
+    node1.cpuInfos[ubse::nodeController::UbseCpuLocation{"1", 2}] = cpu2;
+    ubse::nodeController::UbseNodeInfo node2{};
+    node2.nodeId = "2";
+    ubse::nodeController::UbseCpuInfo cpu3{};
+    cpu3.busNodeCna = 0x456;
+    node2.cpuInfos[ubse::nodeController::UbseCpuLocation{"2", 1}] = cpu3;
+    nodes["1"] = node1;
+    nodes["2"] = node2;
+    MOCKER_CPP(&ubse::nodeController::UbseNodeController::GetAllNodes).stubs().will(returnValue(nodes));
+    std::vector<std::string> allNodeCnas;
+    auto ret = GetAllNodeCnas(allNodeCnas);
+    EXPECT_EQ(ret, UBSE_OK);
+    std::vector<std::string> expected{"1110", "291"}; // 0x123=291, 0x456=1110，set去重且按字典序排序
+    EXPECT_EQ(allNodeCnas, expected);
+}
+
+TEST_F(TestSysSentryModule, GetAllNodeCnas_RetryThenConverge)
+{
+    // 集群节点信息同步滞后：首轮nodeCount不足触发等待重试，第二轮同步完成收敛
+    // 注：重试耗尽仍不齐的partial降级路径全程需真实sleep约20s，不纳入UT（靠环境实测覆盖）
+    std::vector<std::string> clusterIps{"10.0.0.1", "10.0.0.2"};
+    auto& mtiInterface = UbseMtiInterface::GetInstance();
+    MOCKER_CPP_VIRTUAL(&mtiInterface, &ubse::adapter_plugins::mti::UbseMtiInterface::GetClusterIpList)
+        .stubs()
+        .with(outBound(clusterIps))
+        .will(returnValue(UBSE_OK));
+    // 首轮仅节点1同步完成，第二轮节点2上报齐全
+    std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> nodes1;
+    ubse::nodeController::UbseNodeInfo node1{};
+    node1.nodeId = "1";
+    ubse::nodeController::UbseCpuInfo cpu1{};
+    cpu1.busNodeCna = 0x123;
+    node1.cpuInfos[ubse::nodeController::UbseCpuLocation{"1", 1}] = cpu1;
+    nodes1["1"] = node1;
+    std::unordered_map<std::string, ubse::nodeController::UbseNodeInfo> nodes2;
+    ubse::nodeController::UbseNodeInfo node2{};
+    node2.nodeId = "2";
+    ubse::nodeController::UbseCpuInfo cpu2{};
+    cpu2.busNodeCna = 0x456;
+    node2.cpuInfos[ubse::nodeController::UbseCpuLocation{"2", 1}] = cpu2;
+    nodes2["1"] = node1;
+    nodes2["2"] = node2;
+    MOCKER_CPP(&ubse::nodeController::UbseNodeController::GetAllNodes).stubs().will(returnObjectList(nodes1, nodes2));
+    std::vector<std::string> allNodeCnas;
+    auto ret = GetAllNodeCnas(allNodeCnas);
+    EXPECT_EQ(ret, UBSE_OK);
+    std::vector<std::string> expected{"1110", "291"};
+    EXPECT_EQ(allNodeCnas, expected);
 }
 
 } // namespace syssentry::ut

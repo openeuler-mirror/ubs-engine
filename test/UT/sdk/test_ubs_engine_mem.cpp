@@ -22,10 +22,40 @@
 #include "ubse_ipc_common.h"
 #include "ubse_mem_buffer_convert.h"
 #include "ubse_node_api_convert.h"
+#include "src/sdk/c/libubse_helper.h"
 #include "ubs_engine_mem.h"
 #include "ubs_error.h"
 
 namespace ubse::sdk::ut {
+
+TEST_F(TestUbsEngineMem, MemoryNameSupports64BytesExcludingTerminator)
+{
+    for (const size_t length : {47UL, 48UL, 63UL, 64UL}) {
+        const std::string name(length, 'a');
+        EXPECT_EQ(ubse_mem_name_is_valid(name.c_str()), UBS_SUCCESS);
+    }
+    const std::string tooLong(65, 'a');
+    EXPECT_EQ(ubse_mem_name_is_valid(tooLong.c_str()), UBS_ERR_INVALID_ARG);
+    char unterminated[65];
+    std::memset(unterminated, 'a', sizeof(unterminated));
+    EXPECT_EQ(ubse_mem_name_is_valid(unterminated), UBS_ERR_INVALID_ARG);
+    EXPECT_EQ(ubse_mem_name_is_valid(""), UBS_ERR_INVALID_ARG);
+}
+
+TEST_F(TestUbsEngineMem, MemoryName64ByteSerializationPreservesEveryByte)
+{
+    const std::string name(UBS_MEM_MAX_NAME_LENGTH, 'n');
+    std::vector<uint8_t> buffer(ubse_string_calc_size(name.c_str(), UBS_MEM_MAX_NAME_LENGTH));
+    ASSERT_EQ(buffer.size(), sizeof(uint32_t) + name.size());
+    ASSERT_EQ(ubse_string_pack(name.c_str(), UBS_MEM_MAX_NAME_LENGTH, buffer.data()), UBS_SUCCESS);
+    uint32_t encodedLength{};
+    ASSERT_EQ(memcpy_s(&encodedLength, sizeof(encodedLength), buffer.data(), sizeof(encodedLength)), EOK);
+    EXPECT_EQ(encodedLength, 64);
+    EXPECT_EQ(std::memcmp(buffer.data() + sizeof(encodedLength), name.data(), name.size()), 0);
+    EXPECT_EQ(sizeof(ubs_mem_fd_desc_t::name), 65);
+    EXPECT_EQ(sizeof(ubs_mem_numa_desc_t::name), 65);
+    EXPECT_EQ(sizeof(ubs_mem_shm_desc_t::name), 65);
+}
 using namespace node::api;
 using namespace mem::controller;
 using namespace ubse::common::def;
@@ -135,7 +165,7 @@ TEST_F(TestUbsEngineMem, UbseMemFdCreateWhenInvalidParameters)
     EXPECT_EQ(ret, UBS_ERR_NULL_POINTER);
 
     // name长度非法
-    std::string longName(UBS_MEM_MAX_NAME_LENGTH, '0');
+    std::string longName(UBS_MEM_MAX_NAME_LENGTH + 1, '0');
     ret = ubs_mem_fd_create(longName.c_str(), size, owner, mode, distance, fd_desc);
     EXPECT_EQ(ret, UBS_ERR_INVALID_ARG);
 
@@ -249,7 +279,7 @@ TEST_F(TestUbsEngineMem, UbseMemFdCreateWithLenderWhenInvalidParameters)
     EXPECT_EQ(ret, UBS_ERR_NULL_POINTER);
 
     // name长度非法
-    std::string longName(UBS_MEM_MAX_NAME_LENGTH, '0');
+    std::string longName(UBS_MEM_MAX_NAME_LENGTH + 1, '0');
     ret = ubs_mem_fd_create_with_lender(longName.c_str(), owner, mode, lender, lender_cnt, fd_desc);
     EXPECT_EQ(ret, UBS_ERR_INVALID_ARG);
 
@@ -352,7 +382,7 @@ TEST_F(TestUbsEngineMem, UbseMemFdCreateWithCandidateWhenInvalidParameters)
     EXPECT_EQ(ret, UBS_ERR_NULL_POINTER);
 
     // name长度非法
-    std::string longName(UBS_MEM_MAX_NAME_LENGTH, '0');
+    std::string longName(UBS_MEM_MAX_NAME_LENGTH + 1, '0');
     ret = ubs_mem_fd_create_with_candidate(longName.c_str(), size, owner, mode, slot_ids, slot_cnt, null_fd_desc);
     EXPECT_EQ(ret, UBS_ERR_INVALID_ARG);
 
@@ -441,7 +471,7 @@ TEST_F(TestUbsEngineMem, UbseMemFdPermissionWhenInvalidParameters)
     EXPECT_EQ(ret, UBS_ERR_NULL_POINTER);
 
     // name长度非法
-    std::string longName(UBS_MEM_MAX_NAME_LENGTH, '0');
+    std::string longName(UBS_MEM_MAX_NAME_LENGTH + 1, '0');
     ret = ubs_mem_fd_permission(longName.c_str(), &owner, mode);
     EXPECT_EQ(ret, UBS_ERR_INVALID_ARG);
 }
@@ -480,7 +510,7 @@ TEST_F(TestUbsEngineMem, UbseMemFdGetWhenInvalidParameters)
     EXPECT_EQ(ret, UBS_ERR_NULL_POINTER);
 
     // name长度非法
-    std::string longName(UBS_MEM_MAX_NAME_LENGTH, '0');
+    std::string longName(UBS_MEM_MAX_NAME_LENGTH + 1, '0');
     ret = ubs_mem_fd_get(longName.c_str(), null_mem_desc);
     EXPECT_EQ(ret, UBS_ERR_INVALID_ARG);
 
@@ -621,7 +651,7 @@ TEST_F(TestUbsEngineMem, UbsMemFdDeleteWhenInvalidParameters)
     EXPECT_EQ(ret, UBS_ERR_NULL_POINTER);
 
     // name长度非法
-    std::string longName(UBS_MEM_MAX_NAME_LENGTH, '0');
+    std::string longName(UBS_MEM_MAX_NAME_LENGTH + 1, '0');
     ret = ubs_mem_fd_delete(longName.c_str());
     EXPECT_EQ(ret, UBS_ERR_INVALID_ARG);
 }
@@ -656,7 +686,7 @@ TEST_F(TestUbsEngineMem, UbsMemNumaCreateWhenInvalidParameters)
     EXPECT_EQ(ret, UBS_ERR_NULL_POINTER);
 
     // name长度非法
-    std::string longName(UBS_MEM_MAX_NAME_LENGTH, '0');
+    std::string longName(UBS_MEM_MAX_NAME_LENGTH + 1, '0');
     ret = ubs_mem_numa_create(longName.c_str(), size, distance, numa_desc);
     EXPECT_EQ(ret, UBS_ERR_INVALID_ARG);
 
@@ -760,7 +790,7 @@ TEST_F(TestUbsEngineMem, UbseMemNumaCreateWithLenderWhenInvalidParameters)
     EXPECT_EQ(ret, UBS_ERR_NULL_POINTER);
 
     // name长度非法
-    std::string longName(UBS_MEM_MAX_NAME_LENGTH, '0');
+    std::string longName(UBS_MEM_MAX_NAME_LENGTH + 1, '0');
     ret = ubs_mem_numa_create_with_lender(longName.c_str(), lender, lender_cnt, numa_desc);
     EXPECT_EQ(ret, UBS_ERR_INVALID_ARG);
 
@@ -853,7 +883,7 @@ TEST_F(TestUbsEngineMem, UbseMemNumaCreateWithCandidateWhenInvalidParameters)
     EXPECT_EQ(ret, UBS_ERR_NULL_POINTER);
 
     // name长度非法
-    std::string longName(UBS_MEM_MAX_NAME_LENGTH, '0');
+    std::string longName(UBS_MEM_MAX_NAME_LENGTH + 1, '0');
     ret = ubs_mem_numa_create_with_candidate(longName.c_str(), size, slot_ids, slot_cnt, null_numa_desc);
     EXPECT_EQ(ret, UBS_ERR_INVALID_ARG);
 
@@ -934,7 +964,7 @@ TEST_F(TestUbsEngineMem, UbseMemNumaGetWhenInvalidParameters)
     EXPECT_EQ(ret, UBS_ERR_NULL_POINTER);
 
     // name长度非法
-    std::string longName(UBS_MEM_MAX_NAME_LENGTH, '0');
+    std::string longName(UBS_MEM_MAX_NAME_LENGTH + 1, '0');
     ret = ubs_mem_numa_get(longName.c_str(), null_mem_desc);
     EXPECT_EQ(ret, UBS_ERR_INVALID_ARG);
 
@@ -1075,7 +1105,7 @@ TEST_F(TestUbsEngineMem, UbsMemNumaDeleteWhenInvalidParameters)
     EXPECT_EQ(ret, UBS_ERR_NULL_POINTER);
 
     // name长度非法
-    std::string longName(UBS_MEM_MAX_NAME_LENGTH, '0');
+    std::string longName(UBS_MEM_MAX_NAME_LENGTH + 1, '0');
     ret = ubs_mem_numa_delete(longName.c_str());
     EXPECT_EQ(ret, UBS_ERR_INVALID_ARG);
 }
@@ -1112,7 +1142,7 @@ TEST_F(TestUbsEngineMem, UbsMemShmCreateWhenInvalidParameters)
     EXPECT_EQ(ret, UBS_ERR_NULL_POINTER);
 
     // name长度非法
-    std::string longName(UBS_MEM_MAX_NAME_LENGTH, '0');
+    std::string longName(UBS_MEM_MAX_NAME_LENGTH + 1, '0');
     ret = ubs_mem_shm_create(longName.c_str(), size, usr_info, flag, &region, &provider);
     EXPECT_EQ(ret, UBS_ERR_INVALID_ARG);
 
@@ -1182,7 +1212,8 @@ TEST_F(TestUbsEngineMem, UbsMemShmCreateWhenSuccess)
 
 const char* g_nullName = nullptr;
 const char* g_emptyName = "";
-const char* g_invalidName = "111111111111111111111111111111111111111111111111";
+const std::string INVALID_MEMORY_NAME(UBS_MEM_MAX_NAME_LENGTH + 1, '1');
+const char* g_invalidName = INVALID_MEMORY_NAME.c_str();
 const char* g_validName = "global_valid_name";
 ubs_mem_memids_fault_t* g_nullFault = nullptr;
 ubs_mem_memids_fault_t g_validFault = {};
@@ -1306,7 +1337,7 @@ TEST_F(TestUbsEngineMem, UbsMemShmGetForAllSchene)
     respBuffer.buffer = static_cast<uint8_t*>(malloc(respBuffer.length));
     MOCKER_CPP(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
     ret = ubs_mem_shm_get(g_validName, &g_validShmDescs);
-    EXPECT_EQ(ret, UBS_ERR_BUFFER_TOO_SMALL);
+    EXPECT_EQ(ret, UBS_ERR_OUT_OF_MEMORY);
     // 成功
     GlobalMockObject::verify();
     respBuffer = {.buffer = nullptr, .length = 0};
@@ -1501,6 +1532,30 @@ TEST_F(TestUbsEngineMem, UbsMemShmListWithPrefixTest_NormalCase)
     }
 }
 
+TEST_F(TestUbsEngineMem, UbsMemShmListPreservesMigratingStage)
+{
+    auto shmList = BuildShmDescList();
+    shmList.front().state = UbseMemStage::UBSE_MIGRATING;
+    shmList.front().importDesc.front().state = UbseMemStage::UBSE_MIGRATING;
+    ipc::UbseIpcMessage message{};
+    ASSERT_EQ(UBSE_OK, UbseMemShmListResponsePack(shmList, message));
+    ubse_api_buffer_t buffer{};
+    buffer.buffer = static_cast<uint8_t*>(malloc(message.length));
+    ASSERT_NE(nullptr, buffer.buffer);
+    buffer.length = message.length;
+    ASSERT_EQ(EOK, memcpy_s(buffer.buffer, buffer.length, message.buffer, message.length));
+    MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&buffer)).will(returnValue(UBSE_OK));
+    ubs_mem_shm_desc_t* result = nullptr;
+    uint32_t count = 0;
+    ASSERT_EQ(UBS_SUCCESS, ubs_mem_shm_list_with_prefix("shm", &result, &count));
+    ASSERT_EQ(2U, count);
+    EXPECT_EQ(UBSE_MIGRATING, result[0].mem_stage);
+    ASSERT_EQ(1U, result[0].import_desc_cnt);
+    EXPECT_EQ(UBSE_MIGRATING, result[0].import_desc[0].mem_stage);
+    EXPECT_EQ(UBSE_EXIST, result[1].mem_stage);
+    free(result);
+}
+
 // 测试参数为空的情况
 TEST_F(TestUbsEngineMem, UbsMemShmListWithPrefixTest_NullPointerCase)
 {
@@ -1691,6 +1746,72 @@ TEST_F(TestUbsEngineMem, UbsMemGetMemidByImportTest_UnpackFailure)
     MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
 
     int32_t ret = ubs_mem_fd_get_memid_by_import(name, import_memid, &mem_info);
+    EXPECT_NE(ret, UBS_SUCCESS);
+}
+
+// ubs_mem_shm_migrate 非法参数
+TEST_F(TestUbsEngineMem, UbsMemShmMigrateWhenInvalidParameters)
+{
+    // name为nullptr
+    EXPECT_EQ(UBS_ERR_INVALID_ARG, ubs_mem_shm_migrate(nullptr, 12));
+
+    // name为空串
+    EXPECT_EQ(UBS_ERR_INVALID_ARG, ubs_mem_shm_migrate("", 12));
+
+    // target_slot_id为0
+    EXPECT_EQ(UBS_ERR_INVALID_ARG, ubs_mem_shm_migrate("test", 0));
+
+    // target_slot_id超出最大slot数
+    EXPECT_EQ(UBS_ERR_INVALID_ARG, ubs_mem_shm_migrate("test", UBS_MEM_MAX_SLOT_NUM + 1));
+}
+
+// ubs_mem_shm_migrate ubse_invoke_call 失败
+TEST_F(TestUbsEngineMem, UbsMemShmMigrateWhenInvokeCallFailed)
+{
+    MOCKER(ubse_invoke_call).stubs().will(returnValue(UBSE_ERR_IPC_CONNECTION_FAILED));
+    auto ret = ubs_mem_shm_migrate("test", 12);
+    EXPECT_EQ(ret, UBS_ERR_IPC_CONNECTION_FAILED);
+}
+
+// ubs_mem_shm_migrate 响应解包失败(响应不完整)
+TEST_F(TestUbsEngineMem, UbsMemShmMigrateWhenUnpackFailed)
+{
+    // 构造不完整响应：空payload, 缺少errCode
+    ubse_api_buffer_t respBuffer{};
+    respBuffer.buffer = static_cast<uint8_t*>(malloc(1));
+    respBuffer.length = 0;
+    MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
+
+    auto ret = ubs_mem_shm_migrate("test", 12);
+    EXPECT_EQ(ret, UBS_ERR_BUFFER_TOO_SMALL);
+}
+
+// ubs_mem_shm_migrate 正常流程：errCode=0
+TEST_F(TestUbsEngineMem, UbsMemShmMigrateWhenSuccess)
+{
+    // 构造正常响应：errCode（本机字节序直排）
+    ubse_api_buffer_t respBuffer{};
+    respBuffer.length = sizeof(uint32_t);
+    respBuffer.buffer = static_cast<uint8_t*>(malloc(respBuffer.length));
+    uint32_t err_code = 0;
+    memcpy(respBuffer.buffer, &err_code, sizeof(uint32_t));
+    MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
+
+    auto ret = ubs_mem_shm_migrate("test", 12);
+    EXPECT_EQ(ret, UBS_SUCCESS);
+}
+
+// ubs_mem_shm_migrate 服务端业务错误码透传(幂等命中MIGRATE_IN_PROGRESS也透传错误码)
+TEST_F(TestUbsEngineMem, UbsMemShmMigrateWhenBizError)
+{
+    ubse_api_buffer_t respBuffer{};
+    respBuffer.length = sizeof(uint32_t);
+    respBuffer.buffer = static_cast<uint8_t*>(malloc(respBuffer.length));
+    uint32_t err_code = 1042; // UBSE_ERR_MIGRATE_IN_PROGRESS
+    memcpy(respBuffer.buffer, &err_code, sizeof(uint32_t));
+    MOCKER(ubse_invoke_call).stubs().with(_, _, _, outBoundP(&respBuffer)).will(returnValue(UBSE_OK));
+
+    auto ret = ubs_mem_shm_migrate("test", 12);
     EXPECT_NE(ret, UBS_SUCCESS);
 }
 } // namespace ubse::sdk::ut

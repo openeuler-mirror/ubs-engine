@@ -249,19 +249,15 @@ TEST_F(TestUbseCliUrmaCmdReg, UbseQueryUrmaDevInfoFunc)
  * 用例描述：
  * UbseDisplayUrmaQosFunc查询URMA QoS信息测试
  * 测试步骤：
- * 1. 测试缺少node参数
- * 2. 测试无效的node参数
- * 3. 测试IPC调用失败
- * 4. 测试IPC调用返回空列表
- * 5. 测试反序列化失败
- * 6. 测试正常查询
+ * 1. 测试IPC调用失败
+ * 2. 测试IPC调用返回空列表
+ * 3. 测试反序列化失败
+ * 4. 测试正常查询
  * 预期结果：
- * 1. 缺少node参数返回错误信息
- * 2. 无效node参数返回错误信息
- * 3. IPC调用失败返回错误信息
- * 4. 返回空列表错误信息
- * 5. 返回反序列化失败错误信息
- * 6. 正常返回QoS信息表格
+ * 1. IPC调用失败返回错误信息
+ * 2. 返回空列表错误信息
+ * 3. 返回反序列化失败错误信息
+ * 4. 正常返回QoS信息表格
  */
 TEST_F(TestUbseCliUrmaCmdReg, UbseDisplayUrmaQosFunc)
 {
@@ -271,12 +267,6 @@ TEST_F(TestUbseCliUrmaCmdReg, UbseDisplayUrmaQosFunc)
     params.clear();
     result = UbseCliRegUrmaModule::UbseDisplayUrmaQosFunc(params);
     EXPECT_NE(result, nullptr);
-
-    params.clear();
-    params["node"] = "invalid";
-    result = UbseCliRegUrmaModule::UbseDisplayUrmaQosFunc(params);
-    EXPECT_NE(result, nullptr);
-    EXPECT_NE(result->UbseCliGetResultStr().find("not support"), std::string::npos);
 
     MOCKER(&ubse_invoke_call).stubs().will(returnValue(UBSE_ERROR));
     params.clear();
@@ -597,26 +587,15 @@ TEST_F(TestUbseCliUrmaCmdReg, MapQosErrorToMessageUnknown)
  * 用例描述：
  * UbseCreateUrmaQosFunc创建URMA QoS测试
  * 测试步骤：
- * 1. 传入node参数
- * 2. 缺少--pri参数
- * 3. 缺少--cir参数
- * 4. IPC调用成功
- * 5. IPC调用失败
+ * 1. 缺少--pri参数
+ * 2. 缺少--cir参数
+ * 3. IPC调用成功
+ * 4. IPC调用失败
  * 预期结果：
- * 1. 返回CLOS不支持的提示
- * 2-3. 返回缺少必选参数的提示
- * 4. 返回创建成功的提示
- * 5. 返回对应错误码的错误信息
+ * 1-2. 返回缺少必选参数的提示
+ * 3. 返回创建成功的提示
+ * 4. 返回对应错误码的错误信息
  */
-TEST_F(TestUbseCliUrmaCmdReg, UbseCreateUrmaQosFuncNodeParam)
-{
-    std::map<std::string, std::string> params;
-    params["node"] = "1";
-    auto result = UbseCliRegUrmaModule::UbseCreateUrmaQosFunc(params);
-    EXPECT_NE(result, nullptr);
-    EXPECT_NE(result->UbseCliGetResultStr().find("not support"), std::string::npos);
-}
-
 TEST_F(TestUbseCliUrmaCmdReg, UbseCreateUrmaQosFuncMissingPri)
 {
     std::map<std::string, std::string> params;
@@ -673,23 +652,12 @@ TEST_F(TestUbseCliUrmaCmdReg, UbseCreateUrmaQosFuncIpcFailed)
  * 用例描述：
  * UbseDeleteUrmaQosFunc删除URMA QoS测试
  * 测试步骤：
- * 1. 传入node参数
- * 2. IPC调用成功
- * 3. IPC调用失败
+ * 1. IPC调用成功
+ * 2. IPC调用失败
  * 预期结果：
- * 1. 返回CLOS不支持的提示
- * 2. 返回删除成功的提示
- * 3. 返回对应错误码的错误信息
+ * 1. 返回删除成功的提示
+ * 2. 返回对应错误码的错误信息
  */
-TEST_F(TestUbseCliUrmaCmdReg, UbseDeleteUrmaQosFuncNodeParam)
-{
-    std::map<std::string, std::string> params;
-    params["node"] = "1";
-    auto result = UbseCliRegUrmaModule::UbseDeleteUrmaQosFunc(params);
-    EXPECT_NE(result, nullptr);
-    EXPECT_NE(result->UbseCliGetResultStr().find("not support"), std::string::npos);
-}
-
 TEST_F(TestUbseCliUrmaCmdReg, UbseDeleteUrmaQosFuncIpcSuccess)
 {
     MOCKER(&ubse_invoke_call).stubs().will(returnValue(UBSE_OK));

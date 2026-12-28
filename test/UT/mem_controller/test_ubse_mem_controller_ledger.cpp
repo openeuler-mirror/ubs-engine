@@ -14,13 +14,17 @@
 
 #include <mockcpp/ProcStub.h>
 #include <ubse_node.h>
+#include <map>
+#include <unordered_map>
 
 #include <mockcpp/mockcpp.hpp>
 
+#include "ubse_conf.h"
 #include "ubse_conf_module.h"
 #include "ubse_context.h"
 #include "ubse_election_module.h"
 #include "ubse_error.h"
+#include "ubse_lcne_module.h"
 #include "ubse_mem_agent_task_manager.h"
 #include "ubse_mem_controller_ledger.h"
 #include "ubse_mem_controller_msg.h"
@@ -413,19 +417,23 @@ TEST_F(TestUbseMemControllerLedger, HandleAgentDiffNumaExportWithRemoteImportNod
     EXPECT_NO_THROW(HandleAgentDiffNumaExportWithRemoteImportNode(obj, nodeId, remoteImportNodeId, allDebtInfoMap));
 }
 
-TEST_F(TestUbseMemControllerLedger, IsMasterExitsRunningAddrImportObj)
+TEST_F(TestUbseMemControllerLedger, MasterHasRunningOrSuccessfulAddrImport)
 {
     NodeMemDebtInfoMap nodeMemDebtInfoMap;
     const std::string importNodeId = "node1";
     const std::string name = "test1";
-    EXPECT_FALSE(IsMasterExitsRunningAddrImportObj(nodeMemDebtInfoMap, importNodeId, name));
+    EXPECT_FALSE(MasterHasRunningOrSuccessfulAddrImport(nodeMemDebtInfoMap, importNodeId, name));
     NodeMemDebtInfo debtInfo;
     UbseMemAddrBorrowImportObj importObj;
     debtInfo.addrImportObjMap[name] = importObj;
     nodeMemDebtInfoMap[importNodeId] = debtInfo;
-    EXPECT_FALSE(IsMasterExitsRunningAddrImportObj(nodeMemDebtInfoMap, importNodeId, name));
+    EXPECT_FALSE(MasterHasRunningOrSuccessfulAddrImport(nodeMemDebtInfoMap, importNodeId, name));
     nodeMemDebtInfoMap[importNodeId].addrImportObjMap[name].status.state = UbseMemState::UBSE_MEM_IMPORT_RUNNING;
-    EXPECT_TRUE(IsMasterExitsRunningAddrImportObj(nodeMemDebtInfoMap, importNodeId, name));
+    EXPECT_TRUE(MasterHasRunningOrSuccessfulAddrImport(nodeMemDebtInfoMap, importNodeId, name));
+    nodeMemDebtInfoMap[importNodeId].addrImportObjMap[name].status.state = UBSE_MEM_IMPORT_SUCCESS;
+    EXPECT_TRUE(MasterHasRunningOrSuccessfulAddrImport(nodeMemDebtInfoMap, importNodeId, name));
+    nodeMemDebtInfoMap[importNodeId].addrImportObjMap[name].status.state = UBSE_MEM_IMPORT_DESTROYED;
+    EXPECT_FALSE(MasterHasRunningOrSuccessfulAddrImport(nodeMemDebtInfoMap, importNodeId, name));
 }
 
 TEST_F(TestUbseMemControllerLedger, HandleAgentDiffAddrExportWithRemoteImportNode)
@@ -825,6 +833,48 @@ TEST_F(TestUbseMemControllerLedger, MasterRunningShareExportHandler)
     UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
 }
 
+TEST_F(TestUbseMemControllerLedger, ExportReconciliationUsesOrdinaryStateHandling)
+{
+    const std::string name = "retiring_shm";
+    const std::string source = "1";
+    const std::string target = "2";
+    UbseMemShareBorrowExportObj retiring{};
+    retiring.req.name = name;
+    retiring.status.state = UBSE_MEM_EXPORT_DESTROYING;
+    retiring.status.expectState = UBSE_MEM_EXPORT_DESTROYED;
+    UbseMemDebtNumaInfo numa{};
+    numa.nodeId = source;
+    retiring.algoResult.exportNumaInfos = {numa};
+    UbseMemObmmInfo block{};
+    block.memId = 1001;
+    retiring.status.exportObmmInfo = {block};
+    PutDebtObj(source, name, retiring);
+    auto active = retiring;
+    active.algoResult.exportNumaInfos.front().nodeId = target;
+    active.status.state = UBSE_MEM_EXPORT_SUCCESS;
+    active.status.expectState = UBSE_MEM_EXPORT_SUCCESS;
+    PutDebtObj(target, name, active);
+    MOCKER(&DeleteShareExport).expects(never());
+
+    for (const auto state : {UBSE_MEM_EXPORT_SUCCESS, UBSE_MEM_EXPORT_DESTROYING}) {
+        auto agent = retiring;
+        agent.status.state = state;
+        MOCKER(&QueryShareExport).stubs().with(any(), outBound(agent)).will(returnValue(UBSE_OK));
+        EXPECT_EQ(UBSE_OK, MasterRunningShareExportHandler(source, {retiring}));
+        EXPECT_EQ(UBSE_MEM_EXPORT_SUCCESS, GetDebtObj<UbseMemShareBorrowExportObj>(source, name)->status.state);
+        const auto indexed =
+            UbseMemDebtLedger::GetInstance().GetDebtMap<UbseMemShareBorrowExportObj>().GetExportResourceByResId(name);
+        ASSERT_NE(nullptr, indexed);
+        EXPECT_EQ(source, indexed->algoResult.exportNumaInfos.front().nodeId);
+        MOCKER(&QueryShareExport).reset();
+    }
+    auto replaced = retiring;
+    ++replaced.status.exportObmmInfo.front().memId;
+    MOCKER(&QueryShareExport).stubs().with(any(), outBound(replaced)).will(returnValue(UBSE_OK));
+    EXPECT_EQ(UBSE_OK, MasterRunningShareExportHandler(source, {retiring})); // 不删除身份不匹配的设备。
+    UbseMemDebtLedger::GetInstance().ClearAllNodeMaps();
+}
+
 TEST_F(TestUbseMemControllerLedger, MasterRunningShareImportHandler)
 {
     const std::string nodeId = "node1";
@@ -897,6 +947,130 @@ TEST_F(TestUbseMemControllerLedger, LedgerHandler)
     MOCKER_CPP(&CollectLedge).stubs().will(returnValue(UBSE_ERROR)).then(returnValue(UBSE_OK));
     MOCKER_CPP(&UbseNodeGetLinkUpNodes).stubs().will(returnValue(UBSE_OK));
     EXPECT_EQ(LedgerHandler(node), UBSE_OK);
+}
+
+TEST_F(TestUbseMemControllerLedger, MigrationRecoveryWaitsForConfiguredNodeCount)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    state.ResetMigrationRecovery(true);
+    MOCKER(&CheckNodeIsMaster).stubs().will(returnValue(true));
+    using ubse::mti::UbseLcneModule;
+    auto lcne = std::make_shared<UbseLcneModule>();
+    MOCKER_CPP(&UbseContext::GetModule<UbseLcneModule>).stubs().will(returnValue(lcne));
+    const std::vector<std::string> ips{"192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.4"};
+    MOCKER_CPP(&UbseLcneModule::GetClusterIpList).stubs().will(returnValue(ips));
+    std::unordered_map<std::string, nodeController::UbseNodeInfo> nodeMap;
+    for (const auto& [nodeId, ip] : std::map<std::string, std::string>{
+             {"1", "192.0.2.1"}, {"2", "192.0.2.2"}, {"3", "192.0.2.3"}, {"4", "192.0.2.4"}}) {
+        nodeController::UbseNodeInfo info;
+        info.nodeId = nodeId;
+        info.comIp = ip;
+        nodeMap.emplace(nodeId, info);
+    }
+    MOCKER_CPP(&UbseNodeController::GetAllNodes).stubs().will(returnValue(nodeMap));
+    MOCKER(&UbseNodeController::GetStaticNodeInfo).expects(never());
+    MOCKER(&UbseNodeGetLinkUpNodes).expects(never());
+    MOCKER(&GetExecutor).expects(never());
+
+    nodeController::UbseNodeInfo node;
+    node.clusterState = UbseNodeClusterState::UBSE_NODE_WORKING;
+    // 本地export先到，远端export/import随后到；静态名单中的旧主仍未完成对账。
+    for (const auto& nodeId : {"2", "3", "4"}) {
+        node.nodeId = nodeId;
+        EXPECT_EQ(UBSE_OK, LedgerHandler(node));
+    }
+    MOCKER(&GetExecutor).reset();
+    MOCKER(&GetExecutor).expects(once()).will(returnValue(UbseTaskExecutorPtr{}));
+    node.nodeId = "1";
+    EXPECT_EQ(UBSE_OK, LedgerHandler(node));
+    state.ResetMigrationRecovery(false);
+}
+
+TEST_F(TestUbseMemControllerLedger, MigrationRecoveryKeepsCompletedLedgerUntilInit)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    state.ResetMigrationRecovery(true);
+    nodeController::UbseNodeInfo node;
+    node.nodeId = "1";
+    state.SetInitLedgerDone(node.nodeId, true);
+    for (const auto status : {UbseNodeClusterState::UBSE_NODE_UNKNOWN, UbseNodeClusterState::UBSE_NODE_FAULT,
+                              UbseNodeClusterState::UBSE_NODE_PRE_BMC}) {
+        node.clusterState = status;
+        EXPECT_EQ(UBSE_OK, LedgerHandler(node));
+        EXPECT_TRUE(state.IsInitLedgerDone(node.nodeId));
+    }
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(1));
+    node.clusterState = UbseNodeClusterState::UBSE_NODE_INIT;
+    EXPECT_EQ(UBSE_OK, LedgerHandler(node));
+    EXPECT_FALSE(state.IsInitLedgerDone(node.nodeId));
+    state.ResetMigrationRecovery(false);
+}
+
+TEST_F(TestUbseMemControllerLedger, MigrationRecoverySkipsWithoutShmSupport)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    MOCKER(&CheckNodeIsMaster).stubs().will(returnValue(true));
+    MOCKER(&config::UbseIsMemShareSupported).stubs().will(returnValue(false));
+    MOCKER(&UbseNodeController::GetStaticNodeInfo).expects(never());
+    using ubse::mti::UbseLcneModule;
+    auto lcne = std::make_shared<UbseLcneModule>();
+    MOCKER_CPP(&UbseContext::GetModule<UbseLcneModule>).stubs().will(returnValue(lcne));
+    MOCKER_CPP(&UbseLcneModule::GetClusterIpList).stubs().will(returnValue(std::vector<std::string>{}));
+    MOCKER(&GetExecutor).expects(never());
+    nodeController::UbseNodeInfo node;
+    node.nodeId = "2";
+    node.clusterState = UbseNodeClusterState::UBSE_NODE_WORKING;
+    state.ResetMigrationRecovery(true);
+    // 未启用共享内存时无需恢复扫描，直接标记恢复完成，不阻塞迁移API的对账判定。
+    EXPECT_EQ(UBSE_OK, LedgerHandler(node));
+    EXPECT_TRUE(state.IsMigrationRecoveryCompleted());
+    state.ResetMigrationRecovery(false);
+}
+
+TEST_F(TestUbseMemControllerLedger, MigrationRecoveryWaitsForValidClusterIpList)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    state.ResetMigrationRecovery(true);
+    MOCKER(&CheckNodeIsMaster).stubs().will(returnValue(true));
+    using ubse::mti::UbseLcneModule;
+    auto lcne = std::make_shared<UbseLcneModule>();
+    MOCKER_CPP(&UbseContext::GetModule<UbseLcneModule>).stubs().will(returnValue(lcne));
+    MOCKER_CPP(&UbseLcneModule::GetClusterIpList).stubs().will(returnValue(std::vector<std::string>{}));
+    MOCKER_CPP(&UbseNodeController::GetAllNodes)
+        .stubs()
+        .will(returnValue(std::unordered_map<std::string, nodeController::UbseNodeInfo>{}));
+    MOCKER(&config::UbseIsMemShareSupported).stubs().will(returnValue(true));
+    MOCKER(&GetExecutor).expects(never());
+
+    nodeController::UbseNodeInfo node;
+    node.nodeId = "2";
+    node.clusterState = UbseNodeClusterState::UBSE_NODE_WORKING;
+    EXPECT_EQ(UBSE_OK, LedgerHandler(node)); // 支持共享内存，空集群列表无效。
+    EXPECT_FALSE(state.IsMigrationRecoveryCompleted());
+    EXPECT_EQ(MigrationRecoveryAction::REBUILD_MIGRATION_TASKS, state.TryStartMigrationRecovery(1));
+    state.ResetMigrationRecovery(false);
+}
+
+TEST_F(TestUbseMemControllerLedger, MigrationRecoveryWaitsUntilExpectedCountReached)
+{
+    auto& state = UbseInitLedgerState::GetInstance();
+    state.ResetMigrationRecovery(true);
+    MOCKER(&CheckNodeIsMaster).stubs().will(returnValue(true));
+    using ubse::mti::UbseLcneModule;
+    auto lcne = std::make_shared<UbseLcneModule>();
+    MOCKER_CPP(&UbseContext::GetModule<UbseLcneModule>).stubs().will(returnValue(lcne));
+    // 集群期望 3 个节点，仅 2 个节点完成对账：按数量判定未达标，不启动恢复扫描。
+    const std::vector<std::string> ips{"192.0.2.1", "192.0.2.2", "192.0.2.3"};
+    MOCKER_CPP(&UbseLcneModule::GetClusterIpList).stubs().will(returnValue(ips));
+    MOCKER(&GetExecutor).expects(never());
+
+    nodeController::UbseNodeInfo node;
+    node.clusterState = UbseNodeClusterState::UBSE_NODE_WORKING;
+    for (const auto& nodeId : {"2", "3"}) {
+        node.nodeId = nodeId;
+        EXPECT_EQ(UBSE_OK, LedgerHandler(node));
+    }
+    state.ResetMigrationRecovery(false);
 }
 
 TEST_F(TestUbseMemControllerLedger, FdBorrowLedger)
@@ -1014,7 +1188,7 @@ TEST_F(TestUbseMemControllerLedger, BothFdExportHandler)
     importObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
     importObj.req.name = "";
     MOCKER_CPP(&QueryFdImportObj).stubs().with(any(), any(), outBound(importObj)).will(returnValue(UBSE_OK));
-    MOCKER_CPP(&IsMasterExitsRunningFdImportObj).stubs().will(returnValue(false));
+    MOCKER_CPP(&MasterHasRunningOrSuccessfulFdImport).stubs().will(returnValue(false));
     EXPECT_EQ(BothFdExportHandler(nodeId, objs, mockDebtMap), UBSE_OK);
 }
 
@@ -1049,11 +1223,11 @@ TEST_F(TestUbseMemControllerLedger, BothNumaExportHandler)
     importObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
     importObj.req.name = "";
     MOCKER_CPP(&QueryNumaImportObj).stubs().with(any(), any(), outBound(importObj)).will(returnValue(UBSE_OK));
-    MOCKER_CPP(&IsMasterExitsRunningNumaImportObj).stubs().will(returnValue(false));
+    MOCKER_CPP(&MasterHasRunningOrSuccessfulNumaImport).stubs().will(returnValue(false));
     EXPECT_EQ(BothNumaExportHandler(nodeId, objs, mockDebtMap), UBSE_OK);
 }
 
-TEST_F(TestUbseMemControllerLedger, IsMasterExitsRunningFdImportObj)
+TEST_F(TestUbseMemControllerLedger, MasterHasRunningOrSuccessfulFdImport)
 {
     NodeMemDebtInfoMap nodeMemDebtInfoMap{};
     std::string importNodeId = "import";
@@ -1061,16 +1235,19 @@ TEST_F(TestUbseMemControllerLedger, IsMasterExitsRunningFdImportObj)
     UbseMemFdImportObjMap ubseMemFdImportObjMap{};
     nodeMemDebtInfoMap[importNodeId].fdImportObjMap[name] = UbseMemFdBorrowImportObj{};
     nodeMemDebtInfoMap[importNodeId].fdImportObjMap[name].status.state = UBSE_MEM_IMPORT_RUNNING;
-    EXPECT_EQ(IsMasterExitsRunningFdImportObj(nodeMemDebtInfoMap, importNodeId, name), true);
+    EXPECT_EQ(MasterHasRunningOrSuccessfulFdImport(nodeMemDebtInfoMap, importNodeId, name), true);
 
     nodeMemDebtInfoMap[importNodeId].fdImportObjMap[name].status.state = UBSE_MEM_IMPORT_SUCCESS;
-    EXPECT_EQ(IsMasterExitsRunningFdImportObj(nodeMemDebtInfoMap, importNodeId, name), false);
+    EXPECT_TRUE(MasterHasRunningOrSuccessfulFdImport(nodeMemDebtInfoMap, importNodeId, name));
+
+    nodeMemDebtInfoMap[importNodeId].fdImportObjMap[name].status.state = UBSE_MEM_IMPORT_DESTROYED;
+    EXPECT_FALSE(MasterHasRunningOrSuccessfulFdImport(nodeMemDebtInfoMap, importNodeId, name));
 
     nodeMemDebtInfoMap.clear();
-    EXPECT_EQ(IsMasterExitsRunningFdImportObj(nodeMemDebtInfoMap, importNodeId, name), false);
+    EXPECT_EQ(MasterHasRunningOrSuccessfulFdImport(nodeMemDebtInfoMap, importNodeId, name), false);
 }
 
-TEST_F(TestUbseMemControllerLedger, IsMasterExitsRunningNumaImportObj)
+TEST_F(TestUbseMemControllerLedger, MasterHasRunningOrSuccessfulNumaImport)
 {
     NodeMemDebtInfoMap nodeMemDebtInfoMap{};
     std::string importNodeId = "import";
@@ -1078,13 +1255,16 @@ TEST_F(TestUbseMemControllerLedger, IsMasterExitsRunningNumaImportObj)
     UbseMemNumaImportObjMap ubseMemFNumaImportObjMap{};
     nodeMemDebtInfoMap[importNodeId].numaImportObjMap[name] = UbseMemNumaBorrowImportObj{};
     nodeMemDebtInfoMap[importNodeId].numaImportObjMap[name].status.state = UBSE_MEM_IMPORT_RUNNING;
-    EXPECT_EQ(IsMasterExitsRunningNumaImportObj(nodeMemDebtInfoMap, importNodeId, name), true);
+    EXPECT_EQ(MasterHasRunningOrSuccessfulNumaImport(nodeMemDebtInfoMap, importNodeId, name), true);
 
     nodeMemDebtInfoMap[importNodeId].numaImportObjMap[name].status.state = UBSE_MEM_IMPORT_SUCCESS;
-    EXPECT_EQ(IsMasterExitsRunningNumaImportObj(nodeMemDebtInfoMap, importNodeId, name), false);
+    EXPECT_TRUE(MasterHasRunningOrSuccessfulNumaImport(nodeMemDebtInfoMap, importNodeId, name));
+
+    nodeMemDebtInfoMap[importNodeId].numaImportObjMap[name].status.state = UBSE_MEM_IMPORT_DESTROYED;
+    EXPECT_FALSE(MasterHasRunningOrSuccessfulNumaImport(nodeMemDebtInfoMap, importNodeId, name));
 
     nodeMemDebtInfoMap.clear();
-    EXPECT_EQ(IsMasterExitsRunningNumaImportObj(nodeMemDebtInfoMap, importNodeId, name), false);
+    EXPECT_EQ(MasterHasRunningOrSuccessfulNumaImport(nodeMemDebtInfoMap, importNodeId, name), false);
 }
 
 TEST_F(TestUbseMemControllerLedger, AgentDiffFdExportHandler)
@@ -1119,7 +1299,7 @@ TEST_F(TestUbseMemControllerLedger, AgentDiffFdExportHandler)
     importObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
     importObj.req.name = "";
     MOCKER_CPP(&QueryFdImportObj).stubs().with(any(), any(), outBound(importObj)).will(returnValue(UBSE_OK));
-    MOCKER_CPP(&IsMasterExitsRunningFdImportObj).stubs().will(returnValue(false));
+    MOCKER_CPP(&MasterHasRunningOrSuccessfulFdImport).stubs().will(returnValue(false));
     EXPECT_EQ(AgentDiffFdExportHandler(nodeId, objs, mockDebtMap), UBSE_OK);
 }
 
@@ -1155,7 +1335,7 @@ TEST_F(TestUbseMemControllerLedger, AgentDiffNumaExportHandler)
     importObj.status.state = UBSE_MEM_IMPORT_SUCCESS;
     importObj.req.name = "";
     MOCKER_CPP(&QueryNumaImportObj).stubs().with(any(), any(), outBound(importObj)).will(returnValue(UBSE_OK));
-    MOCKER_CPP(&IsMasterExitsRunningNumaImportObj).stubs().will(returnValue(false));
+    MOCKER_CPP(&MasterHasRunningOrSuccessfulNumaImport).stubs().will(returnValue(false));
     EXPECT_EQ(AgentDiffNumaExportHandler(nodeId, objs, mockDebtMap), UBSE_OK);
 }
 

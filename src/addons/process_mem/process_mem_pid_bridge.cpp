@@ -16,7 +16,6 @@
 #include <unordered_map>
 
 #include <dlfcn.h>
-#include <linux/capability.h>
 
 #include <securec.h>
 
@@ -29,7 +28,6 @@
 #include "ubse_logger.h"
 #include "ubse_mem_controller.h"
 #include "ubse_node_controller.h"
-#include "ubse_security_module.h"
 #include "ubse_serial_util.h"
 #include "process_mem_pid_collect.h"
 #include "process_mem_pid_config_manager.h"
@@ -56,35 +54,56 @@ uint32_t ProcessMemPidBridge::MemoryReturn(const std::string& name)
     return UBSE_OK;
 }
 
-int ProcessMemPidBridge::MigrateOutToNumas(pid_t pid, const std::vector<std::pair<int, uint64_t>>& numaTargetsBytes,
-                                           const std::string& logCtx)
+int ProcessMemPidBridge::MigrateOutToNumas(pid_t pid, const def::MigrateOutGroups& groups, const std::string& logCtx)
 {
-    std::vector<mempooling::smap::MigrateOutPayload> payloads{};
-    mempooling::smap::MigrateOutPayload payload{};
+    // smap migrate_out 是 pid 粒度的全量迁出声明: 同一 pid 只允许一个 payload, 多目标放 inner[];
+    // 同 pid 多 payload 会互相覆盖。多源组跨组按 dest 汇总为单条声明; 源 numa 无法逐组表达:
+    // 全部组同源才指定 srcNid, 否则置 -1(不指定, 由 smap 选页), 源维度仅用于决策与台账
     constexpr size_t kMaxInner = static_cast<size_t>(mempooling::smap::REMOTE_NUMA_NUM);
-    size_t innerCount = std::min(numaTargetsBytes.size(), kMaxInner);
-    if (numaTargetsBytes.size() > kMaxInner) {
-        UBSE_LOG_WARN << "[process_mem] migrate_out pid=" << pid << (logCtx.empty() ? "" : " " + logCtx)
-                      << " numa_targets=" << numaTargetsBytes.size() << " exceed inner capacity " << kMaxInner
-                      << ", truncated";
+    std::map<int, uint64_t> destBytes{}; // dest -> 迁移字节数, 有序保证下发顺序稳定
+    int srcNid = groups.empty() ? -1 : groups.front().srcNumaId;
+    for (const auto& group : groups) {
+        if (group.srcNumaId != srcNid) {
+            srcNid = -1;
+        }
+        for (const auto& [dest, bytes] : group.targets) {
+            destBytes[dest] += bytes;
+        }
     }
-    for (size_t i = 0; i < innerCount; ++i) {
-        mempooling::smap::MigrateOutPayloadInner inner{};
+    if (destBytes.empty()) {
+        // 空声明无迁回语义(迁回 = 与已下发分组对应的迁出量置 0): 拒绝下发, 防止误清配置
+        UBSE_LOG_ERROR << "[process_mem] migrate_out pid=" << pid << (logCtx.empty() ? "" : " " + logCtx)
+                       << " empty groups refused";
+        return -1;
+    }
+    if (destBytes.size() > kMaxInner) {
+        // 全量声明语义下省略 dest 等价清零, 截断会破坏声明; 超单 payload 容量拒发, 由对账周期重试
+        UBSE_LOG_ERROR << "[process_mem] migrate_out pid=" << pid << (logCtx.empty() ? "" : " " + logCtx)
+                       << " numa_targets=" << destBytes.size() << " exceed inner capacity " << kMaxInner
+                       << ", refuse dispatch";
+        return -1;
+    }
+    mempooling::smap::MigrateOutPayload payload{};
+    size_t innerCount = 0;
+    for (const auto& [dest, bytes] : destBytes) {
+        auto& inner = payload.inner[innerCount];
         inner.migrateMode = mempooling::smap::MIG_MEMSIZE_MODE;
-        inner.memSize = numaTargetsBytes[i].second / 1024; // smap 期望 KB, 输入为字节
-        inner.destNid = numaTargetsBytes[i].first;
-        payload.inner[i] = inner;
+        inner.memSize = bytes / 1024; // smap 期望 KB, 输入为字节; 迁回声明为 0
+        inner.destNid = dest;
         UBSE_LOG_INFO << "[process_mem] migrate_out_dispatch pid=" << pid << (logCtx.empty() ? "" : " " + logCtx)
-                      << " dest_numa=" << inner.destNid << " mem_size_kb=" << inner.memSize
-                      << " src_bytes=" << numaTargetsBytes[i].second;
+                      << " src_numa=" << srcNid << " dest_numa=" << inner.destNid << " mem_size_kb=" << inner.memSize
+                      << " src_bytes=" << bytes;
+        ++innerCount;
     }
     payload.count = static_cast<int>(innerCount);
     payload.pid = pid;
-    payloads.push_back(payload);
+    // 显式置源: 0 初始化会使 srcNid=0 被当作"指定本地 numa 0"; 未指定须置 -1(与 rmrs 内部约定一致)
+    payload.srcNid = srcNid;
     if (!rmrsMigrateOut) {
         UBSE_LOG_ERROR << "[process_mem] migrate_out pid=" << pid << " rmrsMigrateOut not loaded, skip migrate";
         return -1;
     }
+    std::vector<mempooling::smap::MigrateOutPayload> payloads{payload};
     return rmrsMigrateOut(payloads, 0);
 }
 
@@ -102,12 +121,15 @@ ubse::com::UbseComEndpoint GetProcessMemReturnEndpoint(uint16_t opCode, const st
 uint32_t ProcessMemPidBridge::SendReturnRequestToNode(const std::string& nodeId,
                                                       const std::vector<def::ReturnRequestItem>& items)
 {
-    // 消息头携带原始目标节点(借入节点): 请求统一发往主节点, 主节点按该字段转发或直接执行
+    // 消息头携带原始目标节点(借入节点)与借出节点(本节点): 请求统一发往主节点, 主节点按目标
+    // 字段转发或直接执行; 借出节点随请求下发, 供借入方按 (借出 id, 借出 numa) 核对自身账本
+    auto lenderNodeId = ubse::nodeController::UbseNodeController::GetInstance().GetCurrentNodeId();
     ubse::serial::UbseSerialization output;
-    output << nodeId;
+    output << nodeId << lenderNodeId;
     output << ubse::serial::array_len_insert(items.size());
     for (const auto& item : items) {
-        output << item.name << item.size;
+        // 账本 id 集合(借出方缺口 numa ∩ 该债划出 numa)随被动归还请求下发给借入方
+        output << item.name << item.size << item.ledgerNumaIds << item.ledgerNumaSizes;
     }
     if (!output.Check()) {
         UBSE_LOG_ERROR << "SendReturnRequestToNode: serialization failed, nodeId=" << nodeId;
@@ -167,41 +189,75 @@ uint32_t ForwardReturnRequest(const UbseByteBuffer& req, const std::string& targ
     return ret;
 }
 
-uint32_t ProcessReturnRequest(const UbseByteBuffer& req)
+uint32_t ProcessReturnRequest(const UbseByteBuffer& req, const std::string& peerNodeId)
 {
     ubse::serial::UbseDeSerialization deserializer{req.data, req.len};
     std::string targetNodeId;
+    std::string lenderNodeId;
     ubse::serial::common_len itemCount = 0;
     deserializer >> targetNodeId;
+    deserializer >> lenderNodeId;
     deserializer >> ubse::serial::array_len_capture(itemCount);
     if (!deserializer.Check()) {
         UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: deserialize failed";
         return UBSE_ERROR;
     }
+    // TLS 场景下 peerNodeId 由证书绑定, 为消息真实发送方; 消息级字段缺失即无法核对, 直接拒绝
+    if (targetNodeId.empty()) {
+        UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: empty targetNodeId, reject, peer=" << peerNodeId;
+        return UBSE_ERROR;
+    }
+    if (lenderNodeId.empty()) {
+        UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: empty lenderNodeId, reject, peer=" << peerNodeId;
+        return UBSE_ERROR;
+    }
+    constexpr ubse::serial::common_len MAX_RETURN_ITEMS = 4096;
+    if (itemCount > MAX_RETURN_ITEMS) {
+        // 先于转发校验载荷, 防超限载荷经主节点中继放大
+        UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: invalid itemCount=" << itemCount
+                       << ", max=" << MAX_RETURN_ITEMS;
+        return UBSE_ERROR;
+    }
     // 借出节点非主节点时请求先到主节点, 主节点不是目标借入节点则按消息携带的目标转发
     auto currentNode = ubse::nodeController::UbseNodeController::GetInstance().GetCurrentNodeId();
     if (targetNodeId != currentNode) {
+        // 中继校验: 只有借出节点本人(证书绑定的发送方)能请求归还
+        if (peerNodeId != lenderNodeId) {
+            UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: forward rejected, sender=" << peerNodeId
+                           << ", lender=" << lenderNodeId << ", target=" << targetNodeId;
+            return UBSE_ERROR;
+        }
         return ForwardReturnRequest(req, targetNodeId, itemCount);
     }
     if (itemCount == 0) {
         UBSE_LOG_WARN << "ProcessMemReturnRequestHandler: empty item list, ignore";
         return UBSE_OK;
     }
-    constexpr ubse::serial::common_len MAX_RETURN_ITEMS = 4096;
-    if (itemCount > MAX_RETURN_ITEMS) {
-        UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: invalid itemCount=" << itemCount
-                       << ", max=" << MAX_RETURN_ITEMS;
+    // 目标借入节点校验: 只接受主节点转发或借出节点直发, 防任意节点构造归还请求
+    bool fromTrusted = (peerNodeId == lenderNodeId);
+    if (!fromTrusted) {
+        std::string masterNode;
+        if (ubse::election::UbseGetMasterNodeId(masterNode) == UBSE_OK && !masterNode.empty() &&
+            peerNodeId == masterNode) {
+            fromTrusted = true;
+        }
+    }
+    if (!fromTrusted) {
+        UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: local exec rejected, sender=" << peerNodeId
+                       << ", lender=" << lenderNodeId;
         return UBSE_ERROR;
     }
     std::vector<def::ReturnRequestItem> items;
     items.reserve(static_cast<size_t>(itemCount));
     for (ubse::serial::common_len i = 0; i < itemCount; ++i) {
         def::ReturnRequestItem item;
-        deserializer >> item.name >> item.size;
+        deserializer >> item.name >> item.size >> item.ledgerNumaIds >> item.ledgerNumaSizes;
         if (!deserializer.Check()) {
             UBSE_LOG_ERROR << "ProcessMemReturnRequestHandler: deserialize failed at item " << i;
             return UBSE_ERROR;
         }
+        // 借出节点为消息级字段, 落到各条目供归还执行侧按 (借出 id, 借出 numa) 核对自身账本
+        item.lenderNodeId = lenderNodeId;
         items.push_back(std::move(item));
     }
     auto ret = decision::ProcessMemPidDecision::GetInstance().HandleReturnRequest(items);
@@ -210,11 +266,13 @@ uint32_t ProcessReturnRequest(const UbseByteBuffer& req)
     }
     return ret;
 }
+
 } // namespace
 
-void ProcessMemPidBridge::ProcessMemReturnRequestHandler(const UbseByteBuffer& req, UbseByteBuffer& resp)
+void ProcessMemPidBridge::ProcessMemReturnRequestHandler(const UbseByteBuffer& req, UbseByteBuffer& resp,
+                                                         const std::string& peerNodeId)
 {
-    FillReturnAck(resp, ProcessReturnRequest(req));
+    FillReturnAck(resp, ProcessReturnRequest(req, peerNodeId));
 }
 
 uint32_t SendPidSetResponse(int successCode, const std::string& errorMsg, uint64_t requestId)
@@ -500,44 +558,45 @@ uint32_t ProcessMemPidBridge::RegisterConfigIpcHandlers()
 
 uint32_t ProcessMemPidBridge::Init()
 {
-    auto ret = RegisterConfigIpcHandlers();
-    if (ret != UBSE_OK) {
-        return ret;
-    }
-
-    auto returnEndpoint = GetProcessMemReturnEndpoint(
-        static_cast<uint16_t>(ubse::com::UbseMemFaultOpCode::UBSE_PROCESS_MEM_RETURN_REQUEST), "");
-    auto rpcRet = ubse::com::UbseRegRpcService(returnEndpoint, ProcessMemPidBridge::ProcessMemReturnRequestHandler);
-    if (rpcRet != UBSE_OK) {
-        UBSE_LOG_ERROR << "Register ProcessMemReturnRequest RPC handler failed, " << ubse::log::FormatRetCode(rpcRet);
-        return rpcRet;
-    }
-
+    // IPC/RPC 注册动作后置: 所有可失败步骤(加载库/manager/decision)全部成功后, 才注册回调。
+    // 任一前置步骤失败时零注册, 框架 dlclose 卸载插件 so 不会残留指向已卸载代码的 IPC/RPC 回调
     if (!LoadMemPoolingLibrary()) {
         UBSE_LOG_ERROR << "Failed to load libmempooling.so, process_mem init aborted";
         return UBSE_ERROR;
     }
 
-    std::vector<__u32> dacReadSearchCap = {CAP_DAC_READ_SEARCH};
-    ubse::security::UbseSecurityModule::ModifyEffectiveCapabilities(dacReadSearchCap, true);
-
-    process_mem::manager::ProcessMemPidInfoManager::GetInstance().Init();
+    auto mgrRet = process_mem::manager::ProcessMemPidInfoManager::GetInstance().Init();
+    if (mgrRet != UBSE_OK) {
+        UBSE_LOG_ERROR << "ProcessMemPidInfoManager Init failed, " << ubse::log::FormatRetCode(mgrRet);
+        return mgrRet;
+    }
 
     auto decisionRet = process_mem::decision::ProcessMemPidDecision::GetInstance().Init();
     if (decisionRet != UBSE_OK) {
         UBSE_LOG_ERROR << "ProcessMemPidDecision Init failed, " << ubse::log::FormatRetCode(decisionRet);
+        // 回滚已启动的 collect 执行器/定时器, 避免 Init 失败路径泄漏
+        process_mem::manager::ProcessMemPidInfoManager::GetInstance().UnInit();
+        return decisionRet;
     }
 
-    return UBSE_OK;
+    auto ret = RegisterConfigIpcHandlers();
+    if (ret != UBSE_OK) {
+        return ret;
+    }
+
+    // 归还请求采用类式注册(实现见 process_mem_pid_return_rpc.cpp): Handle 中经 ctx->GetDstId()
+    // 获取发送方节点Id(TLS证书绑定)供校验, 功能性 UbseRegRpcService 会丢弃 ctx, 无法获得发送方身份
+    return RegisterProcessMemReturnRpc();
 }
 
 uint32_t ProcessMemPidBridge::UnInit()
 {
+    // 先停 decision(join OOM 线程/停执行器), 线程内仍可能调用 libmempooling 符号, 之后再卸载库
+    process_mem::decision::ProcessMemPidDecision::GetInstance().UnInit();
+    process_mem::manager::ProcessMemPidInfoManager::GetInstance().UnInit();
     if (memPoolingHandle != nullptr) {
         dlclose(memPoolingHandle);
     }
-    process_mem::decision::ProcessMemPidDecision::GetInstance().UnInit();
-    process_mem::manager::ProcessMemPidInfoManager::GetInstance().UnInit();
     return UBSE_OK;
 }
 
