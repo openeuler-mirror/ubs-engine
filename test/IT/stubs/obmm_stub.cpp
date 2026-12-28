@@ -926,19 +926,26 @@ static void apply_delay(const char* operation)
     }
 }
 
-// --- UMMU TID/ATE 表模型（提供方 export 侧容量上限）---
+// --- UMMU TID/ATE 段模型（提供方 export 侧容量上限）---
 // 内核 ummu_core_alloc_tdev：每次 export 分配一个 TID（tdev 表项），表满返回 NULL → export -EPERM；
-// 提供方片上翻译表 alloc_and_fill_entry 占一个 ATE（ubmem_mmu 位图），表满 → export -ENOSPC。
-// 导入侧无表项分配（内核直接映射 PA，tid=0）。capacity 0 表示不限（默认，兼容既有用例）。
-// 表满为结构性持续失败，须释放表项后恢复，与 failMask/count 的瞬态注入相互独立。
+// 提供方片上翻译表每 ATE 段覆盖 granule_size = 2^ateGranule * 2MB（默认 ateGranule=0 → 2MB/段），
+// 一笔 size 的导出经 alloc_and_fill_entry 占 size/granule_size 个连续段，位图无连续段 → export -ENOSPC。
+// 导入侧无表项分配（内核直接映射 PA，tid=0）。ateCapacity 0 表示不限（默认，兼容既有用例）。
+// 表满为结构性持续失败，须释放段后恢复，与 failMask/count 的瞬态注入相互独立。
 // 非 IT 环境（shm 未映射或匹配不到芯片）一律放行。
-// UmmuTidAlloc/UmmuAteAlloc 返回值：>=0 成功且受限（表项所在 chipIndex）；
-// UMMU_ALLOC_UNLIMITED 成功且未受限；UMMU_ALLOC_FULL 表满。
+// UmmuTidAlloc/UmmuAteAlloc 返回值：>=0 成功且受限（段所在 chipIndex）；
+// UMMU_ALLOC_UNLIMITED 成功且未受限；UMMU_ALLOC_FULL 表满或连续段不足。
 constexpr int UMMU_ALLOC_UNLIMITED = -1;
 constexpr int UMMU_ALLOC_FULL = -2;
 
 static std::map<mem_id, uint32_t> g_export_tid_chip; // mem_id → TID 所在 chip
-static std::map<mem_id, uint32_t> g_export_ate_chip; // mem_id → ATE 所在 chip
+
+struct AteRef {
+    uint32_t chip;
+    uint32_t start;
+    uint32_t count;
+};
+static std::map<mem_id, AteRef> g_export_ate; // mem_id → 占用的 ATE 连续段
 
 static uint32_t ItSlotId()
 {
@@ -998,7 +1005,48 @@ static void UmmuTidFree(uint32_t chipIndex)
     }
 }
 
-static int UmmuAteAlloc(const uint8_t* deid)
+// 在 ateCapacity 段范围内找 need 个连续空段并置位，成功返回 true，outStart 为起始段
+static bool AteBitmapFindAndSet(ObmmStubControl* ctrl, uint32_t chip, uint32_t need, uint32_t& outStart)
+{
+    const uint32_t cap = ctrl->ateCapacity[chip].load(std::memory_order_relaxed);
+    uint32_t runStart = 0;
+    uint32_t runLen = 0;
+    for (uint32_t i = 0; i < cap; ++i) {
+        const uint32_t word = i >> 5;
+        const uint32_t bit = 1u << (i & 31u);
+        if ((ctrl->ateBitmap[chip][word].load(std::memory_order_relaxed) & bit) != 0) {
+            runStart = i + 1;
+            runLen = 0;
+        } else {
+            if (runLen == 0) {
+                runStart = i;
+            }
+            if (++runLen == need) {
+                outStart = runStart;
+                for (uint32_t b = runStart; b < runStart + need; ++b) {
+                    const uint32_t bw = b >> 5;
+                    const uint32_t bb = 1u << (b & 31u);
+                    ctrl->ateBitmap[chip][bw].fetch_or(bb, std::memory_order_acq_rel);
+                }
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static void AteBitmapClear(ObmmStubControl* ctrl, uint32_t chip, uint32_t start, uint32_t count)
+{
+    for (uint32_t b = start; b < start + count; ++b) {
+        const uint32_t word = b >> 5;
+        const uint32_t bit = 1u << (b & 31u);
+        ctrl->ateBitmap[chip][word].fetch_and(~bit, std::memory_order_acq_rel);
+    }
+    ctrl->ateUsed[chip].fetch_sub(count, std::memory_order_acq_rel);
+}
+
+// 受限成功返回 chipIndex，outStart/outCount 为占用的连续段范围；未受限返回 UMMU_ALLOC_UNLIMITED
+static int UmmuAteAlloc(const uint8_t* deid, uint64_t size, uint32_t& outStart, uint32_t& outCount)
 {
     ensure_ctrl_loaded();
     if (g_ctrl == nullptr) {
@@ -1008,15 +1056,32 @@ static int UmmuAteAlloc(const uint8_t* deid)
     if (chip < 0) {
         return UMMU_ALLOC_UNLIMITED;
     }
-    return UmmuTableAlloc(g_ctrl, g_ctrl->ateCapacity, g_ctrl->ateUsed, static_cast<uint32_t>(chip)) ? chip :
-                                                                                                      UMMU_ALLOC_FULL;
+    const uint32_t ci = static_cast<uint32_t>(chip);
+    const uint32_t cap = g_ctrl->ateCapacity[ci].load(std::memory_order_relaxed);
+    if (cap == 0) {
+        return UMMU_ALLOC_UNLIMITED;
+    }
+    const uint32_t granule = g_ctrl->ateGranule[ci].load(std::memory_order_relaxed);
+    const uint64_t granuleSize = (granule >= 43) ? UINT64_MAX : (1ULL << (21 + granule)); // 2^granule * 2MB
+    const uint64_t need = size / granuleSize; // 入参 size 已按粒度对齐
+    if (need == 0 || need > cap) {
+        return UMMU_ALLOC_FULL;
+    }
+    uint32_t start = 0;
+    if (!AteBitmapFindAndSet(g_ctrl, ci, static_cast<uint32_t>(need), start)) {
+        return UMMU_ALLOC_FULL;
+    }
+    g_ctrl->ateUsed[ci].fetch_add(static_cast<uint32_t>(need), std::memory_order_acq_rel);
+    outStart = start;
+    outCount = static_cast<uint32_t>(need);
+    return chip;
 }
 
-static void UmmuAteFree(uint32_t chipIndex)
+static void UmmuAteFree(const AteRef& ref)
 {
     ensure_ctrl_loaded();
     if (g_ctrl != nullptr) {
-        UmmuTableFree(g_ctrl, g_ctrl->ateUsed, chipIndex);
+        AteBitmapClear(g_ctrl, ref.chip, ref.start, ref.count);
     }
 }
 
@@ -1071,8 +1136,10 @@ mem_id obmm_export(const size_t length[OBMM_MAX_LOCAL_NUMA_NODES], unsigned long
         errno = EPERM;
         return 0;
     }
-    // 提供方片上翻译表 alloc_and_fill_entry：每笔导出占一个 ATE，位图满 → -ENOSPC（回滚已占 TID）
-    const int ateChip = UmmuAteAlloc(desc->deid);
+    // 提供方片上翻译表 alloc_and_fill_entry：每笔导出占 size/段大小 个连续 ATE 段，无连续段 → -ENOSPC（回滚已占 TID）
+    uint32_t ateStart = 0;
+    uint32_t ateCount = 0;
+    const int ateChip = UmmuAteAlloc(desc->deid, total, ateStart, ateCount);
     if (ateChip == UMMU_ALLOC_FULL) {
         if (tidChip >= 0) {
             UmmuTidFree(static_cast<uint32_t>(tidChip));
@@ -1084,7 +1151,7 @@ mem_id obmm_export(const size_t length[OBMM_MAX_LOCAL_NUMA_NODES], unsigned long
         g_export_tid_chip[id] = static_cast<uint32_t>(tidChip);
     }
     if (ateChip >= 0) {
-        g_export_ate_chip[id] = static_cast<uint32_t>(ateChip);
+        g_export_ate[id] = AteRef{static_cast<uint32_t>(ateChip), ateStart, ateCount};
     }
     // 只回填出参；deid/priv 等入参字段保持调用方原值
     desc->addr = block.addr;
@@ -1125,10 +1192,10 @@ int obmm_unexport(mem_id id, unsigned long flags)
         UmmuTidFree(tidIt->second);
         g_export_tid_chip.erase(tidIt);
     }
-    auto ateIt = g_export_ate_chip.find(id);
-    if (ateIt != g_export_ate_chip.end()) {
+    auto ateIt = g_export_ate.find(id);
+    if (ateIt != g_export_ate.end()) {
         UmmuAteFree(ateIt->second);
-        g_export_ate_chip.erase(ateIt);
+        g_export_ate.erase(ateIt);
     }
     g_export_records.erase(id);
     RemoveDeviceFiles(id);
@@ -1285,8 +1352,10 @@ mem_id obmm_export_useraddr(int pid, void* va, size_t size, unsigned long flags,
         errno = EPERM;
         return 0;
     }
-    // 提供方片上翻译表占一个 ATE，位图满 → -ENOSPC（回滚已占 TID）
-    const int ateChip = UmmuAteAlloc(desc->deid);
+    // 提供方片上翻译表占 size/段大小 个连续 ATE 段，无连续段 → -ENOSPC（回滚已占 TID）
+    uint32_t ateStart = 0;
+    uint32_t ateCount = 0;
+    const int ateChip = UmmuAteAlloc(desc->deid, size, ateStart, ateCount);
     if (ateChip == UMMU_ALLOC_FULL) {
         if (tidChip >= 0) {
             UmmuTidFree(static_cast<uint32_t>(tidChip));
@@ -1298,7 +1367,7 @@ mem_id obmm_export_useraddr(int pid, void* va, size_t size, unsigned long flags,
         g_export_tid_chip[id] = static_cast<uint32_t>(tidChip);
     }
     if (ateChip >= 0) {
-        g_export_ate_chip[id] = static_cast<uint32_t>(ateChip);
+        g_export_ate[id] = AteRef{static_cast<uint32_t>(ateChip), ateStart, ateCount};
     }
     // 只回填出参；deid/priv 等入参字段保持调用方原值
     desc->addr = block.addr;
@@ -1494,8 +1563,10 @@ int obmm_switch_begin_export(mem_id id, unsigned long flags, const struct obmm_s
         errno = EPERM;
         return -1;
     }
-    // 提供方片上翻译表占一个 ATE，位图满 → -ENOSPC（回滚已占 TID 与新 UBA）
-    const int ateChip = UmmuAteAlloc(desc->deid);
+    // 提供方片上翻译表占 size/段大小 个连续 ATE 段，无连续段 → -ENOSPC（回滚已占 TID 与新 UBA）
+    uint32_t ateStart = 0;
+    uint32_t ateCount = 0;
+    const int ateChip = UmmuAteAlloc(desc->deid, total, ateStart, ateCount);
     if (ateChip == UMMU_ALLOC_FULL) {
         if (tidChip >= 0) {
             UmmuTidFree(static_cast<uint32_t>(tidChip));
@@ -1518,7 +1589,7 @@ int obmm_switch_begin_export(mem_id id, unsigned long flags, const struct obmm_s
         g_export_tid_chip[id] = static_cast<uint32_t>(tidChip);
     }
     if (ateChip >= 0) {
-        g_export_ate_chip[id] = static_cast<uint32_t>(ateChip);
+        g_export_ate[id] = AteRef{static_cast<uint32_t>(ateChip), ateStart, ateCount};
     }
     g_switch_pending[id] = PendingSwitch{SwitchKind::EXPORT, -1};
     return 0;
@@ -1565,10 +1636,10 @@ int obmm_switch_end(mem_id id, int success)
                 UmmuTidFree(tidIt->second);
                 g_export_tid_chip.erase(tidIt);
             }
-            auto ateIt = g_export_ate_chip.find(id);
-            if (ateIt != g_export_ate_chip.end()) {
+            auto ateIt = g_export_ate.find(id);
+            if (ateIt != g_export_ate.end()) {
                 UmmuAteFree(ateIt->second);
-                g_export_ate_chip.erase(ateIt);
+                g_export_ate.erase(ateIt);
             }
             g_import_numa_records[id] = importNuma;
             // 覆盖前释放旧导入占用（同 EXPORT 分支）：多次切换时旧 PA 不滞留 g_occupied_pa
@@ -1604,10 +1675,10 @@ int obmm_switch_end(mem_id id, int success)
                 UmmuTidFree(tidIt->second);
                 g_export_tid_chip.erase(tidIt);
             }
-            auto ateIt = g_export_ate_chip.find(id);
-            if (ateIt != g_export_ate_chip.end()) {
+            auto ateIt = g_export_ate.find(id);
+            if (ateIt != g_export_ate.end()) {
                 UmmuAteFree(ateIt->second);
-                g_export_ate_chip.erase(ateIt);
+                g_export_ate.erase(ateIt);
             }
         } else if (kind == SwitchKind::IMPORT) {
             FreePa(importPa);

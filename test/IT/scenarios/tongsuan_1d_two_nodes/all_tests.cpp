@@ -629,10 +629,11 @@ TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrBorrowFakeNumaOk01)
 
 // ==================== UMMU TID/ATE 表容量 ====================
 
-// P0-UmmuTidFull-Borrow-01: 借出方 TID/ATE 表满时导出失败、删除释放后恢复
-TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0UmmuTidFullBorrow01)
+// P0-UmmuTidFullLargeBlock-Borrow-01: 128GiB 借用（blockSize=128MiB）真实占满借出方
+// TID 表（1024）、ATE 段仅用 64K 仍可记录，删除释放后恢复
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0UmmuTidFullLargeBlockBorrow01)
 {
-    ubse::it::tests::mem_borrow::RunP0UmmuTidFullBorrow01(Cluster());
+    ubse::it::tests::mem_borrow::RunP0UmmuTidFullLargeBlockBorrow01(Cluster());
 }
 
 // ====================================================================

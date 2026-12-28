@@ -222,10 +222,15 @@ void RunP0AddrBorrowFakeNumaOk01(ubse::it::infra::ItCluster& cluster);
 
 // ==================== UMMU TID/ATE 表容量 ====================
 
-// UMMU 表项限制用例：FD borrow 128MiB=1 export block=1 TID+1 ATE（均为提供方 export 侧）。
-// 借出方 TID 表满 → 导出失败(-EPERM)、借出方 ATE 位图满 → 导出失败(-ENOSPC)，
-// 均表现为 FD 不达 EXIST；删除释放表项后可恢复
-void RunP0UmmuTidFullBorrow01(ubse::it::infra::ItCluster& cluster);
+// UMMU 全尺寸 TID 表占满用例：128GiB 借用 = 1024 个 export block（blockSize=128MiB），
+// 借出方单 socket TID 表（capacity=1024）真实占满，而 ATE 段（granule=0 → 2MiB/段）仅占 64K/128K
+// 仍可记录——证明 TID 是约束项，与 block512 场景的 ATE 全尺寸占满用例互补
+void RunP0UmmuTidFullLargeBlockBorrow01(ubse::it::infra::ItCluster& cluster);
+
+// UMMU ATE 全尺寸占满用例（blockSize=512MiB 场景）：256GiB 借用导出 512 次（TID 余 512/1024），
+// ate 段占满 128K（granule=0 → 2MiB/段），第二笔借用无连续段失败、删除释放后恢复，
+// 验证 TID/ATE 对 blockSize 的解耦依赖
+void RunP0UmmuAteFullLargeBlockBorrow01(ubse::it::infra::ItCluster& cluster);
 
 // ==================== CLI P0 用例 ====================
 

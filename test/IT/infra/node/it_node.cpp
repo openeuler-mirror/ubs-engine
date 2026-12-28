@@ -556,8 +556,12 @@ void ItNode::InitObmmShm()
     for (uint32_t i = 0; i < IT_CHIPS_PER_NODE; ++i) {
         obmmCtrl_->tidCapacity[i].store(0, std::memory_order_relaxed);
         obmmCtrl_->tidUsed[i].store(0, std::memory_order_relaxed);
+        obmmCtrl_->ateGranule[i].store(0, std::memory_order_relaxed);
         obmmCtrl_->ateCapacity[i].store(0, std::memory_order_relaxed);
         obmmCtrl_->ateUsed[i].store(0, std::memory_order_relaxed);
+        for (uint32_t w = 0; w < ObmmStubControl::IT_ATE_BITMAP_WORDS; ++w) {
+            obmmCtrl_->ateBitmap[i][w].store(0, std::memory_order_relaxed);
+        }
     }
 }
 
@@ -651,12 +655,41 @@ UbseResult ItNode::SetUmmuAteCapacity(uint32_t chipIndex, uint32_t capacity)
         return UBSE_ERROR_DEF(1);
     }
     obmmCtrl_->ateCapacity[chipIndex].store(capacity, std::memory_order_release);
-    if (capacity == 0) {
-        obmmCtrl_->ateUsed[chipIndex].store(0, std::memory_order_release);
+    // 容量重设即清空既有占用，段位图与计数一并复位
+    obmmCtrl_->ateUsed[chipIndex].store(0, std::memory_order_release);
+    for (uint32_t w = 0; w < ObmmStubControl::IT_ATE_BITMAP_WORDS; ++w) {
+        obmmCtrl_->ateBitmap[chipIndex][w].store(0, std::memory_order_release);
     }
     IT_LOG_INFO << "UMMU ATE capacity set on node " << spec_.nodeId << ", chip=" << chipIndex
                 << ", capacity=" << capacity;
     return UBSE_OK;
+}
+
+UbseResult ItNode::SetUmmuAteGranule(uint32_t chipIndex, uint32_t granule)
+{
+    if (obmmCtrl_ == nullptr || chipIndex >= IT_CHIPS_PER_NODE) {
+        IT_LOG_ERROR << "OBMM shm not initialized or invalid chip on node " << spec_.nodeId;
+        return UBSE_ERROR_DEF(1);
+    }
+    obmmCtrl_->ateGranule[chipIndex].store(granule, std::memory_order_release);
+    IT_LOG_INFO << "UMMU ATE granule set on node " << spec_.nodeId << ", chip=" << chipIndex << ", granule=" << granule;
+    return UBSE_OK;
+}
+
+uint32_t ItNode::GetUmmuAteUsed(uint32_t chipIndex) const
+{
+    if (obmmCtrl_ == nullptr || chipIndex >= IT_CHIPS_PER_NODE) {
+        return 0;
+    }
+    return obmmCtrl_->ateUsed[chipIndex].load(std::memory_order_acquire);
+}
+
+uint32_t ItNode::GetUmmuTidUsed(uint32_t chipIndex) const
+{
+    if (obmmCtrl_ == nullptr || chipIndex >= IT_CHIPS_PER_NODE) {
+        return 0;
+    }
+    return obmmCtrl_->tidUsed[chipIndex].load(std::memory_order_acquire);
 }
 
 // --- Com (RpcSend) fault injection ---

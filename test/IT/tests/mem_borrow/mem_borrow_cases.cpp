@@ -3736,10 +3736,13 @@ void RunP0AddrBorrowFakeNumaOk01(ubse::it::infra::ItCluster& cluster)
 
 // ==================== UMMU TID/ATE 表容量（提供方 export 侧上限） ====================
 
-// P0-UmmuTidFull-Borrow-01: FD borrow 128MiB = 1 export block = 1 TID + 1 ATE（均为提供方）。
-// 借出方两 chip TID 表 capacity=1：首借成功占满 TID，第二笔借用导出失败（-EPERM，FD 不达 EXIST），
-// 删除首借释放 TID 后再借成功。ATE 同理验证提供方片上翻译表位图满（-ENOSPC）。
-void RunP0UmmuTidFullBorrow01(ubse::it::infra::ItCluster& cluster)
+// P0-UmmuTidFullLargeBlock-Borrow-01: 全尺寸 TID 表占满（two_nodes 默认 blockSize=128MiB）。
+// 一笔借用路由至单个 socket（ScoreAndRank topK=1），128GiB = 1024 个 export block，借出方该
+// socket 的 TID 表（capacity=1024）被真实占满（tidUsed=1024）；而 ATE 段（granule=0 → 2MiB/段）
+// 仅占 128GiB/2MiB=64K/128K，仍有余量可记录——证明 TID 是这笔借用下的约束项。
+// 与 block512 场景的 ATE 全尺寸占满用例互补，共同验证 TID/ATE 两容量解耦。
+// 删除首借释放全部 TID/ATE 表项后恢复。
+void RunP0UmmuTidFullLargeBlockBorrow01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     const std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
@@ -3749,72 +3752,129 @@ void RunP0UmmuTidFullBorrow01(ubse::it::infra::ItCluster& cluster)
     auto& sdk = cluster.GetSdkClient("1");
     auto& lenderNode = cluster.GetNode(lenderNodeId);
 
-    constexpr uint64_t borrowSize = 128ULL * 1024ULL * 1024ULL; // 128MiB = 1 export block = 1 TID/ATE
+    // blockSize=128MiB（two_nodes 默认，os.page_size=4K → 128M）
+    constexpr uint64_t blockSize = 128ULL * 1024ULL * 1024ULL;
+    constexpr uint64_t fillSize = 128ULL * 1024ULL * 1024ULL * 1024ULL;              // 128GiB = 1024 block
+    constexpr uint32_t kExports = static_cast<uint32_t>(fillSize / blockSize);       // 1024
+    constexpr uint64_t segmentSize = 2ULL * 1024ULL * 1024ULL;                       // granule=0 → 2MiB/段
+    constexpr uint32_t kAteSegments = static_cast<uint32_t>(fillSize / segmentSize); // 64K 段
+    constexpr uint32_t kTidCapacity = 1024;
+    constexpr uint64_t smallBorrow = 128ULL * 1024ULL * 1024ULL; // 128MiB → 1 block
 
     ubs_mem_lender_t lender{};
     lender.slot_id = lenderSlotId;
     ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
         << "No topo link from " << localSlotId << " to " << lenderSlotId;
-    lender.lender_size = borrowSize;
+    lender.lender_size = fillSize;
 
-    // ---- 阶段1：借出方 TID 表满 ----
     for (uint32_t chip = 0; chip < ubse::it::infra::IT_CHIPS_PER_NODE; ++chip) {
-        ASSERT_IT_OK(lenderNode.SetUmmuTidCapacity(chip, 1));
+        ASSERT_IT_OK(lenderNode.SetUmmuAteGranule(chip, 0));
+        ASSERT_IT_OK(lenderNode.SetUmmuAteCapacity(chip, ubse::it::infra::ObmmStubControl::IT_ATE_SEGMENTS_MAX));
+        ASSERT_IT_OK(lenderNode.SetUmmuTidCapacity(chip, kTidCapacity));
     }
-    const char* nameTid1 = "it_p0_ummu_tid1";
-    const char* nameTid2 = "it_p0_ummu_tid2";
-    const char* nameTid3 = "it_p0_ummu_tid3";
+    const char* nameFull1 = "it_p0_ummu_tidfull1";
+    const char* nameFull2 = "it_p0_ummu_tidfull2";
 
     ubs_mem_fd_desc_t fdDesc{};
-    ASSERT_IT_OK(ubs_mem_fd_create_with_lender(nameTid1, nullptr, 0, &lender, 1, &fdDesc));
-    WaitForFdReady(sdk, nameTid1);
-    ASSERT_TRUE(IsFdExist(sdk, nameTid1)) << "首借应成功占满借出方 TID";
+    ASSERT_IT_OK(ubs_mem_fd_create_with_lender(nameFull1, nullptr, 0, &lender, 1, &fdDesc));
+    WaitForFdReady(sdk, nameFull1);
+    ASSERT_TRUE(IsFdExist(sdk, nameFull1)) << "首笔 128GiB 借用应导出成功";
+    EXPECT_EQ(lenderNode.GetUmmuTidUsed(0) + lenderNode.GetUmmuTidUsed(1), kExports)
+        << "128GiB 借用于 128MiB block 时应导出 1024 次、真实占满借出方 TID 表(1024)";
+    EXPECT_EQ(lenderNode.GetUmmuAteUsed(0) + lenderNode.GetUmmuAteUsed(1), kAteSegments)
+        << "128GiB 借用于 granule=0 时应仅占 64K 个 ATE 段，仍余 64K 可记录——TID 才是约束项";
 
-    // TID 已占满：第二笔借用导出失败，create 同步返回错误，FD 不达 EXIST
-    int32_t tidRet = ubs_mem_fd_create_with_lender(nameTid2, nullptr, 0, &lender, 1, &fdDesc);
-    EXPECT_NE(tidRet, UBS_SUCCESS) << "借出方 TID 表满时第二笔借用应导出失败";
-    EXPECT_TRUE(WaitForFdNotExist(sdk, nameTid2, 8)) << "借出方 TID 表满时第二笔借用不应创建 FD";
+    // 删除首借释放全部 TID/ATE 表项后恢复
+    ASSERT_IT_OK(sdk.MemFdDelete(nameFull1));
+    EXPECT_EQ(lenderNode.GetUmmuTidUsed(0) + lenderNode.GetUmmuTidUsed(1), 0u) << "删除借用应释放全部 TID";
+    EXPECT_EQ(lenderNode.GetUmmuAteUsed(0) + lenderNode.GetUmmuAteUsed(1), 0u) << "删除借用应释放全部 ATE 段";
+    lender.lender_size = smallBorrow;
+    ASSERT_IT_OK(ubs_mem_fd_create_with_lender(nameFull2, nullptr, 0, &lender, 1, &fdDesc));
+    WaitForFdReady(sdk, nameFull2);
+    ASSERT_TRUE(IsFdExist(sdk, nameFull2)) << "删除释放全部 TID/ATE 表项后借用应恢复成功";
 
-    // 删除首借释放 TID 后再借成功
-    ASSERT_IT_OK(sdk.MemFdDelete(nameTid1));
-    ASSERT_IT_OK(ubs_mem_fd_create_with_lender(nameTid3, nullptr, 0, &lender, 1, &fdDesc));
-    WaitForFdReady(sdk, nameTid3);
-    ASSERT_TRUE(IsFdExist(sdk, nameTid3)) << "删除释放借出方 TID 后借用应恢复成功";
-
-    sdk.MemFdDelete(nameTid2);
-    sdk.MemFdDelete(nameTid3);
+    sdk.MemFdDelete(nameFull2);
     for (uint32_t chip = 0; chip < ubse::it::infra::IT_CHIPS_PER_NODE; ++chip) {
+        ASSERT_IT_OK(lenderNode.SetUmmuAteCapacity(chip, 0));
         ASSERT_IT_OK(lenderNode.SetUmmuTidCapacity(chip, 0));
     }
 
-    // ---- 阶段2：借出方 ATE 位图满 ----
+    IT_LOG_INFO << "P0-UmmuTidFullLargeBlock-Borrow-01 done";
+}
+
+// P0-UmmuAteFullLargeBlock-Borrow-01（blockSize=512MiB 场景）：验证 TID/ATE 对 blockSize 的解耦依赖。
+// 一笔导出 = 1 block = 1 TID + blockSize/granuleSize 个连续 ate 段。256GiB 借用于 512MiB block 下
+// 导出 512 次（SplitObmmExportSize → 每 block 一次 obmm_export）：TID 占用 512（余 512/1024），
+// ate 段占用 512×256=131072=128K（granule=0 → 2MiB/段，位图占满）。第二笔（128MiB→1 block→需 256 段）
+// 无连续段 → 导出失败（-ENOSPC，FD 不达 EXIST）；失败发生在 ate 而非 TID，故 TID 占用保持不变。
+// 删除首借释放全部段后恢复。
+void RunP0UmmuAteFullLargeBlockBorrow01(ubse::it::infra::ItCluster& cluster)
+{
+    const auto& nodeIds = cluster.GetNodeIds();
+    const std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
+    const uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    const uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+
+    auto& sdk = cluster.GetSdkClient("1");
+    auto& lenderNode = cluster.GetNode(lenderNodeId);
+
+    // blockSize=512MiB（场景配置 obmm.memory.block.size=512(MB)）
+    constexpr uint64_t blockSize = 512ULL * 1024ULL * 1024ULL;
+    constexpr uint64_t fillSize = 256ULL * 1024ULL * 1024ULL * 1024ULL;                   // 256GiB = 512 block
+    constexpr uint32_t kExports = static_cast<uint32_t>(fillSize / blockSize);            // 512
+    constexpr uint32_t kSegments = ubse::it::infra::ObmmStubControl::IT_ATE_SEGMENTS_MAX; // 128K
+    constexpr uint32_t kTidCapacity = 1024;
+    constexpr uint64_t smallBorrow = 128ULL * 1024ULL * 1024ULL; // 128MiB → 1 block
+
+    ubs_mem_lender_t lender{};
+    lender.slot_id = lenderSlotId;
+    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
+        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.lender_size = fillSize;
+
     for (uint32_t chip = 0; chip < ubse::it::infra::IT_CHIPS_PER_NODE; ++chip) {
-        ASSERT_IT_OK(lenderNode.SetUmmuAteCapacity(chip, 1));
+        ASSERT_IT_OK(lenderNode.SetUmmuAteGranule(chip, 0));
+        ASSERT_IT_OK(lenderNode.SetUmmuAteCapacity(chip, kSegments));
+        ASSERT_IT_OK(lenderNode.SetUmmuTidCapacity(chip, kTidCapacity));
     }
-    const char* nameAte1 = "it_p0_ummu_ate1";
-    const char* nameAte2 = "it_p0_ummu_ate2";
-    const char* nameAte3 = "it_p0_ummu_ate3";
+    const char* nameFull1 = "it_p0_ummu_ate128k1";
+    const char* nameFull2 = "it_p0_ummu_ate128k2";
+    const char* nameFull3 = "it_p0_ummu_ate128k3";
 
-    ASSERT_IT_OK(ubs_mem_fd_create_with_lender(nameAte1, nullptr, 0, &lender, 1, &fdDesc));
-    WaitForFdReady(sdk, nameAte1);
-    ASSERT_TRUE(IsFdExist(sdk, nameAte1)) << "首借应成功占满借出方 ATE";
+    ubs_mem_fd_desc_t fdDesc{};
+    ASSERT_IT_OK(ubs_mem_fd_create_with_lender(nameFull1, nullptr, 0, &lender, 1, &fdDesc));
+    WaitForFdReady(sdk, nameFull1);
+    ASSERT_TRUE(IsFdExist(sdk, nameFull1)) << "首笔 256GiB 借用应导出成功";
+    EXPECT_EQ(lenderNode.GetUmmuAteUsed(0) + lenderNode.GetUmmuAteUsed(1), kSegments)
+        << "256GiB 借用于 512MiB block/granule=0 时应占满 128K 个连续 2MiB ATE 段";
+    EXPECT_EQ(lenderNode.GetUmmuTidUsed(0) + lenderNode.GetUmmuTidUsed(1), kExports)
+        << "256GiB 借用于 512MiB block 时应仅导出 512 次、占用 512 个 TID";
 
-    int32_t ateRet = ubs_mem_fd_create_with_lender(nameAte2, nullptr, 0, &lender, 1, &fdDesc);
-    EXPECT_NE(ateRet, UBS_SUCCESS) << "借出方 ATE 位图满时第二笔借用应导出失败";
-    EXPECT_TRUE(WaitForFdNotExist(sdk, nameAte2, 8)) << "借出方 ATE 位图满时第二笔借用不应创建 FD";
+    // ate 段 100% 占用而 TID 仍有余量：第二笔（128MiB→1 block→需 256 段）无连续段 → 导出失败
+    lender.lender_size = smallBorrow;
+    int32_t fullRet = ubs_mem_fd_create_with_lender(nameFull2, nullptr, 0, &lender, 1, &fdDesc);
+    EXPECT_NE(fullRet, UBS_SUCCESS) << "借出方 ate 段占满时第二笔借用应导出失败";
+    EXPECT_TRUE(WaitForFdNotExist(sdk, nameFull2, 8)) << "借出方 ate 段占满时第二笔借用不应创建 FD";
+    EXPECT_EQ(lenderNode.GetUmmuTidUsed(0) + lenderNode.GetUmmuTidUsed(1), kExports)
+        << "失败发生在 ate 段占满而非 TID 占满，第二笔借用后 TID 占用应保持不变";
 
-    ASSERT_IT_OK(sdk.MemFdDelete(nameAte1));
-    ASSERT_IT_OK(ubs_mem_fd_create_with_lender(nameAte3, nullptr, 0, &lender, 1, &fdDesc));
-    WaitForFdReady(sdk, nameAte3);
-    ASSERT_TRUE(IsFdExist(sdk, nameAte3)) << "删除释放借出方 ATE 后借用应恢复成功";
+    // 删除首借释放全部段后恢复
+    ASSERT_IT_OK(sdk.MemFdDelete(nameFull1));
+    EXPECT_EQ(lenderNode.GetUmmuAteUsed(0) + lenderNode.GetUmmuAteUsed(1), 0u) << "删除借用应释放全部 ATE 段";
+    EXPECT_EQ(lenderNode.GetUmmuTidUsed(0) + lenderNode.GetUmmuTidUsed(1), 0u) << "删除借用应释放全部 TID";
+    lender.lender_size = fillSize;
+    ASSERT_IT_OK(ubs_mem_fd_create_with_lender(nameFull3, nullptr, 0, &lender, 1, &fdDesc));
+    WaitForFdReady(sdk, nameFull3);
+    ASSERT_TRUE(IsFdExist(sdk, nameFull3)) << "删除释放全部 ate 段后借用应恢复成功";
 
-    sdk.MemFdDelete(nameAte2);
-    sdk.MemFdDelete(nameAte3);
+    sdk.MemFdDelete(nameFull2);
+    sdk.MemFdDelete(nameFull3);
     for (uint32_t chip = 0; chip < ubse::it::infra::IT_CHIPS_PER_NODE; ++chip) {
         ASSERT_IT_OK(lenderNode.SetUmmuAteCapacity(chip, 0));
+        ASSERT_IT_OK(lenderNode.SetUmmuTidCapacity(chip, 0));
     }
 
-    IT_LOG_INFO << "P0-UmmuTidFull-Borrow-01 done";
+    IT_LOG_INFO << "P0-UmmuAteFullLargeBlock-Borrow-01 done";
 }
 
 } // namespace ubse::it::tests::mem_borrow

@@ -61,15 +61,21 @@ struct ObmmStubControl {
     std::atomic<uint32_t> count[OP_COUNT]{};
     std::atomic<uint32_t> delayMs[OP_COUNT]{};
 
-    // UMMU 模型：TID 表与 ATE 位图（均为提供方 export 侧容量），每 chip 一张。
+    // UMMU 模型：TID 表与 ATE 段位图（均为提供方 export 侧容量），每 chip 一张。
     // 硬件语义：每次 export 经 ummu_core_alloc_tdev 分配一个 TID（tdev 表项），表满返回 NULL →
-    // export -EPERM；提供方片上翻译表经 alloc_and_fill_entry 占一个 ATE，位图满 → export -ENOSPC。
-    // 导入侧无表项分配（内核直接映射 PA，tid=0）。capacity 0 表示不限（默认，兼容既有用例）；
-    // 表满为结构性持续失败，须释放表项后恢复，与 failMask/count 的瞬态注入相互独立。
+    // export -EPERM；提供方片上翻译表每 ATE 段覆盖 granule_size = 2^ateGranule * 2MB（默认
+    // ateGranule=0 → 2MB/段），一笔 size 的导出占 size/granule_size 个连续段，位图无连续段 →
+    // export -ENOSPC。ateCapacity=0 表示不限（默认，兼容既有用例）；表满为结构性持续失败，
+    // 须释放段后恢复，与 failMask/count 的瞬态注入相互独立。
+    static constexpr uint32_t IT_ATE_SEGMENTS_MAX = 128u * 1024u; // 128K 段/chip（MEM_LEN 17 位上限）
+    static constexpr uint32_t IT_ATE_BITMAP_WORDS = IT_ATE_SEGMENTS_MAX / 32u; // 4096 words
+
     std::atomic<uint32_t> tidCapacity[IT_CHIPS_PER_NODE]{};
     std::atomic<uint32_t> tidUsed[IT_CHIPS_PER_NODE]{};
-    std::atomic<uint32_t> ateCapacity[IT_CHIPS_PER_NODE]{};
-    std::atomic<uint32_t> ateUsed[IT_CHIPS_PER_NODE]{};
+    std::atomic<uint32_t> ateGranule[IT_CHIPS_PER_NODE]{};                     // 段大小 = 2^granule * 2MB
+    std::atomic<uint32_t> ateCapacity[IT_CHIPS_PER_NODE]{};                    // 0=不限，否则总段数(<=128K)
+    std::atomic<uint32_t> ateUsed[IT_CHIPS_PER_NODE]{};                        // 已占段数（供用例断言）
+    std::atomic<uint32_t> ateBitmap[IT_CHIPS_PER_NODE][IT_ATE_BITMAP_WORDS]{}; // 已占段位图
 
     /** Bit positions for failMask. */
     enum OpBit : uint32_t

@@ -203,6 +203,7 @@ endforeach()
 set(UBSE_IT_SCENARIOS
     tongsuan_1d_single_node
     tongsuan_1d_two_nodes
+    tongsuan_1d_two_nodes_block512
     tongsuan_1d_two_nodes_election_candidate_false
     tongsuan_1d_four_nodes
     tongsuan_clos_eight_nodes

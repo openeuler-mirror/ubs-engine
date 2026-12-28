@@ -225,14 +225,45 @@ public:
     /**
      * @brief Set UMMU ATE (on-chip translation table) capacity for a chip on this node.
      *
-     * Mirrors ubmem_mmu alloc_and_fill_entry on the exporting chip; the provider's
-     * ATE bitmap is full → export fails -ENOSPC until an entry is released.
-     * capacity 0 = unlimited (default).
+     * Mirrors ubmem_mmu alloc_and_fill_entry on the exporting chip: each ATE segment
+     * covers granule_size = 2^ateGranule * 2MB (default granule=0 → 2MB/segment), and
+     * one export consumes size/granule_size consecutive segments. The provider's ATE
+     * bitmap having no run of consecutive free segments → export fails -ENOSPC until
+     * segments are released. capacity 0 = unlimited (default). When capacity is set,
+     * the segment bitmap is cleared (any previously held segments are dropped).
      *
      * @param chipIndex  Chip within this node (0/1).
-     * @param capacity   Max concurrent exports; 0 = unlimited.
+     * @param capacity   Total ATE segments (<= IT_ATE_SEGMENTS_MAX); 0 = unlimited.
      */
     UbseResult SetUmmuAteCapacity(uint32_t chipIndex, uint32_t capacity);
+
+    /**
+     * @brief Set ATE granule exponent for a chip on this node.
+     *
+     * Segment size = 2^granule * 2MB (granule=0 → 2MB/segment, default).
+     * An export of size bytes consumes ceil(size / segment_size) consecutive segments.
+     * Runtime-adjustable via shared memory; no daemon restart needed.
+     *
+     * @param chipIndex  Chip within this node (0/1).
+     * @param granule    Segment exponent (>= 0).
+     */
+    UbseResult SetUmmuAteGranule(uint32_t chipIndex, uint32_t granule);
+
+    /**
+     * @brief Get current ATE segment usage on a chip (for test assertions).
+     *
+     * @param chipIndex  Chip within this node (0/1).
+     * @return Number of ATE segments currently held.
+     */
+    uint32_t GetUmmuAteUsed(uint32_t chipIndex) const;
+
+    /**
+     * @brief Get current TID (export table) usage on a chip (for test assertions).
+     *
+     * @param chipIndex  Chip within this node (0/1).
+     * @return Number of TIDs currently held.
+     */
+    uint32_t GetUmmuTidUsed(uint32_t chipIndex) const;
 
     // --- Com (RpcSend) fault injection via shared memory ---
     // Mirrors the OBMM stub pattern: per-node shm "/com_stub_<nodeId>",
