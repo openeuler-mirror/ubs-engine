@@ -43,9 +43,6 @@ constexpr uint64_t IMPORT_FLAG_SHARE_TYPE = 0x40;
 
 constexpr uint64_t DECODER_PERMANENT_INVALID = 0;
 
-// 地址借用最小映射粒度：与 obmm 基本粒度一致，允许小于单 grain 的段按占用块处理
-constexpr uint64_t DECODER_MIN_MAP_SIZE = 1ULL << 21;
-
 // window = (chipIndex * IT_MAR_PER_CHIP + marId) * IT_DECODERS_PER_MAR + decoderId
 uint64_t HpaWindowBase(uint32_t window)
 {
@@ -144,10 +141,10 @@ std::string FormatLocator(const EntryLocator& loc)
 }
 
 // 表项字段位宽：tokenId ≤ 20bit、dcna ≤ 16bit、(uba + size - 1) ≤ 48bit；
-// 普通借用必须携带合法 uba，预引入以 uba=0 占位；size 须 ≥ 最小映射粒度(2MiB)并对齐，
+// 普通借用必须携带合法 uba，预引入以 uba=0 占位；size 须 ≥ 表项最小映射粒度(grain)并对齐，
 // aligned 决定借用地址对齐档位(128MiB<<aligned)，超出 0~3 必然分配失败
 bool CheckEntryLimits(uint64_t tokenId, uint32_t dstCna, uint64_t uba, uint64_t size, uint8_t importType,
-                      uint64_t aligned, uint64_t capacity)
+                      uint64_t aligned, uint64_t grain, uint64_t capacity)
 {
     if (tokenId > IT_DECODER_TOKEN_ID_MAX || dstCna > IT_DECODER_DCNA_MAX || aligned > IT_DECODER_ALIGN_MAX) {
         return false;
@@ -159,8 +156,7 @@ bool CheckEntryLimits(uint64_t tokenId, uint32_t dstCna, uint64_t uba, uint64_t 
     } else if (uba < IT_UBA_BASE || uba >= IT_UBA_LIMIT || uba % IT_UB_ADDR_GRANU != 0 || size > IT_UBA_LIMIT - uba) {
         return false;
     }
-    // size 以 2MiB 为最小映射粒度；小于 grain 的段按占用 grain 内块处理（grain 剩余空间浪费属预期）
-    return size >= DECODER_MIN_MAP_SIZE && size % DECODER_MIN_MAP_SIZE == 0 && size <= capacity;
+    return size >= grain && size % grain == 0 && size <= capacity;
 }
 
 uint8_t HandleTypeForImport(uint8_t importType)
@@ -410,7 +406,7 @@ std::string MockDecoderStore::Add(const std::string& body)
     const uint8_t importType = static_cast<uint8_t>(GetUint(*root, "import-type"));
     const uint64_t flag = GetUint(*root, "flag");
     const uint64_t aligned = GetUint(*root, "aligned");
-    if (!CheckEntryLimits(tokenId, dstCna, uba, size, importType, aligned,
+    if (!CheckEntryLimits(tokenId, dstCna, uba, size, importType, aligned, DecoderMapGrain(entrySize_[window]),
                           DecoderTableSpace(window % IT_DECODERS_PER_MAR))) {
         IT_LOG_WARN << "MockDecoderStore: decoder entry param invalid, " << FormatLocator(loc)
                     << ", tokenId=" << tokenId << ", dcna=0x" << std::hex << dstCna << std::dec << ", uba=" << uba

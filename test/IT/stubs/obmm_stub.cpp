@@ -86,7 +86,7 @@ constexpr unsigned long OBMM_IMPORT_FLAG_NUMA_REMOTE = 0x4UL;
 constexpr unsigned long OBMM_IMPORT_FLAG_NUMA_NO_ACCESS = 0x8UL;
 constexpr unsigned long OBMM_IMPORT_FLAG_MASK = OBMM_IMPORT_FLAG_ALLOW_MMAP | OBMM_IMPORT_FLAG_PREIMPORT |
                                                 OBMM_IMPORT_FLAG_NUMA_REMOTE | OBMM_IMPORT_FLAG_NUMA_NO_ACCESS;
-constexpr uint64_t OBMM_IMPORT_REMOTE_ALIGN = OBMM_BASIC_GRANU; // NUMA_REMOTE 导入按基本粒度对齐
+constexpr uint64_t OBMM_IMPORT_REMOTE_ALIGN = 128ULL << 20; // NUMA_REMOTE 导入按 128MiB 对齐
 // 未指定期望 NUMA 时由内核分配的远端 NUMA 起点：高于本地节点数、低于 ADDR 预留的 34~255
 constexpr int OBMM_REMOTE_NUMA_BASE = 16;
 

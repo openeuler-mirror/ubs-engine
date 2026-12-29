@@ -4416,9 +4416,9 @@ void RunP0AddrCreateMultiSeg01(ubse::it::infra::ItCluster& cluster)
     const std::string exportNodeId = AddrExportNodeId(cluster);
 
     AddrLenderVa va;
-    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+    ASSERT_TRUE(AllocLenderVa(addrSegSize * 2, va)) << "mmap lender va failed";
 
-    const uint64_t segSize = addrSegSize / 2; // 两段各 64MB
+    const uint64_t segSize = addrSegSize; // 两段各 128MiB，满足 NUMA_REMOTE 导入 128MiB 对齐
     const uint64_t base = reinterpret_cast<uint64_t>(va.addr);
     const std::string name = "it_p0_addr_multi_seg";
     auto createReq = MakeAddrReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId), static_cast<uint64_t>(getpid()),
@@ -4427,7 +4427,7 @@ void RunP0AddrCreateMultiSeg01(ubse::it::infra::ItCluster& cluster)
     EXPECT_UBSE_OK(result.ret) << "multi-segment addr create should succeed";
     EXPECT_EQ(result.items.size(), 1u);
     if (result.items.size() == 1u) {
-        EXPECT_EQ(result.items[0].size, addrSegSize) << "ledger size should be the sum of all segments";
+        EXPECT_EQ(result.items[0].size, addrSegSize * 2) << "ledger size should be the sum of all segments";
         IT_LOG_INFO << "P0-AddrCreate-MultiSeg-01 ledger size=" << result.items[0].size;
     }
 
@@ -4599,10 +4599,9 @@ void RunP0AddrCreateSegBoundMin01(ubse::it::infra::ItCluster& cluster)
     auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
                                        static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
     auto result = SendAddrCmd(cluster, exportNodeId, createReq);
-    EXPECT_UBSE_OK(result.ret) << "segment of 4MB should be accepted";
-    if (result.items.size() == 1u) {
-        IT_LOG_INFO << "P0-AddrCreate-SegBoundMin-01 ledger size=" << result.items[0].size;
-    }
+    // 富模型语义：4MB 段满足服务端最小段大小(4MB)，但小于 cc 表最小映射粒度(8MiB)，
+    // decoder 无法映射，创建失败并映射为 INTERNAL(1005)；base 最小模型无 grain 概念才接受
+    EXPECT_EQ(result.ret, UBS_ENGINE_ERR_INTERNAL) << "4MB segment below cc-table grain(8MiB) should fail at decoder";
 
     if (result.ret == UBSE_OK) {
         DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
