@@ -36,6 +36,17 @@ extern char** environ;
 
 namespace ubse::it::infra {
 
+namespace {
+
+// 父环境中的 UBSE_IT_* 会被 BuildChildEnvironment 过滤，需显式透传；未指定时取默认值
+std::string EnvOrDefault(const char* name, const char* defaultValue)
+{
+    const char* value = std::getenv(name);
+    return (value != nullptr && value[0] != '\0') ? std::string(value) : std::string(defaultValue);
+}
+
+} // namespace
+
 NodeProcessManager::NodeProcessManager(NodeProcessConfig config)
     : binaryPath_(std::move(config.binaryPath)),
       launcherPath_((std::filesystem::path(binaryPath_).parent_path() / "ubse_it_node_launcher").string()),
@@ -69,7 +80,8 @@ std::vector<std::string> NodeProcessManager::BuildChildEnvironment() const
     for (char** entry = environ; entry != nullptr && *entry != nullptr; ++entry) {
         std::string value(*entry);
         if (value.rfind("LD_LIBRARY_PATH=", 0) == 0 || value.rfind("LD_PRELOAD=", 0) == 0 ||
-            value.rfind("UBSE_IT_", 0) == 0 || value.rfind("UBSE_UDS_ADDRESS=", 0) == 0 ||
+            value.rfind("UBSE_IT_", 0) == 0 || value.rfind("UBSE_OBMM_STUB_", 0) == 0 ||
+            value.rfind("UBSE_UDS_ADDRESS=", 0) == 0 ||
             value.rfind(ubse::common::def::UBSE_HCOM_FILE_PATH_PREFIX + "=", 0) == 0) {
             continue;
         }
@@ -113,6 +125,16 @@ std::vector<std::string> NodeProcessManager::BuildChildEnvironment() const
     // Per-node plugin dir (consumed by the preload stub's path redirection
     // for non-privileged runs; privileged runs use launcher bind-mounts).
     environment.emplace_back("UBSE_IT_PLUGIN_DIR=" + workDir_ + "/plugin");
+    // ADDR IT 命令通道依赖的 mock numa（pid→numa、导出 numa），默认 0，
+    // 该 numa 必须存在于 IT mock 节点的 numaInfos 中
+    environment.emplace_back("UBSE_IT_ADDR_NUMA_ID=" + EnvOrDefault("UBSE_IT_ADDR_NUMA_ID", "0"));
+    environment.emplace_back("UBSE_IT_ADDR_EXPORT_NUMA=" + EnvOrDefault("UBSE_IT_ADDR_EXPORT_NUMA", "0"));
+    // 按节点 mock 控制目录：obmm 失败注入/计数、addr mock 返回值由 IT 用例按节点实时改写，
+    // 避免改环境变量需要重启节点，且天然按节点隔离
+    environment.emplace_back("UBSE_IT_MOCK_CTRL_DIR=" + workDir_ + "/mock_ctrl");
+    // obmm stub 失败注入与延时：父环境的 UBSE_OBMM_STUB_* 已被过滤，按节点显式下发
+    environment.emplace_back("UBSE_OBMM_STUB_FAIL=" + EnvOrDefault("UBSE_IT_OBMM_STUB_FAIL", ""));
+    environment.emplace_back("UBSE_OBMM_STUB_DELAY_MS=" + EnvOrDefault("UBSE_IT_OBMM_STUB_DELAY_MS", ""));
     return environment;
 }
 
@@ -347,6 +369,7 @@ UbseResult NodeProcessManager::Start()
     std::filesystem::create_directories(workDir_ + "/log");
     std::filesystem::create_directories(workDir_ + "/hcom");
     std::filesystem::create_directories(workDir_ + "/plugin");
+    std::filesystem::create_directories(workDir_ + "/mock_ctrl");
 
     // Copy plugin .so files into per-node plugin directory so the daemon can
     // discover and dlopen them via the bind-mounted /usr/lib64/ubse_plugin.

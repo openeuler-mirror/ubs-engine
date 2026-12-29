@@ -47,6 +47,7 @@ add_library(ubse_it_infra STATIC
     ${IT_INFRA_DIR}/mock/mock_decoder_store.cpp
     ${IT_INFRA_DIR}/helper/it_wait_helper.cpp
     ${IT_INFRA_DIR}/helper/it_xalarm_helper.cpp
+    ${IT_INFRA_DIR}/helper/it_addr_cmd_helper.cpp
 )
 
 add_executable(ubse_it_node_launcher EXCLUDE_FROM_ALL
@@ -105,6 +106,8 @@ add_executable(ubse_it_daemon EXCLUDE_FROM_ALL
 # This mirrors the ubse target's link strategy in src/CMakeLists.txt.
 target_link_libraries(ubse_it_daemon PRIVATE
         -Wl,--whole-archive
+        ubse_os_util_it_mock
+        ubse_mmi_it_mock
         ubse_smbios_mock
         ubse_mti_mock
         ubse_node_controller_it_mock

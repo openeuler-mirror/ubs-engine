@@ -264,6 +264,43 @@ void RunP0CliAttachMemNotReady01(ubse::it::infra::ItCluster& cluster);
 // P0-CliDetachMem-NotReady-01: CLI detach non-attached memory
 void RunP0CliDetachMemNotReady01(ubse::it::infra::ItCluster& cluster);
 
+// ==================== addr (插件侧命令通道, 无 SDK/CLI 入口) ====================
+void RunP0AddrCreateOk01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateDup01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateOverLen01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateInvalidChar01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateInvalidVal01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateInvalidVal02(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrDelOk01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrDelNotExist01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrDebtQueryOk01(ubse::it::infra::ItCluster& cluster);
+
+// addr 参数与边界
+void RunP0AddrCreateMultiSeg01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateFlag01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateAccessMode01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateAccessMode02(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateSocket01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateSocket02(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateNameBoundMax01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateNameBoundOver01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateSegBoundMin01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateEmptyVaList01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateDupSeg01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateBadPid01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateNodeMismatch01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateNumaNotFound01(ubse::it::infra::ItCluster& cluster);
+
+// addr 失败注入与删除负向
+void RunP0AddrCreateExportFail01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrCreateImportFail01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrDelUnimportFail01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrDelUnexportFail01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrDelNameMismatch01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrDelTypeMismatch01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrDebtAfterDel01(ubse::it::infra::ItCluster& cluster);
+void RunP0AddrDebtMulti01(ubse::it::infra::ItCluster& cluster);
+
 } // namespace ubse::it::tests::mem_borrow
 
 #endif // IT_MEM_BORROW_CASES_H

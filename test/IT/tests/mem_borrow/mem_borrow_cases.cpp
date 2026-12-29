@@ -14,18 +14,25 @@
 
 #include <gtest/gtest.h>
 
+#include <sys/mman.h>
 #include <unistd.h>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #include "ubse_common_def.h"
+#include "it_addr_cmd_helper.h"
 #include "it_assertion.h"
 #include "it_console_log.h"
+#include "it_lcne_client.h"
 #include "it_sdk_client.h"
 #include "it_string_util.h"
 #include "it_wait_helper.h"
@@ -36,8 +43,36 @@
 namespace ubse::it::tests::mem_borrow {
 
 namespace {
-constexpr const char* lenderNodeId = "1"; // 借出方节点
-constexpr uint32_t lenderSlotId = 1;      // 借出方槽位
+
+// 服务端按 nodeId 解析 lender/candidate 的节点标识，CLOS 组网下 slot_id 与 nodeId 不同源，
+// 因此统一取节点的 nodeId 数值填充这些字段。
+uint32_t NodeIdOf(ubse::it::infra::ItCluster& cluster, const std::string& nodeId)
+{
+    return static_cast<uint32_t>(std::stoul(cluster.GetNode(nodeId).GetSpec().nodeId));
+}
+
+// 服务端节点块大小（IT mock 节点 blockSize=128MB）；NUMA desc 不含 unit_size，按该粒度取整
+constexpr uint64_t blockSize = 128ULL * 1024ULL * 1024ULL;
+
+// 多机柜(cluster.pod.capability < 节点数)场景走级联/跨柜借用，服务端按整块分配并回填实际分配大小；
+// 单机柜 CLOS 路径回填请求大小。
+uint64_t ExpectedMemSize(const ubse::it::infra::ItCluster& cluster, uint64_t requestSize, uint64_t unitSize)
+{
+    if (!cluster.IsMultiPodClos()) {
+        return requestSize;
+    }
+    if (unitSize == 0) {
+        ADD_FAILURE() << "unit_size must be positive for multi-pod allocation";
+        return 0;
+    }
+    return ((requestSize + unitSize - 1) / unitSize) * unitSize;
+}
+
+void ExpectMemidCount(uint64_t memSize, uint64_t unitSize, uint32_t memidCount)
+{
+    ASSERT_GT(unitSize, 0u);
+    EXPECT_EQ(memidCount, memSize / unitSize + (memSize % unitSize != 0));
+}
 
 constexpr uint64_t fdSize = UBS_MEM_MIN_SIZE;               // 4MB
 constexpr uint64_t shmSize = UBS_MEM_MIN_SIZE;              // 4MB
@@ -92,8 +127,10 @@ int32_t WaitForShmReady(ubse::it::infra::ItSdkClient& sdk, const char* name)
 }
 
 // 通过topo链路获取借出节点的port_id/socket_id/numa_id，直接填充lender结构体
-// 调用前需设置lender.slot_id；找到链路返回true；未找到或查询失败返回false
-bool FillLenderTopoInfo(ubse::it::infra::ItSdkClient& sdk, uint32_t localSlotId, ubs_mem_lender_t& lender)
+// lenderTopoSlotId: 借出节点槽位号，仅用于匹配 topo 链路与节点列表；lender.slot_id 由调用方填 nodeId
+// 找到链路返回true；未找到或查询失败返回false
+bool FillLenderTopoInfo(ubse::it::infra::ItSdkClient& sdk, uint32_t localSlotId, uint32_t lenderTopoSlotId,
+                        ubs_mem_lender_t& lender)
 {
     // 从链路获取port_id和socket_id
     ubs_topo_link_t* links = nullptr;
@@ -104,7 +141,7 @@ bool FillLenderTopoInfo(ubse::it::infra::ItSdkClient& sdk, uint32_t localSlotId,
     }
     bool found = false;
     for (uint32_t i = 0; i < linkCnt; i++) {
-        if (links[i].slot_id == localSlotId && links[i].peer_slot_id == lender.slot_id) {
+        if (links[i].slot_id == localSlotId && links[i].peer_slot_id == lenderTopoSlotId) {
             lender.port_id = links[i].peer_port_id;
             lender.socket_id = links[i].peer_socket_id;
             found = true;
@@ -125,7 +162,7 @@ bool FillLenderTopoInfo(ubse::it::infra::ItSdkClient& sdk, uint32_t localSlotId,
     }
     bool numaFound = false;
     for (uint32_t i = 0; i < nodeCnt; i++) {
-        if (nodes[i].slot_id != lender.slot_id) {
+        if (nodes[i].slot_id != lenderTopoSlotId) {
             continue;
         }
         for (uint32_t s = 0; s < UBS_TOPO_SOCKET_NUM; s++) {
@@ -139,6 +176,97 @@ bool FillLenderTopoInfo(ubse::it::infra::ItSdkClient& sdk, uint32_t localSlotId,
     }
     free(nodes);
     return numaFound;
+}
+
+// CLOS 组网下 topo 链路查询不可用（服务端返回 NOT_SUPPORTED），无法按链路推导借出端 socket/port。
+// 改为按 nodeId 查询借出节点自身的 numa 信息，并从 LCNE 拓扑采集两侧同 socket 上同号且均 UP 的端口显式填写：
+// 同 socket 存在多个 UP 端口时，服务端 CheckSpecifyLink 要求必须显式指定端口。
+constexpr uint32_t invalidPortId = 0xFFFFFFFF;
+
+// 采集节点各 socket 上 UP 的端口号：CLOS 下 daemon 不提供链路查询，改从 LCNE 拓扑获取
+bool CollectUpPortsBySocket(ubse::it::infra::ItCluster& cluster, const std::string& nodeId,
+                            std::map<uint32_t, std::set<uint32_t>>& socketPorts)
+{
+    auto& lcneClient = cluster.GetLcneClient(nodeId);
+    std::vector<ubse::it::infra::LcneLinkInfo> links;
+    if (lcneClient.GetTopologyLinks(links) != UBSE_OK || lcneClient.BuildUbpuToSocketIdMapping(links) != UBSE_OK) {
+        return false;
+    }
+    for (const auto& link : links) {
+        socketPorts[link.localSocketId].insert(link.localPort);
+    }
+    return true;
+}
+
+// 用例中的裸 C API（ubs_mem_fd_create_with_lender 等）走进程全局 SDK 连接，
+// 而 ItSdkClient 每次调用都会切到自己的 UDS，因此这里只能用借入方（节点1）的 SDK 查借出节点 numastat，
+// 否则后续请求会打到借出节点，导致借入方变成借出方自身。
+bool FillClosLenderInfo(ubse::it::infra::ItCluster& cluster, ubse::it::infra::ItSdkClient& sdk,
+                        const std::string& lenderNodeId, ubs_mem_lender_t& lender)
+{
+    ubs_mem_numastat_t* numaMems = nullptr;
+    uint32_t numaMemCnt = 0;
+    if (sdk.MemNumastatGet(NodeIdOf(cluster, lenderNodeId), &numaMems, &numaMemCnt) != UBS_SUCCESS ||
+        numaMems == nullptr || numaMemCnt == 0) {
+        free(numaMems);
+        return false;
+    }
+
+    // 借入方固定为节点1；两侧端口均可知时显式指定端口，否则退化为不指定端口，由服务端自选
+    std::map<uint32_t, std::set<uint32_t>> importPorts;
+    std::map<uint32_t, std::set<uint32_t>> lenderPorts;
+    const bool portsKnown = CollectUpPortsBySocket(cluster, "1", importPorts) &&
+                            CollectUpPortsBySocket(cluster, lenderNodeId, lenderPorts);
+
+    // 仅在两侧存在同号 UP 端口的 socket 上选 numa，取空闲内存最多的，保证满足 lender_size
+    int32_t best = -1;
+    uint64_t bestFree = 0;
+    uint32_t bestPort = invalidPortId;
+    for (uint32_t i = 0; i < numaMemCnt; i++) {
+        uint32_t commonPort = invalidPortId;
+        if (portsKnown) {
+            auto importIt = importPorts.find(numaMems[i].socket_id);
+            auto lenderIt = lenderPorts.find(numaMems[i].socket_id);
+            if (importIt == importPorts.end() || lenderIt == lenderPorts.end()) {
+                continue;
+            }
+            for (uint32_t portId : lenderIt->second) {
+                if (importIt->second.count(portId) != 0) {
+                    commonPort = portId;
+                    break;
+                }
+            }
+            if (commonPort == invalidPortId) {
+                continue;
+            }
+        }
+        if (best < 0 || numaMems[i].mem_free > bestFree) {
+            best = static_cast<int32_t>(i);
+            bestFree = numaMems[i].mem_free;
+            bestPort = commonPort;
+        }
+    }
+    if (best < 0) {
+        free(numaMems);
+        return false;
+    }
+    lender.socket_id = numaMems[best].socket_id;
+    lender.numa_id = numaMems[best].numa_id;
+    lender.port_id = bestPort;
+    free(numaMems);
+    return true;
+}
+
+// 填充借出方的 socket_id/numa_id/port_id；lender.slot_id 由调用方填 nodeId。
+// 所有用例均以节点1作为借入方：FULL_MESH 走 topo 链路，CLOS 走借出节点 numastat（经借入方 SDK 查询）。
+bool FillLenderInfo(ubse::it::infra::ItCluster& cluster, ubse::it::infra::ItSdkClient& sdk,
+                    const std::string& lenderNodeId, ubs_mem_lender_t& lender)
+{
+    if (cluster.IsClos()) {
+        return FillClosLenderInfo(cluster, sdk, lenderNodeId, lender);
+    }
+    return FillLenderTopoInfo(sdk, cluster.GetNode("1").GetSpec().slotId,
+                              cluster.GetNode(lenderNodeId).GetSpec().slotId, lender);
 }
 } // namespace
 
@@ -479,15 +607,15 @@ void RunP1ShmAttachMultiNode01(ubse::it::infra::ItCluster& cluster)
     auto& node1Client = cluster.GetSdkClient("1");
     ubs_mem_nodes_t region{};
     region.node_cnt = 4;
-    region.slot_ids[0] = 1;
-    region.slot_ids[1] = 2;
-    region.slot_ids[2] = 3;
-    region.slot_ids[3] = 4;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
+    region.slot_ids[2] = NodeIdOf(cluster, "3");
+    region.slot_ids[3] = NodeIdOf(cluster, "4");
 
     IT_LOG_INFO << "Creating SHM on node1: name=" << shmName << ", size=" << shmSize;
     ubs_mem_nodes_t provider{};
     provider.node_cnt = 1;
-    provider.slot_ids[0] = 1;
+    provider.slot_ids[0] = NodeIdOf(cluster, "1");
     uint8_t usrInfo[UBS_MEM_MAX_USR_INFO_LEN] = {0};
     int32_t ret = node1Client.MemShmCreate(shmName, shmSize, usrInfo, 0, &region, &provider);
     ASSERT_IT_OK(ret);
@@ -527,7 +655,7 @@ void RunP1ShmAttachMultiNode01(ubse::it::infra::ItCluster& cluster)
             EXPECT_GT(shmDesc->import_desc[0].memid_cnt, 0u);
         }
         EXPECT_STREQ(shmDesc->name, shmName);
-        EXPECT_EQ(shmDesc->mem_size, shmSize);
+        EXPECT_EQ(shmDesc->mem_size, ExpectedMemSize(cluster, shmSize, shmDesc->unit_size));
 
         free(shmDesc);
     }
@@ -580,11 +708,10 @@ void RunP0FdCreateOk01(ubse::it::infra::ItCluster& cluster)
     EXPECT_TRUE(fdDesc.mem_stage == UBSE_CREATING || fdDesc.mem_stage == UBSE_EXIST)
         << "mem_stage should be CREATING or EXIST, actual: " << fdDesc.mem_stage;
     // 3. mem_size == 输入 size
-    EXPECT_EQ(fdDesc.mem_size, borrowSize) << "mem_size should equal input size";
+    EXPECT_EQ(fdDesc.mem_size, ExpectedMemSize(cluster, borrowSize, fdDesc.unit_size))
+        << "mem_size should equal input size";
     // 4. memid_cnt == ceil(mem_size / unit_size)
-    uint32_t expectedMemidCnt = static_cast<uint32_t>((fdDesc.mem_size + fdDesc.unit_size - 1) / fdDesc.unit_size);
-    EXPECT_EQ(fdDesc.memid_cnt, expectedMemidCnt)
-        << "memid_cnt should equal ceil(mem_size/unit_size), expected=" << expectedMemidCnt;
+    ExpectMemidCount(fdDesc.mem_size, fdDesc.unit_size, fdDesc.memid_cnt);
     // 5. memids[0..1] 非零
     for (uint32_t i = 0; i < fdDesc.memid_cnt && i < UBS_MEM_MAX_MEMID_NUM; i++) {
         EXPECT_GT(fdDesc.memids[i], 0ull) << "memid[" << i << "] should be > 0";
@@ -592,8 +719,8 @@ void RunP0FdCreateOk01(ubse::it::infra::ItCluster& cluster)
     // 6. unit_size > 0
     EXPECT_GT(fdDesc.unit_size, static_cast<size_t>(0)) << "unit_size should be > 0";
     // 7. import_node.slot_id == 本节点 (nodeId "1" 对应的 slotId)
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
-    EXPECT_EQ(fdDesc.import_node.slot_id, localSlotId) << "import_node.slot_id should be local node";
+    uint32_t localNodeId = NodeIdOf(cluster, "1");
+    EXPECT_EQ(fdDesc.import_node.slot_id, localNodeId) << "import_node.slot_id should be local node";
     // 8. export_node.slot_id 有效 (>0)
     EXPECT_GT(fdDesc.export_node.slot_id, 0u) << "export_node.slot_id should be valid (>0)";
     // 9. export_node.slot_id != import_node.slot_id (借入与借出节点不同)
@@ -694,14 +821,13 @@ void RunP0FdCreateBoundMin01(ubse::it::infra::ItCluster& cluster)
     int32_t ret = sdk.MemFdCreate(name, minSize, nullptr, 0, MEM_DISTANCE_L0, &fdDesc);
     ASSERT_IT_OK(ret);
 
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+    uint32_t localNodeId = NodeIdOf(cluster, "1");
 
     // 出参校验
     EXPECT_TRUE(fdDesc.mem_stage == UBSE_CREATING || fdDesc.mem_stage == UBSE_EXIST);
     EXPECT_EQ(fdDesc.mem_size, minSize) << "mem_size should equal 4MB";
-    uint32_t expectedMemidCnt = static_cast<uint32_t>((fdDesc.mem_size + fdDesc.unit_size - 1) / fdDesc.unit_size);
-    EXPECT_EQ(fdDesc.memid_cnt, expectedMemidCnt);
-    EXPECT_EQ(fdDesc.import_node.slot_id, localSlotId) << "import_node.slot_id should be local node";
+    ExpectMemidCount(fdDesc.mem_size, fdDesc.unit_size, fdDesc.memid_cnt);
+    EXPECT_EQ(fdDesc.import_node.slot_id, localNodeId) << "import_node.slot_id should be local node";
 
     // 清理
     ret = sdk.MemFdDelete(name);
@@ -720,12 +846,12 @@ void RunP0FdCreateBoundMax01(ubse::it::infra::ItCluster& cluster)
     int32_t ret = sdk.MemFdCreate(boundName.c_str(), fdSize, nullptr, 0, MEM_DISTANCE_L0, &fdDesc);
     ASSERT_IT_OK(ret);
 
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+    uint32_t localNodeId = NodeIdOf(cluster, "1");
 
     // 出参校验
     EXPECT_TRUE(fdDesc.mem_stage == UBSE_CREATING || fdDesc.mem_stage == UBSE_EXIST);
     EXPECT_STREQ(fdDesc.name, boundName.c_str()) << "name should be fully preserved";
-    EXPECT_EQ(fdDesc.import_node.slot_id, localSlotId) << "import_node.slot_id should be local node";
+    EXPECT_EQ(fdDesc.import_node.slot_id, localNodeId) << "import_node.slot_id should be local node";
 
     // 清理
     ret = sdk.MemFdDelete(boundName.c_str());
@@ -741,22 +867,21 @@ void RunP0FdCreateLenderOk01(ubse::it::infra::ItCluster& cluster)
     // 双节点场景选节点2, 四节点场景选节点3
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+    uint32_t localNodeId = NodeIdOf(cluster, "1");
 
     ubs_mem_lender_t lender{};
-    lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, lender)) << "Failed to fill lender info";
     lender.lender_size = 129ULL * 1024ULL * 1024ULL;
 
     const char* name = "it_p0_fd_lender01";
 
     ubs_mem_fd_desc_t fdDesc{};
     IT_LOG_INFO << "Creating FD with lender: name=" << name << ", size=" << lender.lender_size
-                << ", lender slot=" << lenderSlotId;
+                << ", lender slot=" << lenderNodeIdNum;
     int32_t ret = ubs_mem_fd_create_with_lender(name, nullptr, 0, &lender, 1, &fdDesc);
     ASSERT_IT_OK(ret);
 
@@ -765,10 +890,10 @@ void RunP0FdCreateLenderOk01(ubse::it::infra::ItCluster& cluster)
     EXPECT_TRUE(fdDesc.mem_stage == UBSE_CREATING || fdDesc.mem_stage == UBSE_EXIST)
         << "mem_stage should be CREATING or EXIST, actual: " << fdDesc.mem_stage;
     // 2. mem_size == lender_size
-    EXPECT_EQ(fdDesc.mem_size, lender.lender_size) << "mem_size should equal input size";
+    EXPECT_EQ(fdDesc.mem_size, ExpectedMemSize(cluster, lender.lender_size, fdDesc.unit_size))
+        << "mem_size should equal input size";
     // 3. memid_cnt == ceil(mem_size / unit_size)
-    uint32_t expectedMemidCnt = static_cast<uint32_t>((fdDesc.mem_size + fdDesc.unit_size - 1) / fdDesc.unit_size);
-    EXPECT_EQ(fdDesc.memid_cnt, expectedMemidCnt) << "memid_cnt should equal ceil(mem_size/unit_size)";
+    ExpectMemidCount(fdDesc.mem_size, fdDesc.unit_size, fdDesc.memid_cnt);
     // 4. memids 非零
     for (uint32_t i = 0; i < fdDesc.memid_cnt && i < UBS_MEM_MAX_MEMID_NUM; i++) {
         EXPECT_GT(fdDesc.memids[i], 0ull) << "memid[" << i << "] should be > 0";
@@ -776,9 +901,9 @@ void RunP0FdCreateLenderOk01(ubse::it::infra::ItCluster& cluster)
     // 5. unit_size > 0
     EXPECT_GT(fdDesc.unit_size, static_cast<size_t>(0)) << "unit_size should be > 0";
     // 6. export_node.slot_id == lender.slot_id
-    EXPECT_EQ(fdDesc.export_node.slot_id, lenderSlotId) << "export_node.slot_id should equal lender slot_id";
+    EXPECT_EQ(fdDesc.export_node.slot_id, lenderNodeIdNum) << "export_node.slot_id should equal lender slot_id";
     // 7. import_node.slot_id == 本节点
-    EXPECT_EQ(fdDesc.import_node.slot_id, localSlotId) << "import_node.slot_id should be local node";
+    EXPECT_EQ(fdDesc.import_node.slot_id, localNodeId) << "import_node.slot_id should be local node";
     // 8. export_node.slot_id != import_node.slot_id
     EXPECT_NE(fdDesc.export_node.slot_id, fdDesc.import_node.slot_id)
         << "export_node.slot_id should differ from import_node.slot_id";
@@ -806,12 +931,12 @@ void RunP0FdCreateLenderOverLen01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     std::string overLenName(48, 'a');
     ubs_mem_lender_t lender{};
     lender.lender_size = fdSize;
-    lender.slot_id = lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
     ubs_mem_fd_desc_t fdDesc{};
 
     int32_t ret = ubs_mem_fd_create_with_lender(overLenName.c_str(), nullptr, 0, &lender, 1, &fdDesc);
@@ -824,12 +949,12 @@ void RunP0FdCreateLenderInvalidVal01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     const char* name = "it_p0_fd_li01";
     ubs_mem_lender_t lender{};
     lender.lender_size = 1;
-    lender.slot_id = lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
     ubs_mem_fd_desc_t fdDesc{};
 
     int32_t ret = ubs_mem_fd_create_with_lender(name, nullptr, 0, &lender, 1, &fdDesc);
@@ -842,13 +967,13 @@ void RunP0FdCreateLenderInvalidVal02(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     const char* name = "it_p0_fd_li02";
     constexpr uint64_t tooLarge = 257ULL * 1024ULL * 1024ULL * 1024ULL;
     ubs_mem_lender_t lender{};
     lender.lender_size = tooLarge;
-    lender.slot_id = lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
     ubs_mem_fd_desc_t fdDesc{};
 
     int32_t ret = ubs_mem_fd_create_with_lender(name, nullptr, 0, &lender, 1, &fdDesc);
@@ -861,11 +986,11 @@ void RunP0FdCreateLenderNullPtr02(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     ubs_mem_lender_t lender{};
     lender.lender_size = fdSize;
-    lender.slot_id = lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
     ubs_mem_fd_desc_t fdDesc{};
 
     int32_t ret = ubs_mem_fd_create_with_lender(nullptr, nullptr, 0, &lender, 1, &fdDesc);
@@ -895,13 +1020,11 @@ void RunP0FdCreateLenderDup01(ubse::it::infra::ItCluster& cluster)
     auto& sdk = cluster.GetSdkClient("1");
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     ubs_mem_lender_t lender{};
-    lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, lender)) << "Failed to fill lender info";
     lender.lender_size = fdSize;
 
     const char* name = "it_p0_fd_ldup01";
@@ -924,16 +1047,16 @@ void RunP0FdCreateLenderDup01(ubse::it::infra::ItCluster& cluster)
 void RunP0FdCreateCandidateOk01(ubse::it::infra::ItCluster& cluster)
 {
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+    uint32_t localNodeId = NodeIdOf(cluster, "1");
 
     const auto& nodeIds = cluster.GetNodeIds();
     uint32_t slotIds[4]{};
     uint32_t slotCnt = 0;
     if (nodeIds.size() >= 4) {
-        slotIds[slotCnt++] = cluster.GetNode("3").GetSpec().slotId;
-        slotIds[slotCnt++] = cluster.GetNode("4").GetSpec().slotId;
+        slotIds[slotCnt++] = NodeIdOf(cluster, "3");
+        slotIds[slotCnt++] = NodeIdOf(cluster, "4");
     } else {
-        slotIds[slotCnt++] = cluster.GetNode("2").GetSpec().slotId;
+        slotIds[slotCnt++] = NodeIdOf(cluster, "2");
     }
 
     const char* name = "it_p0_fd_cand01";
@@ -949,10 +1072,10 @@ void RunP0FdCreateCandidateOk01(ubse::it::infra::ItCluster& cluster)
     EXPECT_TRUE(fdDesc.mem_stage == UBSE_CREATING || fdDesc.mem_stage == UBSE_EXIST)
         << "mem_stage should be CREATING or EXIST, actual: " << fdDesc.mem_stage;
     // 2. mem_size == 输入 size
-    EXPECT_EQ(fdDesc.mem_size, borrowSize) << "mem_size should equal input size";
+    EXPECT_EQ(fdDesc.mem_size, ExpectedMemSize(cluster, borrowSize, fdDesc.unit_size))
+        << "mem_size should equal input size";
     // 3. memid_cnt == ceil(mem_size / unit_size)
-    uint32_t expectedMemidCnt = static_cast<uint32_t>((fdDesc.mem_size + fdDesc.unit_size - 1) / fdDesc.unit_size);
-    EXPECT_EQ(fdDesc.memid_cnt, expectedMemidCnt) << "memid_cnt should equal ceil(mem_size/unit_size)";
+    ExpectMemidCount(fdDesc.mem_size, fdDesc.unit_size, fdDesc.memid_cnt);
     // 4. memids 非零
     for (uint32_t i = 0; i < fdDesc.memid_cnt && i < UBS_MEM_MAX_MEMID_NUM; i++) {
         EXPECT_GT(fdDesc.memids[i], 0ull) << "memid[" << i << "] should be > 0";
@@ -969,7 +1092,7 @@ void RunP0FdCreateCandidateOk01(ubse::it::infra::ItCluster& cluster)
     }
     EXPECT_TRUE(inSlotIds) << "export_node.slot_id should be in candidate slot_ids";
     // 7. import_node.slot_id == 本节点
-    EXPECT_EQ(fdDesc.import_node.slot_id, localSlotId) << "import_node.slot_id should be local node";
+    EXPECT_EQ(fdDesc.import_node.slot_id, localNodeId) << "import_node.slot_id should be local node";
     // 8. export_node.slot_id != import_node.slot_id
     EXPECT_NE(fdDesc.export_node.slot_id, fdDesc.import_node.slot_id)
         << "export_node.slot_id should differ from import_node.slot_id";
@@ -984,7 +1107,7 @@ void RunP0FdCreateCandidateOverLen01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string candidateNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t slotIds[1] = {cluster.GetNode(candidateNodeId).GetSpec().slotId};
+    uint32_t slotIds[1] = {NodeIdOf(cluster, candidateNodeId)};
 
     std::string overLenName(48, 'a');
     ubs_mem_fd_desc_t fdDesc{};
@@ -999,7 +1122,7 @@ void RunP0FdCreateCandidateInvalidVal01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string candidateNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t slotIds[1] = {cluster.GetNode(candidateNodeId).GetSpec().slotId};
+    uint32_t slotIds[1] = {NodeIdOf(cluster, candidateNodeId)};
 
     const char* name = "it_p0_fd_cand_inv01";
     ubs_mem_fd_desc_t fdDesc{};
@@ -1014,7 +1137,7 @@ void RunP0FdCreateCandidateInvalidVal02(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string candidateNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t slotIds[1] = {cluster.GetNode(candidateNodeId).GetSpec().slotId};
+    uint32_t slotIds[1] = {NodeIdOf(cluster, candidateNodeId)};
 
     const char* name = "it_p0_fd_cand_inv02";
     constexpr uint64_t tooLarge = 257ULL * 1024ULL * 1024ULL * 1024ULL;
@@ -1030,7 +1153,7 @@ void RunP0FdCreateCandidateNullPtr01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string candidateNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t slotIds[1] = {cluster.GetNode(candidateNodeId).GetSpec().slotId};
+    uint32_t slotIds[1] = {NodeIdOf(cluster, candidateNodeId)};
     ubs_mem_fd_desc_t fdDesc{};
 
     int32_t ret = ubs_mem_fd_create_with_candidate(nullptr, fdSize, nullptr, 0, slotIds, 1, &fdDesc);
@@ -1060,10 +1183,10 @@ void RunP0FdCreateCandidateDup01(ubse::it::infra::ItCluster& cluster)
     uint32_t slotIds[4]{};
     uint32_t slotCnt = 0;
     if (nodeIds.size() >= 4) {
-        slotIds[slotCnt++] = cluster.GetNode("3").GetSpec().slotId;
-        slotIds[slotCnt++] = cluster.GetNode("4").GetSpec().slotId;
+        slotIds[slotCnt++] = NodeIdOf(cluster, "3");
+        slotIds[slotCnt++] = NodeIdOf(cluster, "4");
     } else {
-        slotIds[slotCnt++] = cluster.GetNode("2").GetSpec().slotId;
+        slotIds[slotCnt++] = NodeIdOf(cluster, "2");
     }
 
     const char* name = "it_p0_fd_cand_dup01";
@@ -1130,7 +1253,7 @@ void RunP0FdGetNullPtr01(ubse::it::infra::ItCluster& cluster)
 void RunP0FdListOk01(ubse::it::infra::ItCluster& cluster)
 {
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+    uint32_t localNodeId = NodeIdOf(cluster, "1");
 
     // 第一步：空时调用FdList，验证接口可用
     ubs_mem_fd_desc_t* fdDescs = nullptr;
@@ -1168,11 +1291,8 @@ void RunP0FdListOk01(ubse::it::infra::ItCluster& cluster)
 
         EXPECT_TRUE(fdDescs[i].mem_stage == UBSE_CREATING || fdDescs[i].mem_stage == UBSE_EXIST);
         EXPECT_GT(fdDescs[i].mem_size, 0ull);
-        uint32_t expectedMemidCnt =
-            static_cast<uint32_t>((fdDescs[i].mem_size + fdDescs[i].unit_size - 1) / fdDescs[i].unit_size);
-        EXPECT_EQ(fdDescs[i].memid_cnt, expectedMemidCnt);
-        EXPECT_GT(fdDescs[i].unit_size, static_cast<size_t>(0));
-        EXPECT_EQ(fdDescs[i].import_node.slot_id, localSlotId);
+        ExpectMemidCount(fdDescs[i].mem_size, fdDescs[i].unit_size, fdDescs[i].memid_cnt);
+        EXPECT_EQ(fdDescs[i].import_node.slot_id, localNodeId);
         EXPECT_GT(fdDescs[i].export_node.slot_id, 0u);
         EXPECT_NE(fdDescs[i].export_node.slot_id, fdDescs[i].import_node.slot_id);
     }
@@ -1183,7 +1303,7 @@ void RunP0FdListOk01(ubse::it::infra::ItCluster& cluster)
         for (uint32_t i = 0; i < fdDescCnt; i++) {
             if (strcmp(fdDescs[i].name, names[j]) == 0) {
                 found = true;
-                EXPECT_EQ(fdDescs[i].mem_size, sizes[j]);
+                EXPECT_EQ(fdDescs[i].mem_size, ExpectedMemSize(cluster, sizes[j], fdDescs[i].unit_size));
                 break;
             }
         }
@@ -1362,13 +1482,10 @@ void RunP0NumaStatGetFld01(ubse::it::infra::ItCluster& cluster)
 {
     auto& sdk = cluster.GetSdkClient("1");
 
-    // 获取本节点slot_id
-    ubs_topo_node_t localNode{};
-    ASSERT_IT_OK(sdk.TopoNodeLocalGet(&localNode));
-
+    // 服务端按 nodeId 解析查询节点，CLOS 组网下 slot_id 与 nodeId 不同源
     ubs_mem_numastat_t* numaMems = nullptr;
     uint32_t numaMemCnt = 0;
-    int32_t ret = sdk.MemNumastatGet(localNode.slot_id, &numaMems, &numaMemCnt);
+    int32_t ret = sdk.MemNumastatGet(NodeIdOf(cluster, "1"), &numaMems, &numaMemCnt);
     ASSERT_IT_OK(ret);
     ASSERT_NE(numaMems, nullptr);
     ASSERT_GT(numaMemCnt, 0u);
@@ -1422,7 +1539,7 @@ void RunP0NumaStatGetNullPtr01(ubse::it::infra::ItCluster& cluster)
 void RunP0NumaCreateOk01(ubse::it::infra::ItCluster& cluster)
 {
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+    uint32_t localNodeId = NodeIdOf(cluster, "1");
     const char* name = "it_p0_numa_create_ok";
     constexpr uint64_t borrowSize = 129ULL * 1024ULL * 1024ULL; // 129MB
 
@@ -1433,9 +1550,9 @@ void RunP0NumaCreateOk01(ubse::it::infra::ItCluster& cluster)
     // 直接验证出参字段
     EXPECT_STREQ(numaDesc.name, name);
     EXPECT_TRUE(numaDesc.mem_stage == UBSE_CREATING || numaDesc.mem_stage == UBSE_EXIST);
-    EXPECT_EQ(numaDesc.size, borrowSize);
+    EXPECT_EQ(numaDesc.size, ExpectedMemSize(cluster, borrowSize, blockSize));
     EXPECT_GE(numaDesc.numaid, 0);
-    EXPECT_EQ(numaDesc.import_node.slot_id, localSlotId);
+    EXPECT_EQ(numaDesc.import_node.slot_id, localNodeId);
     EXPECT_GT(numaDesc.export_node.slot_id, 0u);
     EXPECT_NE(numaDesc.export_node.slot_id, numaDesc.import_node.slot_id);
 
@@ -1509,7 +1626,7 @@ void RunP0NumaCreateNullPtr01(ubse::it::infra::ItCluster& cluster)
 void RunP0NumaCreateBoundMin01(ubse::it::infra::ItCluster& cluster)
 {
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+    uint32_t localNodeId = NodeIdOf(cluster, "1");
     const char* name = "it_p0_numa_bound_min";
 
     ubs_mem_numa_desc_t numaDesc{};
@@ -1519,7 +1636,7 @@ void RunP0NumaCreateBoundMin01(ubse::it::infra::ItCluster& cluster)
     // 直接验证出参字段
     EXPECT_TRUE(numaDesc.mem_stage == UBSE_CREATING || numaDesc.mem_stage == UBSE_EXIST);
     EXPECT_EQ(numaDesc.size, static_cast<uint64_t>(UBS_MEM_MIN_SIZE));
-    EXPECT_EQ(numaDesc.import_node.slot_id, localSlotId);
+    EXPECT_EQ(numaDesc.import_node.slot_id, localNodeId);
 
     // 清理
     ret = sdk.MemNumaDelete(name);
@@ -1531,7 +1648,7 @@ void RunP0NumaCreateBoundMin01(ubse::it::infra::ItCluster& cluster)
 void RunP0NumaCreateBoundMax01(ubse::it::infra::ItCluster& cluster)
 {
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+    uint32_t localNodeId = NodeIdOf(cluster, "1");
     std::string boundName(47, 'x');
 
     ubs_mem_numa_desc_t numaDesc{};
@@ -1541,7 +1658,7 @@ void RunP0NumaCreateBoundMax01(ubse::it::infra::ItCluster& cluster)
     // 直接验证出参字段
     EXPECT_TRUE(numaDesc.mem_stage == UBSE_CREATING || numaDesc.mem_stage == UBSE_EXIST);
     EXPECT_STREQ(numaDesc.name, boundName.c_str());
-    EXPECT_EQ(numaDesc.import_node.slot_id, localSlotId);
+    EXPECT_EQ(numaDesc.import_node.slot_id, localNodeId);
 
     // 清理
     ret = sdk.MemNumaDelete(boundName.c_str());
@@ -1556,16 +1673,15 @@ void RunP0NumaCreateLenderOk01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+    uint32_t localNodeId = NodeIdOf(cluster, "1");
 
     // 通过topo链路获取借出节点的port_id/socket_id/numa_id
     ubs_mem_lender_t lender{};
-    lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, lender)) << "Failed to fill lender info";
     lender.lender_size = 129ULL * 1024ULL * 1024ULL;
 
     const char* name = "it_p0_numa_lender_ok";
@@ -1577,9 +1693,9 @@ void RunP0NumaCreateLenderOk01(ubse::it::infra::ItCluster& cluster)
     // 直接验证出参字段
     EXPECT_STREQ(numaDesc.name, name);
     EXPECT_TRUE(numaDesc.mem_stage == UBSE_CREATING || numaDesc.mem_stage == UBSE_EXIST);
-    EXPECT_EQ(numaDesc.size, lender.lender_size);
+    EXPECT_EQ(numaDesc.size, ExpectedMemSize(cluster, lender.lender_size, blockSize));
     EXPECT_GE(numaDesc.numaid, 0);
-    EXPECT_EQ(numaDesc.export_node.slot_id, lenderSlotId);
+    EXPECT_EQ(numaDesc.export_node.slot_id, lenderNodeIdNum);
     // 校验导出节点的socket_id与topo指定一致
     bool socketFound = false;
     for (uint32_t s = 0; s < UBS_TOPO_SOCKET_NUM; s++) {
@@ -1589,7 +1705,7 @@ void RunP0NumaCreateLenderOk01(ubse::it::infra::ItCluster& cluster)
         }
     }
     EXPECT_TRUE(socketFound) << "export_node.socket_id should contain " << lender.socket_id;
-    EXPECT_EQ(numaDesc.import_node.slot_id, localSlotId);
+    EXPECT_EQ(numaDesc.import_node.slot_id, localNodeId);
     EXPECT_NE(numaDesc.export_node.slot_id, numaDesc.import_node.slot_id);
 
     // 清理
@@ -1603,16 +1719,14 @@ void RunP0NumaCreateLenderOverLen01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
 
     // 通过topo链路获取借出节点的port_id/socket_id/numa_id
     ubs_mem_lender_t lender{};
-    lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, lender)) << "Failed to fill lender info";
     lender.lender_size = fdSize;
 
     std::string overLenName(48, 'a');
@@ -1628,16 +1742,14 @@ void RunP0NumaCreateLenderInvalidVal01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
 
     // 通过topo链路获取合法的socket_id/numa_id/port_id
     ubs_mem_lender_t lender{};
-    lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, lender)) << "Failed to fill lender info";
     lender.lender_size = 1;
     ubs_mem_numa_desc_t numaDesc{};
 
@@ -1661,16 +1773,14 @@ void RunP0NumaCreateLenderNullPtr02(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
 
     // 通过topo链路获取合法的socket_id/numa_id/port_id
     ubs_mem_lender_t lender{};
-    lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, lender)) << "Failed to fill lender info";
     lender.lender_size = fdSize;
     ubs_mem_numa_desc_t numaDesc{};
 
@@ -1686,22 +1796,25 @@ void RunP0NumaCreateLenderBadParam01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
 
     // 通过topo链路获取合法的socket_id/numa_id/port_id
     ubs_mem_lender_t lender{};
-    lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, lender)) << "Failed to fill lender info";
     lender.lender_size = fdSize;
     lender.slot_id = 999;
     ubs_mem_numa_desc_t numaDesc{};
 
     int32_t ret = ubs_mem_numa_create_with_lender("it_p0_numa_lender_bad01", &lender, 1, &numaDesc);
-    EXPECT_EQ(ret, UBS_ENGINE_ERR_LINK_NOT_EXIST) << "不存在的slot_id应返回UBS_ENGINE_ERR_LINK_NOT_EXIST";
+    if (cluster.IsClos()) {
+        // CLOS 下不做链路存在性校验，调度阶段按指定借出节点过滤不到候选
+        EXPECT_EQ(ret, UBS_ENGINE_ERR_ALLOCATE) << "不存在的节点应返回UBS_ENGINE_ERR_ALLOCATE";
+    } else {
+        EXPECT_EQ(ret, UBS_ENGINE_ERR_LINK_NOT_EXIST) << "不存在的slot_id应返回UBS_ENGINE_ERR_LINK_NOT_EXIST";
+    }
     IT_LOG_INFO << "P0-NumaCreateLender-BadParam-01 passed";
 }
 
@@ -1710,16 +1823,14 @@ void RunP0NumaCreateLenderDup01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
 
     // 通过topo链路获取借出节点的port_id/socket_id/numa_id
     ubs_mem_lender_t lender{};
-    lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, lender)) << "Failed to fill lender info";
     lender.lender_size = fdSize;
 
     const char* name = "it_p0_numa_lender_dup";
@@ -1740,21 +1851,20 @@ void RunP0NumaCreateLenderBoundMax01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+    uint32_t localNodeId = NodeIdOf(cluster, "1");
 
     // 通过topo链路获取借出节点的port_id/socket_id/numa_id
     ubs_mem_lender_t tmpl{};
-    tmpl.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, tmpl))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    tmpl.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, tmpl)) << "Failed to fill lender info";
 
     const char* name = "it_p0_numa_lender_max";
     ubs_mem_lender_t lenders[UBS_MEM_MAX_LENDER_CNT]{};
     for (uint32_t i = 0; i < UBS_MEM_MAX_LENDER_CNT; i++) {
-        lenders[i].slot_id = lenderSlotId;
+        lenders[i].slot_id = lenderNodeIdNum;
         lenders[i].socket_id = tmpl.socket_id;
         lenders[i].numa_id = tmpl.numa_id;
         lenders[i].lender_size = fdSize;
@@ -1767,8 +1877,8 @@ void RunP0NumaCreateLenderBoundMax01(ubse::it::infra::ItCluster& cluster)
 
     // 直接验证出参字段
     EXPECT_TRUE(numaDesc.mem_stage == UBSE_CREATING || numaDesc.mem_stage == UBSE_EXIST);
-    EXPECT_EQ(numaDesc.export_node.slot_id, lenderSlotId);
-    EXPECT_EQ(numaDesc.import_node.slot_id, localSlotId);
+    EXPECT_EQ(numaDesc.export_node.slot_id, lenderNodeIdNum);
+    EXPECT_EQ(numaDesc.import_node.slot_id, localNodeId);
 
     // 清理
     ret = sdk.MemNumaDelete(name);
@@ -1782,16 +1892,16 @@ void RunP0NumaCreateLenderBoundMax01(ubse::it::infra::ItCluster& cluster)
 void RunP0NumaCreateCandidateOk01(ubse::it::infra::ItCluster& cluster)
 {
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+    uint32_t localNodeId = NodeIdOf(cluster, "1");
 
     const auto& nodeIds = cluster.GetNodeIds();
     uint32_t slotIds[4]{};
     uint32_t slotCnt = 0;
     if (nodeIds.size() >= 4) {
-        slotIds[slotCnt++] = cluster.GetNode("3").GetSpec().slotId;
-        slotIds[slotCnt++] = cluster.GetNode("4").GetSpec().slotId;
+        slotIds[slotCnt++] = NodeIdOf(cluster, "3");
+        slotIds[slotCnt++] = NodeIdOf(cluster, "4");
     } else {
-        slotIds[slotCnt++] = cluster.GetNode("2").GetSpec().slotId;
+        slotIds[slotCnt++] = NodeIdOf(cluster, "2");
     }
 
     const char* name = "it_p0_numa_candidate_ok";
@@ -1804,7 +1914,7 @@ void RunP0NumaCreateCandidateOk01(ubse::it::infra::ItCluster& cluster)
     // 直接验证出参字段
     EXPECT_STREQ(numaDesc.name, name);
     EXPECT_TRUE(numaDesc.mem_stage == UBSE_CREATING || numaDesc.mem_stage == UBSE_EXIST);
-    EXPECT_EQ(numaDesc.size, borrowSize);
+    EXPECT_EQ(numaDesc.size, ExpectedMemSize(cluster, borrowSize, blockSize));
     EXPECT_GE(numaDesc.numaid, 0);
     bool inSlotIds = false;
     for (uint32_t i = 0; i < slotCnt; i++) {
@@ -1814,7 +1924,7 @@ void RunP0NumaCreateCandidateOk01(ubse::it::infra::ItCluster& cluster)
         }
     }
     EXPECT_TRUE(inSlotIds);
-    EXPECT_EQ(numaDesc.import_node.slot_id, localSlotId);
+    EXPECT_EQ(numaDesc.import_node.slot_id, localNodeId);
     EXPECT_NE(numaDesc.export_node.slot_id, numaDesc.import_node.slot_id);
 
     // 清理
@@ -1827,7 +1937,7 @@ void RunP0NumaCreateCandidateOverLen01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string candidateNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t slotIds[1] = {cluster.GetNode(candidateNodeId).GetSpec().slotId};
+    uint32_t slotIds[1] = {NodeIdOf(cluster, candidateNodeId)};
 
     std::string overLenName(48, 'a');
     ubs_mem_numa_desc_t numaDesc{};
@@ -1842,7 +1952,7 @@ void RunP0NumaCreateCandidateInvalidVal01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string candidateNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t slotIds[1] = {cluster.GetNode(candidateNodeId).GetSpec().slotId};
+    uint32_t slotIds[1] = {NodeIdOf(cluster, candidateNodeId)};
 
     ubs_mem_numa_desc_t numaDesc{};
 
@@ -1856,7 +1966,7 @@ void RunP0NumaCreateCandidateNullPtr01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string candidateNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t slotIds[1] = {cluster.GetNode(candidateNodeId).GetSpec().slotId};
+    uint32_t slotIds[1] = {NodeIdOf(cluster, candidateNodeId)};
 
     ubs_mem_numa_desc_t numaDesc{};
 
@@ -1885,10 +1995,10 @@ void RunP0NumaCreateCandidateDup01(ubse::it::infra::ItCluster& cluster)
     uint32_t slotIds[4]{};
     uint32_t slotCnt = 0;
     if (nodeIds.size() >= 4) {
-        slotIds[slotCnt++] = cluster.GetNode("3").GetSpec().slotId;
-        slotIds[slotCnt++] = cluster.GetNode("4").GetSpec().slotId;
+        slotIds[slotCnt++] = NodeIdOf(cluster, "3");
+        slotIds[slotCnt++] = NodeIdOf(cluster, "4");
     } else {
-        slotIds[slotCnt++] = cluster.GetNode("2").GetSpec().slotId;
+        slotIds[slotCnt++] = NodeIdOf(cluster, "2");
     }
 
     auto& sdk = cluster.GetSdkClient("1");
@@ -1937,7 +2047,7 @@ void RunP0NumaGetNullPtr01(ubse::it::infra::ItCluster& cluster)
 void RunP0NumaListOk01(ubse::it::infra::ItCluster& cluster)
 {
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
+    uint32_t localNodeId = NodeIdOf(cluster, "1");
 
     // 第一步：空时调用NumaList，验证接口可用
     ubs_mem_numa_desc_t* numaDescs = nullptr;
@@ -1976,7 +2086,7 @@ void RunP0NumaListOk01(ubse::it::infra::ItCluster& cluster)
         EXPECT_TRUE(numaDescs[i].mem_stage == UBSE_CREATING || numaDescs[i].mem_stage == UBSE_EXIST);
         EXPECT_GT(numaDescs[i].size, 0ull);
         EXPECT_GE(numaDescs[i].numaid, 0);
-        EXPECT_EQ(numaDescs[i].import_node.slot_id, localSlotId);
+        EXPECT_EQ(numaDescs[i].import_node.slot_id, localNodeId);
         EXPECT_GT(numaDescs[i].export_node.slot_id, 0u);
         EXPECT_NE(numaDescs[i].export_node.slot_id, numaDescs[i].import_node.slot_id);
     }
@@ -1987,7 +2097,7 @@ void RunP0NumaListOk01(ubse::it::infra::ItCluster& cluster)
         for (uint32_t i = 0; i < numaDescCnt; i++) {
             if (strcmp(numaDescs[i].name, names[j]) == 0) {
                 found = true;
-                EXPECT_EQ(numaDescs[i].size, sizes[j]);
+                EXPECT_EQ(numaDescs[i].size, ExpectedMemSize(cluster, sizes[j], blockSize));
                 break;
             }
         }
@@ -2144,7 +2254,7 @@ void RunP0NumaMemidByImportFld01(ubse::it::infra::ItCluster& cluster)
     ASSERT_IT_OK(ret);
     EXPECT_EQ(verifyDesc.mem_stage, UBSE_EXIST);
     EXPECT_GE(verifyDesc.numaid, 0);
-    EXPECT_EQ(verifyDesc.size, UBS_MEM_MIN_SIZE);
+    EXPECT_EQ(verifyDesc.size, ExpectedMemSize(cluster, UBS_MEM_MIN_SIZE, blockSize));
     EXPECT_GT(verifyDesc.export_node.slot_id, 0u);
 
     // 通过get_memid_by_import查询导出端memid
@@ -2201,7 +2311,7 @@ void RunP0ShmCreateOk01(ubse::it::infra::ItCluster& cluster, const std::vector<s
     ubs_mem_nodes_t region{};
     region.node_cnt = static_cast<uint32_t>(regionNodeIds.size());
     for (size_t i = 0; i < regionNodeIds.size(); ++i) {
-        region.slot_ids[i] = cluster.GetNode(regionNodeIds[i]).GetSpec().slotId;
+        region.slot_ids[i] = NodeIdOf(cluster, regionNodeIds[i]);
     }
 
     constexpr uint64_t shmSize128M = 128ULL * 1024ULL * 1024ULL; // SHM要求size对齐unit_size(128MB)
@@ -2247,12 +2357,12 @@ void RunP0ShmCreateWithProviderOk01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = cluster.GetNode("1").GetSpec().slotId;
-    region.slot_ids[1] = cluster.GetNode("2").GetSpec().slotId;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     ubs_mem_nodes_t provider{};
     provider.node_cnt = 1;
-    provider.slot_ids[0] = cluster.GetNode("2").GetSpec().slotId;
+    provider.slot_ids[0] = NodeIdOf(cluster, "2");
 
     constexpr uint64_t shmSize128M = 128ULL * 1024ULL * 1024ULL;
     IT_LOG_INFO << "Creating SHM with provider: name=" << name << ", size=" << shmSize128M;
@@ -2328,8 +2438,8 @@ void RunP0ShmCreateDup01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = cluster.GetNode("1").GetSpec().slotId;
-    region.slot_ids[1] = cluster.GetNode("2").GetSpec().slotId;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     // 第一次创建
     IT_LOG_INFO << "Creating SHM first time: name=" << name;
@@ -2389,8 +2499,8 @@ void RunP0ShmCreateBoundMin01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = cluster.GetNode("1").GetSpec().slotId;
-    region.slot_ids[1] = cluster.GetNode("2").GetSpec().slotId;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     IT_LOG_INFO << "Creating SHM with boundary min size: " << shmSize;
     int32_t ret = sdk.MemShmCreate(name, shmSize, usrInfo, 0, &region, nullptr);
@@ -2427,8 +2537,8 @@ void RunP0ShmCreateBoundMax01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = cluster.GetNode("1").GetSpec().slotId;
-    region.slot_ids[1] = cluster.GetNode("2").GetSpec().slotId;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     constexpr uint64_t shmSize128M = 128ULL * 1024ULL * 1024ULL;
     IT_LOG_INFO << "Creating SHM with boundary max name length: " << boundName.length();
@@ -2465,8 +2575,8 @@ void RunP0ShmCreateAffinityBadParam01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = 1;
-    region.slot_ids[1] = 2;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     IT_LOG_INFO << "Creating SHM with affinity bad param: socket_id=" << badSocketId;
     // 直接调用C API
@@ -2483,15 +2593,13 @@ void RunP0ShmCreateLenderOk01(ubse::it::infra::ItCluster& cluster, const std::ve
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
 
     ubs_mem_lender_t lender{};
-    lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, lender)) << "Failed to fill lender info";
     lender.lender_size = 128ULL * 1024ULL * 1024ULL;
 
     uint8_t usrInfo[UBS_MEM_MAX_USR_INFO_LEN] = {0};
@@ -2499,11 +2607,11 @@ void RunP0ShmCreateLenderOk01(ubse::it::infra::ItCluster& cluster, const std::ve
     ubs_mem_nodes_t region{};
     region.node_cnt = static_cast<uint32_t>(regionNodeIds.size());
     for (size_t i = 0; i < regionNodeIds.size() && i < 16; i++) {
-        region.slot_ids[i] = cluster.GetNode(regionNodeIds[i]).GetSpec().slotId;
+        region.slot_ids[i] = NodeIdOf(cluster, regionNodeIds[i]);
     }
 
     const char* name = "it_p0_shm_lender_ok";
-    IT_LOG_INFO << "Creating SHM with lender: name=" << name << ", lender_slot=" << lenderSlotId;
+    IT_LOG_INFO << "Creating SHM with lender: name=" << name << ", lender_slot=" << lenderNodeIdNum;
     int32_t ret = ubs_mem_shm_create_with_lender(name, usrInfo, 0, &region, &lender);
     ASSERT_IT_OK(ret);
 
@@ -2517,7 +2625,7 @@ void RunP0ShmCreateLenderOk01(ubse::it::infra::ItCluster& cluster, const std::ve
         EXPECT_TRUE(desc->mem_stage == UBSE_CREATING || desc->mem_stage == UBSE_EXIST);
         EXPECT_EQ(desc->mem_size, lender.lender_size);
         EXPECT_GT(desc->unit_size, static_cast<size_t>(0));
-        EXPECT_EQ(desc->export_node.slot_id, lenderSlotId);
+        EXPECT_EQ(desc->export_node.slot_id, lenderNodeIdNum);
         EXPECT_GT(desc->export_node.slot_id, 0u);
         free(desc);
     }
@@ -2532,15 +2640,13 @@ void RunP0ShmCreateLenderOverLen01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
 
     ubs_mem_lender_t lender{};
-    lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, lender)) << "Failed to fill lender info";
     lender.lender_size = shmSize;
 
     uint8_t usrInfo[UBS_MEM_MAX_USR_INFO_LEN] = {0};
@@ -2548,8 +2654,8 @@ void RunP0ShmCreateLenderOverLen01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = cluster.GetNode("1").GetSpec().slotId;
-    region.slot_ids[1] = cluster.GetNode("2").GetSpec().slotId;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     int32_t ret = ubs_mem_shm_create_with_lender(overLenName.c_str(), usrInfo, 0, &region, &lender);
     EXPECT_EQ(ret, UBS_ERR_INVALID_ARG) << "name超长应返回INVALID_ARG";
@@ -2561,23 +2667,21 @@ void RunP0ShmCreateLenderInvalidVal01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
 
     ubs_mem_lender_t lender{};
-    lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, lender)) << "Failed to fill lender info";
     lender.lender_size = 1; // < 4MB
 
     uint8_t usrInfo[UBS_MEM_MAX_USR_INFO_LEN] = {0};
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = cluster.GetNode("1").GetSpec().slotId;
-    region.slot_ids[1] = cluster.GetNode("2").GetSpec().slotId;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     int32_t ret = ubs_mem_shm_create_with_lender("it_p0_shm_lender_inval", usrInfo, 0, &region, &lender);
     EXPECT_EQ(ret, UBS_ENGINE_ERR_OUT_OF_RANGE) << "lender_size<4MB应返回OUT_OF_RANGE";
@@ -2600,15 +2704,13 @@ void RunP0ShmCreateLenderBadParam01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
 
     ubs_mem_lender_t lender{};
-    lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, lender)) << "Failed to fill lender info";
     lender.lender_size = shmSize;
     lender.slot_id = 999;
 
@@ -2616,8 +2718,8 @@ void RunP0ShmCreateLenderBadParam01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = cluster.GetNode("1").GetSpec().slotId;
-    region.slot_ids[1] = cluster.GetNode("2").GetSpec().slotId;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     int32_t ret = ubs_mem_shm_create_with_lender("it_p0_shm_lender_bad01", usrInfo, 0, &region, &lender);
     EXPECT_EQ(ret, UBS_ENGINE_ERR_ALLOCATE) << "不存在的slot_id应返回ALLOCATE";
@@ -2629,23 +2731,21 @@ void RunP0ShmCreateLenderDup01(ubse::it::infra::ItCluster& cluster)
 {
     const auto& nodeIds = cluster.GetNodeIds();
     std::string lenderNodeId = (nodeIds.size() >= 4) ? "3" : "2";
-    uint32_t lenderSlotId = cluster.GetNode(lenderNodeId).GetSpec().slotId;
+    uint32_t lenderNodeIdNum = NodeIdOf(cluster, lenderNodeId);
 
     auto& sdk = cluster.GetSdkClient("1");
-    uint32_t localSlotId = cluster.GetNode("1").GetSpec().slotId;
 
     ubs_mem_lender_t lender{};
-    lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
-        << "No topo link from " << localSlotId << " to " << lenderSlotId;
+    lender.slot_id = lenderNodeIdNum;
+    ASSERT_TRUE(FillLenderInfo(cluster, sdk, lenderNodeId, lender)) << "Failed to fill lender info";
     lender.lender_size = shmSize;
 
     uint8_t usrInfo[UBS_MEM_MAX_USR_INFO_LEN] = {0};
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = cluster.GetNode("1").GetSpec().slotId;
-    region.slot_ids[1] = cluster.GetNode("2").GetSpec().slotId;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     const char* name = "it_p0_shm_lender_dup";
     IT_LOG_INFO << "Creating SHM with lender first time: name=" << name;
@@ -2670,8 +2770,8 @@ void RunP0ShmAttachOk01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = cluster.GetNode("1").GetSpec().slotId;
-    region.slot_ids[1] = cluster.GetNode("2").GetSpec().slotId;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     constexpr uint64_t shmSize256M = 256ULL * 1024ULL * 1024ULL;
 
@@ -2696,9 +2796,7 @@ void RunP0ShmAttachOk01(ubse::it::infra::ItCluster& cluster)
     EXPECT_GT(desc->unit_size, static_cast<size_t>(0));
     EXPECT_GE(desc->import_desc_cnt, 1u) << "import_desc_cnt should >= 1 after attach";
     if (desc->import_desc_cnt > 0) {
-        uint32_t expectedMemidCnt = static_cast<uint32_t>((desc->mem_size + desc->unit_size - 1) / desc->unit_size);
-        EXPECT_EQ(desc->import_desc[0].memid_cnt, expectedMemidCnt)
-            << "import_desc[0].memid_cnt should equal ceil(256MB/unit_size)";
+        ExpectMemidCount(desc->mem_size, desc->unit_size, desc->import_desc[0].memid_cnt);
         EXPECT_GT(desc->import_desc[0].memid_cnt, 0u);
         EXPECT_GT(desc->import_desc[0].import_node.slot_id, 0u);
     }
@@ -2739,8 +2837,8 @@ void RunP0ShmAttachDup01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = cluster.GetNode("1").GetSpec().slotId;
-    region.slot_ids[1] = cluster.GetNode("2").GetSpec().slotId;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     // 创建SHM
     IT_LOG_INFO << "Creating SHM: name=" << name;
@@ -2806,8 +2904,8 @@ void RunP0ShmListOk01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = cluster.GetNode("1").GetSpec().slotId;
-    region.slot_ids[1] = cluster.GetNode("2").GetSpec().slotId;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     // 创建2个不同prefix的SHM
     const char* names[] = {"it_p0_aaa_shm1", "it_p0_bbb_shm2"};
@@ -2919,8 +3017,8 @@ void RunP0ShmDetachOk01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = cluster.GetNode("1").GetSpec().slotId;
-    region.slot_ids[1] = cluster.GetNode("2").GetSpec().slotId;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     constexpr uint64_t shmSize128M = 128ULL * 1024ULL * 1024ULL;
 
@@ -2984,8 +3082,8 @@ void RunP0ShmDelOk01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_nodes_t region{};
     region.node_cnt = 2;
-    region.slot_ids[0] = cluster.GetNode("1").GetSpec().slotId;
-    region.slot_ids[1] = cluster.GetNode("2").GetSpec().slotId;
+    region.slot_ids[0] = NodeIdOf(cluster, "1");
+    region.slot_ids[1] = NodeIdOf(cluster, "2");
 
     constexpr uint64_t shmSize128M = 128ULL * 1024ULL * 1024ULL;
 
@@ -3642,6 +3740,222 @@ bool ParseDebtItem(const std::string& item, std::string& name, uint32_t& slotId,
 
 } // namespace
 
+// ==================== addr (插件侧命令通道, 无 SDK/CLI 入口) ====================
+
+namespace {
+
+constexpr uint64_t addrSegSize = 128ULL * 1024ULL * 1024ULL;       // 与节点 blockSize 对齐
+constexpr uint64_t addrTooSmallSegSize = 1ULL * 1024ULL * 1024ULL; // 小于服务端最小段大小(4MB)
+constexpr uint32_t addrCmdTimeoutMs = 30000;
+
+// 借出进程虚拟地址段：IT 各节点同机部署，直接用测试进程自身作为借出进程
+struct AddrLenderVa {
+    void* addr{nullptr};
+    uint64_t size{0};
+
+    AddrLenderVa() = default;
+    AddrLenderVa(const AddrLenderVa&) = delete;
+    AddrLenderVa& operator=(const AddrLenderVa&) = delete;
+
+    ~AddrLenderVa()
+    {
+        if (addr != nullptr) {
+            munmap(addr, size);
+        }
+    }
+};
+
+bool AllocLenderVa(uint64_t size, AddrLenderVa& va)
+{
+    void* addr = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (addr == MAP_FAILED) {
+        return false;
+    }
+    va.addr = addr;
+    va.size = size;
+    return true;
+}
+
+// ADDR 借用请求必须在借出(导出)节点发起，导出节点与 NUMA 用例保持一致
+std::string AddrExportNodeId(ubse::it::infra::ItCluster& cluster)
+{
+    const auto& nodeIds = cluster.GetNodeIds();
+    return (nodeIds.size() >= 4) ? "3" : "2";
+}
+
+ubse::it::infra::AddrCmdRequest MakeAddrCreateReq(const std::string& name, const std::string& borrowNodeId,
+                                                  uint32_t lenderSlotIdNum, uint64_t pid, uint64_t va, uint64_t size)
+{
+    ubse::it::infra::AddrCmdRequest req;
+    req.op = "create";
+    req.name = name;
+    req.borrowNodeId = borrowNodeId;
+    req.lenderSlotId = lenderSlotIdNum;
+    req.pid = pid;
+    req.vaList.push_back({va, size});
+    return req;
+}
+
+ubse::it::infra::AddrCmdResult SendAddrCmd(ubse::it::infra::ItCluster& cluster, const std::string& nodeId,
+                                           const ubse::it::infra::AddrCmdRequest& req)
+{
+    ubse::it::infra::AddrCmdResult result;
+    auto ret = ubse::it::infra::ItAddrCmdHelper::Send(cluster, nodeId, req, addrCmdTimeoutMs, result);
+    if (ret != UBSE_OK) {
+        // 通道失败（含结果文件半解析）时不得残留任何"看起来成功"的结果，ret 保持非 OK 哨兵
+        result = ubse::it::infra::AddrCmdResult{};
+        EXPECT_UBSE_OK(ret) << "addr cmd send/await failed, node=" << nodeId;
+    }
+    return result;
+}
+
+void DeleteAddrQuietly(ubse::it::infra::ItCluster& cluster, const std::string& exportNodeId, const std::string& name,
+                       const std::string& borrowNodeId)
+{
+    ubse::it::infra::AddrCmdRequest delReq;
+    delReq.op = "delete";
+    delReq.name = name;
+    delReq.borrowNodeId = borrowNodeId;
+    auto delResult = SendAddrCmd(cluster, exportNodeId, delReq);
+    if (delResult.ret != UBSE_OK) {
+        IT_LOG_WARN << "cleanup addr delete failed, name=" << name << ", ret=" << delResult.ret;
+    }
+}
+
+// 清空目标节点 obmm stub 残留记录，供"删除被跳过"类用例在断言后回收，避免污染同场景后续用例
+void ResetObmmRecords(ubse::it::infra::ItCluster& cluster, const std::string& nodeId)
+{
+    ubse::it::infra::AddrCmdRequest resetReq;
+    resetReq.op = "reset_obmm";
+    auto resetResult = SendAddrCmd(cluster, nodeId, resetReq);
+    EXPECT_UBSE_OK(resetResult.ret) << "reset obmm records failed, node=" << nodeId;
+}
+
+// 支持多段虚拟地址的 create 请求，flag/accessMode/socketId 由调用方按需设置
+ubse::it::infra::AddrCmdRequest MakeAddrReq(const std::string& name, const std::string& borrowNodeId,
+                                            uint32_t lenderSlotIdNum, uint64_t pid,
+                                            const std::vector<ubse::it::infra::AddrVaSegment>& vaList)
+{
+    ubse::it::infra::AddrCmdRequest req;
+    req.op = "create";
+    req.name = name;
+    req.borrowNodeId = borrowNodeId;
+    req.lenderSlotId = lenderSlotIdNum;
+    req.pid = pid;
+    req.vaList = vaList;
+    return req;
+}
+
+// 按借入节点查询 addr 账本（mock_plugin query 返回该节点全部账本条目）
+ubse::it::infra::AddrCmdResult QueryAddrDebt(ubse::it::infra::ItCluster& cluster, const std::string& exportNodeId,
+                                             const std::string& queryNodeId)
+{
+    ubse::it::infra::AddrCmdRequest queryReq;
+    queryReq.op = "query";
+    queryReq.borrowNodeId = queryNodeId;
+    queryReq.queryNodeId = queryNodeId;
+    auto result = SendAddrCmd(cluster, exportNodeId, queryReq);
+    EXPECT_UBSE_OK(result.ret) << "addr debt query failed, node=" << queryNodeId;
+    return result;
+}
+
+bool DebtContains(const ubse::it::infra::AddrCmdResult& result, const std::string& name)
+{
+    for (const auto& item : result.items) {
+        if (item.name == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 节点 mock 控制目录（IT 框架下发给节点进程的 UBSE_IT_MOCK_CTRL_DIR）
+std::string MockCtrlPath(ubse::it::infra::ItCluster& cluster, const std::string& nodeId, const std::string& file)
+{
+    return cluster.GetNode(nodeId).GetSpec().workDir + "/mock_ctrl/" + file;
+}
+
+// 写入/清理节点 mock 控制文件；析构时兜底清理，避免影响后续用例
+class MockCtrlGuard {
+public:
+    explicit MockCtrlGuard(ubse::it::infra::ItCluster& cluster) : cluster_(cluster) {}
+    MockCtrlGuard(const MockCtrlGuard&) = delete;
+    MockCtrlGuard& operator=(const MockCtrlGuard&) = delete;
+
+    ~MockCtrlGuard()
+    {
+        for (const auto& item : files_) {
+            std::remove(MockCtrlPath(cluster_, item.first, item.second).c_str());
+        }
+    }
+
+    void Set(const std::string& nodeId, const std::string& file, const std::string& content)
+    {
+        std::ofstream ofs(MockCtrlPath(cluster_, nodeId, file), std::ios::out | std::ios::trunc);
+        ofs << content;
+        ofs.close();
+        files_.emplace_back(nodeId, file);
+    }
+
+    void Clear(const std::string& nodeId, const std::string& file)
+    {
+        std::remove(MockCtrlPath(cluster_, nodeId, file).c_str());
+    }
+
+private:
+    ubse::it::infra::ItCluster& cluster_;
+    std::vector<std::pair<std::string, std::string>> files_;
+};
+
+// obmm stub 计数与存活记录数（<ctrlDir>/obmm_stats）
+struct ObmmStats {
+    uint64_t exportOk{0};
+    uint64_t exportFail{0};
+    uint64_t importOk{0};
+    uint64_t importFail{0};
+    uint64_t unexportOk{0};
+    uint64_t unexportFail{0};
+    uint64_t unimportOk{0};
+    uint64_t unimportFail{0};
+    uint64_t exportAlive{0};
+    uint64_t importAlive{0};
+};
+
+// 读取节点 obmm stub 统计；节点尚未执行过 obmm 操作时文件不存在，返回 false
+bool ReadObmmStats(ubse::it::infra::ItCluster& cluster, const std::string& nodeId, ObmmStats& stats)
+{
+    std::ifstream ifs(MockCtrlPath(cluster, nodeId, "obmm_stats"));
+    if (!ifs.is_open()) {
+        return false;
+    }
+    std::map<std::string, uint64_t> kv;
+    std::string line;
+    while (std::getline(ifs, line)) {
+        auto pos = line.find('=');
+        if (pos == std::string::npos) {
+            continue;
+        }
+        kv[line.substr(0, pos)] = std::strtoull(line.substr(pos + 1).c_str(), nullptr, 10);
+    }
+    auto value = [&kv](const char* key) {
+        auto it = kv.find(key);
+        return it == kv.end() ? static_cast<uint64_t>(0) : it->second;
+    };
+    stats.exportOk = value("export_ok");
+    stats.exportFail = value("export_fail");
+    stats.importOk = value("import_ok");
+    stats.importFail = value("import_fail");
+    stats.unexportOk = value("unexport_ok");
+    stats.unexportFail = value("unexport_fail");
+    stats.unimportOk = value("unimport_ok");
+    stats.unimportFail = value("unimport_fail");
+    stats.exportAlive = value("export_alive");
+    stats.importAlive = value("import_alive");
+    return true;
+}
+
+} // namespace
+
 // P0-Addr-Borrow-FakeNuma-Ok-01: 插件面 addr 借用全流程（经 mock_plugin 命令入口直调 UbseMemAddrCreate/Delete）
 // 节点2为导出/发起节点(slotId=2)，节点1为借入节点；伪造节点2 /proc/<pid>/numa_maps 控制 pid→numa→socket：
 //   1) pid 4242 → numa2(chip1/socket236)：创建成功，desc 与账本回显 socketId=236、远端假 numa 在 [34,256)
@@ -3763,7 +4077,7 @@ void RunP0UmmuTidFullLargeBlockBorrow01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_lender_t lender{};
     lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
+    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lenderSlotId, lender))
         << "No topo link from " << localSlotId << " to " << lenderSlotId;
     lender.lender_size = fillSize;
 
@@ -3828,7 +4142,7 @@ void RunP0UmmuAteFullLargeBlockBorrow01(ubse::it::infra::ItCluster& cluster)
 
     ubs_mem_lender_t lender{};
     lender.slot_id = lenderSlotId;
-    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lender))
+    ASSERT_TRUE(FillLenderTopoInfo(sdk, localSlotId, lenderSlotId, lender))
         << "No topo link from " << localSlotId << " to " << lenderSlotId;
     lender.lender_size = fillSize;
 
@@ -3875,6 +4189,926 @@ void RunP0UmmuAteFullLargeBlockBorrow01(ubse::it::infra::ItCluster& cluster)
     }
 
     IT_LOG_INFO << "P0-UmmuAteFullLargeBlock-Borrow-01 done";
+}
+
+// P0-AddrCreate-Ok-01: 插件侧 addr 借用成功（命令下发到借出节点）
+void RunP0AddrCreateOk01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+    const uint32_t exportNodeIdNum = NodeIdOf(cluster, exportNodeId);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_create_ok";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, exportNodeIdNum, static_cast<uint64_t>(getpid()),
+                                       reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto createResult = SendAddrCmd(cluster, exportNodeId, createReq);
+
+    ASSERT_UBSE_OK(createResult.ret) << "addr create should succeed";
+    ASSERT_EQ(createResult.items.size(), 1u);
+    EXPECT_EQ(createResult.items[0].name, name);
+    EXPECT_EQ(createResult.items[0].lenderPid, static_cast<uint64_t>(getpid()));
+    EXPECT_EQ(createResult.items[0].lenderSlotId, exportNodeIdNum);
+
+    DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    IT_LOG_INFO << "P0-AddrCreate-Ok-01 passed";
+}
+
+// P0-AddrCreate-Dup-01: 同名重复借用
+void RunP0AddrCreateDup01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_create_dup";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto createResult = SendAddrCmd(cluster, exportNodeId, createReq);
+    ASSERT_UBSE_OK(createResult.ret) << "first addr create should succeed";
+
+    auto dupResult = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_EQ(dupResult.ret, UBSE_ERR_EXISTED) << "duplicate addr create should return UBSE_ERR_EXISTED";
+
+    DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    IT_LOG_INFO << "P0-AddrCreate-Dup-01 passed";
+}
+
+// P0-AddrCreate-OverLen-01: name 超长
+void RunP0AddrCreateOverLen01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name(64, 'a');
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_EQ(result.ret, UBSE_ERR_INVALID_ARG) << "over-length name should be rejected";
+
+    IT_LOG_INFO << "P0-AddrCreate-OverLen-01 passed";
+}
+
+// P0-AddrCreate-InvalidChar-01: name 含非法字符
+void RunP0AddrCreateInvalidChar01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    // 1013 命令通道只允许 sentry 白名单字符（字母数字与 _ {} ' " : [] , 空格 -），
+    // '$' 等字符会让整个事件被 hasInvalidChars 丢弃，因此这里用同样被 CheckName 拒绝的 '['
+    const std::string name = "it_p0_addr_bad[1]";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_EQ(result.ret, UBSE_ERR_INVALID_ARG) << "name with illegal character should be rejected";
+
+    IT_LOG_INFO << "P0-AddrCreate-InvalidChar-01 passed";
+}
+
+// P0-AddrCreate-InvalidVal-01: 借出进程 pid=0
+void RunP0AddrCreateInvalidVal01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_pid_zero";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId), 0,
+                                       reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_EQ(result.ret, UBSE_ERR_INVALID_ARG) << "pid=0 should be rejected";
+
+    IT_LOG_INFO << "P0-AddrCreate-InvalidVal-01 passed";
+}
+
+// P0-AddrCreate-InvalidVal-02: 地址段大小小于 4MB
+void RunP0AddrCreateInvalidVal02(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrTooSmallSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_small_seg";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_EQ(result.ret, UBSE_ERR_INVALID_ARG) << "segment smaller than 4MB should be rejected";
+
+    IT_LOG_INFO << "P0-AddrCreate-InvalidVal-02 passed";
+}
+
+// P0-AddrDel-Ok-01: 创建后删除
+void RunP0AddrDelOk01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_del_ok";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto createResult = SendAddrCmd(cluster, exportNodeId, createReq);
+    ASSERT_UBSE_OK(createResult.ret) << "addr create should succeed";
+
+    ubse::it::infra::AddrCmdRequest delReq;
+    delReq.op = "delete";
+    delReq.name = name;
+    delReq.borrowNodeId = borrowerNodeId;
+    auto delResult = SendAddrCmd(cluster, exportNodeId, delReq);
+    EXPECT_UBSE_OK(delResult.ret) << "addr delete should succeed";
+
+    IT_LOG_INFO << "P0-AddrDel-Ok-01 passed";
+}
+
+// P0-AddrDel-NotExist-01: 删除不存在的借用
+void RunP0AddrDelNotExist01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    ubse::it::infra::AddrCmdRequest delReq;
+    delReq.op = "delete";
+    delReq.name = "it_p0_addr_not_exist";
+    delReq.borrowNodeId = borrowerNodeId;
+    auto result = SendAddrCmd(cluster, exportNodeId, delReq);
+    EXPECT_EQ(result.ret, UBSE_ERR_NOT_EXIST) << "delete non-existent addr borrow should return UBSE_ERR_NOT_EXIST";
+
+    IT_LOG_INFO << "P0-AddrDel-NotExist-01 passed";
+}
+
+// P0-AddrDebtQuery-Ok-01: 创建后按借入节点查询 addr 账本
+void RunP0AddrDebtQueryOk01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_debt_query";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto createResult = SendAddrCmd(cluster, exportNodeId, createReq);
+    ASSERT_UBSE_OK(createResult.ret) << "addr create should succeed";
+
+    ubse::it::infra::AddrCmdRequest queryReq;
+    queryReq.op = "query";
+    queryReq.name = name;
+    queryReq.borrowNodeId = borrowerNodeId;
+    queryReq.queryNodeId = borrowerNodeId;
+    auto queryResult = SendAddrCmd(cluster, exportNodeId, queryReq);
+    ASSERT_UBSE_OK(queryResult.ret) << "addr debt query should succeed";
+
+    bool found = false;
+    for (const auto& item : queryResult.items) {
+        if (item.name == name) {
+            found = true;
+            EXPECT_EQ(item.lenderPid, static_cast<uint64_t>(getpid()));
+            EXPECT_EQ(item.lenderSlotId, NodeIdOf(cluster, exportNodeId));
+        }
+    }
+    EXPECT_TRUE(found) << "addr debt query should contain name=" << name << ", count=" << queryResult.items.size();
+
+    DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    IT_LOG_INFO << "P0-AddrDebtQuery-Ok-01 passed";
+}
+
+// P0-AddrCreate-MultiSeg-01: 一个请求携带两段虚拟地址
+void RunP0AddrCreateMultiSeg01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const uint64_t segSize = addrSegSize / 2; // 两段各 64MB
+    const uint64_t base = reinterpret_cast<uint64_t>(va.addr);
+    const std::string name = "it_p0_addr_multi_seg";
+    auto createReq = MakeAddrReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId), static_cast<uint64_t>(getpid()),
+                                 {{base, segSize}, {base + segSize, segSize}});
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_UBSE_OK(result.ret) << "multi-segment addr create should succeed";
+    EXPECT_EQ(result.items.size(), 1u);
+    if (result.items.size() == 1u) {
+        EXPECT_EQ(result.items[0].size, addrSegSize) << "ledger size should be the sum of all segments";
+        IT_LOG_INFO << "P0-AddrCreate-MultiSeg-01 ledger size=" << result.items[0].size;
+    }
+
+    if (result.ret == UBSE_OK) {
+        DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    }
+    IT_LOG_INFO << "P0-AddrCreate-MultiSeg-01 passed, ret=" << result.ret;
+}
+
+// P0-AddrCreate-Flag-01: flag=1（写时延补偿）
+void RunP0AddrCreateFlag01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_flag";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    createReq.flag = 1;
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_UBSE_OK(result.ret) << "addr create with flag=1 should succeed";
+
+    if (result.ret == UBSE_OK) {
+        DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    }
+    IT_LOG_INFO << "P0-AddrCreate-Flag-01 passed, ret=" << result.ret;
+}
+
+// P0-AddrCreate-AccessMode-01: exportAccessMode=1
+void RunP0AddrCreateAccessMode01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_access_mode1";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    createReq.exportAccessMode = 1;
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_UBSE_OK(result.ret) << "addr create with exportAccessMode=1 should succeed";
+
+    if (result.ret == UBSE_OK) {
+        DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    }
+    IT_LOG_INFO << "P0-AddrCreate-AccessMode-01 passed, ret=" << result.ret;
+}
+
+// P0-AddrCreate-AccessMode-02: exportAccessMode=2（服务端降级为 0）
+void RunP0AddrCreateAccessMode02(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_access_mode2";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    createReq.exportAccessMode = 2;
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_UBSE_OK(result.ret) << "addr create with exportAccessMode=2 should be downgraded, not rejected";
+
+    if (result.ret == UBSE_OK) {
+        DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    }
+    IT_LOG_INFO << "P0-AddrCreate-AccessMode-02 passed, ret=" << result.ret;
+}
+
+// P0-AddrCreate-Socket-01: lenderSocketId=0
+void RunP0AddrCreateSocket01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_socket0";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    createReq.lenderSocketId = 0;
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_UBSE_OK(result.ret) << "addr create with lenderSocketId=0 should succeed";
+
+    if (result.ret == UBSE_OK) {
+        DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    }
+    IT_LOG_INFO << "P0-AddrCreate-Socket-01 passed, ret=" << result.ret;
+}
+
+// P0-AddrCreate-Socket-02: lenderSocketId=1
+void RunP0AddrCreateSocket02(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_socket1";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    createReq.lenderSocketId = 1;
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_UBSE_OK(result.ret) << "addr create with lenderSocketId=1 should succeed";
+
+    if (result.ret == UBSE_OK) {
+        DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    }
+    IT_LOG_INFO << "P0-AddrCreate-Socket-02 passed, ret=" << result.ret;
+}
+
+// P0-AddrCreate-NameBoundMax-01: name=47 字节（服务端要求 size < 48）
+void RunP0AddrCreateNameBoundMax01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name(47, 'a');
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_UBSE_OK(result.ret) << "name with 47 bytes should be accepted";
+
+    if (result.ret == UBSE_OK) {
+        DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    }
+    IT_LOG_INFO << "P0-AddrCreate-NameBoundMax-01 passed, ret=" << result.ret;
+}
+
+// P0-AddrCreate-NameBoundOver-01: name=48 字节（超出上限）
+void RunP0AddrCreateNameBoundOver01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name(48, 'a');
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_EQ(result.ret, UBSE_ERR_INVALID_ARG) << "name with 48 bytes should be rejected";
+
+    IT_LOG_INFO << "P0-AddrCreate-NameBoundOver-01 passed, ret=" << result.ret;
+}
+
+// P0-AddrCreate-SegBoundMin-01: 地址段大小=4MB（服务端最小段大小）
+void RunP0AddrCreateSegBoundMin01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(UBS_MEM_MIN_SIZE, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_seg_min";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_UBSE_OK(result.ret) << "segment of 4MB should be accepted";
+    if (result.items.size() == 1u) {
+        IT_LOG_INFO << "P0-AddrCreate-SegBoundMin-01 ledger size=" << result.items[0].size;
+    }
+
+    if (result.ret == UBSE_OK) {
+        DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    }
+    IT_LOG_INFO << "P0-AddrCreate-SegBoundMin-01 passed, ret=" << result.ret;
+}
+
+// P0-AddrCreate-EmptyVaList-01: vaList 为空
+void RunP0AddrCreateEmptyVaList01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    const std::string name = "it_p0_addr_empty_va";
+    auto createReq =
+        MakeAddrReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId), static_cast<uint64_t>(getpid()), {});
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    // 实测：空 vaList 能通过参数校验，在算法分配阶段失败
+    EXPECT_EQ(result.ret, UBSE_ERR_ALLOCATE) << "addr create with empty vaList should fail in allocation";
+
+    if (result.ret == UBSE_OK) {
+        DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    }
+    IT_LOG_INFO << "P0-AddrCreate-EmptyVaList-01 passed, ret=" << result.ret;
+}
+
+// P0-AddrCreate-DupSeg-01: 同一段虚拟地址重复出现两次（探索服务端行为）
+void RunP0AddrCreateDupSeg01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const uint64_t base = reinterpret_cast<uint64_t>(va.addr);
+    const std::string name = "it_p0_addr_dup_seg";
+    auto createReq = MakeAddrReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId), static_cast<uint64_t>(getpid()),
+                                 {{base, addrSegSize}, {base, addrSegSize}});
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    // 实测：服务端不对地址段去重，重复段按两段累加，账本大小为请求的两倍
+    EXPECT_UBSE_OK(result.ret) << "duplicate segments are accepted by server";
+    EXPECT_EQ(result.items.size(), 1u);
+    if (result.items.size() == 1u) {
+        EXPECT_EQ(result.items[0].size, addrSegSize * 2) << "ledger size should count duplicated segments twice";
+    }
+
+    if (result.ret == UBSE_OK) {
+        DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    }
+    IT_LOG_INFO << "P0-AddrCreate-DupSeg-01 passed";
+}
+
+// P0-AddrCreate-BadPid-01: 借出进程 numa 信息读取失败
+void RunP0AddrCreateBadPid01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    // 借用不存在的 pid，并让导出节点的 pid→numa mock 对该 pid 返回失败
+    const uint64_t badPid = static_cast<uint64_t>(getpid()) + 1000000;
+    MockCtrlGuard ctrl(cluster);
+    ctrl.Set(exportNodeId, "addr_numa_fail_pid", std::to_string(badPid));
+
+    const std::string name = "it_p0_addr_bad_pid";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId), badPid,
+                                       reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_EQ(result.ret, UBSE_ERR_INTERNAL) << "pid whose numa info is unreadable should fail with INTERNAL";
+
+    if (result.ret == UBSE_OK) {
+        DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    }
+    IT_LOG_INFO << "P0-AddrCreate-BadPid-01 passed, ret=" << result.ret;
+}
+
+// P0-AddrCreate-NodeMismatch-01: 命令下发节点与 lenderSlotId 指向的导出节点不一致
+void RunP0AddrCreateNodeMismatch01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_node_mismatch";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    // 命令下发到借入节点，而 lenderSlotId 仍指向导出节点
+    auto result = SendAddrCmd(cluster, borrowerNodeId, createReq);
+    EXPECT_EQ(result.ret, UBSE_ERR_INVALID_ARG) << "export node mismatching request node should be rejected";
+
+    IT_LOG_INFO << "P0-AddrCreate-NodeMismatch-01 passed, ret=" << result.ret;
+}
+
+// P0-AddrCreate-NumaNotFound-01: pid 所在 numa 在节点 numa 信息中不存在
+void RunP0AddrCreateNumaNotFound01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    MockCtrlGuard ctrl(cluster);
+    ctrl.Set(exportNodeId, "addr_numa_id", "99"); // IT mock 节点不存在该 numa
+
+    const std::string name = "it_p0_addr_numa_not_found";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_EQ(result.ret, UBSE_ERR_INTERNAL) << "numa not found on export node should fail with INTERNAL";
+
+    if (result.ret == UBSE_OK) {
+        DeleteAddrQuietly(cluster, exportNodeId, name, borrowerNodeId);
+    }
+    IT_LOG_INFO << "P0-AddrCreate-NumaNotFound-01 passed, ret=" << result.ret;
+}
+
+// P0-AddrCreate-ExportFail-01: obmm 导出失败，账本与 obmm 记录均不应残留
+void RunP0AddrCreateExportFail01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    ObmmStats before{};
+    if (!ReadObmmStats(cluster, exportNodeId, before)) {
+        IT_LOG_WARN << "obmm stats missing on export node, treat baseline as zero";
+    }
+
+    MockCtrlGuard ctrl(cluster);
+    ctrl.Set(exportNodeId, "obmm_fail", "export_useraddr");
+
+    const std::string name = "it_p0_addr_export_fail";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_EQ(result.ret, UBSE_MMI_OBMM_OP_FAILED) << "addr create should fail when obmm export fails";
+
+    auto debt = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
+    EXPECT_FALSE(DebtContains(debt, name)) << "failed create must not leave ledger entry";
+
+    ObmmStats after{};
+    ASSERT_TRUE(ReadObmmStats(cluster, exportNodeId, after)) << "obmm stats should exist after export attempt";
+    EXPECT_GT(after.exportFail, before.exportFail) << "obmm export failure should be recorded";
+    EXPECT_EQ(after.exportAlive, before.exportAlive) << "export records must not remain after failure";
+
+    IT_LOG_INFO << "P0-AddrCreate-ExportFail-01 passed, ret=" << result.ret << ", exportFail=" << after.exportFail
+                << ", exportAlive=" << after.exportAlive;
+}
+
+// P0-AddrCreate-ImportFail-01: obmm 导入失败，导出侧应回滚且两侧无残留
+void RunP0AddrCreateImportFail01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    ObmmStats exportBefore{};
+    ObmmStats importBefore{};
+    if (!ReadObmmStats(cluster, exportNodeId, exportBefore)) {
+        IT_LOG_WARN << "obmm stats missing on export node, treat baseline as zero";
+    }
+    if (!ReadObmmStats(cluster, borrowerNodeId, importBefore)) {
+        IT_LOG_WARN << "obmm stats missing on import node, treat baseline as zero";
+    }
+
+    MockCtrlGuard ctrl(cluster);
+    ctrl.Set(borrowerNodeId, "obmm_fail", "import"); // 导入在借入节点执行
+
+    const std::string name = "it_p0_addr_import_fail";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto result = SendAddrCmd(cluster, exportNodeId, createReq);
+    EXPECT_EQ(result.ret, UBSE_MMI_OBMM_OP_FAILED) << "addr create should fail when obmm import fails";
+
+    auto debt = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
+    EXPECT_FALSE(DebtContains(debt, name)) << "failed create must not leave ledger entry";
+
+    ObmmStats exportAfter{};
+    ObmmStats importAfter{};
+    ASSERT_TRUE(ReadObmmStats(cluster, exportNodeId, exportAfter));
+    ASSERT_TRUE(ReadObmmStats(cluster, borrowerNodeId, importAfter));
+    EXPECT_GT(importAfter.importFail, importBefore.importFail) << "obmm import failure should be recorded";
+    EXPECT_EQ(importAfter.importAlive, importBefore.importAlive) << "import records must not remain after failure";
+    EXPECT_EQ(exportAfter.exportAlive, exportBefore.exportAlive) << "export records must be rolled back";
+
+    IT_LOG_INFO << "P0-AddrCreate-ImportFail-01 passed, ret=" << result.ret << ", importFail=" << importAfter.importFail
+                << ", exportAlive=" << exportAfter.exportAlive << ", importAlive=" << importAfter.importAlive;
+}
+
+// P0-AddrDel-UnimportFail-01: obmm unimport 失败，账本保留，解除注入后重试删除应成功
+void RunP0AddrDelUnimportFail01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    // 基线取创建之前，删除成功后两侧 obmm 记录应回到基线
+    ObmmStats exportBefore{};
+    ObmmStats importBefore{};
+    if (!ReadObmmStats(cluster, exportNodeId, exportBefore)) {
+        IT_LOG_WARN << "obmm stats missing on export node, treat baseline as zero";
+    }
+    if (!ReadObmmStats(cluster, borrowerNodeId, importBefore)) {
+        IT_LOG_WARN << "obmm stats missing on import node, treat baseline as zero";
+    }
+
+    const std::string name = "it_p0_addr_unimport_fail";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto createResult = SendAddrCmd(cluster, exportNodeId, createReq);
+    ASSERT_UBSE_OK(createResult.ret) << "addr create should succeed";
+
+    MockCtrlGuard ctrl(cluster);
+    ctrl.Set(borrowerNodeId, "obmm_fail", "unimport");
+
+    ubse::it::infra::AddrCmdRequest delReq;
+    delReq.op = "delete";
+    delReq.name = name;
+    delReq.borrowNodeId = borrowerNodeId;
+    auto delResult = SendAddrCmd(cluster, exportNodeId, delReq);
+    EXPECT_EQ(delResult.ret, UBSE_MMI_OBMM_OP_FAILED) << "delete should fail when obmm unimport fails";
+
+    auto debt = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
+    EXPECT_TRUE(DebtContains(debt, name)) << "ledger entry should survive a failed delete";
+
+    // 解除注入后重试删除应成功，且两侧 obmm 记录无残留
+    ctrl.Clear(borrowerNodeId, "obmm_fail");
+    auto retryResult = SendAddrCmd(cluster, exportNodeId, delReq);
+    EXPECT_UBSE_OK(retryResult.ret) << "delete should succeed after injection is cleared";
+
+    debt = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
+    EXPECT_FALSE(DebtContains(debt, name)) << "ledger entry should be removed after successful delete";
+
+    ObmmStats exportAfter{};
+    ObmmStats importAfter{};
+    ASSERT_TRUE(ReadObmmStats(cluster, exportNodeId, exportAfter));
+    ASSERT_TRUE(ReadObmmStats(cluster, borrowerNodeId, importAfter));
+    EXPECT_EQ(exportAfter.exportAlive, exportBefore.exportAlive) << "export records must be released";
+    EXPECT_EQ(importAfter.importAlive, importBefore.importAlive) << "import records must be released";
+
+    IT_LOG_INFO << "P0-AddrDel-UnimportFail-01 passed, delRet=" << delResult.ret << ", retryRet=" << retryResult.ret;
+}
+
+// P0-AddrDel-UnexportFail-01: obmm unexport 失败
+void RunP0AddrDelUnexportFail01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    // 基线取创建之前：失败删除后导出记录应多 1，重试成功后回到基线
+    ObmmStats exportBefore{};
+    if (!ReadObmmStats(cluster, exportNodeId, exportBefore)) {
+        IT_LOG_WARN << "obmm stats missing on export node, treat baseline as zero";
+    }
+
+    const std::string name = "it_p0_addr_unexport_fail";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto createResult = SendAddrCmd(cluster, exportNodeId, createReq);
+    ASSERT_UBSE_OK(createResult.ret) << "addr create should succeed";
+
+    MockCtrlGuard ctrl(cluster);
+    ctrl.Set(exportNodeId, "obmm_fail", "unexport");
+
+    ubse::it::infra::AddrCmdRequest delReq;
+    delReq.op = "delete";
+    delReq.name = name;
+    delReq.borrowNodeId = borrowerNodeId;
+    auto delResult = SendAddrCmd(cluster, exportNodeId, delReq);
+    // 实测两条路径行为不一致：
+    // 本地路径（单机柜/非级联）统一映射为 UNIMPORT_SUCCESS；
+    // 跨柜级联路径直接透传导出节点错误码（GlobalMasterHandleExportDestroy 用 exportObj.errorCode）
+    const bool multiPod = cluster.IsMultiPodClos();
+    const uint32_t expectedDelRet = multiPod ? UBSE_MMI_OBMM_OP_FAILED : UBSE_ERR_UNIMPORT_SUCCESS;
+    EXPECT_EQ(delResult.ret, expectedDelRet) << "delete should fail when obmm unexport fails";
+
+    ObmmStats exportAfterFail{};
+    ASSERT_TRUE(ReadObmmStats(cluster, exportNodeId, exportAfterFail));
+    EXPECT_GT(exportAfterFail.unexportFail, exportBefore.unexportFail) << "obmm unexport failure should be recorded";
+    EXPECT_EQ(exportAfterFail.exportAlive, exportBefore.exportAlive + 1)
+        << "export record must survive a failed unexport";
+
+    auto debt = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
+    if (multiPod) {
+        // 跨柜级联：unimport 成功时已删除 import 摘要，unexport 失败仅把 export 摘要回滚为 EXPORT_SUCCESS，
+        // 按借入节点查账本已看不到该条目
+        EXPECT_FALSE(DebtContains(debt, name)) << "cascade path drops import summary before unexport";
+    } else {
+        EXPECT_TRUE(DebtContains(debt, name)) << "ledger entry should survive a failed unexport";
+    }
+
+    // 解除注入后重试删除应成功，账本清空且导出记录回到基线
+    ctrl.Clear(exportNodeId, "obmm_fail");
+    auto retryResult = SendAddrCmd(cluster, exportNodeId, delReq);
+    EXPECT_UBSE_OK(retryResult.ret) << "delete should succeed after injection is cleared";
+
+    debt = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
+    EXPECT_FALSE(DebtContains(debt, name)) << "ledger entry should be removed after successful delete";
+
+    ObmmStats exportAfterRetry{};
+    ASSERT_TRUE(ReadObmmStats(cluster, exportNodeId, exportAfterRetry));
+    EXPECT_EQ(exportAfterRetry.exportAlive, exportBefore.exportAlive) << "export records must be released";
+
+    IT_LOG_INFO << "P0-AddrDel-UnexportFail-01 passed, delRet=" << delResult.ret << ", retryRet=" << retryResult.ret;
+}
+
+// P0-AddrDel-NameMismatch-01: obmm 元数据名字不匹配，unimport/unexport 应被跳过
+void RunP0AddrDelNameMismatch01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_name_mismatch";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto createResult = SendAddrCmd(cluster, exportNodeId, createReq);
+    ASSERT_UBSE_OK(createResult.ret) << "addr create should succeed";
+
+    ObmmStats exportBefore{};
+    ObmmStats importBefore{};
+    ASSERT_TRUE(ReadObmmStats(cluster, exportNodeId, exportBefore));
+    ASSERT_TRUE(ReadObmmStats(cluster, borrowerNodeId, importBefore));
+
+    // 两侧 obmm 元数据名字均与资源名不一致
+    MockCtrlGuard ctrl(cluster);
+    ctrl.Set(exportNodeId, "addr_meta_name", "it_addr_meta_mismatch");
+    ctrl.Set(borrowerNodeId, "addr_meta_name", "it_addr_meta_mismatch");
+
+    ubse::it::infra::AddrCmdRequest delReq;
+    delReq.op = "delete";
+    delReq.name = name;
+    delReq.borrowNodeId = borrowerNodeId;
+    auto delResult = SendAddrCmd(cluster, exportNodeId, delReq);
+    // 实测：两侧 memid 全部被跳过时删除仍返回成功
+    EXPECT_UBSE_OK(delResult.ret) << "delete reports success even if all memids are skipped";
+
+    ObmmStats exportAfter{};
+    ObmmStats importAfter{};
+    ASSERT_TRUE(ReadObmmStats(cluster, exportNodeId, exportAfter));
+    ASSERT_TRUE(ReadObmmStats(cluster, borrowerNodeId, importAfter));
+    // 名字不匹配的 memid 不应被释放
+    EXPECT_EQ(exportAfter.unexportOk, exportBefore.unexportOk) << "unexport must be skipped on name mismatch";
+    EXPECT_EQ(importAfter.unimportOk, importBefore.unimportOk) << "unimport must be skipped on name mismatch";
+    EXPECT_EQ(exportAfter.exportAlive, exportBefore.exportAlive) << "export records must not be released";
+    EXPECT_EQ(importAfter.importAlive, importBefore.importAlive) << "import records must not be released";
+
+    auto debt = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
+    // 实测：账本条目已删除，obmm 侧记录未被释放
+    EXPECT_FALSE(DebtContains(debt, name)) << "ledger entry is removed while obmm records remain";
+    IT_LOG_INFO << "P0-AddrDel-NameMismatch-01 ret=" << delResult.ret << ", ledgerCount=" << debt.items.size()
+                << ", contains=" << DebtContains(debt, name);
+
+    // 显式回收本次用例故意留下的 obmm 残留记录：IT 无对账流程，节点进程在场景内复用，
+    // 不清理会污染后续用例的计数与记录状态
+    ResetObmmRecords(cluster, exportNodeId);
+    ResetObmmRecords(cluster, borrowerNodeId);
+    ObmmStats exportReset{};
+    ObmmStats importReset{};
+    ASSERT_TRUE(ReadObmmStats(cluster, exportNodeId, exportReset));
+    ASSERT_TRUE(ReadObmmStats(cluster, borrowerNodeId, importReset));
+    EXPECT_EQ(exportReset.exportAlive, 0u) << "export records must be reclaimed after reset";
+    EXPECT_EQ(importReset.importAlive, 0u) << "import records must be reclaimed after reset";
+}
+
+// P0-AddrDel-TypeMismatch-01: obmm 元数据借用类型不匹配，unimport/unexport 应被跳过
+void RunP0AddrDelTypeMismatch01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_type_mismatch";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto createResult = SendAddrCmd(cluster, exportNodeId, createReq);
+    ASSERT_UBSE_OK(createResult.ret) << "addr create should succeed";
+
+    ObmmStats exportBefore{};
+    ObmmStats importBefore{};
+    ASSERT_TRUE(ReadObmmStats(cluster, exportNodeId, exportBefore));
+    ASSERT_TRUE(ReadObmmStats(cluster, borrowerNodeId, importBefore));
+
+    // 两侧 obmm 元数据借用类型均上报为 FD_BORROW(0)，与 ADDR_BORROW(3) 不一致
+    MockCtrlGuard ctrl(cluster);
+    ctrl.Set(exportNodeId, "addr_meta_type", "0");
+    ctrl.Set(borrowerNodeId, "addr_meta_type", "0");
+
+    ubse::it::infra::AddrCmdRequest delReq;
+    delReq.op = "delete";
+    delReq.name = name;
+    delReq.borrowNodeId = borrowerNodeId;
+    auto delResult = SendAddrCmd(cluster, exportNodeId, delReq);
+    // 实测：两侧 memid 全部被跳过时删除仍返回成功
+    EXPECT_UBSE_OK(delResult.ret) << "delete reports success even if all memids are skipped";
+
+    ObmmStats exportAfter{};
+    ObmmStats importAfter{};
+    ASSERT_TRUE(ReadObmmStats(cluster, exportNodeId, exportAfter));
+    ASSERT_TRUE(ReadObmmStats(cluster, borrowerNodeId, importAfter));
+    // 类型不匹配的 memid 不应被释放
+    EXPECT_EQ(exportAfter.unexportOk, exportBefore.unexportOk) << "unexport must be skipped on type mismatch";
+    EXPECT_EQ(importAfter.unimportOk, importBefore.unimportOk) << "unimport must be skipped on type mismatch";
+    EXPECT_EQ(exportAfter.exportAlive, exportBefore.exportAlive) << "export records must not be released";
+    EXPECT_EQ(importAfter.importAlive, importBefore.importAlive) << "import records must not be released";
+
+    auto debt = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
+    // 实测：账本条目已删除，obmm 侧记录未被释放
+    EXPECT_FALSE(DebtContains(debt, name)) << "ledger entry is removed while obmm records remain";
+    IT_LOG_INFO << "P0-AddrDel-TypeMismatch-01 ret=" << delResult.ret << ", ledgerCount=" << debt.items.size()
+                << ", contains=" << DebtContains(debt, name);
+
+    // 显式回收本次用例故意留下的 obmm 残留记录：IT 无对账流程，节点进程在场景内复用，
+    // 不清理会污染后续用例的计数与记录状态
+    ResetObmmRecords(cluster, exportNodeId);
+    ResetObmmRecords(cluster, borrowerNodeId);
+    ObmmStats exportReset{};
+    ObmmStats importReset{};
+    ASSERT_TRUE(ReadObmmStats(cluster, exportNodeId, exportReset));
+    ASSERT_TRUE(ReadObmmStats(cluster, borrowerNodeId, importReset));
+    EXPECT_EQ(exportReset.exportAlive, 0u) << "export records must be reclaimed after reset";
+    EXPECT_EQ(importReset.importAlive, 0u) << "import records must be reclaimed after reset";
+}
+
+// P0-AddrDebt-AfterDel-01: 删除后账本条目应消失
+void RunP0AddrDebtAfterDel01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa va;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, va)) << "mmap lender va failed";
+
+    const std::string name = "it_p0_addr_debt_after_del";
+    auto createReq = MakeAddrCreateReq(name, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(va.addr), va.size);
+    auto createResult = SendAddrCmd(cluster, exportNodeId, createReq);
+    ASSERT_UBSE_OK(createResult.ret) << "addr create should succeed";
+
+    auto debtBefore = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
+    ASSERT_TRUE(DebtContains(debtBefore, name)) << "ledger should contain the created borrow";
+
+    ubse::it::infra::AddrCmdRequest delReq;
+    delReq.op = "delete";
+    delReq.name = name;
+    delReq.borrowNodeId = borrowerNodeId;
+    auto delResult = SendAddrCmd(cluster, exportNodeId, delReq);
+    ASSERT_UBSE_OK(delResult.ret) << "addr delete should succeed";
+
+    auto debtAfter = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
+    EXPECT_FALSE(DebtContains(debtAfter, name)) << "ledger entry should be gone after delete";
+    EXPECT_EQ(debtAfter.items.size() + 1, debtBefore.items.size()) << "ledger count should decrease by one";
+
+    IT_LOG_INFO << "P0-AddrDebt-AfterDel-01 passed, before=" << debtBefore.items.size()
+                << ", after=" << debtAfter.items.size();
+}
+
+// P0-AddrDebt-Multi-01: 两条借用共存，删除其一后另一条仍在
+void RunP0AddrDebtMulti01(ubse::it::infra::ItCluster& cluster)
+{
+    const std::string borrowerNodeId = "1";
+    const std::string exportNodeId = AddrExportNodeId(cluster);
+
+    AddrLenderVa vaFirst;
+    AddrLenderVa vaSecond;
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, vaFirst)) << "mmap lender va failed";
+    ASSERT_TRUE(AllocLenderVa(addrSegSize, vaSecond)) << "mmap lender va failed";
+
+    const std::string firstName = "it_p0_addr_debt_multi_1";
+    const std::string secondName = "it_p0_addr_debt_multi_2";
+    auto firstReq = MakeAddrCreateReq(firstName, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                      static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(vaFirst.addr),
+                                      vaFirst.size);
+    auto secondReq = MakeAddrCreateReq(secondName, borrowerNodeId, NodeIdOf(cluster, exportNodeId),
+                                       static_cast<uint64_t>(getpid()), reinterpret_cast<uint64_t>(vaSecond.addr),
+                                       vaSecond.size);
+    auto firstResult = SendAddrCmd(cluster, exportNodeId, firstReq);
+    ASSERT_UBSE_OK(firstResult.ret) << "first addr create should succeed";
+    auto secondResult = SendAddrCmd(cluster, exportNodeId, secondReq);
+    ASSERT_UBSE_OK(secondResult.ret) << "second addr create should succeed";
+
+    auto debtBoth = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
+    ASSERT_TRUE(DebtContains(debtBoth, firstName)) << "ledger should contain first borrow";
+    ASSERT_TRUE(DebtContains(debtBoth, secondName)) << "ledger should contain second borrow";
+
+    ubse::it::infra::AddrCmdRequest delReq;
+    delReq.op = "delete";
+    delReq.name = firstName;
+    delReq.borrowNodeId = borrowerNodeId;
+    auto delResult = SendAddrCmd(cluster, exportNodeId, delReq);
+    ASSERT_UBSE_OK(delResult.ret) << "first addr delete should succeed";
+
+    auto debtAfterFirst = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
+    EXPECT_FALSE(DebtContains(debtAfterFirst, firstName)) << "deleted borrow should be gone";
+    EXPECT_TRUE(DebtContains(debtAfterFirst, secondName)) << "remaining borrow should stay";
+    EXPECT_EQ(debtAfterFirst.items.size() + 1, debtBoth.items.size()) << "ledger count should decrease by one";
+
+    delReq.name = secondName;
+    auto secondDelResult = SendAddrCmd(cluster, exportNodeId, delReq);
+    EXPECT_UBSE_OK(secondDelResult.ret) << "second addr delete should succeed";
+
+    auto debtAfterSecond = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
+    EXPECT_FALSE(DebtContains(debtAfterSecond, secondName)) << "deleted borrow should be gone";
+
+    IT_LOG_INFO << "P0-AddrDebt-Multi-01 passed, both=" << debtBoth.items.size()
+                << ", afterFirst=" << debtAfterFirst.items.size() << ", afterSecond=" << debtAfterSecond.items.size();
 }
 
 } // namespace ubse::it::tests::mem_borrow

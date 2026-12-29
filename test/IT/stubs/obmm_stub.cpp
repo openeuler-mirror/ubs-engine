@@ -29,6 +29,7 @@
  * daemon scans on startup to rebuild its debt ledger.
  */
 
+#include <errno.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -40,8 +41,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -139,6 +142,19 @@ static std::atomic<uint64_t> g_next_mem_id{1000};
 static std::mutex g_records_mutex;
 static std::map<mem_id, obmm_mem_desc*> g_export_records;
 static std::map<mem_id, int> g_import_numa_records;
+
+// 操作计数与存活记录数，g_records_mutex 保护
+struct ObmmStats {
+    uint64_t exportOk{0};
+    uint64_t exportFail{0};
+    uint64_t importOk{0};
+    uint64_t importFail{0};
+    uint64_t unexportOk{0};
+    uint64_t unexportFail{0};
+    uint64_t unimportOk{0};
+    uint64_t unimportFail{0};
+};
+static ObmmStats g_stats;
 
 // 每个设备每轮切换只会收到一次 begin（目标节点 begin_export，导出/其他节点 begin_import），
 // end 决定提交或回退
@@ -859,8 +875,86 @@ static void ensure_ctrl_loaded()
     });
 }
 
+static std::string ctrl_dir()
+{
+    const char* dir = getenv("UBSE_IT_MOCK_CTRL_DIR");
+    return (dir != nullptr) ? std::string(dir) : std::string();
+}
+
+// 读取控制文件内容；文件不存在返回 false
+static bool read_ctrl_file(const char* name, std::string& content)
+{
+    const std::string dir = ctrl_dir();
+    if (dir.empty()) {
+        return false;
+    }
+    std::ifstream ifs(dir + "/" + name);
+    if (!ifs.is_open()) {
+        return false;
+    }
+    std::ostringstream oss;
+    oss << ifs.rdbuf();
+    content = oss.str();
+    while (!content.empty() && (content.back() == '\n' || content.back() == '\r' || content.back() == ' ')) {
+        content.pop_back();
+    }
+    return true;
+}
+
+static bool contains_token(const std::string& list, const std::string& token)
+{
+    size_t pos = 0;
+    while (pos < list.size()) {
+        size_t comma = list.find(',', pos);
+        std::string item = (comma == std::string::npos) ? list.substr(pos) : list.substr(pos, comma - pos);
+        if (item == token) {
+            return true;
+        }
+        if (comma == std::string::npos) {
+            break;
+        }
+        pos = comma + 1;
+    }
+    return false;
+}
+
+// 计数与存活记录写入 <ctrlDir>/obmm_stats，供 IT 断言回滚后无残留
+static void write_stats_locked()
+{
+    const std::string dir = ctrl_dir();
+    if (dir.empty()) {
+        return;
+    }
+    const std::string path = dir + "/obmm_stats";
+    const std::string tmp_path = path + ".tmp";
+    std::ostringstream oss;
+    oss << "export_ok=" << g_stats.exportOk << "\n"
+        << "export_fail=" << g_stats.exportFail << "\n"
+        << "import_ok=" << g_stats.importOk << "\n"
+        << "import_fail=" << g_stats.importFail << "\n"
+        << "unexport_ok=" << g_stats.unexportOk << "\n"
+        << "unexport_fail=" << g_stats.unexportFail << "\n"
+        << "unimport_ok=" << g_stats.unimportOk << "\n"
+        << "unimport_fail=" << g_stats.unimportFail << "\n"
+        << "export_alive=" << g_export_records.size() << "\n"
+        << "import_alive=" << g_import_numa_records.size() << "\n";
+    std::ofstream ofs(tmp_path, std::ios::out | std::ios::trunc);
+    if (!ofs.is_open()) {
+        return;
+    }
+    ofs << oss.str();
+    ofs.close();
+    // 先写临时文件再 rename，避免 IT 侧读到半截内容
+    std::rename(tmp_path.c_str(), path.c_str());
+}
+
 static bool should_fail(const char* operation)
 {
+    // 0) 控制文件存在时以文件为准，用例可在运行期按节点开关失败注入
+    std::string ctrlList;
+    if (read_ctrl_file("obmm_fail", ctrlList)) {
+        return contains_token(ctrlList, operation);
+    }
     // 1) shm per-op 故障注入（运行时控制，优先级高）
     ensure_ctrl_loaded();
     if (g_ctrl != nullptr) {
@@ -1091,6 +1185,10 @@ mem_id obmm_export(const size_t length[OBMM_MAX_LOCAL_NUMA_NODES], unsigned long
 {
     apply_delay("export");
     if (should_fail("export")) {
+        errno = EIO;
+        std::lock_guard<std::mutex> lock(g_records_mutex);
+        g_stats.exportFail++;
+        write_stats_locked();
         return 0;
     }
     // 入参契约（obmm_export(3)）：NULL/全零 deid/未知 flag/priv 超长/尺寸未按基础粒度对齐/
@@ -1160,6 +1258,8 @@ mem_id obmm_export(const size_t length[OBMM_MAX_LOCAL_NUMA_NODES], unsigned long
     memset(desc->seid, 0, UBSE_EID_LENGTH); // seid 非入参/出参，置零避免未初始化数据外泄
     g_export_uba[id] = block;
     g_export_records[id] = desc;
+    g_stats.exportOk++;
+    write_stats_locked();
 
     size_t numaSizes[IT_NUMAS_PER_NODE] = {0};
     for (uint32_t i = 0; i < IT_NUMAS_PER_NODE && i < OBMM_MAX_LOCAL_NUMA_NODES; ++i) {
@@ -1177,6 +1277,10 @@ int obmm_unexport(mem_id id, unsigned long flags)
 {
     apply_delay("unexport");
     if (should_fail("unexport")) {
+        errno = EIO;
+        std::lock_guard<std::mutex> lock(g_records_mutex);
+        g_stats.unexportFail++;
+        write_stats_locked();
         return -1;
     }
 
@@ -1199,6 +1303,8 @@ int obmm_unexport(mem_id id, unsigned long flags)
     }
     g_export_records.erase(id);
     RemoveDeviceFiles(id);
+    g_stats.unexportOk++;
+    write_stats_locked();
 
     return 0;
 }
@@ -1207,6 +1313,10 @@ mem_id obmm_import(const struct obmm_mem_desc* desc, unsigned long flags, int ba
 {
     apply_delay("import");
     if (should_fail("import")) {
+        errno = EIO;
+        std::lock_guard<std::mutex> lock(g_records_mutex);
+        g_stats.importFail++;
+        write_stats_locked();
         return 0;
     }
 
@@ -1282,6 +1392,8 @@ mem_id obmm_import(const struct obmm_mem_desc* desc, unsigned long flags, int ba
     mem_id id = g_next_mem_id.fetch_add(1);
     g_import_numa_records[id] = onlineNuma;
     g_import_meta[id] = ImportMeta{desc->addr, desc->length, desc->tokenid};
+    g_stats.importOk++;
+    write_stats_locked();
     PersistDevice(id, false, nullptr, desc->length, 0, 0, 0,
                   ImportIdentity{onlineNuma, EidLow32(desc->seid), EidLow32(desc->deid), desc->dcna}, desc->priv,
                   desc->priv_len);
@@ -1293,6 +1405,10 @@ int obmm_unimport(mem_id id, unsigned long flags)
 {
     apply_delay("unimport");
     if (should_fail("unimport")) {
+        errno = EIO;
+        std::lock_guard<std::mutex> lock(g_records_mutex);
+        g_stats.unimportFail++;
+        write_stats_locked();
         return -1;
     }
 
@@ -1312,6 +1428,8 @@ int obmm_unimport(mem_id id, unsigned long flags)
         g_export_uba.erase(ubaIt);
     }
     RemoveDeviceFiles(id);
+    g_stats.unimportOk++;
+    write_stats_locked();
 
     return 0;
 }
@@ -1320,6 +1438,10 @@ mem_id obmm_export_useraddr(int pid, void* va, size_t size, unsigned long flags,
 {
     apply_delay("export_useraddr");
     if (should_fail("export_useraddr")) {
+        errno = EIO;
+        std::lock_guard<std::mutex> lock(g_records_mutex);
+        g_stats.exportFail++;
+        write_stats_locked();
         return 0;
     }
     // 入参契约（obmm_export_useraddr(3)）：flags 必须为 0、length 非零且按 PMD_SIZE 对齐、
@@ -1376,6 +1498,8 @@ mem_id obmm_export_useraddr(int pid, void* va, size_t size, unsigned long flags,
     memset(desc->seid, 0, UBSE_EID_LENGTH); // seid 非入参/出参，置零避免未初始化数据外泄
     g_export_uba[id] = block;
     g_export_records[id] = desc;
+    g_stats.exportOk++;
+    write_stats_locked();
 
     size_t numaSizes[IT_NUMAS_PER_NODE] = {0};
     numaSizes[0] = size;
@@ -1686,6 +1810,29 @@ int obmm_switch_end(mem_id id, int success)
         RestoreDeviceSnapshot(id);
     }
     return 0;
+}
+
+// IT 用例回收残留记录入口：删除因 obmm 元数据不匹配被跳过时，export/import 记录会永久残留，
+// 节点进程在同场景内复用，必须由用例显式清空，否则会污染后续用例的计数与记录状态。
+// 同时释放本 stub 登记的 UMMU TID/ATE，避免表项残留影响容量模型用例。
+void obmm_stub_reset_records()
+{
+    std::lock_guard<std::mutex> lock(g_records_mutex);
+    for (auto& item : g_export_tid_chip) {
+        UmmuTidFree(item.second);
+    }
+    g_export_tid_chip.clear();
+    for (auto& item : g_export_ate) {
+        UmmuAteFree(item.second);
+    }
+    g_export_ate.clear();
+    g_export_records.clear();
+    g_import_numa_records.clear();
+    g_export_uba.clear();
+    g_import_meta.clear();
+    g_switch_pending.clear();
+    g_preimport_records.clear();
+    write_stats_locked();
 }
 }
 

@@ -66,4 +66,35 @@ uint32_t MockPluginOomHandle(ubse::ras::ALARM_FAULT_TYPE alarmFaultEvent, std::s
  */
 uint32_t MockPluginAddrHandle(ubse::ras::ALARM_FAULT_TYPE alarmFaultEvent, std::string faultInfo);
 
+/**
+ * @brief ADDR 命令通道回调：复用 ALARM_MEM_FAULT(1013) 事件承载命令，在插件内调用 addr 借用/删除/账本查询接口
+ *
+ * IT 侧通过 ItXalarmHelper::InjectMemFaultEvent 下发命令（1013 路径不自动 ack，结果以文件回传）。
+ *
+ * faultInfo 格式（',' 分隔，固定 12 个字段，未使用字段留空）：
+ *   addr_cmd,<seq>,<op>,<name>,<borrowNodeId>,<lenderSlotId>,<lenderSocketId>,<pid>,<flag>,<exportAccessMode>,<vaList>,<queryNodeId>
+ * 分隔符与内容只能使用 sentry 白名单字符（字母数字与 _ {} ' " : [] , 空格 -），
+ * 否则 sentry_observer 的 hasInvalidChars 会直接丢弃该事件（';'、'|'、换行均非法）。
+ *
+ * - <seq>              命令序号，用于结果文件名
+ * - <op>               create / delete / query
+ * - <name>             借用标识
+ * - <borrowNodeId>     借入节点 nodeId
+ * - <lenderSlotId>     借出节点标识，服务端按 nodeId 解析
+ * - <lenderSocketId>   借出节点 socket，可留空(默认 -1)
+ * - <pid>              借出进程 PID
+ * - <flag>             借用属性，0 接力模式，1 非写接力
+ * - <exportAccessMode> 导出端访问模式，0/1，其他值由服务端降级为 0
+ * - <vaList>           地址段列表，格式 addr:size-addr:size（十进制或 0x 十六进制）
+ * - <queryNodeId>      query 操作查询的节点 nodeId
+ *
+ * 结果文件：daemon CWD（节点 workDir）下的 ./it_addr_cmd_result_<seq>，先写 .tmp 再 rename。
+ * 内容为 key=value 行：
+ *   op=<op>
+ *   ret=<返回码>
+ *   count=<条目数>
+ *   item<i>.name / .size / .numaId / .lenderSlotId / .lenderPid / .importSlotId
+ */
+uint32_t MockPluginAddrCmdHandle(ubse::ras::ALARM_FAULT_TYPE alarmFaultEvent, std::string faultInfo);
+
 #endif // UBS_ENGINE_MOCK_PLUGIN_H

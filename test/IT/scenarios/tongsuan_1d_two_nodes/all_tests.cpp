@@ -712,6 +712,194 @@ TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P1CliBorrowDetailOk01)
     ubse::it::tests::mem_borrow::RunP1CliBorrowDetailOk01(Cluster());
 }
 
+// ==================== Mem ADDR P0 测试 (双节点, 插件侧命令通道) ====================
+
+// P0-AddrCreate-Ok-01: 插件侧 addr 借用成功
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateOk01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateOk01(Cluster());
+}
+
+// P0-AddrCreate-Dup-01: 同名重复借用
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateDup01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateDup01(Cluster());
+}
+
+// P0-AddrCreate-OverLen-01: name 超长
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateOverLen01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateOverLen01(Cluster());
+}
+
+// P0-AddrCreate-InvalidChar-01: name 含非法字符
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateInvalidChar01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateInvalidChar01(Cluster());
+}
+
+// P0-AddrCreate-InvalidVal-01: 借出进程 pid=0
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateInvalidVal01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateInvalidVal01(Cluster());
+}
+
+// P0-AddrCreate-InvalidVal-02: 地址段小于 4MB
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateInvalidVal02)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateInvalidVal02(Cluster());
+}
+
+// P0-AddrDel-Ok-01: 创建后删除
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDelOk01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDelOk01(Cluster());
+}
+
+// P0-AddrDel-NotExist-01: 删除不存在的借用
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDelNotExist01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDelNotExist01(Cluster());
+}
+
+// P0-AddrDebtQuery-Ok-01: 创建后查询 addr 账本
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDebtQueryOk01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDebtQueryOk01(Cluster());
+}
+
+// P0-AddrCreate-MultiSeg-01: 一个请求携带两段虚拟地址
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateMultiSeg01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateMultiSeg01(Cluster());
+}
+
+// P0-AddrCreate-Flag-01: flag=1
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateFlag01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateFlag01(Cluster());
+}
+
+// P0-AddrCreate-AccessMode-01: exportAccessMode=1
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateAccessMode01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateAccessMode01(Cluster());
+}
+
+// P0-AddrCreate-AccessMode-02: exportAccessMode=2 降级
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateAccessMode02)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateAccessMode02(Cluster());
+}
+
+// P0-AddrCreate-Socket-01: lenderSocketId=0
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateSocket01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateSocket01(Cluster());
+}
+
+// P0-AddrCreate-Socket-02: lenderSocketId=1
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateSocket02)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateSocket02(Cluster());
+}
+
+// P0-AddrCreate-NameBoundMax-01: name=47 字节
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateNameBoundMax01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateNameBoundMax01(Cluster());
+}
+
+// P0-AddrCreate-NameBoundOver-01: name=48 字节
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateNameBoundOver01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateNameBoundOver01(Cluster());
+}
+
+// P0-AddrCreate-SegBoundMin-01: 地址段 4MB
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateSegBoundMin01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateSegBoundMin01(Cluster());
+}
+
+// P0-AddrCreate-EmptyVaList-01: vaList 为空
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateEmptyVaList01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateEmptyVaList01(Cluster());
+}
+
+// P0-AddrCreate-DupSeg-01: 同一段地址重复出现
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateDupSeg01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateDupSeg01(Cluster());
+}
+
+// P0-AddrCreate-BadPid-01: 借出进程 numa 信息读取失败
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateBadPid01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateBadPid01(Cluster());
+}
+
+// P0-AddrCreate-NodeMismatch-01: 下发节点与导出节点不一致
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateNodeMismatch01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateNodeMismatch01(Cluster());
+}
+
+// P0-AddrCreate-NumaNotFound-01: 导出节点 numa 不存在
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateNumaNotFound01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateNumaNotFound01(Cluster());
+}
+
+// P0-AddrCreate-ExportFail-01: obmm 导出失败
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateExportFail01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateExportFail01(Cluster());
+}
+
+// P0-AddrCreate-ImportFail-01: obmm 导入失败
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateImportFail01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateImportFail01(Cluster());
+}
+
+// P0-AddrDel-UnimportFail-01: obmm unimport 失败
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDelUnimportFail01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDelUnimportFail01(Cluster());
+}
+
+// P0-AddrDel-UnexportFail-01: obmm unexport 失败
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDelUnexportFail01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDelUnexportFail01(Cluster());
+}
+
+// P0-AddrDel-NameMismatch-01: obmm 元数据名字不匹配
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDelNameMismatch01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDelNameMismatch01(Cluster());
+}
+
+// P0-AddrDel-TypeMismatch-01: obmm 元数据类型不匹配
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDelTypeMismatch01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDelTypeMismatch01(Cluster());
+}
+
+// P0-AddrDebt-AfterDel-01: 删除后账本条目消失
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDebtAfterDel01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDebtAfterDel01(Cluster());
+}
+
+// P0-AddrDebt-Multi-01: 两条借用共存，删除其一
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDebtMulti01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDebtMulti01(Cluster());
+}
+
 // ====================================================================
 // 选举测试
 // ====================================================================
