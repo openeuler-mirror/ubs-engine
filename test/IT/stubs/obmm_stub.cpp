@@ -77,13 +77,16 @@ constexpr uint32_t OBMM_MAX_PRIV_LEN = 512;
 constexpr uint64_t OBMM_BASIC_GRANU = 2ULL << 20;
 constexpr unsigned long OBMM_EXPORT_FLAG_ALLOW_MMAP = 0x1UL;
 constexpr unsigned long OBMM_EXPORT_FLAG_FAST = 0x2UL;
-constexpr unsigned long OBMM_EXPORT_FLAG_MASK = OBMM_EXPORT_FLAG_ALLOW_MMAP | OBMM_EXPORT_FLAG_FAST;
+constexpr unsigned long OBMM_EXPORT_FLAG_KEEP_ACCESS = 0x4UL;
+constexpr unsigned long OBMM_EXPORT_FLAG_MASK = OBMM_EXPORT_FLAG_ALLOW_MMAP | OBMM_EXPORT_FLAG_FAST |
+                                                 OBMM_EXPORT_FLAG_KEEP_ACCESS;
 constexpr unsigned long OBMM_IMPORT_FLAG_ALLOW_MMAP = 0x1UL;
 constexpr unsigned long OBMM_IMPORT_FLAG_PREIMPORT = 0x2UL;
 constexpr unsigned long OBMM_IMPORT_FLAG_NUMA_REMOTE = 0x4UL;
+constexpr unsigned long OBMM_IMPORT_FLAG_NUMA_NO_ACCESS = 0x8UL;
 constexpr unsigned long OBMM_IMPORT_FLAG_MASK = OBMM_IMPORT_FLAG_ALLOW_MMAP | OBMM_IMPORT_FLAG_PREIMPORT |
-                                                OBMM_IMPORT_FLAG_NUMA_REMOTE;
-constexpr uint64_t OBMM_IMPORT_REMOTE_ALIGN = 128ULL << 20; // NUMA_REMOTE（4K/16K 内核页）
+                                                OBMM_IMPORT_FLAG_NUMA_REMOTE | OBMM_IMPORT_FLAG_NUMA_NO_ACCESS;
+constexpr uint64_t OBMM_IMPORT_REMOTE_ALIGN = OBMM_BASIC_GRANU; // NUMA_REMOTE 导入按基本粒度对齐
 // 未指定期望 NUMA 时由内核分配的远端 NUMA 起点：高于本地节点数、低于 ADDR 预留的 34~255
 constexpr int OBMM_REMOTE_NUMA_BASE = 16;
 
@@ -1444,11 +1447,11 @@ mem_id obmm_export_useraddr(int pid, void* va, size_t size, unsigned long flags,
         write_stats_locked();
         return 0;
     }
-    // 入参契约（obmm_export_useraddr(3)）：flags 必须为 0、length 非零且按 PMD_SIZE 对齐、
+    // 入参契约（obmm_export_useraddr(3)）：flags 只能是合法导出标志、length 非零且按 PMD_SIZE 对齐、
     // priv 不超长、deid 非全零 → EINVAL；deid 不是本机已注册 UBC → ENODEV。
     // hugetlb/pin/pid 等真实页相关错误无法在 mock 中模拟
-    if (desc == nullptr || IsAllZeroEid(desc->deid) || flags != 0 || desc->priv_len > OBMM_MAX_PRIV_LEN || size == 0 ||
-        size % OBMM_BASIC_GRANU != 0) {
+    if (desc == nullptr || IsAllZeroEid(desc->deid) || (flags & ~OBMM_EXPORT_FLAG_MASK) != 0 ||
+        desc->priv_len > OBMM_MAX_PRIV_LEN || size == 0 || size % OBMM_BASIC_GRANU != 0) {
         errno = EINVAL;
         return 0;
     }
@@ -1832,6 +1835,8 @@ void obmm_stub_reset_records()
     g_import_meta.clear();
     g_switch_pending.clear();
     g_preimport_records.clear();
+    // 已占用 PA 一并释放，否则跳过 unimport 的残留会令后续同 PA 导入 EEXIST
+    g_occupied_pa.clear();
     write_stats_locked();
 }
 }
