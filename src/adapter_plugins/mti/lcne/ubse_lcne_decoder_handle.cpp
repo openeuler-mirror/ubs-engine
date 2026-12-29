@@ -129,8 +129,6 @@ UbseResult ParseHandleValueArray(const Value& handleArray, std::vector<UbseMamiM
 
 UbseResult ParseRespBody(const std::string& responseStr, std::vector<UbseMamiMemHandleValue>& handleValuse)
 {
-    UBSE_LOG_INFO << "[MTI_MEM] Response is " << responseStr;
-
     Document doc{};
     if (doc.Parse(responseStr.c_str()).HasParseError()) {
         UBSE_LOG_ERROR << "[MTI_MEM] Parse response body failed, " << FormatRetCode(UBSE_ERROR);
@@ -191,7 +189,11 @@ UbseResult UbseLcneDecoderHandle::GetAllMemHandles(const UbseMamiMemHandleQueryI
     // 3. 解析响应体
     res = ParseRespBody(rspJson, handleValues);
     if (res != UBSE_OK) {
-        UBSE_LOG_ERROR << "[MTI_MEM] Parse http response failed, " << FormatRetCode(res);
+        UBSE_LOG_ERROR << "[MTI_MEM] Parse http response failed, ubpuId=" << queryInfo.ubpuId
+                       << ", iouId=" << queryInfo.iouId << ", marId=" << queryInfo.marId
+                       << ", decoderId=" << static_cast<uint32_t>(queryInfo.decoderId)
+                       << ", type=" << static_cast<uint32_t>(queryInfo.type) << ", responseSize=" << rspJson.size()
+                       << ", " << FormatRetCode(res);
         return res;
     }
     return UBSE_OK;

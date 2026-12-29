@@ -17,6 +17,7 @@
 #include "ubse_context.h"
 #include "ubse_election.h"
 #include "ubse_error.h"
+#include "ubse_logger.h"
 #include "lcne/ubse_lcne_decoder_handle.h"
 #include "src/framework/http/ubse_http_module.h"
 
@@ -104,8 +105,10 @@ TEST_F(TestUbseLcneDecoderHandle, GetAllMemHandlesEmptySuccess)
 
     UbseMamiMemHandleQueryInfo queryInfo{};
     std::vector<UbseMamiMemHandleValue> handleValues;
+    MOCKER(ubse::log::UbseIsLog).expects(never()).with(eq(ubse::log::UbseLogLevel::INFO));
     auto ret = UbseLcneDecoderHandle::GetInstance().GetAllMemHandles(queryInfo, handleValues);
     EXPECT_EQ(ret, UBSE_OK);
+    EXPECT_TRUE(handleValues.empty());
 }
 
 TEST_F(TestUbseLcneDecoderHandle, GetAllMemHandlesGetInfoFailed)
