@@ -1175,3 +1175,151 @@ TEST_F(Tongsuan1dFullMeshTwoNodesScenario, ITSeiDegradeLifecycle)
 {
     ubse::it::tests::sei_degrade::RunITSeiDegradeLifecycle(Cluster());
 }
+
+// ====================================================================
+// ADDR 借用测试（插件接口，经 mock_plugin 1013 命令通道）
+// ====================================================================
+
+// P0-AddrCreate-Ok-01: 节点1向节点2借出进程地址段，创建成功且账本可见
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateOk01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateOk01(Cluster());
+}
+
+// P0-AddrCreate-Dup-01: 同名重复创建
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateDup01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateDup01(Cluster());
+}
+
+// P0-AddrCreate-OverLen-01: name 超长
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateOverLen01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateOverLen01(Cluster());
+}
+
+// P0-AddrCreate-NameBoundMax-01: name 长度边界 64 字节
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateNameBoundMax01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateNameBoundMax01(Cluster());
+}
+
+// P0-AddrCreate-InvalidChar-01: name 含非法字符
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateInvalidChar01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateInvalidChar01(Cluster());
+}
+
+// P0-AddrCreate-InvalidVal-01: 单段 size 小于 4MB
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateInvalidVal01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateInvalidVal01(Cluster());
+}
+
+// P0-AddrCreate-InvalidVal-02: 借出进程 pid 为 0
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateInvalidVal02)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateInvalidVal02(Cluster());
+}
+
+// P0-AddrCreate-BadFlag-01: flag 取值非法
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateBadFlag01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateBadFlag01(Cluster());
+}
+
+// P0-AddrCreate-SegBoundMin-01: 单段 size 等于 4MB
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateSegBoundMin01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateSegBoundMin01(Cluster());
+}
+
+// P0-AddrCreate-MultiSeg-Ok-01: 多段地址借用
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateMultiSegOk01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateMultiSegOk01(Cluster());
+}
+
+// P0-AddrCreate-Flag-Ok-01: flag=1（非写接力）
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateFlagOk01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateFlagOk01(Cluster());
+}
+
+// P0-AddrCreate-Socket-Ok-01: 指定借出方 socket
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateSocketOk01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateSocketOk01(Cluster());
+}
+
+// P0-AddrCreate-NumaNotFound-01: 借出进程所在 numa 不存在
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateNumaNotFound01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateNumaNotFound01(Cluster());
+}
+
+// P0-AddrCreate-ExportFail-01: 借出节点 obmm 导出失败
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateExportFail01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateExportFail01(Cluster());
+}
+
+// P0-AddrCreate-ImportFail-01: 借入节点 obmm 导入失败
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateImportFail01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateImportFail01(Cluster());
+}
+
+// P0-AddrDel-Ok-01: 创建后删除成功，重复删除返回不存在
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDelOk01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDelOk01(Cluster());
+}
+
+// P0-AddrDel-NotExist-01: 删除不存在的 addr 借用
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDelNotExist01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDelNotExist01(Cluster());
+}
+
+// P0-AddrDel-UnimportFail-01: 借入节点 unimport 失败
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDelUnimportFail01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDelUnimportFail01(Cluster());
+}
+
+// P0-AddrDebt-Query-Ok-01: 借出/借入两侧节点账本查询
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDebtQueryOk01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDebtQueryOk01(Cluster());
+}
+
+// P0-AddrDebt-Multi-01: 多条 addr 借用账本并存
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDebtMulti01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDebtMulti01(Cluster());
+}
+
+// P0-AddrCreate-NoBorrower-01: borrower.nodeId 为空
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateNoBorrower01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateNoBorrower01(Cluster());
+}
+
+// P0-AddrCreate-SameNode-01: 借入节点与借出节点相同
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateSameNode01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateSameNode01(Cluster());
+}
+
+// P0-AddrCreate-RoleConflict-01: 反向借用角色冲突
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrCreateRoleConflict01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrCreateRoleConflict01(Cluster());
+}
+
+// P0-AddrDel-AuthFail-01: 从借出节点发起删除
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrDelAuthFail01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrDelAuthFail01(Cluster());
+}

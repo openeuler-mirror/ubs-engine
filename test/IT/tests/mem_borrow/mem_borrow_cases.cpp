@@ -18,11 +18,15 @@
 #include <securec.h>
 #include <unistd.h>
 
+#include <chrono>
+#include <cstdio>
+#include <fstream>
 #include <future>
 #include <sstream>
 #include <thread>
 
 #include "ubse_common_def.h"
+#include "it_addr_cmd_helper.h"
 #include "it_assertion.h"
 #include "it_console_log.h"
 #include "it_sdk_client.h"
@@ -4745,6 +4749,675 @@ void RunP0CliDetachMemOverLen01(ubse::it::infra::ItCluster& cluster)
     std::string overLenName(65, 'x');
     EXPECT_NE(cliInvoker.DetachMemory(overLenName), UBS_SUCCESS);
     IT_LOG_INFO << "P0-CliDetachMem-OverLen-01 passed";
+}
+
+// ==================== ADDR 借用 (插件接口，经 mock_plugin 1013 命令通道) ====================
+
+namespace {
+
+// numa 解析失败等场景服务端内部等待约 60s，通道超时需大于该耗时
+constexpr uint32_t ADDR_CMD_TIMEOUT_MS = 120000;
+constexpr uint32_t ADDR_LEDGER_RETRY = 10;
+constexpr uint64_t ADDR_MIN_SEG_SIZE = 4ULL * 1024 * 1024; // 单段最小 4MB
+constexpr uint64_t ADDR_VA_BASE = 0x7f0000000000ULL;
+constexpr uint64_t ADDR_LENDER_PID = 12345;
+// IT 节点 numa0 对应的 socket（见 it_node.cpp SOCKET_IDS）
+constexpr int ADDR_LENDER_SOCKET_ID = 36;
+
+struct AddrNodes {
+    std::string borrowNodeId;
+    std::string lenderNodeId;
+    uint32_t borrowSlotId{0};
+    uint32_t lenderSlotId{0};
+};
+
+AddrNodes GetAddrNodes(ubse::it::infra::ItCluster& cluster)
+{
+    AddrNodes nodes;
+    const auto& nodeIds = cluster.GetNodeIds();
+    if (nodeIds.size() < 2) {
+        IT_LOG_ERROR << "ADDR cases require at least two nodes, got " << nodeIds.size();
+        return nodes;
+    }
+    nodes.borrowNodeId = nodeIds[0];
+    nodes.lenderNodeId = nodeIds[1];
+    nodes.borrowSlotId = cluster.GetNode(nodes.borrowNodeId).GetSpec().slotId;
+    nodes.lenderSlotId = cluster.GetNode(nodes.lenderNodeId).GetSpec().slotId;
+    return nodes;
+}
+
+std::vector<ubse::it::infra::AddrVaSegment> MakeAddrVaList(const std::vector<uint64_t>& sizes)
+{
+    std::vector<ubse::it::infra::AddrVaSegment> vaList;
+    uint64_t addr = ADDR_VA_BASE;
+    for (auto size : sizes) {
+        ubse::it::infra::AddrVaSegment segment;
+        segment.addr = addr;
+        segment.size = size;
+        vaList.push_back(segment);
+        addr += size;
+    }
+    return vaList;
+}
+
+uint64_t TotalVaSize(const std::vector<ubse::it::infra::AddrVaSegment>& vaList)
+{
+    uint64_t total = 0;
+    for (const auto& segment : vaList) {
+        total += segment.size;
+    }
+    return total;
+}
+
+ubse::it::infra::AddrCmdRequest BuildAddrCreateReq(const AddrNodes& nodes, const std::string& name,
+                                                   const std::vector<ubse::it::infra::AddrVaSegment>& vaList,
+                                                   uint64_t pid = ADDR_LENDER_PID, uint32_t flag = 0, int socketId = -1)
+{
+    ubse::it::infra::AddrCmdRequest req;
+    req.op = "create";
+    req.name = name;
+    req.borrowNodeId = nodes.borrowNodeId;
+    req.lenderSlotId = nodes.lenderSlotId;
+    req.lenderSocketId = socketId;
+    req.pid = pid;
+    req.flag = flag;
+    req.vaList = vaList;
+    return req;
+}
+
+ubse::it::infra::AddrCmdRequest BuildAddrDeleteReq(const AddrNodes& nodes, const std::string& name)
+{
+    ubse::it::infra::AddrCmdRequest req;
+    req.op = "delete";
+    req.name = name;
+    req.borrowNodeId = nodes.borrowNodeId;
+    return req;
+}
+
+ubse::it::infra::AddrCmdRequest BuildAddrQueryReq(const std::string& queryNodeId)
+{
+    ubse::it::infra::AddrCmdRequest req;
+    req.op = "query";
+    req.queryNodeId = queryNodeId;
+    return req;
+}
+
+bool SendAddrCmd(ubse::it::infra::ItCluster& cluster, const std::string& nodeId,
+                 const ubse::it::infra::AddrCmdRequest& req, ubse::it::infra::AddrCmdResult& result)
+{
+    auto ret = ubse::it::infra::ItAddrCmdHelper::Send(cluster, nodeId, req, ADDR_CMD_TIMEOUT_MS, result);
+    if (ret != UBSE_OK) {
+        IT_LOG_ERROR << "Send addr cmd failed, node=" << nodeId << ", op=" << req.op << ", name=" << req.name
+                     << ", ret=" << ret;
+        return false;
+    }
+    return true;
+}
+
+const ubse::it::infra::AddrCmdItem* FindAddrItem(const ubse::it::infra::AddrCmdResult& result, const std::string& name)
+{
+    for (const auto& item : result.items) {
+        if (item.name == name) {
+            return &item;
+        }
+    }
+    return nullptr;
+}
+
+// 账本跨节点同步存在时延，轮询等待指定名称出现在账本中
+bool WaitAddrItemPresent(ubse::it::infra::ItCluster& cluster, const std::string& cmdNodeId,
+                         const std::string& queryNodeId, const std::string& name, ubse::it::infra::AddrCmdItem& item)
+{
+    for (uint32_t i = 0; i < ADDR_LEDGER_RETRY; ++i) {
+        ubse::it::infra::AddrCmdResult result;
+        if (SendAddrCmd(cluster, cmdNodeId, BuildAddrQueryReq(queryNodeId), result) && result.ret == UBSE_OK) {
+            if (const auto* found = FindAddrItem(result, name)) {
+                item = *found;
+                return true;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+    return false;
+}
+
+bool WaitAddrItemAbsent(ubse::it::infra::ItCluster& cluster, const std::string& cmdNodeId,
+                        const std::string& queryNodeId, const std::string& name)
+{
+    for (uint32_t i = 0; i < ADDR_LEDGER_RETRY; ++i) {
+        ubse::it::infra::AddrCmdResult result;
+        if (SendAddrCmd(cluster, cmdNodeId, BuildAddrQueryReq(queryNodeId), result) && result.ret == UBSE_OK) {
+            if (FindAddrItem(result, name) == nullptr) {
+                return true;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+    return false;
+}
+
+std::string AddrMockCtrlDir(ubse::it::infra::ItCluster& cluster, const std::string& nodeId)
+{
+    return cluster.GetNode(nodeId).GetSpec().workDir + "/mock_ctrl";
+}
+
+void WriteAddrNumaIdCtrl(ubse::it::infra::ItCluster& cluster, const std::string& nodeId, uint32_t numaId)
+{
+    std::ofstream ofs(AddrMockCtrlDir(cluster, nodeId) + "/addr_numa_id", std::ios::trunc);
+    ofs << numaId;
+}
+
+void ClearAddrNumaIdCtrl(ubse::it::infra::ItCluster& cluster, const std::string& nodeId)
+{
+    std::remove((AddrMockCtrlDir(cluster, nodeId) + "/addr_numa_id").c_str());
+}
+
+// 创建成功并校验账本，失败时返回 false 由用例断言
+bool CreateAddrAndVerify(ubse::it::infra::ItCluster& cluster, const AddrNodes& nodes,
+                         const ubse::it::infra::AddrCmdRequest& req, uint64_t expectSize)
+{
+    ubse::it::infra::AddrCmdResult result;
+    if (!SendAddrCmd(cluster, nodes.lenderNodeId, req, result)) {
+        return false;
+    }
+    if (result.ret != UBSE_OK) {
+        IT_LOG_ERROR << "Addr create failed, name=" << req.name << ", ret=" << result.ret;
+        return false;
+    }
+
+    ubse::it::infra::AddrCmdItem item;
+    if (!WaitAddrItemPresent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, req.name, item)) {
+        IT_LOG_ERROR << "Addr ledger missing entry, name=" << req.name;
+        return false;
+    }
+    EXPECT_EQ(item.lenderSlotId, nodes.lenderSlotId) << "借出节点应为 " << nodes.lenderNodeId;
+    EXPECT_EQ(item.importSlotId, nodes.borrowSlotId) << "借入节点应为 " << nodes.borrowNodeId;
+    EXPECT_EQ(item.lenderPid, req.pid) << "账本应记录借出进程 pid";
+    EXPECT_GE(item.size, expectSize) << "账本大小不应小于各地址段之和";
+    return true;
+}
+
+bool DeleteAddr(ubse::it::infra::ItCluster& cluster, const AddrNodes& nodes, const std::string& name, uint32_t& ret)
+{
+    ubse::it::infra::AddrCmdResult result;
+    // 服务端鉴权要求 addr 归还由借入节点发起
+    if (!SendAddrCmd(cluster, nodes.borrowNodeId, BuildAddrDeleteReq(nodes, name), result)) {
+        return false;
+    }
+    ret = result.ret;
+    return true;
+}
+
+} // namespace
+
+// P0-AddrCreate-Ok-01: 节点1向节点2借出进程地址段，创建成功且账本可见，删除后账本清空
+void RunP0AddrCreateOk01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_ok";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes, BuildAddrCreateReq(nodes, name, vaList), TotalVaSize(vaList)));
+
+    uint32_t delRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, name, delRet));
+    EXPECT_EQ(delRet, UBSE_OK) << "删除 addr 借用应成功";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, name))
+        << "删除后账本不应残留该借用";
+    IT_LOG_INFO << "P0-AddrCreate-Ok-01 passed";
+}
+
+// P0-AddrCreate-Dup-01: 同名重复创建应返回 UBSE_ERR_EXISTED
+void RunP0AddrCreateDup01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_dup";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes, BuildAddrCreateReq(nodes, name, vaList), TotalVaSize(vaList)));
+
+    ubse::it::infra::AddrCmdResult result;
+    ASSERT_TRUE(SendAddrCmd(cluster, nodes.lenderNodeId, BuildAddrCreateReq(nodes, name, vaList), result));
+    EXPECT_EQ(result.ret, UBSE_ERR_EXISTED) << "同名重复创建应返回已存在";
+
+    uint32_t delRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, name, delRet));
+    EXPECT_EQ(delRet, UBSE_OK) << "清理 addr 借用应成功";
+    IT_LOG_INFO << "P0-AddrCreate-Dup-01 passed";
+}
+
+// P0-AddrCreate-OverLen-01: name 超长（65 字节）应返回 UBSE_ERR_INVALID_ARG
+void RunP0AddrCreateOverLen01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name(65, 'a');
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ubse::it::infra::AddrCmdResult result;
+    ASSERT_TRUE(SendAddrCmd(cluster, nodes.lenderNodeId, BuildAddrCreateReq(nodes, name, vaList), result));
+    EXPECT_EQ(result.ret, UBSE_ERR_INVALID_ARG) << "name 超长应参数非法";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, name))
+        << "参数非法不应产生账本记录";
+    IT_LOG_INFO << "P0-AddrCreate-OverLen-01 passed";
+}
+
+// P0-AddrCreate-NameBoundMax-01: name 长度边界（64 字节）创建成功
+void RunP0AddrCreateNameBoundMax01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name(64, 'b');
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes, BuildAddrCreateReq(nodes, name, vaList), TotalVaSize(vaList)));
+
+    uint32_t delRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, name, delRet));
+    EXPECT_EQ(delRet, UBSE_OK) << "清理 addr 借用应成功";
+    IT_LOG_INFO << "P0-AddrCreate-NameBoundMax-01 passed";
+}
+
+// P0-AddrCreate-InvalidChar-01: name 含非法字符（空格）应返回 UBSE_ERR_INVALID_ARG
+void RunP0AddrCreateInvalidChar01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it addr invalid char";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ubse::it::infra::AddrCmdResult result;
+    ASSERT_TRUE(SendAddrCmd(cluster, nodes.lenderNodeId, BuildAddrCreateReq(nodes, name, vaList), result));
+    EXPECT_EQ(result.ret, UBSE_ERR_INVALID_ARG) << "name 含非法字符应参数非法";
+    IT_LOG_INFO << "P0-AddrCreate-InvalidChar-01 passed";
+}
+
+// P0-AddrCreate-InvalidVal-01: 单段 size 小于 4MB 应返回 UBSE_ERR_INVALID_ARG
+void RunP0AddrCreateInvalidVal01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_small";
+    auto vaList = MakeAddrVaList({ADDR_MIN_SEG_SIZE - 1});
+    ubse::it::infra::AddrCmdResult result;
+    ASSERT_TRUE(SendAddrCmd(cluster, nodes.lenderNodeId, BuildAddrCreateReq(nodes, name, vaList), result));
+    EXPECT_EQ(result.ret, UBSE_ERR_INVALID_ARG) << "单段小于 4MB 应参数非法";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, name))
+        << "参数非法不应产生账本记录";
+    IT_LOG_INFO << "P0-AddrCreate-InvalidVal-01 passed";
+}
+
+// P0-AddrCreate-InvalidVal-02: 借出进程 pid 为 0 应返回 UBSE_ERR_INVALID_ARG
+void RunP0AddrCreateInvalidVal02(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_pid0";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ubse::it::infra::AddrCmdResult result;
+    ASSERT_TRUE(SendAddrCmd(cluster, nodes.lenderNodeId, BuildAddrCreateReq(nodes, name, vaList, 0), result));
+    EXPECT_EQ(result.ret, UBSE_ERR_INVALID_ARG) << "pid 为 0 应参数非法";
+    IT_LOG_INFO << "P0-AddrCreate-InvalidVal-02 passed";
+}
+
+// P0-AddrCreate-BadFlag-01: flag 取值非法（>1）应创建失败
+void RunP0AddrCreateBadFlag01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_bad_flag";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ubse::it::infra::AddrCmdResult result;
+    ASSERT_TRUE(
+        SendAddrCmd(cluster, nodes.lenderNodeId, BuildAddrCreateReq(nodes, name, vaList, ADDR_LENDER_PID, 2), result));
+    EXPECT_NE(result.ret, UBSE_OK) << "flag 非法应创建失败";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, name))
+        << "创建失败不应产生账本记录";
+    IT_LOG_INFO << "P0-AddrCreate-BadFlag-01 passed";
+}
+
+// P0-AddrCreate-SegBoundMin-01: 单段 size 等于 4MB 边界创建成功
+void RunP0AddrCreateSegBoundMin01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_seg_min";
+    auto vaList = MakeAddrVaList({ADDR_MIN_SEG_SIZE});
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes, BuildAddrCreateReq(nodes, name, vaList), ADDR_MIN_SEG_SIZE));
+
+    uint32_t delRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, name, delRet));
+    EXPECT_EQ(delRet, UBSE_OK) << "清理 addr 借用应成功";
+    IT_LOG_INFO << "P0-AddrCreate-SegBoundMin-01 passed";
+}
+
+// P0-AddrCreate-MultiSeg-Ok-01: 多段地址借用创建成功，账本大小为各段之和
+void RunP0AddrCreateMultiSegOk01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_multi_seg";
+    auto vaList = MakeAddrVaList({ADDR_MIN_SEG_SIZE, 8 * 1024 * 1024});
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes, BuildAddrCreateReq(nodes, name, vaList), TotalVaSize(vaList)));
+
+    uint32_t delRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, name, delRet));
+    EXPECT_EQ(delRet, UBSE_OK) << "清理 addr 借用应成功";
+    IT_LOG_INFO << "P0-AddrCreate-MultiSeg-Ok-01 passed";
+}
+
+// P0-AddrCreate-Flag-Ok-01: flag=1（非写接力）创建成功
+void RunP0AddrCreateFlagOk01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_flag";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes, BuildAddrCreateReq(nodes, name, vaList, ADDR_LENDER_PID, 1),
+                                    TotalVaSize(vaList)));
+
+    uint32_t delRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, name, delRet));
+    EXPECT_EQ(delRet, UBSE_OK) << "清理 addr 借用应成功";
+    IT_LOG_INFO << "P0-AddrCreate-Flag-Ok-01 passed";
+}
+
+// P0-AddrCreate-Socket-Ok-01: 指定借出方 socket 创建成功
+void RunP0AddrCreateSocketOk01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_socket";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes,
+                                    BuildAddrCreateReq(nodes, name, vaList, ADDR_LENDER_PID, 0, ADDR_LENDER_SOCKET_ID),
+                                    TotalVaSize(vaList)));
+
+    uint32_t delRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, name, delRet));
+    EXPECT_EQ(delRet, UBSE_OK) << "清理 addr 借用应成功";
+    IT_LOG_INFO << "P0-AddrCreate-Socket-Ok-01 passed";
+}
+
+// P0-AddrCreate-NumaNotFound-01: 借出进程所在 numa 不存在应返回 UBSE_ERR_INTERNAL
+void RunP0AddrCreateNumaNotFound01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_numa_miss";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    // IT 节点仅存在 numa 0/1，注入不存在的 numaId 使 pid 解析失败
+    WriteAddrNumaIdCtrl(cluster, nodes.lenderNodeId, 99);
+    ubse::it::infra::AddrCmdResult result;
+    const bool sent = SendAddrCmd(cluster, nodes.lenderNodeId, BuildAddrCreateReq(nodes, name, vaList), result);
+    ClearAddrNumaIdCtrl(cluster, nodes.lenderNodeId);
+    ASSERT_TRUE(sent) << "addr 命令通道应返回结果";
+
+    EXPECT_EQ(result.ret, UBSE_ERR_INTERNAL) << "numa 解析失败应返回内部错误";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, name))
+        << "创建失败不应产生账本记录";
+    IT_LOG_INFO << "P0-AddrCreate-NumaNotFound-01 passed";
+}
+
+// P0-AddrCreate-ExportFail-01: 借出节点 obmm 导出失败应创建失败且无账本残留
+void RunP0AddrCreateExportFail01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_export_fail";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    auto& lenderStub = cluster.GetObmmStubControl(nodes.lenderNodeId);
+    lenderStub.SetOpFailed(ubse::it::infra::ObmmStubControl::OP_EXPORT_USERADDR, true);
+    ubse::it::infra::AddrCmdResult result;
+    const bool sent = SendAddrCmd(cluster, nodes.lenderNodeId, BuildAddrCreateReq(nodes, name, vaList), result);
+    lenderStub.SetOpFailed(ubse::it::infra::ObmmStubControl::OP_EXPORT_USERADDR, false);
+    ASSERT_TRUE(sent) << "addr 命令通道应返回结果";
+
+    EXPECT_NE(result.ret, UBSE_OK) << "导出失败应创建失败";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, name))
+        << "创建失败不应产生账本记录";
+    IT_LOG_INFO << "P0-AddrCreate-ExportFail-01 passed";
+}
+
+// P0-AddrCreate-ImportFail-01: 借入节点 obmm 导入失败应创建失败且无账本残留
+void RunP0AddrCreateImportFail01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_import_fail";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    auto& borrowStub = cluster.GetObmmStubControl(nodes.borrowNodeId);
+    borrowStub.SetOpFailed(ubse::it::infra::ObmmStubControl::OP_IMPORT, true);
+    ubse::it::infra::AddrCmdResult result;
+    const bool sent = SendAddrCmd(cluster, nodes.lenderNodeId, BuildAddrCreateReq(nodes, name, vaList), result);
+    borrowStub.SetOpFailed(ubse::it::infra::ObmmStubControl::OP_IMPORT, false);
+    ASSERT_TRUE(sent) << "addr 命令通道应返回结果";
+
+    EXPECT_NE(result.ret, UBSE_OK) << "导入失败应创建失败";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, name))
+        << "创建失败不应产生账本记录";
+    IT_LOG_INFO << "P0-AddrCreate-ImportFail-01 passed";
+}
+
+// P0-AddrDel-Ok-01: 创建后删除成功，重复删除应返回 UBSE_ERR_NOT_EXIST
+void RunP0AddrDelOk01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_del_ok";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes, BuildAddrCreateReq(nodes, name, vaList), TotalVaSize(vaList)));
+
+    uint32_t delRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, name, delRet));
+    EXPECT_EQ(delRet, UBSE_OK) << "删除 addr 借用应成功";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, name))
+        << "删除后账本不应残留该借用";
+
+    uint32_t dupDelRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, name, dupDelRet));
+    EXPECT_EQ(dupDelRet, UBSE_ERR_NOT_EXIST) << "重复删除应返回不存在";
+    IT_LOG_INFO << "P0-AddrDel-Ok-01 passed";
+}
+
+// P0-AddrDel-NotExist-01: 删除不存在的 addr 借用应返回 UBSE_ERR_NOT_EXIST
+void RunP0AddrDelNotExist01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    uint32_t delRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, "it_addr_del_not_exist", delRet));
+    EXPECT_EQ(delRet, UBSE_ERR_NOT_EXIST) << "删除不存在的借用应返回不存在";
+    IT_LOG_INFO << "P0-AddrDel-NotExist-01 passed";
+}
+
+// P0-AddrDel-UnimportFail-01: 借入节点 unimport 失败应删除失败，故障恢复后可重试删除
+void RunP0AddrDelUnimportFail01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_del_unimport_fail";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes, BuildAddrCreateReq(nodes, name, vaList), TotalVaSize(vaList)));
+
+    auto& borrowStub = cluster.GetObmmStubControl(nodes.borrowNodeId);
+    borrowStub.SetOpFailed(ubse::it::infra::ObmmStubControl::OP_UNIMPORT, true);
+    uint32_t delRet = 0;
+    const bool sent = DeleteAddr(cluster, nodes, name, delRet);
+    borrowStub.SetOpFailed(ubse::it::infra::ObmmStubControl::OP_UNIMPORT, false);
+    ASSERT_TRUE(sent) << "addr 命令通道应返回结果";
+    EXPECT_NE(delRet, UBSE_OK) << "unimport 失败应删除失败";
+
+    uint32_t retryRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, name, retryRet)) << "故障恢复后重试删除的命令通道应返回结果";
+    IT_LOG_INFO << "retry delete after unimport fault, ret=" << retryRet;
+    EXPECT_EQ(retryRet, UBSE_OK) << "故障恢复后重试删除应成功";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, name))
+        << "删除成功后账本不应残留该借用";
+    IT_LOG_INFO << "P0-AddrDel-UnimportFail-01 passed";
+}
+
+// P0-AddrDebt-Query-Ok-01: 借出/借入两侧节点均可查询到同一条 addr 账本
+void RunP0AddrDebtQueryOk01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_debt_query";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes, BuildAddrCreateReq(nodes, name, vaList), TotalVaSize(vaList)));
+
+    ubse::it::infra::AddrCmdItem lenderItem;
+    EXPECT_TRUE(WaitAddrItemPresent(cluster, nodes.lenderNodeId, nodes.lenderNodeId, name, lenderItem))
+        << "借出节点账本应包含该借用";
+    EXPECT_EQ(lenderItem.lenderSlotId, nodes.lenderSlotId);
+    EXPECT_EQ(lenderItem.importSlotId, nodes.borrowSlotId);
+
+    ubse::it::infra::AddrCmdResult emptyResult;
+    ASSERT_TRUE(SendAddrCmd(cluster, nodes.borrowNodeId, BuildAddrQueryReq("999"), emptyResult));
+    EXPECT_NE(emptyResult.ret, UBSE_OK) << "查询不存在的节点应失败";
+
+    uint32_t delRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, name, delRet));
+    EXPECT_EQ(delRet, UBSE_OK) << "清理 addr 借用应成功";
+    IT_LOG_INFO << "P0-AddrDebt-Query-Ok-01 passed";
+}
+
+// P0-AddrDebt-Multi-01: 多条 addr 借用账本并存，删除后逐条清空
+void RunP0AddrDebtMulti01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string firstName = "it_addr_debt_multi_1";
+    const std::string secondName = "it_addr_debt_multi_2";
+    auto firstVaList = MakeAddrVaList({8 * 1024 * 1024});
+    auto secondVaList = MakeAddrVaList({ADDR_MIN_SEG_SIZE});
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes, BuildAddrCreateReq(nodes, firstName, firstVaList),
+                                    TotalVaSize(firstVaList)));
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes, BuildAddrCreateReq(nodes, secondName, secondVaList),
+                                    TotalVaSize(secondVaList)));
+
+    ubse::it::infra::AddrCmdResult result;
+    ASSERT_TRUE(SendAddrCmd(cluster, nodes.borrowNodeId, BuildAddrQueryReq(nodes.borrowNodeId), result));
+    EXPECT_EQ(result.ret, UBSE_OK) << "账本查询应成功";
+    EXPECT_NE(FindAddrItem(result, firstName), nullptr) << "账本应包含第一条借用";
+    EXPECT_NE(FindAddrItem(result, secondName), nullptr) << "账本应包含第二条借用";
+
+    uint32_t firstDelRet = 0;
+    uint32_t secondDelRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, firstName, firstDelRet));
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, secondName, secondDelRet));
+    EXPECT_EQ(firstDelRet, UBSE_OK) << "删除第一条借用应成功";
+    EXPECT_EQ(secondDelRet, UBSE_OK) << "删除第二条借用应成功";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, firstName));
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, secondName));
+    IT_LOG_INFO << "P0-AddrDebt-Multi-01 passed";
+}
+
+// P0-AddrCreate-NoBorrower-01: borrower.nodeId 为空应返回 UBSE_ERR_INVALID_ARG
+void RunP0AddrCreateNoBorrower01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_no_borrower";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    auto req = BuildAddrCreateReq(nodes, name, vaList);
+    req.borrowNodeId.clear();
+    ubse::it::infra::AddrCmdResult result;
+    ASSERT_TRUE(SendAddrCmd(cluster, nodes.lenderNodeId, req, result));
+    EXPECT_EQ(result.ret, UBSE_ERR_INVALID_ARG) << "borrower.nodeId 为空应参数非法";
+    IT_LOG_INFO << "P0-AddrCreate-NoBorrower-01 passed";
+}
+
+// P0-AddrCreate-SameNode-01: 借入节点与借出节点相同应调度失败
+void RunP0AddrCreateSameNode01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_create_same_node";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    auto req = BuildAddrCreateReq(nodes, name, vaList);
+    // 服务端 exportNodeId 取借出方 slotId，与 borrower.nodeId 相同时节点读锁校验拒绝
+    req.borrowNodeId = std::to_string(nodes.lenderSlotId);
+    ubse::it::infra::AddrCmdResult result;
+    ASSERT_TRUE(SendAddrCmd(cluster, nodes.lenderNodeId, req, result));
+    EXPECT_EQ(result.ret, UBSE_ERR_INTERNAL) << "同节点借用应调度失败";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.lenderNodeId, req.borrowNodeId, name)) << "调度失败不应产生账本记录";
+    IT_LOG_INFO << "P0-AddrCreate-SameNode-01 passed";
+}
+
+// P0-AddrCreate-RoleConflict-01: 借入节点已作为借出方时反向借用应调度失败
+void RunP0AddrCreateRoleConflict01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string firstName = "it_addr_create_role_conflict_1";
+    const std::string secondName = "it_addr_create_role_conflict_2";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes, BuildAddrCreateReq(nodes, firstName, vaList), TotalVaSize(vaList)));
+
+    // 反向借用：原借出节点作为借入方，角色冲突过滤应拒绝
+    AddrNodes reverse = nodes;
+    reverse.borrowNodeId = nodes.lenderNodeId;
+    reverse.borrowSlotId = nodes.lenderSlotId;
+    reverse.lenderNodeId = nodes.borrowNodeId;
+    reverse.lenderSlotId = nodes.borrowSlotId;
+
+    ubse::it::infra::AddrCmdResult result;
+    ASSERT_TRUE(SendAddrCmd(cluster, reverse.lenderNodeId, BuildAddrCreateReq(reverse, secondName, vaList), result));
+    EXPECT_EQ(result.ret, UBSE_ERR_ALLOCATE) << "反向借用应调度失败";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, reverse.borrowNodeId, reverse.borrowNodeId, secondName))
+        << "调度失败不应产生账本记录";
+
+    uint32_t delRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, firstName, delRet));
+    EXPECT_EQ(delRet, UBSE_OK) << "清理 addr 借用应成功";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, firstName));
+    IT_LOG_INFO << "P0-AddrCreate-RoleConflict-01 passed";
+}
+
+// P0-AddrDel-AuthFail-01: 从借出节点发起删除应鉴权失败，借用保持不变
+void RunP0AddrDelAuthFail01(ubse::it::infra::ItCluster& cluster)
+{
+    auto nodes = GetAddrNodes(cluster);
+    ASSERT_FALSE(nodes.borrowNodeId.empty()) << "需要双节点场景";
+
+    const std::string name = "it_addr_del_auth_fail";
+    auto vaList = MakeAddrVaList({8 * 1024 * 1024});
+    ASSERT_TRUE(CreateAddrAndVerify(cluster, nodes, BuildAddrCreateReq(nodes, name, vaList), TotalVaSize(vaList)));
+
+    ubse::it::infra::AddrCmdResult result;
+    ASSERT_TRUE(SendAddrCmd(cluster, nodes.lenderNodeId, BuildAddrDeleteReq(nodes, name), result));
+    EXPECT_EQ(result.ret, UBSE_ERR_AUTH_FAILED) << "非借入节点发起删除应鉴权失败";
+
+    ubse::it::infra::AddrCmdItem item;
+    EXPECT_TRUE(WaitAddrItemPresent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, name, item))
+        << "鉴权失败不应删除借用";
+
+    uint32_t delRet = 0;
+    ASSERT_TRUE(DeleteAddr(cluster, nodes, name, delRet));
+    EXPECT_EQ(delRet, UBSE_OK) << "清理 addr 借用应成功";
+    EXPECT_TRUE(WaitAddrItemAbsent(cluster, nodes.borrowNodeId, nodes.borrowNodeId, name));
+    IT_LOG_INFO << "P0-AddrDel-AuthFail-01 passed";
 }
 
 } // namespace ubse::it::tests::mem_borrow

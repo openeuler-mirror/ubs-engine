@@ -349,6 +349,80 @@ void RunP0CliDetachMemOk01(ubse::it::infra::ItCluster& cluster);
 // P0-CliDetachMem-OverLen-01: CLI detach name超长
 void RunP0CliDetachMemOverLen01(ubse::it::infra::ItCluster& cluster);
 
+// ==================== ADDR 借用（插件接口，经 mock_plugin 1013 命令通道） ====================
+
+// P0-AddrCreate-Ok-01: 节点1向节点2借出进程地址段，创建成功且账本可见，删除后账本清空
+void RunP0AddrCreateOk01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-Dup-01: 同名重复创建应返回已存在
+void RunP0AddrCreateDup01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-OverLen-01: name 超长（65 字节）应参数非法
+void RunP0AddrCreateOverLen01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-NameBoundMax-01: name 长度边界（64 字节）创建成功
+void RunP0AddrCreateNameBoundMax01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-InvalidChar-01: name 含非法字符应参数非法
+void RunP0AddrCreateInvalidChar01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-InvalidVal-01: 单段 size 小于 4MB 应参数非法
+void RunP0AddrCreateInvalidVal01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-InvalidVal-02: 借出进程 pid 为 0 应参数非法
+void RunP0AddrCreateInvalidVal02(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-BadFlag-01: flag 取值非法应创建失败
+void RunP0AddrCreateBadFlag01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-SegBoundMin-01: 单段 size 等于 4MB 边界创建成功
+void RunP0AddrCreateSegBoundMin01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-MultiSeg-Ok-01: 多段地址借用创建成功，账本大小为各段之和
+void RunP0AddrCreateMultiSegOk01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-Flag-Ok-01: flag=1（非写接力）创建成功
+void RunP0AddrCreateFlagOk01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-Socket-Ok-01: 指定借出方 socket 创建成功
+void RunP0AddrCreateSocketOk01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-NumaNotFound-01: 借出进程所在 numa 不存在应返回内部错误
+void RunP0AddrCreateNumaNotFound01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-ExportFail-01: 借出节点 obmm 导出失败应创建失败且无账本残留
+void RunP0AddrCreateExportFail01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-ImportFail-01: 借入节点 obmm 导入失败应创建失败且无账本残留
+void RunP0AddrCreateImportFail01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrDel-Ok-01: 创建后删除成功，重复删除应返回不存在
+void RunP0AddrDelOk01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrDel-NotExist-01: 删除不存在的 addr 借用应返回不存在
+void RunP0AddrDelNotExist01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrDel-UnimportFail-01: 借入节点 unimport 失败应删除失败
+void RunP0AddrDelUnimportFail01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrDebt-Query-Ok-01: 借出/借入两侧节点均可查询到同一条 addr 账本
+void RunP0AddrDebtQueryOk01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrDebt-Multi-01: 多条 addr 借用账本并存，删除后逐条清空
+void RunP0AddrDebtMulti01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-NoBorrower-01: borrower.nodeId 为空应参数非法
+void RunP0AddrCreateNoBorrower01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-SameNode-01: 借入节点与借出节点相同应调度失败
+void RunP0AddrCreateSameNode01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrCreate-RoleConflict-01: 借入节点已作为借出方时反向借用应调度失败
+void RunP0AddrCreateRoleConflict01(ubse::it::infra::ItCluster& cluster);
+
+// P0-AddrDel-AuthFail-01: 从借出节点发起删除应鉴权失败
+void RunP0AddrDelAuthFail01(ubse::it::infra::ItCluster& cluster);
+
 } // namespace ubse::it::tests::mem_borrow
 
 #endif // IT_MEM_BORROW_CASES_H

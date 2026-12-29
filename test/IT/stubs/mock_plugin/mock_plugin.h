@@ -55,4 +55,10 @@ uint32_t MockPluginFaultHandle(ubse::ras::ALARM_FAULT_TYPE alarmFaultEvent, std:
  */
 uint32_t MockPluginOomHandle(ubse::ras::ALARM_FAULT_TYPE alarmFaultEvent, std::string faultInfo);
 
+/**
+ * @brief ADDR 命令回调：解析 1013 内存故障事件下发的 addr 借用命令，
+ *        调用 addr 借用/删除/账本查询接口，并把结果写入节点 workDir 下的结果文件
+ */
+uint32_t MockPluginAddrCmdHandle(ubse::ras::ALARM_FAULT_TYPE alarmFaultEvent, std::string faultInfo);
+
 #endif // UBS_ENGINE_MOCK_PLUGIN_H

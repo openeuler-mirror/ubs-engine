@@ -105,6 +105,8 @@ std::vector<std::string> NodeProcessManager::BuildChildEnvironment() const
     environment.emplace_back("UBSE_IT_XALARM_FIFO_PATH=" + xalarmFifoPath_);
     environment.emplace_back("UBSE_IT_SYSFS_DIR=" + workDir_ + "/sysfs");
     environment.emplace_back("UBSE_IT_SEI_FILE_PATH=" + workDir_ + "/sei_degrade_status");
+    // 链接期 mock（os_util 等）读取该目录下的控制文件，用例可按节点注入 mock 行为
+    environment.emplace_back("UBSE_IT_MOCK_CTRL_DIR=" + workDir_ + "/mock_ctrl");
     return environment;
 }
 
@@ -119,6 +121,7 @@ UbseResult NodeProcessManager::Start()
     std::filesystem::create_directories(workDir_ + "/run");
     std::filesystem::create_directories(workDir_ + "/log");
     std::filesystem::create_directories(workDir_ + "/hcom");
+    std::filesystem::create_directories(workDir_ + "/mock_ctrl");
 
     /* Create xalarm FIFO (idempotent, already done by stub if daemon started first) */
     if (mkfifo(xalarmFifoPath_.c_str(), 0666) != 0 && errno != EEXIST) {

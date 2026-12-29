@@ -46,6 +46,7 @@ add_library(ubse_it_infra STATIC
     ${IT_INFRA_DIR}/mock/mock_lcne_port.cpp
     ${IT_INFRA_DIR}/helper/it_wait_helper.cpp
     ${IT_INFRA_DIR}/helper/it_xalarm_helper.cpp
+    ${IT_INFRA_DIR}/helper/it_addr_cmd_helper.cpp
     ${IT_INFRA_DIR}/helper/it_fault_log_helper.cpp
     ${IT_INFRA_DIR}/cluster/it_ub_fault_cluster.cpp
 )
@@ -107,6 +108,8 @@ target_link_libraries(ubse_it_daemon PRIVATE
         ubse_node_controller_it_mock
         ubse_com_engine_it_mock
         ubse_mem_controller_api_it_mock
+        ubse_os_util_it_mock
+        ubse_mmi_it_mock
         ubse_capability_it_stub
         ubse_npu_controller_it_mock
         -Wl,--no-whole-archive
