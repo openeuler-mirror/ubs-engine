@@ -15,8 +15,11 @@
 #include <securec.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <fstream>
 #include <set>
 #include <sstream>
+#include <string>
 #include <vector>
 
 #include "ubse_error.h"
@@ -282,6 +285,177 @@ uint32_t MockPluginOomHandle(ALARM_FAULT_TYPE alarmFaultEvent, std::string fault
     return UBSE_OK;
 }
 
+// ==================== ADDR 命令通道 (模拟插件侧 addr 借用入口) ====================
+
+namespace {
+
+constexpr char ADDR_CMD_PREFIX[] = "addr_cmd";
+constexpr char ADDR_CMD_RESULT_PREFIX[] = "it_addr_cmd_result_";
+// addr_cmd,<seq>,<op>,<name>,<borrowNodeId>,<lenderSlotId>,<lenderSocketId>,<pid>,<flag>,<vaList>,<queryNodeId>
+constexpr size_t ADDR_CMD_FIELD_COUNT = 11;
+
+struct AddrCmdFields {
+    uint64_t seq{0};
+    std::string op;
+    std::string name;
+    std::string borrowNodeId;
+    uint32_t lenderSlotId{0};
+    int lenderSocketId{-1};
+    uint64_t pid{0};
+    uint32_t flag{0};
+    std::vector<UbseMemAddrBorrowLocAndSizeByPid> vaList;
+    std::string queryNodeId;
+};
+
+std::vector<std::string> SplitFields(const std::string& text, char separator)
+{
+    std::vector<std::string> fields;
+    size_t start = 0;
+    while (true) {
+        auto pos = text.find(separator, start);
+        if (pos == std::string::npos) {
+            fields.push_back(text.substr(start));
+            break;
+        }
+        fields.push_back(text.substr(start, pos - start));
+        start = pos + 1;
+    }
+    return fields;
+}
+
+UbseResult ParseAddrCmd(const std::string& faultInfo, AddrCmdFields& fields)
+{
+    if (faultInfo.rfind(ADDR_CMD_PREFIX, 0) != 0) {
+        return UBSE_ERROR_INVAL;
+    }
+
+    auto parts = SplitFields(faultInfo, ',');
+    if (parts.size() != ADDR_CMD_FIELD_COUNT) {
+        UBSE_LOGGER_ERROR(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+            << "Addr cmd field count invalid, count=" << parts.size() << ", faultInfo=" << faultInfo;
+        return UBSE_ERROR_INVAL;
+    }
+
+    try {
+        fields.seq = std::stoull(parts[1]);
+        fields.op = parts[2];
+        fields.name = parts[3];
+        fields.borrowNodeId = parts[4];
+        fields.lenderSlotId = static_cast<uint32_t>(std::stoul(parts[5]));
+        fields.lenderSocketId = parts[6].empty() ? -1 : std::stoi(parts[6]);
+        fields.pid = std::stoull(parts[7]);
+        fields.flag = static_cast<uint32_t>(std::stoul(parts[8]));
+        if (!parts[9].empty()) {
+            for (const auto& segment : SplitFields(parts[9], '-')) {
+                auto pos = segment.find(':');
+                if (pos == std::string::npos) {
+                    UBSE_LOGGER_ERROR(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+                        << "Addr cmd va segment invalid, segment=" << segment;
+                    return UBSE_ERROR_INVAL;
+                }
+                UbseMemAddrBorrowLocAndSizeByPid va;
+                va.addr = std::stoull(segment.substr(0, pos));
+                va.size = std::stoull(segment.substr(pos + 1));
+                fields.vaList.push_back(va);
+            }
+        }
+        fields.queryNodeId = parts[10];
+    } catch (const std::exception& e) {
+        UBSE_LOGGER_ERROR(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+            << "Parse addr cmd exception: " << e.what() << ", faultInfo=" << faultInfo;
+        return UBSE_ERROR_INVAL;
+    }
+    return UBSE_OK;
+}
+
+void WriteAddrCmdResult(uint64_t seq, const std::string& op, uint32_t ret, const std::vector<UbseMemAddrDesc>& items)
+{
+    // daemon CWD 为节点 workDir，先写临时文件再改名，避免用例读到半截结果
+    const std::string resultPath = std::string("./") + ADDR_CMD_RESULT_PREFIX + std::to_string(seq);
+    const std::string tmpPath = resultPath + ".tmp";
+    std::ofstream ofs(tmpPath, std::ios::trunc);
+    if (!ofs.is_open()) {
+        UBSE_LOGGER_ERROR(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+            << "Open addr cmd result failed, path=" << tmpPath;
+        return;
+    }
+
+    ofs << "op=" << op << "\n";
+    ofs << "ret=" << ret << "\n";
+    ofs << "count=" << items.size() << "\n";
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto& item = items[i];
+        ofs << "item" << i << ".name=" << item.name << "\n";
+        ofs << "item" << i << ".size=" << item.size << "\n";
+        ofs << "item" << i << ".numaId=" << item.numaId << "\n";
+        ofs << "item" << i << ".lenderSlotId=" << item.lender.slotId << "\n";
+        ofs << "item" << i << ".lenderPid=" << item.lender.pid << "\n";
+        ofs << "item" << i << ".importSlotId=" << item.importNode.slotId << "\n";
+    }
+    ofs.close();
+
+    if (std::rename(tmpPath.c_str(), resultPath.c_str()) != 0) {
+        UBSE_LOGGER_ERROR(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+            << "Rename addr cmd result failed, path=" << resultPath;
+    }
+}
+
+} // namespace
+
+uint32_t MockPluginAddrCmdHandle(ALARM_FAULT_TYPE alarmFaultEvent, std::string faultInfo)
+{
+    UBSE_LOGGER_INFO(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+        << "MockPluginAddrCmdHandle, event=" << alarmFaultEvent << ", faultInfo=" << faultInfo;
+
+    AddrCmdFields fields;
+    if (ParseAddrCmd(faultInfo, fields) != UBSE_OK) {
+        // 非 addr_cmd 命令（例如生产内存故障事件）保持静默；
+        // 带 addr_cmd 前缀但解析失败时，若 seq 可解析则写错误结果，让 IT 通道快速失败并携带精确原因
+        auto parts = SplitFields(faultInfo, ',');
+        if (parts.size() >= 2 && parts[0] == ADDR_CMD_PREFIX) {
+            try {
+                WriteAddrCmdResult(std::stoull(parts[1]), "", UBSE_ERROR_INVAL, {});
+            } catch (const std::exception& e) {
+                UBSE_LOGGER_ERROR(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+                    << "Addr cmd seq invalid, seq field=" << parts[1];
+            }
+        }
+        return UBSE_OK;
+    }
+
+    uint32_t ret = UBSE_OK;
+    std::vector<UbseMemAddrDesc> items;
+    if (fields.op == "create") {
+        UbseMemBorrower borrower;
+        borrower.nodeId = fields.borrowNodeId;
+        UbseMemProcessLender lender;
+        lender.slotId = fields.lenderSlotId;
+        lender.socketId = fields.lenderSocketId;
+        lender.pid = fields.pid;
+        lender.vaLists = fields.vaList;
+        UbseMemAddrDesc desc;
+        ret = UbseMemAddrCreate(fields.name, borrower, lender, fields.flag, desc);
+        if (ret == UBSE_OK) {
+            items.push_back(desc);
+        }
+    } else if (fields.op == "delete") {
+        UbseMemBorrower borrower;
+        borrower.nodeId = fields.borrowNodeId;
+        ret = UbseMemAddrDelete(fields.name, borrower);
+    } else if (fields.op == "query") {
+        ret = UbseGetAddrMemDebtInfoWithNode(fields.queryNodeId, items);
+    } else {
+        UBSE_LOGGER_ERROR(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE) << "Unknown addr cmd op=" << fields.op;
+        ret = UBSE_ERROR_INVAL;
+    }
+
+    UBSE_LOGGER_INFO(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+        << "Addr cmd done, seq=" << fields.seq << ", op=" << fields.op << ", name=" << fields.name << ", ret=" << ret
+        << ", count=" << items.size();
+    WriteAddrCmdResult(fields.seq, fields.op, ret, items);
+    return UBSE_OK;
+}
+
 // ==================== 插件生命周期 ====================
 
 uint32_t UbsePluginInit(uint16_t modCode)
@@ -298,6 +472,10 @@ uint32_t UbsePluginInit(uint16_t modCode)
 
     // 注册 OOM 回调 (模拟 virt_agent 逃逸借用)
     ret |= RegisterAlarmFaultHandler(ALARM_OOM_EVENT, MOCK_PLUGIN_MODULE_NAME, MockPluginOomHandle,
+                                     AlarmHandlerPriority::HIGH);
+
+    // 注册 ADDR 命令回调 (模拟插件侧 addr 借用入口)
+    ret |= RegisterAlarmFaultHandler(ALARM_MEM_FAULT, MOCK_PLUGIN_MODULE_NAME, MockPluginAddrCmdHandle,
                                      AlarmHandlerPriority::HIGH);
     if (ret != UBSE_OK) {
         UBSE_LOGGER_ERROR(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
