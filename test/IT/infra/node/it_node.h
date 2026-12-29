@@ -168,17 +168,6 @@ public:
     void RemoveUbFeatureMock();
 
     /**
-     * @brief 伪造 /proc/<pid>/numa_maps，供 addr 借用按 pid 解析导出 numa。
-     *
-     * 行内容命中 UbseOsUtil::GetNumaIdByPid 的 FastRR 正则，
-     * 解析结果即为传入的 numaId（需为 0..3，映射到本节点对应 socket）。
-     * 只有导出节点（发起 addr create 的节点）会读取该文件。
-     */
-    std::string GetFakeNumaMapsPath(uint64_t pid) const;
-    void SetFakeNumaMaps(uint64_t pid, uint32_t numaId);
-    void RemoveFakeNumaMaps(uint64_t pid);
-
-    /**
      * @brief Inject OBMM fault via shared memory (runtime, no restart needed).
      *
      * @param failMask  Bitmask of ObmmStubControl::OpBit to indicate which

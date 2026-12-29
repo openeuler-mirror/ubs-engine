@@ -3587,7 +3587,7 @@ void RunP0ClosDecoderTableFull01(ubse::it::infra::ItCluster& cluster)
     IT_LOG_INFO << "P0-Clos-Decoder-Table-Full-01 done";
 }
 
-// ==================== Addr 借用（插件面 + 伪造 numa_maps） ====================
+// ==================== Addr 借用（插件面 + pid→numa mock） ====================
 
 namespace {
 
@@ -3907,6 +3907,29 @@ private:
     std::vector<std::pair<std::string, std::string>> files_;
 };
 
+// 借出节点 UMMU 容量守卫：析构时把各 chip 的 TID/ATE 容量恢复为默认（0 = 不限），
+// 保证用例中途失败（ASSERT 提前返回）也不残留容量配置影响后续用例
+class UmmuCapGuard {
+public:
+    explicit UmmuCapGuard(ubse::it::infra::ItCluster& cluster, const std::string& lenderNodeId)
+        : cluster_(cluster), lenderNodeId_(lenderNodeId)
+    {
+    }
+
+    ~UmmuCapGuard()
+    {
+        auto& lenderNode = cluster_.GetNode(lenderNodeId_);
+        for (uint32_t chip = 0; chip < ubse::it::infra::IT_CHIPS_PER_NODE; ++chip) {
+            lenderNode.SetUmmuAteCapacity(chip, 0);
+            lenderNode.SetUmmuTidCapacity(chip, 0);
+        }
+    }
+
+private:
+    ubse::it::infra::ItCluster& cluster_;
+    std::string lenderNodeId_;
+};
+
 // obmm stub 计数与存活记录数（<ctrlDir>/obmm_stats）
 struct ObmmStats {
     uint64_t exportOk{0};
@@ -3957,11 +3980,12 @@ bool ReadObmmStats(ubse::it::infra::ItCluster& cluster, const std::string& nodeI
 } // namespace
 
 // P0-Addr-Borrow-FakeNuma-Ok-01: 插件面 addr 借用全流程（经 mock_plugin 命令入口直调 UbseMemAddrCreate/Delete）
-// 节点2为导出/发起节点(slotId=2)，节点1为借入节点；伪造节点2 /proc/<pid>/numa_maps 控制 pid→numa→socket：
+// 节点2为导出/发起节点(slotId=2)，节点1为借入节点；节点 pid→numa 由 ubse_os_util_it_mock
+// 的 ctrl 文件驱动（addr_numa_id 返回给所有 pid、addr_numa_fail_pid 使指定 pid 读取失败）：
 //   1) pid 4242 → numa2(chip1/socket236)：创建成功，desc 与账本回显 socketId=236、远端假 numa 在 [34,256)
 //   2) CLI display borrow_detail 全类型查询可见，CLI delete -t addr 归还后账本清空
 //   3) pid 4243 → numa0(chip0/socket36)：再次创建验证 socket 随伪造 numa 切换，mock_plugin DELETE 归还
-//   4) 去掉伪造 numa_maps 后同 pid 创建失败
+//   4) 令 pid 4242 的 numa 读取失败后同 pid 创建失败
 void RunP0AddrBorrowFakeNumaOk01(ubse::it::infra::ItCluster& cluster)
 {
     auto& borrowerNode = cluster.GetNode("1");
@@ -3973,20 +3997,21 @@ void RunP0AddrBorrowFakeNumaOk01(ubse::it::infra::ItCluster& cluster)
     const uint64_t pidChip1 = 4242;
     const uint64_t pidChip0 = 4243;
 
+    // 节点 pid→numa mock 控制文件由 MockCtrlGuard 析构兜底清理，避免影响后续用例
+    MockCtrlGuard ctrl(cluster);
     auto cleanup = [&]() {
         cluster.GetCliInvoker("1").DeleteMemory(nameChip1, "addr");
         cluster.GetCliInvoker("1").DeleteMemory(nameChip0, "addr");
-        lenderNode.RemoveFakeNumaMaps(pidChip1);
-        lenderNode.RemoveFakeNumaMaps(pidChip0);
+        cluster.GetCliInvoker("1").DeleteMemory(nameNoNuma, "addr");
     };
 
     // 1) 伪造 numa2 → chip1/socket236，创建 addr 借用
-    lenderNode.SetFakeNumaMaps(pidChip1, 2);
+    ctrl.Set("2", "addr_numa_id", "2");
     auto createKv = InjectAddrCommand(lenderNode, MakeAddrCreateCommand(nameChip1, "1", lenderSlotId, pidChip1));
     ASSERT_FALSE(createKv.empty());
     if (createKv["ret"] != "0") {
         cleanup();
-        FAIL() << "addr create with fake numa2 failed, ret=" << createKv["ret"];
+        FAIL() << "addr create with numa2 failed, ret=" << createKv["ret"];
     }
     ExpectAddrBorrowDesc(createKv, nameChip1, lenderSlotId, pidChip1, ADDR_SOCKET_CHIP1);
 
@@ -4027,22 +4052,22 @@ void RunP0AddrBorrowFakeNumaOk01(ubse::it::infra::ItCluster& cluster)
     EXPECT_EQ(GetAddrResultUint(debtKv, "count"), 0);
 
     // 3) 伪造 numa0 → chip0/socket36
-    lenderNode.SetFakeNumaMaps(pidChip0, 0);
+    ctrl.Set("2", "addr_numa_id", "0");
     createKv = InjectAddrCommand(lenderNode, MakeAddrCreateCommand(nameChip0, "1", lenderSlotId, pidChip0));
     ASSERT_FALSE(createKv.empty());
     if (createKv["ret"] != "0") {
         cleanup();
-        FAIL() << "addr create with fake numa0 failed, ret=" << createKv["ret"];
+        FAIL() << "addr create with numa0 failed, ret=" << createKv["ret"];
     }
     ExpectAddrBorrowDesc(createKv, nameChip0, lenderSlotId, pidChip0, ADDR_SOCKET_CHIP0);
     auto deleteKv = InjectAddrCommand(borrowerNode, "ADDR_DELETE_{name:" + nameChip0 + ",borrower:1}");
     ExpectAddrResultRetOk(deleteKv);
 
-    // 4) 去掉伪造 numa_maps 后同 pid 创建应失败
-    lenderNode.RemoveFakeNumaMaps(pidChip1);
+    // 4) 令 pid 4242 的 numa 读取失败后同 pid 创建应失败
+    ctrl.Set("2", "addr_numa_fail_pid", std::to_string(pidChip1));
     auto failKv = InjectAddrCommand(lenderNode, MakeAddrCreateCommand(nameNoNuma, "1", lenderSlotId, pidChip1));
     ASSERT_FALSE(failKv.empty());
-    EXPECT_NE(failKv["ret"], "0") << "addr create without fake numa_maps should fail";
+    EXPECT_NE(failKv["ret"], "0") << "addr create for pid with unreadable numa should fail";
 
     cleanup();
     IT_LOG_INFO << "P0-Addr-Borrow-FakeNuma-Ok-01 done";
@@ -4086,6 +4111,8 @@ void RunP0UmmuTidFullLargeBlockBorrow01(ubse::it::infra::ItCluster& cluster)
         ASSERT_IT_OK(lenderNode.SetUmmuAteCapacity(chip, ubse::it::infra::ObmmStubControl::IT_ATE_SEGMENTS_MAX));
         ASSERT_IT_OK(lenderNode.SetUmmuTidCapacity(chip, kTidCapacity));
     }
+    // 析构兜底恢复容量，失败路径也不残留
+    UmmuCapGuard ummuGuard(cluster, lenderNodeId);
     const char* nameFull1 = "it_p0_ummu_tidfull1";
     const char* nameFull2 = "it_p0_ummu_tidfull2";
 
@@ -4108,11 +4135,6 @@ void RunP0UmmuTidFullLargeBlockBorrow01(ubse::it::infra::ItCluster& cluster)
     ASSERT_TRUE(IsFdExist(sdk, nameFull2)) << "删除释放全部 TID/ATE 表项后借用应恢复成功";
 
     sdk.MemFdDelete(nameFull2);
-    for (uint32_t chip = 0; chip < ubse::it::infra::IT_CHIPS_PER_NODE; ++chip) {
-        ASSERT_IT_OK(lenderNode.SetUmmuAteCapacity(chip, 0));
-        ASSERT_IT_OK(lenderNode.SetUmmuTidCapacity(chip, 0));
-    }
-
     IT_LOG_INFO << "P0-UmmuTidFullLargeBlock-Borrow-01 done";
 }
 
@@ -4151,6 +4173,8 @@ void RunP0UmmuAteFullLargeBlockBorrow01(ubse::it::infra::ItCluster& cluster)
         ASSERT_IT_OK(lenderNode.SetUmmuAteCapacity(chip, kSegments));
         ASSERT_IT_OK(lenderNode.SetUmmuTidCapacity(chip, kTidCapacity));
     }
+    // 析构兜底恢复容量，失败路径也不残留
+    UmmuCapGuard ummuGuard(cluster, lenderNodeId);
     const char* nameFull1 = "it_p0_ummu_ate128k1";
     const char* nameFull2 = "it_p0_ummu_ate128k2";
     const char* nameFull3 = "it_p0_ummu_ate128k3";
@@ -4183,11 +4207,6 @@ void RunP0UmmuAteFullLargeBlockBorrow01(ubse::it::infra::ItCluster& cluster)
 
     sdk.MemFdDelete(nameFull2);
     sdk.MemFdDelete(nameFull3);
-    for (uint32_t chip = 0; chip < ubse::it::infra::IT_CHIPS_PER_NODE; ++chip) {
-        ASSERT_IT_OK(lenderNode.SetUmmuAteCapacity(chip, 0));
-        ASSERT_IT_OK(lenderNode.SetUmmuTidCapacity(chip, 0));
-    }
-
     IT_LOG_INFO << "P0-UmmuAteFullLargeBlock-Borrow-01 done";
 }
 

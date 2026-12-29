@@ -214,10 +214,11 @@ void RunP0ClosNumaCliBorrowOk01(ubse::it::infra::ItCluster& cluster);
 // 验证表满但借出容量仍空闲时借入失败、删除释放表项后可改借节点4、最后全部清理归还
 void RunP0ClosDecoderTableFull01(ubse::it::infra::ItCluster& cluster);
 
-// ==================== Addr 借用（插件面 + 伪造 numa_maps） ====================
+// ==================== Addr 借用（插件面 + pid→numa mock） ====================
 
 // Addr 借用全流程用例：经 mock_plugin 命令入口直调插件面 UbseMemAddrCreate/Delete，
-// 伪造导出节点 /proc/<pid>/numa_maps 控制 pid→numa→socket，覆盖创建/查询/归还/失败路径
+// 借出节点 pid→numa 由 os_util mock 的 ctrl 文件（addr_numa_id/addr_numa_fail_pid）驱动，
+// 覆盖创建/查询/归还/失败路径
 void RunP0AddrBorrowFakeNumaOk01(ubse::it::infra::ItCluster& cluster);
 
 // ==================== UMMU TID/ATE 表容量 ====================

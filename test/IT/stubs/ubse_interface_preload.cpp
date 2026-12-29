@@ -62,8 +62,6 @@
 #include <sys/sysmacros.h>
 #include <sys/un.h>
 #include <unistd.h>
-#include <algorithm>
-#include <cctype>
 #include <string>
 
 namespace {
@@ -413,24 +411,6 @@ constexpr const char* SYSFS_DEVICES_OBMM = "/sys/devices/obmm";
 constexpr const char* SYSFS_UB_PREFIX = "/sys/bus/ub/";
 constexpr const char* PROC_FIB_TRIE = "/proc/net/fib_trie";
 constexpr const char* UBSE_IT_SYSFS_DIR_ENV = "UBSE_IT_SYSFS_DIR";
-constexpr const char* PROC_PREFIX = "/proc/";
-constexpr const char* NUMA_MAPS_SUFFIX = "/numa_maps";
-
-// 仅匹配 /proc/<纯数字pid>/numa_maps，不干扰 /proc/net/fib_trie 等其他 proc 路径
-bool IsProcPidNumaMapsPath(const std::string& path)
-{
-    const size_t pidStart = strlen(PROC_PREFIX);
-    if (path.rfind(PROC_PREFIX, 0) != 0 || path.size() <= pidStart) {
-        return false;
-    }
-    const size_t mapsSlash = path.find('/', pidStart);
-    if (mapsSlash == std::string::npos || mapsSlash == pidStart ||
-        path.compare(mapsSlash, std::string::npos, NUMA_MAPS_SUFFIX) != 0) {
-        return false;
-    }
-    return std::all_of(path.begin() + pidStart, path.begin() + mapsSlash,
-                       [](unsigned char c) { return std::isdigit(c) != 0; });
-}
 
 std::string RedirectSysfsPath(const char* path)
 {
@@ -460,9 +440,6 @@ std::string RedirectSysfsPath(const char* path)
         return std::string(sysfsDir) + original;
     }
     if (original == PROC_FIB_TRIE) {
-        return std::string(sysfsDir) + original;
-    }
-    if (IsProcPidNumaMapsPath(original)) {
         return std::string(sysfsDir) + original;
     }
     return original;
