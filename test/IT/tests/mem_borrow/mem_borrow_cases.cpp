@@ -3912,7 +3912,8 @@ private:
 class UmmuCapGuard {
 public:
     explicit UmmuCapGuard(ubse::it::infra::ItCluster& cluster, const std::string& lenderNodeId)
-        : cluster_(cluster), lenderNodeId_(lenderNodeId)
+        : cluster_(cluster),
+          lenderNodeId_(lenderNodeId)
     {
     }
 

@@ -79,7 +79,7 @@ constexpr unsigned long OBMM_EXPORT_FLAG_ALLOW_MMAP = 0x1UL;
 constexpr unsigned long OBMM_EXPORT_FLAG_FAST = 0x2UL;
 constexpr unsigned long OBMM_EXPORT_FLAG_KEEP_ACCESS = 0x4UL;
 constexpr unsigned long OBMM_EXPORT_FLAG_MASK = OBMM_EXPORT_FLAG_ALLOW_MMAP | OBMM_EXPORT_FLAG_FAST |
-                                                 OBMM_EXPORT_FLAG_KEEP_ACCESS;
+                                                OBMM_EXPORT_FLAG_KEEP_ACCESS;
 constexpr unsigned long OBMM_IMPORT_FLAG_ALLOW_MMAP = 0x1UL;
 constexpr unsigned long OBMM_IMPORT_FLAG_PREIMPORT = 0x2UL;
 constexpr unsigned long OBMM_IMPORT_FLAG_NUMA_REMOTE = 0x4UL;
