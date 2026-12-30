@@ -17,9 +17,13 @@
 #include <dlfcn.h>
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include <sstream>
+#include <string>
 #include <vector>
 
 #include "ubse_error.h"
@@ -196,6 +200,230 @@ static UbseResult ParseOomFaultInfo(const std::string& faultInfo, std::vector<ui
         return UBSE_ERROR_INVAL;
     }
     return UBSE_OK;
+}
+
+// ==================== addr 测试命令辅助函数 ====================
+
+static constexpr char ADDR_RESULT_FILE_NAME[] = "/mock_plugin_addr_result";
+
+static std::string GetMockPluginAddrResultPath()
+{
+    const char* sysfsDir = getenv("UBSE_IT_SYSFS_DIR");
+    std::string base = ".";
+    if (sysfsDir != nullptr && sysfsDir[0] != '\0') {
+        base = sysfsDir;
+        const std::string suffix = "/sysfs";
+        if (base.size() >= suffix.size() && base.compare(base.size() - suffix.size(), suffix.size(), suffix) == 0) {
+            base.resize(base.size() - suffix.size());
+        }
+    }
+    return base + ADDR_RESULT_FILE_NAME;
+}
+
+static void WriteMockPluginAddrResult(const std::string& content)
+{
+    const std::string path = GetMockPluginAddrResultPath();
+    const std::string tmpPath = path + ".tmp";
+    {
+        std::ofstream ofs(tmpPath, std::ios::trunc);
+        if (!ofs.is_open()) {
+            UBSE_LOGGER_ERROR(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+                << "Open addr result file failed: " << tmpPath;
+            return;
+        }
+        ofs << content;
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmpPath, path, ec);
+    if (ec) {
+        UBSE_LOGGER_ERROR(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+            << "Rename addr result file failed: " << path << ", " << ec.message();
+    }
+}
+
+static bool ParseAddrCommand(const std::string& faultInfo, std::string& op, std::map<std::string, std::string>& kv)
+{
+    const std::string ops[] = {"ADDR_CREATE", "ADDR_DELETE", "ADDR_DEBT"};
+    for (const auto& candidate : ops) {
+        const std::string marker = candidate + "_{";
+        if (faultInfo.size() < marker.size() + 1 || faultInfo.rfind(marker, 0) != 0 || faultInfo.back() != '}') {
+            continue;
+        }
+        op = candidate;
+        const std::string body = faultInfo.substr(marker.size(), faultInfo.size() - marker.size() - 1);
+        std::stringstream ss(body);
+        std::string item;
+        while (std::getline(ss, item, ',')) {
+            if (item.empty()) {
+                continue;
+            }
+            const size_t pos = item.find(':');
+            if (pos == std::string::npos) {
+                UBSE_LOGGER_ERROR(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+                    << "Invalid addr cmd item: " << item;
+                return false;
+            }
+            kv[item.substr(0, pos)] = item.substr(pos + 1);
+        }
+        return true;
+    }
+    return false;
+}
+
+static bool ParseKvStr(const std::map<std::string, std::string>& kv, const std::string& key, std::string& out)
+{
+    auto it = kv.find(key);
+    if (it == kv.end() || it->second.empty()) {
+        return false;
+    }
+    out = it->second;
+    return true;
+}
+
+static bool ParseKvUint(const std::map<std::string, std::string>& kv, const std::string& key, uint64_t& out,
+                        int base = 10)
+{
+    auto it = kv.find(key);
+    if (it == kv.end() || it->second.empty()) {
+        return false;
+    }
+    try {
+        size_t pos = 0;
+        out = std::stoull(it->second, &pos, base);
+        return pos == it->second.size();
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+static uint32_t HandleAddrCreate(const std::map<std::string, std::string>& kv)
+{
+    std::string name;
+    std::string borrowerNodeId;
+    uint64_t slotId = 0;
+    uint64_t pid = 0;
+    uint64_t flag = 0;
+    uint64_t mode = 0;
+    if (!ParseKvStr(kv, "name", name) || !ParseKvStr(kv, "borrower", borrowerNodeId) ||
+        !ParseKvUint(kv, "slot", slotId) || !ParseKvUint(kv, "pid", pid) || !ParseKvUint(kv, "flag", flag) ||
+        !ParseKvUint(kv, "mode", mode)) {
+        WriteMockPluginAddrResult("ret=" + std::to_string(UBSE_ERROR_INVAL) + "\n");
+        return UBSE_ERROR_INVAL;
+    }
+
+    UbseMemBorrower borrower;
+    borrower.nodeId = borrowerNodeId;
+    UbseMemProcessLender lender{};
+    lender.slotId = static_cast<uint32_t>(slotId);
+    lender.pid = pid;
+    for (size_t i = 0;; ++i) {
+        auto it = kv.find("va" + std::to_string(i));
+        if (it == kv.end()) {
+            break;
+        }
+        const size_t sep = it->second.find(':');
+        if (sep == std::string::npos) {
+            WriteMockPluginAddrResult("ret=" + std::to_string(UBSE_ERROR_INVAL) + "\n");
+            return UBSE_ERROR_INVAL;
+        }
+        std::map<std::string, std::string> segKv{
+            {"addr", it->second.substr(0, sep)},
+            {"size", it->second.substr(sep + 1)},
+        };
+        uint64_t addr = 0;
+        uint64_t size = 0;
+        if (!ParseKvUint(segKv, "addr", addr, 16) || !ParseKvUint(segKv, "size", size)) {
+            WriteMockPluginAddrResult("ret=" + std::to_string(UBSE_ERROR_INVAL) + "\n");
+            return UBSE_ERROR_INVAL;
+        }
+        lender.vaLists.push_back(UbseMemAddrBorrowLocAndSizeByPid{addr, size});
+    }
+    if (lender.vaLists.empty()) {
+        WriteMockPluginAddrResult("ret=" + std::to_string(UBSE_ERROR_INVAL) + "\n");
+        return UBSE_ERROR_INVAL;
+    }
+
+    UbseMemAddrDesc desc{};
+    auto ret = UbseMemAddrCreate(name, borrower, lender, static_cast<uint32_t>(flag), static_cast<uint8_t>(mode), desc);
+    std::ostringstream oss;
+    oss << "ret=" << ret << "\n";
+    if (ret == UBSE_OK) {
+        oss << "name=" << desc.name << "\n"
+            << "numaId=" << desc.numaId << "\n"
+            << "size=" << desc.size << "\n"
+            << "slotId=" << desc.lender.slotId << "\n"
+            << "socketId=" << desc.lender.socketId << "\n"
+            << "pid=" << desc.lender.pid << "\n"
+            << "vaCount=" << desc.lender.vaLists.size() << "\n";
+        for (size_t i = 0; i < desc.lender.vaLists.size(); ++i) {
+            oss << "va" << i << "=" << desc.lender.vaLists[i].addr << ":" << desc.lender.vaLists[i].size << "\n";
+        }
+    }
+    WriteMockPluginAddrResult(oss.str());
+    UBSE_LOGGER_INFO(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+        << "MockPluginAddrHandle ADDR_CREATE done, name=" << name << ", ret=" << ret;
+    return UBSE_OK;
+}
+
+static uint32_t HandleAddrDelete(const std::map<std::string, std::string>& kv)
+{
+    std::string name;
+    std::string borrowerNodeId;
+    if (!ParseKvStr(kv, "name", name) || !ParseKvStr(kv, "borrower", borrowerNodeId)) {
+        WriteMockPluginAddrResult("ret=" + std::to_string(UBSE_ERROR_INVAL) + "\n");
+        return UBSE_ERROR_INVAL;
+    }
+    UbseMemBorrower borrower;
+    borrower.nodeId = borrowerNodeId;
+    auto ret = UbseMemAddrDelete(name, borrower);
+    std::ostringstream oss;
+    oss << "ret=" << ret << "\n";
+    WriteMockPluginAddrResult(oss.str());
+    UBSE_LOGGER_INFO(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+        << "MockPluginAddrHandle ADDR_DELETE done, name=" << name << ", ret=" << ret;
+    return UBSE_OK;
+}
+
+static uint32_t HandleAddrDebt(const std::map<std::string, std::string>& kv)
+{
+    std::string nodeId;
+    if (!ParseKvStr(kv, "node", nodeId)) {
+        WriteMockPluginAddrResult("ret=" + std::to_string(UBSE_ERROR_INVAL) + "\n");
+        return UBSE_ERROR_INVAL;
+    }
+    std::vector<UbseMemAddrDesc> debtInfos;
+    auto ret = UbseGetAddrMemDebtInfoWithNode(nodeId, debtInfos);
+    std::ostringstream oss;
+    oss << "ret=" << ret << "\n"
+        << "count=" << debtInfos.size() << "\n";
+    for (size_t i = 0; i < debtInfos.size(); ++i) {
+        const auto& info = debtInfos[i];
+        oss << "item" << i << "=" << info.name << ":" << info.numaId << ":" << info.size << ":" << info.lender.slotId
+            << ":" << info.lender.socketId << ":" << info.lender.pid << "\n";
+    }
+    WriteMockPluginAddrResult(oss.str());
+    UBSE_LOGGER_INFO(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+        << "MockPluginAddrHandle ADDR_DEBT done, node=" << nodeId << ", ret=" << ret << ", count=" << debtInfos.size();
+    return UBSE_OK;
+}
+
+uint32_t MockPluginAddrHandle(ALARM_FAULT_TYPE alarmFaultEvent, std::string faultInfo)
+{
+    std::string op;
+    std::map<std::string, std::string> kv;
+    if (!ParseAddrCommand(faultInfo, op, kv)) {
+        // 非 addr 测试命令（如生产内存故障告警）不处理
+        return UBSE_OK;
+    }
+    UBSE_LOGGER_INFO(MOCK_PLUGIN_MODULE_NAME, MOCK_PLUGIN_MODULE_CODE)
+        << "MockPluginAddrHandle, op=" << op << ", event=" << alarmFaultEvent << ", faultInfo=" << faultInfo;
+    if (op == "ADDR_CREATE") {
+        return HandleAddrCreate(kv);
+    }
+    if (op == "ADDR_DELETE") {
+        return HandleAddrDelete(kv);
+    }
+    return HandleAddrDebt(kv);
 }
 
 // ==================== 故障处理主函数 ====================
@@ -514,6 +742,10 @@ uint32_t UbsePluginInit(uint16_t modCode)
 
     // 注册 OOM 回调 (模拟 virt_agent 逃逸借用)
     ret |= RegisterAlarmFaultHandler(ALARM_OOM_EVENT, MOCK_PLUGIN_MODULE_NAME, MockPluginOomHandle,
+                                     AlarmHandlerPriority::HIGH);
+
+    // 注册内存故障回调 (测试命令入口，驱动 addr 借用插件面接口)
+    ret |= RegisterAlarmFaultHandler(ALARM_MEM_FAULT, MOCK_PLUGIN_MODULE_NAME, MockPluginAddrHandle,
                                      AlarmHandlerPriority::HIGH);
 
     // 注册 ADDR 命令通道回调：复用 1013 内存故障事件承载命令

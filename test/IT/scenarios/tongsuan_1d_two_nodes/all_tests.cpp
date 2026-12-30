@@ -619,6 +619,23 @@ TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0NumaMemidByImportNotExist01)
     ubse::it::tests::mem_borrow::RunP0NumaMemidByImportNotExist01(Cluster());
 }
 
+// ==================== Addr 借用（插件面 + pid→numa mock） ====================
+
+// P0-Addr-Borrow-FakeNuma-Ok-01: addr 借用全流程（创建/查询/账本/归还/失败路径）
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0AddrBorrowFakeNumaOk01)
+{
+    ubse::it::tests::mem_borrow::RunP0AddrBorrowFakeNumaOk01(Cluster());
+}
+
+// ==================== UMMU TID/ATE 表容量 ====================
+
+// P0-UmmuTidFullLargeBlock-Borrow-01: 128GiB 借用（blockSize=128MiB）真实占满借出方
+// TID 表（1024）、ATE 段仅用 64K 仍可记录，删除释放后恢复
+TEST_F(Tongsuan1dFullMeshTwoNodesScenario, P0UmmuTidFullLargeBlockBorrow01)
+{
+    ubse::it::tests::mem_borrow::RunP0UmmuTidFullLargeBlockBorrow01(Cluster());
+}
+
 // ====================================================================
 // P0 测试 — CLI 接口正确性
 // ====================================================================

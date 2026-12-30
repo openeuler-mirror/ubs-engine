@@ -42,6 +42,9 @@ add_library(ubse_it_infra STATIC
     ${IT_INFRA_DIR}/process/node_process_manager.cpp
     ${IT_INFRA_DIR}/mock/mock_lcne_server.cpp
     ${IT_INFRA_DIR}/mock/mock_lcne_xml.cpp
+    ${IT_INFRA_DIR}/mock/mock_lcne_port.cpp
+    ${IT_INFRA_DIR}/mock/mock_lcne_client.cpp
+    ${IT_INFRA_DIR}/mock/mock_decoder_store.cpp
     ${IT_INFRA_DIR}/helper/it_wait_helper.cpp
     ${IT_INFRA_DIR}/helper/it_xalarm_helper.cpp
     ${IT_INFRA_DIR}/helper/it_addr_cmd_helper.cpp
@@ -203,10 +206,12 @@ endforeach()
 set(UBSE_IT_SCENARIOS
     tongsuan_1d_single_node
     tongsuan_1d_two_nodes
+    tongsuan_1d_two_nodes_block512
     tongsuan_1d_two_nodes_election_candidate_false
     tongsuan_1d_four_nodes
     tongsuan_clos_eight_nodes
     tongsuan_clos_eight_nodes_cap2
+    tongsuan_clos_five_nodes
     zhisuan_npu_single_node
 )
 

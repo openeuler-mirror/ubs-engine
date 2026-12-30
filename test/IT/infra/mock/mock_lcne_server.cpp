@@ -18,10 +18,45 @@
 #include <chrono>
 #include <filesystem>
 
+#include "it_chip_model.h"
 #include "it_console_log.h"
+#include "mock_lcne_port.h"
 #include "mock_lcne_xml.h"
 
 namespace ubse::it::infra {
+
+namespace {
+// FE 查询路径形如 /.../entity-urma-communication-info=<slot>,<ubpu>,<iou>，按请求芯片生成响应
+void ParseIouPath(const std::string& path, uint32_t defaultSlot, uint32_t& slot, uint32_t& ubpu)
+{
+    slot = defaultSlot;
+    ubpu = IT_CHIPS[0].chipId;
+    const auto eq = path.rfind('=');
+    if (eq == std::string::npos) {
+        return;
+    }
+    std::vector<std::string> parts;
+    const std::string tail = path.substr(eq + 1);
+    size_t start = 0;
+    while (true) {
+        const auto comma = tail.find(',', start);
+        parts.push_back(tail.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
+        if (comma == std::string::npos) {
+            break;
+        }
+        start = comma + 1;
+    }
+    try {
+        if (!parts.empty() && !parts[0].empty()) {
+            slot = static_cast<uint32_t>(std::stoul(parts[0]));
+        }
+        if (parts.size() > 1 && !parts[1].empty()) {
+            ubpu = static_cast<uint32_t>(std::stoul(parts[1]));
+        }
+    } catch (...) {
+    }
+}
+} // namespace
 
 MockLcneServer::MockLcneServer(const std::string& udsPath, uint32_t slotId, const std::vector<uint32_t>& clusterSlotIds,
                                bool isClos, uint32_t nodeId)
@@ -32,6 +67,8 @@ MockLcneServer::MockLcneServer(const std::string& udsPath, uint32_t slotId, cons
       clusterSlotIds_(clusterSlotIds),
       running_(false)
 {
+    // decoder 表只接受本节点 slot 的请求
+    decoderStore_.SetLocalSlotId(slotId);
     RegisterHandlers();
 }
 
@@ -57,31 +94,31 @@ void MockLcneServer::RegisterHandlers()
                  });
 
     server_.Post("/restconf/operations/huawei-vbussw-service:ub-memory-decoder",
-                 [](const httplib::Request&, httplib::Response& res) {
+                 [this](const httplib::Request& req, httplib::Response& res) {
                      res.status = httplib::OK_200;
                      res.set_header("Content-Type", "application/json");
-                     res.set_content(lcne_xml::AddDecoderResponseJson(), "application/json");
+                     res.set_content(decoderStore_.Add(req.body), "application/json");
                  });
 
     server_.Post("/restconf/operations/huawei-vbussw-service:ub-memory-decoder-delete",
-                 [](const httplib::Request&, httplib::Response& res) {
+                 [this](const httplib::Request& req, httplib::Response& res) {
                      res.status = httplib::OK_200;
                      res.set_header("Content-Type", "application/json");
-                     res.set_content(lcne_xml::DeleteDecoderResponseJson(), "application/json");
+                     res.set_content(decoderStore_.Delete(req.body), "application/json");
                  });
 
     server_.Post("/restconf/operations/huawei-vbussw-service:ub-memory-decoder-invalid",
-                 [](const httplib::Request&, httplib::Response& res) {
+                 [this](const httplib::Request& req, httplib::Response& res) {
                      res.status = httplib::OK_200;
                      res.set_header("Content-Type", "application/json");
-                     res.set_content(lcne_xml::InvalidateDecoderResponseJson(), "application/json");
+                     res.set_content(decoderStore_.Invalidate(req.body), "application/json");
                  });
 
     server_.Post("/restconf/operations/huawei-vbussw-service:ub-memory-handle",
-                 [](const httplib::Request&, httplib::Response& res) {
+                 [this](const httplib::Request& req, httplib::Response& res) {
                      res.status = httplib::OK_200;
                      res.set_header("Content-Type", "application/json");
-                     res.set_content(lcne_xml::DecoderHandleResponseJson(), "application/json");
+                     res.set_content(decoderStore_.QueryHandles(req.body), "application/json");
                  });
 }
 
@@ -124,38 +161,44 @@ void MockLcneServer::RegisterFullMeshHandlers()
 
     // FULL_MESH only: static-urma-eids (CLOS skips this, uses ⑦ keyed query instead)
     server_.Get("/restconf/data/huawei-vbussw-service:vbussw-service/static-urma-eids",
-                [](const httplib::Request&, httplib::Response& res) {
+                [this](const httplib::Request&, httplib::Response& res) {
                     res.status = httplib::OK_200;
                     res.set_header("Content-Type", "application/yang-data+xml");
-                    res.set_content(lcne_xml::UrmaEidXml(), "application/yang-data+xml");
+                    res.set_content(lcne_xml::UrmaEidXml(slotId_, clusterSlotIds_), "application/yang-data+xml");
                 });
 
     server_.Get("/restconf/data/huawei-vbussw-service:vbussw-service/entity-urma-communication-infos",
                 [this](const httplib::Request&, httplib::Response& res) {
                     res.status = httplib::OK_200;
                     res.set_header("Content-Type", "application/yang-data+xml");
-                    res.set_content(lcne_xml::FeEidXml(slotId_), "application/yang-data+xml");
+                    res.set_content(lcne_xml::FeEidXml(slotId_, IT_CHIPS[0].chipId), "application/yang-data+xml");
                 });
 
     server_.Get(R"(/restconf/data/huawei-vbussw-service:vbussw-service/entity-urma-communication-infos/.+)",
-                [this](const httplib::Request&, httplib::Response& res) {
+                [this](const httplib::Request& req, httplib::Response& res) {
+                    uint32_t slot = slotId_;
+                    uint32_t ubpu = IT_CHIPS[0].chipId;
+                    ParseIouPath(req.path, slotId_, slot, ubpu);
                     res.status = httplib::OK_200;
                     res.set_header("Content-Type", "application/yang-data+xml");
-                    res.set_content(lcne_xml::FeEidXml(slotId_), "application/yang-data+xml");
+                    res.set_content(lcne_xml::FeEidXml(slot, ubpu), "application/yang-data+xml");
                 });
 
     server_.Get("/restconf/data/huawei-vbussw-service:vbussw-service/mue-ue-binding-infos",
                 [this](const httplib::Request&, httplib::Response& res) {
                     res.status = httplib::OK_200;
                     res.set_header("Content-Type", "application/yang-data+xml");
-                    res.set_content(lcne_xml::FeBindingXml(slotId_), "application/yang-data+xml");
+                    res.set_content(lcne_xml::FeBindingXml(slotId_, IT_CHIPS[0].chipId), "application/yang-data+xml");
                 });
 
     server_.Get(R"(/restconf/data/huawei-vbussw-service:vbussw-service/mue-ue-binding-infos/.+)",
-                [this](const httplib::Request&, httplib::Response& res) {
+                [this](const httplib::Request& req, httplib::Response& res) {
+                    uint32_t slot = slotId_;
+                    uint32_t ubpu = IT_CHIPS[0].chipId;
+                    ParseIouPath(req.path, slotId_, slot, ubpu);
                     res.status = httplib::OK_200;
                     res.set_header("Content-Type", "application/yang-data+xml");
-                    res.set_content(lcne_xml::FeBindingXml(slotId_), "application/yang-data+xml");
+                    res.set_content(lcne_xml::FeBindingXml(slot, ubpu), "application/yang-data+xml");
                 });
 }
 
@@ -230,6 +273,22 @@ void MockLcneServer::RegisterClosHandlers()
                     res.set_header("Content-Type", "application/yang-data+xml");
                     res.set_content(lcne_xml::ClosFeBindingXml(), "application/yang-data+xml");
                 });
+}
+
+void MockLcneServer::SetDecoderEntrySize(uint32_t entrySize)
+{
+    decoderStore_.SetEntrySize(entrySize);
+}
+
+void MockLcneServer::MarkLinkDown(uint32_t peerSlotId, const std::set<int>& ubpuIds, const std::set<int>& portIds)
+{
+    // 端口判定(链路是否存在、对端端口号)及端口状态均在 lcne_port 内部维护.
+    lcne_port::MarkLinkDown(slotId_, peerSlotId, ubpuIds, portIds, clusterSlotIds_.size());
+}
+
+void MockLcneServer::ClearLinkDowns()
+{
+    lcne_port::ClearLinkDowns(slotId_);
 }
 
 UbseResult MockLcneServer::Start()

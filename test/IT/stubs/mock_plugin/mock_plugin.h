@@ -56,6 +56,17 @@ uint32_t MockPluginFaultHandle(ubse::ras::ALARM_FAULT_TYPE alarmFaultEvent, std:
 uint32_t MockPluginOomHandle(ubse::ras::ALARM_FAULT_TYPE alarmFaultEvent, std::string faultInfo);
 
 /**
+ * @brief 测试命令入口：经 ALARM_MEM_FAULT(1013) 载荷调用 addr 借用相关插件面接口
+ *
+ * 支持命令（仅用 RAS 白名单字符）:
+ *   ADDR_CREATE_{name:<n>,borrower:<nodeId>,slot:<slotId>,pid:<pid>,flag:<f>,mode:<m>,va0:<hexaddr>:<size>,...}
+ *   ADDR_DELETE_{name:<n>,borrower:<nodeId>}
+ *   ADDR_DEBT_{node:<nodeId>}
+ * 执行结果写入 <workDir>/mock_plugin_addr_result（daemon CWD/UBSE_IT_SYSFS_DIR 推得）。
+ */
+uint32_t MockPluginAddrHandle(ubse::ras::ALARM_FAULT_TYPE alarmFaultEvent, std::string faultInfo);
+
+/**
  * @brief ADDR 命令通道回调：复用 ALARM_MEM_FAULT(1013) 事件承载命令，在插件内调用 addr 借用/删除/账本查询接口
  *
  * IT 侧通过 ItXalarmHelper::InjectMemFaultEvent 下发命令（1013 路径不自动 ack，结果以文件回传）。

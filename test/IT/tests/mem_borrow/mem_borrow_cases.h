@@ -196,6 +196,43 @@ void RunP0ShmFaultRegNullPtr01(ubse::it::infra::ItCluster& cluster);
 void RunP0ShmMemidByImportNotExist01(ubse::it::infra::ItCluster& cluster);
 void RunP0ShmMemidByImportInvalidVal01(ubse::it::infra::ItCluster& cluster);
 
+// ==================== CLOS FD/NUMA 借用 ====================
+
+// CLOS 01级用例：FD SDK入口 —— 节点1借入，WithLender显式指定借出节点2 chip0，创建→校验→查询→归还
+void RunP0ClosFdSdkBorrowOk01(ubse::it::infra::ItCluster& cluster);
+
+// CLOS 01级用例：FD CLI入口 —— 节点1 create memory -t fd(自动调度)→display校验→delete归还
+void RunP0ClosFdCliBorrowOk01(ubse::it::infra::ItCluster& cluster);
+
+// CLOS 01级用例：NUMA SDK入口 —— 节点1借入，WithLender显式指定借出节点3 chip0，创建→校验→查询→归还
+void RunP0ClosNumaSdkBorrowOk01(ubse::it::infra::ItCluster& cluster);
+
+// CLOS 01级用例：NUMA CLI入口 —— 节点1 create memory -t numa(自动调度)→display校验→delete归还
+void RunP0ClosNumaCliBorrowOk01(ubse::it::infra::ItCluster& cluster);
+
+// CLOS 填满 decoder 表项边界用例：节点1每chip从节点2/3借入2个NUMA×512GiB填满cc表(2TiB/表)，
+// 验证表满但借出容量仍空闲时借入失败、删除释放表项后可改借节点4、最后全部清理归还
+void RunP0ClosDecoderTableFull01(ubse::it::infra::ItCluster& cluster);
+
+// ==================== Addr 借用（插件面 + pid→numa mock） ====================
+
+// Addr 借用全流程用例：经 mock_plugin 命令入口直调插件面 UbseMemAddrCreate/Delete，
+// 借出节点 pid→numa 由 os_util mock 的 ctrl 文件（addr_numa_id/addr_numa_fail_pid）驱动，
+// 覆盖创建/查询/归还/失败路径
+void RunP0AddrBorrowFakeNumaOk01(ubse::it::infra::ItCluster& cluster);
+
+// ==================== UMMU TID/ATE 表容量 ====================
+
+// UMMU 全尺寸 TID 表占满用例：128GiB 借用 = 1024 个 export block（blockSize=128MiB），
+// 借出方单 socket TID 表（capacity=1024）真实占满，而 ATE 段（granule=0 → 2MiB/段）仅占 64K/128K
+// 仍可记录——证明 TID 是约束项，与 block512 场景的 ATE 全尺寸占满用例互补
+void RunP0UmmuTidFullLargeBlockBorrow01(ubse::it::infra::ItCluster& cluster);
+
+// UMMU ATE 全尺寸占满用例（blockSize=512MiB 场景）：256GiB 借用导出 512 次（TID 余 512/1024），
+// ate 段占满 128K（granule=0 → 2MiB/段），第二笔借用无连续段失败、删除释放后恢复，
+// 验证 TID/ATE 对 blockSize 的解耦依赖
+void RunP0UmmuAteFullLargeBlockBorrow01(ubse::it::infra::ItCluster& cluster);
+
 // ==================== CLI P0 用例 ====================
 
 // P0-CliCreateNuma-InvalidChar-01: CLI create numa with illegal name

@@ -60,6 +60,8 @@ public:
     // --- Mem FD APIs ---
     int32_t MemFdCreate(const char* name, uint64_t size, const ubs_mem_fd_owner_t* owner, mode_t mode,
                         ubs_mem_distance_t distance, ubs_mem_fd_desc_t* fdDesc);
+    int32_t MemFdCreateWithLender(const char* name, const ubs_mem_fd_owner_t* owner, mode_t mode,
+                                  const ubs_mem_lender_t* lender, uint32_t lenderCnt, ubs_mem_fd_desc_t* fdDesc);
     int32_t MemFdGet(const char* name, ubs_mem_fd_desc_t* fdDesc);
     int32_t MemFdDelete(const char* name);
     int32_t MemFdList(ubs_mem_fd_desc_t** fdDescs, uint32_t* fdDescCnt);
@@ -67,6 +69,8 @@ public:
 
     // --- Mem NUMA APIs ---
     int32_t MemNumaCreate(const char* name, uint64_t size, ubs_mem_distance_t distance, ubs_mem_numa_desc_t* numaDesc);
+    int32_t MemNumaCreateWithLender(const char* name, const ubs_mem_lender_t* lender, uint32_t lenderCnt,
+                                    ubs_mem_numa_desc_t* numaDesc);
     int32_t MemNumaGet(const char* name, ubs_mem_numa_desc_t* numaDesc);
     int32_t MemNumaDelete(const char* name);
 
