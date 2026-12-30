@@ -1082,7 +1082,7 @@ const char* ubs_error_string(int32_t error)
 | 选项 | 长选项 | 说明 |
 |------|--------|------|
 | `-t` | `--type` | 必选，取值: `borrow_detail` |
-| `-bt` | `--borrow-type` | 借用类型过滤，取值: `fd` / `numa` / `share` |
+| `-bt` | `--borrow-type` | 借用类型过滤，取值: `fd` / `numa` / `share` / `addr` |
 | `-n` | `--name` | 按名称过滤 |
 
 **回显字段：**
@@ -1090,7 +1090,7 @@ const char* ubs_error_string(int32_t error)
 | 字段 | 格式 | 说明 |
 |------|------|------|
 | name | 字符串 | 借用名称 |
-| type | `fd` / `numa` / `share` | 借用类型 |
+| type | `fd` / `numa` / `share` / `addr` | 借用类型 |
 | borrow_node | `hostname(slotId)` | 借入节点 |
 | lend_node | `hostname(slotId)` | 借出节点 |
 | lend_numa | `numaId(socketId)` | 借出 NUMA |

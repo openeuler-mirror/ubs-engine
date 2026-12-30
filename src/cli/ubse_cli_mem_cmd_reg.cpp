@@ -53,7 +53,7 @@ constexpr const char* DISPLAY_MEM_TYPE_OPTION_TIP =
     "node_lend, numa_status, config.";
 constexpr const char* DISPLAY_MEM_BORROW_TYPE_OPTION_TIP =
     "Input the borrow-type to filter memory account. The option is as follows: "
-    "fd, numa, share. Supported only when the type parameter is borrow_detail.";
+    "fd, numa, share, addr. Supported only when the type parameter is borrow_detail.";
 constexpr const char* DISPLAY_MEM_NAME_OPTION_TIP =
     "Input a unique name to filter memory account. The name must not exceed 64 bytes and can only include English "
     "letters, numbers, dots, colons, underscores, and hyphens. Supported only when the type parameter is "
@@ -65,7 +65,7 @@ constexpr const char* DISPLAY_MEM_TYPE_PARAM_INVALID =
     "ERROR: Invalid type. The supported param is as follows: node_borrow, "
     "borrow_detail, node_lend, numa_status, config.";
 constexpr const char* DISPLAY_MEM_BORROW_TYPE_PARAM_INVALID =
-    "ERROR: Invalid borrow-type. The supported param is as follows: numa, fd, share.";
+    "ERROR: Invalid borrow-type. The supported param is as follows: numa, fd, share, addr.";
 constexpr const char* DISPLAY_MEM_NAME_PARAM_INVALID = PUBLIC_NAME_PARAM_INVALID;
 
 constexpr const char* PID_OPTION = "pid";
@@ -463,7 +463,7 @@ std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::QueryMemConfig()
 
 bool CheckBorrowDetailType(const std::string& type)
 {
-    return type == "fd" || type == "numa" || type == "share";
+    return type == "fd" || type == "numa" || type == "share" || type == "addr";
 }
 
 std::shared_ptr<UbseCliResultEcho> UbseCliRegMemModule::UbseCliMemQueryFunc(
