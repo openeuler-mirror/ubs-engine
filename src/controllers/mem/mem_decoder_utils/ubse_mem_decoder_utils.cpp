@@ -300,7 +300,6 @@ UbseResult MemDecoderUtils::GetAllHandleFromImportObj(DecoderLocTohandleMap& han
         UBSE_LOG_ERROR << "CurrentNodeId is empty";
         return UBSE_ERROR;
     }
-    UBSE_LOG_INFO << "CurrentNodeId is " << curNode;
     memDebtInfo = controller::GetNodeMemDebtInfoById(curNode);
 
     std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> socketIdToChipDie{};

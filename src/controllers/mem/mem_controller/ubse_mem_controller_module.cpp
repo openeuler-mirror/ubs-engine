@@ -47,7 +47,6 @@ void DelHandleByMapDiff(const mem::decoder::utils::DecoderLocTohandleValueMap& a
                         std::vector<UbseMamiMemWithdraw>& faultInfo,
                         const std::unordered_set<uint64_t>& temporaryHandles = {})
 {
-    UBSE_LOG_INFO << "DelHandleByMapDiff Begin";
     std::vector<UbseMamiMemWithdraw> diffHandleInfo{};
     for (const auto& [loc, hanValues] : allHandleValues) {
         for (const auto& handValue : hanValues) {
@@ -98,12 +97,6 @@ UbseResult CycleCheckDecoderHandle()
     {
         std::unique_lock lock(GetDecoderImportMutex());
         res = decoder::utils::MemDecoderUtils::GetAllHandles(UB_MEMORY_HANDLE_DEFAULT_USED_NODE, allHandleValues);
-    }
-    for (const auto& [loc, handles] : allHandleValues) {
-        UBSE_LOG_INFO << "allHandleValues size is " << handles.size();
-        for (const auto& handle : handles) {
-            UBSE_LOG_INFO << "handles value is " << handle.handle;
-        }
     }
     if (res != UBSE_OK) {
         UBSE_LOG_ERROR << "GetAllHandles failed";
