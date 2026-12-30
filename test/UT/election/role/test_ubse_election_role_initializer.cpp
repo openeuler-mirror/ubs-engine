@@ -90,6 +90,7 @@ TEST_F(TestUbseElectionRoleInitializer, RecvSelectPkt_ShouldReturnReject_WhenNod
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()
         .will(returnValue(nodeController::UbseNodeLocalState::UBSE_NODE_READY));
+    MOCKER(&UbseContext::IsAllModulesReady).stubs().will(returnValue(true));
     Initializer initer;
     UBSE_ID_TYPE myselfID = "NODE1";
     UBSE_ID_TYPE srcID = "NODE2";
@@ -111,6 +112,7 @@ TEST_F(TestUbseElectionRoleInitializer, RecvSelectPkt_ShouldReturnAccept_WhenNod
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()
         .will(returnValue(nodeController::UbseNodeLocalState::UBSE_NODE_READY));
+    MOCKER(&UbseContext::IsAllModulesReady).stubs().will(returnValue(true));
     Initializer initer;
     UBSE_ID_TYPE myselfID = "NODE1";
     UBSE_ID_TYPE srcID = "NODE0";
@@ -133,6 +135,7 @@ TEST_F(TestUbseElectionRoleInitializer, RecvHeartPkt_ShouldSwitchAgent_WhenNodeR
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()
         .will(returnValue(nodeController::UbseNodeLocalState::UBSE_NODE_READY));
+    MOCKER(&UbseContext::IsAllModulesReady).stubs().will(returnValue(true));
     Initializer initer;
     UBSE_ID_TYPE myselfID = "NODE1";
     UBSE_ID_TYPE srcID = "NODE0";
@@ -155,6 +158,7 @@ TEST_F(TestUbseElectionRoleInitializer, RecvHeartPkt_ShouldSwitchStandby_WhenNod
     MOCKER(&UbseElectionNodeMgr::GetLocalNodeState)
         .stubs()
         .will(returnValue(nodeController::UbseNodeLocalState::UBSE_NODE_READY));
+    MOCKER(&UbseContext::IsAllModulesReady).stubs().will(returnValue(true));
     Initializer initer;
     UBSE_ID_TYPE myselfID = "NODE1";
     UBSE_ID_TYPE srcID = "NODE0";
