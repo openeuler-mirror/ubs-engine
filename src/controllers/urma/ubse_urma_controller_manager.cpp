@@ -1060,7 +1060,6 @@ UbseResult UbseUrmaControllerManager::InferOtherNodesUrmaDevInfo(bool isInferHos
         return UBSE_ERROR;
     }
     if (meshType != UbseMeshType::CLOS) {
-        UBSE_LOG_WARN << "Only support CLOS mesh type, skip infer other nodes";
         return UBSE_OK;
     }
     if (nodeInfos.find(basedNodeId) == nodeInfos.end()) {
@@ -1091,7 +1090,6 @@ void UbseUrmaControllerManager::DeleteOtherNodesUrmaInfo(const std::string& curN
         return;
     }
     if (meshType != UbseMeshType::CLOS) {
-        UBSE_LOG_WARN << "Only support CLOS mesh type, skip infer other nodes";
         return;
     }
     // 提取本节点信息，避免后续 swap 时被销毁
