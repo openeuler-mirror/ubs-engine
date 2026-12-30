@@ -497,6 +497,11 @@ void RunP1CliBorrowDetailOk01(ubse::it::infra::ItCluster& cluster)
     }
     EXPECT_TRUE(foundShare);
 
+    // 账本中只有 NUMA、FD 和 SHM，按 addr 过滤应成功返回空结果。
+    std::vector<ubse::it::infra::ItMemBorrowDetail> addrBorrowDetails;
+    EXPECT_IT_OK(cliInvoker.DisplayMemoryBorrowDetail(addrBorrowDetails, "addr"));
+    EXPECT_TRUE(addrBorrowDetails.empty());
+
     // ===== Display by name filter =====
     std::vector<ubse::it::infra::ItMemBorrowDetail> nameBorrowDetails;
     EXPECT_IT_OK(cliInvoker.DisplayMemoryBorrowDetail(nameBorrowDetails, "", "it_test_numa"));
@@ -4411,6 +4416,23 @@ void RunP0AddrDebtMulti01(ubse::it::infra::ItCluster& cluster)
     auto debtBoth = QueryAddrDebt(cluster, exportNodeId, borrowerNodeId);
     ASSERT_TRUE(DebtContains(debtBoth, firstName)) << "ledger should contain first borrow";
     ASSERT_TRUE(DebtContains(debtBoth, secondName)) << "ledger should contain second borrow";
+
+    auto& cliInvoker = cluster.GetCliInvoker(borrowerNodeId);
+    std::vector<ubse::it::infra::ItMemBorrowDetail> details;
+    EXPECT_IT_OK(cliInvoker.DisplayMemoryBorrowDetail(details, "addr"));
+    std::set<std::string> names;
+    for (const auto& detail : details) {
+        EXPECT_EQ(detail.type, "addr");
+        names.insert(detail.name);
+    }
+    EXPECT_EQ(names, (std::set<std::string>{firstName, secondName}));
+
+    EXPECT_IT_OK(cliInvoker.DisplayMemoryBorrowDetail(details, "addr", firstName, true));
+    EXPECT_FALSE(details.empty());
+    for (const auto& detail : details) {
+        EXPECT_EQ(detail.type, "addr");
+        EXPECT_EQ(detail.name, firstName);
+    }
 
     ubse::it::infra::AddrCmdRequest delReq;
     delReq.op = "delete";
