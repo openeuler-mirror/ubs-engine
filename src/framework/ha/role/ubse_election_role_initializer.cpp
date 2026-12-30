@@ -154,6 +154,14 @@ uint32_t Initializer::RecvPkt(UBSE_ID_TYPE srcID, const ElectionPkt rcvPkt, Elec
         return UBSE_OK;
     }
 
+    if (!::ubse::context::UbseContext::GetInstance().IsAllModulesReady()) {
+        if (rcvPkt.type == ELECTION_PKT_TYPE_HEART) {
+            reply.replyResult = ELECTION_PKT_TYPE_REJECT;
+        }
+        reply.replyId = myselfID_;
+        return UBSE_OK;
+    }
+
     auto handleSelect = [&](bool canParticipate) {
         if (canParticipate) {
             // 可参与竞选：比较 masterId 决定接受或拒绝
