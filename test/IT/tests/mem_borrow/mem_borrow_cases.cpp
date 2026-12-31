@@ -474,6 +474,13 @@ void RunP0CliBorrowDetailOk01(ubse::it::infra::ItCluster& cluster)
     }
     EXPECT_TRUE(foundShare);
 
+    // 账本中只有 NUMA、FD 和 SHM，按 addr 过滤应成功返回空结果。
+    std::vector<ubse::it::infra::ItMemBorrowDetail> addrBorrowDetails;
+    EXPECT_IT_OK(cliInvoker.DisplayMemoryBorrowDetail(addrBorrowDetails, "addr"));
+    EXPECT_TRUE(addrBorrowDetails.empty());
+    EXPECT_IT_OK(cliInvoker.DisplayMemoryBorrowDetail(addrBorrowDetails, "addr", "it_test_fd", true));
+    EXPECT_TRUE(addrBorrowDetails.empty());
+
     // ===== Display by name filter =====
     std::vector<ubse::it::infra::ItMemBorrowDetail> nameBorrowDetails;
     EXPECT_IT_OK(cliInvoker.DisplayMemoryBorrowDetail(nameBorrowDetails, "", "it_test_numa"));
