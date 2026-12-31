@@ -542,12 +542,13 @@ TEST_F(TestUbseCliMemCmdReg, CheckBorrowDetailTypeValid)
     EXPECT_TRUE(CheckBorrowDetailType("fd"));
     EXPECT_TRUE(CheckBorrowDetailType("numa"));
     EXPECT_TRUE(CheckBorrowDetailType("share"));
+    EXPECT_TRUE(CheckBorrowDetailType("addr"));
 }
 
 TEST_F(TestUbseCliMemCmdReg, CheckBorrowDetailTypeInvalid)
 {
     EXPECT_FALSE(CheckBorrowDetailType(""));
-    EXPECT_FALSE(CheckBorrowDetailType("addr"));
+    EXPECT_FALSE(CheckBorrowDetailType("ADDR"));
     EXPECT_FALSE(CheckBorrowDetailType("invalid"));
 }
 
@@ -799,7 +800,8 @@ TEST_F(TestUbseCliMemCmdReg, UbseCliMemQueryFuncBorrowTypeInvalid)
     params["type"] = "borrow_detail";
     params["borrow-type"] = "invalid";
     auto result = UbseCliRegMemModule::UbseCliMemQueryFunc(params);
-    EXPECT_NE(result, nullptr);
+    ASSERT_NE(result, nullptr);
+    EXPECT_NE(result->UbseCliGetResultStr().find("numa, fd, share, addr"), std::string::npos);
 }
 
 TEST_F(TestUbseCliMemCmdReg, UbseCliMemQueryFuncNameInvalid)

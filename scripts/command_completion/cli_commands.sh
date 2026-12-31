@@ -492,7 +492,7 @@ commands='create display import delete check change remove detach attach'
            [[ ${COMP_WORDS[2]} == memory ]] && \
            [[ "${cmd}" == '--borrow-type' || "${cmd}" == '-bt' ]]; then
 
-            COMPREPLY=( $(compgen -W 'fd numa share' -- ${cur}) )
+            COMPREPLY=( $(compgen -W 'fd numa share addr' -- ${cur}) )
             return 0
     fi
 
